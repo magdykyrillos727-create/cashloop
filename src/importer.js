@@ -1,7 +1,7 @@
 // Bulk import from CSV or Excel into the master catalog, and optionally select the rows for one store.
 // Columns (Arabic or English headers): sku, name, category, subcategory, price, unit, in_stock, image_url
 const XLSX = require('xlsx');
-const { isControlled } = require('./core');
+const { isControlled, splitName } = require('./core');
 const HEAD = { sku: ['sku', 'barcode', 'الباركود', 'كود', 'sku/barcode'], name: ['name', 'الاسم', 'اسم المنتج', 'اسم'], category: ['category', 'القسم', 'الفئة'],
   subcategory: ['subcategory', 'القسم الفرعي', 'فئة فرعية'], price: ['price', 'السعر'], unit: ['unit', 'الوحدة'], in_stock: ['in_stock', 'stock', 'متوفر', 'المخزون', 'الحالة'], image_url: ['image_url', 'image', 'الصورة', 'رابط الصورة'] };
 const norm = s => String(s ?? '').trim().toLowerCase();
@@ -44,9 +44,9 @@ function readRows(buffer, filename) {
 // (a price that differs from the catalog price is kept as that store's own price).
 function writeRows(db, merchant_id, recs, { overwritePrice = true } = {}) {
   const sel = db.prepare('SELECT id, price FROM products WHERE sku=?');
-  const upd = db.prepare('UPDATE products SET name=?, category=?, subcategory=?, unit=?, image_url=?, price=? WHERE id=?');
-  const updNoPrice = db.prepare('UPDATE products SET name=?, category=?, subcategory=?, unit=?, image_url=? WHERE id=?');
-  const ins = db.prepare('INSERT INTO products(sku,name,category,subcategory,unit,price,image_url) VALUES(?,?,?,?,?,?,?)');
+  const upd = db.prepare('UPDATE products SET name=?, name_ar=COALESCE(?,name_ar), name_en=COALESCE(?,name_en), category=?, subcategory=?, unit=?, image_url=?, price=? WHERE id=?');
+  const updNoPrice = db.prepare('UPDATE products SET name=?, name_ar=COALESCE(?,name_ar), name_en=COALESCE(?,name_en), category=?, subcategory=?, unit=?, image_url=? WHERE id=?');
+  const ins = db.prepare('INSERT INTO products(sku,name,name_ar,name_en,category,subcategory,unit,price,image_url) VALUES(?,?,?,?,?,?,?,?,?)');
   const link = db.prepare(`INSERT INTO store_products(merchant_id,product_id,price,in_stock) VALUES(?,?,?,?)
     ON CONFLICT(merchant_id,product_id) DO UPDATE SET in_stock=excluded.in_stock, price=COALESCE(excluded.price, store_products.price)`);
   let created = 0, updated = 0, linked = 0;
@@ -54,13 +54,14 @@ function writeRows(db, merchant_id, recs, { overwritePrice = true } = {}) {
     for (const p of recs) {
       const ex = p.sku ? sel.get(p.sku) : null;
       let id, override = null;
+      const nm = splitName(p.name);
       if (ex) {
         id = ex.id;
-        if (overwritePrice) upd.run(p.name, p.category, p.subcategory, p.unit, p.image_url, p.price, id);
-        else { updNoPrice.run(p.name, p.category, p.subcategory, p.unit, p.image_url, id); if (ex.price !== p.price) override = p.price; }
+        if (overwritePrice) upd.run(p.name, nm.ar || null, nm.en || null, p.category, p.subcategory, p.unit, p.image_url, p.price, id);
+        else { updNoPrice.run(p.name, nm.ar || null, nm.en || null, p.category, p.subcategory, p.unit, p.image_url, id); if (ex.price !== p.price) override = p.price; }
         updated++;
       } else {
-        id = ins.run(p.sku, p.name, p.category, p.subcategory, p.unit, p.price, p.image_url).lastInsertRowid; created++;
+        id = ins.run(p.sku, p.name, nm.ar || null, nm.en || null, p.category, p.subcategory, p.unit, p.price, p.image_url).lastInsertRowid; created++;
       }
       if (merchant_id) { link.run(merchant_id, id, override, p.in_stock); linked++; }
     }
@@ -110,5 +111,35 @@ function importRxFlags(db, buffer, filename = '', { dryRun = false } = {}) {
   if (dryRun) for (const r of recs) { if (!sel.get(r.sku)) unknown.push(r.sku); else if (r.rx) rx++; else not_rx++; }
   return { rows: recs.length, errors, rx, not_rx, changed, unknown: unknown.slice(0, 20), unknown_count: unknown.length };
 }
+// Names-only file: sku,name_ar,name_en -> fills both name columns and rebuilds the combined fallback.
+function importNames(db, buffer, filename = '', { dryRun = false } = {}) {
+  const table = parseTable(buffer, filename);
+  if (table.length < 2) return { rows: 0, errors: ['الملف فاضي'], updated: 0, unknown: 0 };
+  const header = table[0].map(norm);
+  const si = header.indexOf('sku');
+  const ai = header.findIndex(h => ['name_ar', 'name arabic', 'الاسم العربي', 'الاسم'].includes(h));
+  const ei = header.findIndex(h => ['name_en', 'name english', 'الاسم الانجليزي', 'الاسم الإنجليزي', 'english'].includes(h));
+  if (si < 0 || (ai < 0 && ei < 0)) return { rows: 0, errors: ['الملف لازم يكون فيه sku و name_ar و/أو name_en'], updated: 0, unknown: 0 };
+  const recs = []; const errors = [];
+  table.slice(1).forEach((r, i) => {
+    if (r.every(c => String(c).trim() === '')) return;
+    const sku = String(r[si] ?? '').trim();
+    if (!sku) { errors.push(`سطر ${i + 2}: SKU ناقص`); return; }
+    recs.push({ sku, ar: ai >= 0 ? String(r[ai] ?? '').trim() : null, en: ei >= 0 ? String(r[ei] ?? '').trim() : null });
+  });
+  if (errors.length || dryRun) return { rows: recs.length, errors, updated: 0, unknown: 0 };
+  const sel = db.prepare('SELECT id,name,name_ar,name_en FROM products WHERE sku=?');
+  const upd = db.prepare('UPDATE products SET name=?, name_ar=?, name_en=? WHERE id=?');
+  let updated = 0, unknown = 0;
+  db.transaction(() => {
+    for (const r of recs) {
+      const ex = sel.get(r.sku);
+      if (!ex) { unknown++; continue; }
+      const ar = r.ar ?? ex.name_ar, en = r.en ?? ex.name_en;
+      upd.run(ar || en || ex.name, ar || null, en || null, ex.id); updated++;
+    }
+  })();
+  return { rows: recs.length, errors: [], updated, unknown };
+}
 const TEMPLATE_CSV = '\ufeffsku,name,category,subcategory,price,unit,in_stock,image_url\r\n6221234567890,أرز مصري,بقالة,حبوب,38,كجم,1,\r\n';
-module.exports = { importProducts, importCatalog, importRxFlags, readRows, parseTable, TEMPLATE_CSV };
+module.exports = { importProducts, importCatalog, importRxFlags, importNames, readRows, parseTable, TEMPLATE_CSV };

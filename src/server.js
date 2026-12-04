@@ -83,7 +83,7 @@ app.get('/api/merchants/:id', wrap(req => {
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
-  return db.prepare(`SELECT p.id,p.sku,p.name,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
+  return db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1`).all().filter(p => matches(p, q)).slice(0, 40);
@@ -159,7 +159,7 @@ app.get('/api/staff/catalog{/:mid}', both, wrap(req => {
   const limit = Math.min(200, Math.max(1, +req.query.limit || 50));
   const where = ['p.active=1', 'p.controlled=0'], args = [];
   if (cat) { where.push('p.category=?'); args.push(cat); }
-  let rows = db.prepare(`SELECT p.id,p.sku,p.name,p.category,p.subcategory,p.unit,p.price,p.emoji,
+  let rows = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.price,p.emoji,
     CASE WHEN sp.product_id IS NULL THEN 0 ELSE 1 END AS selected
     FROM products p LEFT JOIN store_products sp ON sp.product_id=p.id AND sp.merchant_id=?
     WHERE ${where.join(' AND ')} ORDER BY p.name`).all(mid, ...args);

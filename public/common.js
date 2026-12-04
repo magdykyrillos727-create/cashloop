@@ -22,10 +22,12 @@ function splitName(n){
   if(ARABIC.test(s)&&m){const i=s.indexOf(m[0]);return {ar:s.slice(0,i).trim().replace(/[\-–—,|]+$/,'').trim(),en:s.slice(i).trim()}}
   return ARABIC.test(s)?{ar:s,en:''}:{ar:'',en:s};
 }
-function nameHtml(n){
-  const {ar,en}=splitName(n);
-  if(!ar) return `<b class="nm" dir="ltr">${esc(en)}</b>`;
-  return `<b class="nm">${esc(ar)}</b>`+(en?`<span class="nm-en">${esc(en)}</span>`:'');
+function nameHtml(n, ar, en){
+  const f=splitName(n);
+  const A=(ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar;
+  const E=(en!==undefined&&en!==null&&en!=='')?en:f.en;
+  if(!A) return `<b class="nm" dir="ltr">${esc(E||n||'')}</b>`;
+  return `<b class="nm">${esc(A)}</b>`+(E?`<span class="nm-en">${esc(E)}</span>`:'');
 }
 function applyFont(){
   const q=new URLSearchParams(location.search).get('font')||localStorage.font||'cairo';

@@ -27,7 +27,7 @@ let st;window.doSearch=v=>{clearTimeout(st);st=setTimeout(async()=>{const el=$('
  const r=await api('/search?q='+encodeURIComponent(v));$('#stores').style.display='none';
  el.innerHTML=`<h2>نتائج البحث</h2>`+(r.map(p=>prodRow(p,p.merchant_name)).join('')||'<div class="card">مفيش نتائج</div>')},250)};
 const qtyOf=(m,p)=>cart.m===m?(cart.i[p]||0):0;
-function prodRow(p,sub){const q=qtyOf(p.merchant_id,p.id);return `<div class="card row"><div class="emoji">${p.image_url?`<img src="${esc(p.image_url)}" alt="">`:p.emoji||'📦'}</div><div class="grow">${nameHtml(p.name)}
+function prodRow(p,sub){const q=qtyOf(p.merchant_id,p.id);return `<div class="card row"><div class="emoji">${p.image_url?`<img src="${esc(p.image_url)}" alt="">`:p.emoji||'📦'}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
  <div class="sub">${esc([sub,p.unit].filter(Boolean).join(' · '))}</div><div class="sub"><b>${fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
  ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},${p.id},-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},${p.id},1)">+</button></div>`:''}</div>`}
 let storeQ='',storeCat='';
@@ -40,7 +40,7 @@ window.chg=(m,p,d)=>{if(cart.m!==m)cart={m,i:{}};cart.i[p]=Math.max(0,(cart.i[p]
  const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.openCart=async()=>{if(!cart.m)return;if(!await loadMe()){location.hash='#/login';return}
  const [m,qt]=await Promise.all([api('/merchants/'+cart.m),api('/quote',{method:'POST',body:{merchant_id:cart.m,use_wallet:useWallet,items:Object.entries(cart.i).map(([product_id,qty])=>({product_id:+product_id,qty}))}})]);
- const lines=Object.entries(cart.i).map(([pid,qty])=>{const p=m.products.find(x=>x.id==pid);return p?`<div class="tot"><span>${p.emoji||''} ${esc(splitName(p.name).ar||p.name)} × ${AR(qty)}</span><span>${fmt(p.price*qty)}</span></div>`:''}).join('');
+ const lines=Object.entries(cart.i).map(([pid,qty])=>{const p=m.products.find(x=>x.id==pid);return p?`<div class="tot"><span>${p.emoji||''} ${esc(p.name_ar||splitName(p.name).ar||p.name)} × ${AR(qty)}</span><span>${fmt(p.price*qty)}</span></div>`:''}).join('');
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>سلة ${esc(m.name)}</h2>
  <div class="card">${lines}<div class="tot"><span>إجمالي الفاتورة</span><span>${fmt(qt.subtotal)}</span></div>
  <div class="tot"><span>التوصيل ${qt.pass_active?`<span class="tag">باقة: متبقي ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?'مجاني':fmt(qt.delivery_fee)}</span></div>
@@ -51,7 +51,7 @@ window.openCart=async()=>{if(!cart.m)return;if(!await loadMe()){location.hash='#
  ${!qt.pass_active?`<div class="sub">اشترك في باقة التوصيل: ${fmt(SETTINGS.pack_price)} لـ ${AR(SETTINGS.pack_deliveries)} توصيلة مجانية</div>`:''}</div>
  <div class="card"><b>عنوان التوصيل</b><input id="addr" value="${esc(addr)}" placeholder="الشارع، العلامة المميزة" oninput="addr=this.value;localStorage.addr=addr"></div>
  ${(()=>{const rx=Object.keys(cart.i).map(pid=>m.products.find(x=>x.id==pid)).filter(p=>p&&p.rx);return rx.length?`<div class="card rxblock"><b>📋 أصناف بروشتة</b><div class="sub">لو معاك روشتة، ارفع صورتها (اختياري). الطلب بيمشي عادي من غيرها.</div>
- ${rx.map(p=>`<div class="rxrow"><span class="grow">${nameHtml(p.name)}</span><label class="filebtn">ارفع صورة<input type="file" accept="image/*" capture="environment" onchange="setRx(${p.id},this)"></label></div>`).join('')}
+ ${rx.map(p=>`<div class="rxrow"><span class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}</span><label class="filebtn">ارفع صورة<input type="file" accept="image/*" capture="environment" onchange="setRx(${p.id},this)"></label></div>`).join('')}
  <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?'✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة':'اختياري: مفيش صور مرفوعة'}</div></div>`:''})()}
  <div style="padding:0 12px"><button class="btn" onclick="place()">تأكيد الطلب</button><button class="btn ghost" style="margin-top:8px" onclick="closeCart()">كمّل تسوق</button></div></div>`};
 window.closeCart=()=>$('#drawer').innerHTML='';
