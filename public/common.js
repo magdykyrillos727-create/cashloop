@@ -1,6 +1,9 @@
 const $=s=>document.querySelector(s);
 const AR=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
-const num=v=>{const [i,f]=(Math.round(v*100)/100).toFixed(2).split('.');return AR(i.replace(/\B(?=(\d{3})+$)/g,'٬'))+(+f?'٫'+AR(f.replace(/0$/,'')):'')};
+// Money: whole pounds stay clean, and a real fraction keeps two digits with a visible separator.
+// The Arabic decimal separator (٫) renders as nothing in some fonts, which made 7.28 look like 728.
+const num=v=>{const s=(Math.round(v*100)/100).toFixed(2).replace(/\.?0+$/,'');const [i,f]=s.split('.');
+  return AR(i.replace(/\B(?=(\d{3})+$)/g,'٬'))+(f?'.'+AR(f):'')};
 const fmt=c=>'<bdi>'+num(c/100)+' ج</bdi>';
 const pc=bp=>'<bdi>'+num(bp/100)+'٪</bdi>';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

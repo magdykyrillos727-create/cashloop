@@ -102,13 +102,13 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  // one invoice: every store keeps its own lines, its own cashback, and its own rate
  const storesHtml=qt.stores.map(st=>`<div class="card">
    <div class="row"><b>${st.emoji||'🏪'} ${esc(st.name)}</b><span class="sub">${fmt(st.gross)}</span></div>
-   ${st.lines.map(l=>`<div class="tot"><span>${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span><span>${fmt(l.line)}</span>${st.show_cashback&&l.cashback?`<span class="cbline">+${fmt(l.cashback)} كاش باك</span>`:''}</div>`).join('')}
+   ${st.lines.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span>${st.show_cashback&&l.cashback?`<span class="cbline">+${fmt(l.cashback)} كاش باك</span>`:''}</div><span class="iprice">${fmt(l.line)}</span></div>`).join('')}
    ${st.cashback?`<div class="tot green"><span>${st.show_cashback?'إجمالي الكاش باك':'إجمالي الكاش باك على المعاملة'}</span><span>+${fmt(st.cashback)}</span></div>`:''}
   </div>`).join('');
  const orderTotal=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
  const readback=`السلة فيها ${AR(cartCount())} أصناف من ${AR(qt.stores.length)} متجر، إجمالي الطلب ${num(orderTotal/100)} جنيه، هتدفع ${num(qt.cash_to_pay/100)} جنيه كاش عند الاستلام.`;
  armVoice({fingerprint:basketFingerprint(),total:orderTotal,count:cartCount(),cash:qt.cash_to_pay},readback);
- $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>فاتورتك${qt.stores.length>1?' · '+AR(qt.stores.length)+' متاجر':''}</h2>
+ $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>فاتورتك${qt.stores.length>1?` من ${AR(qt.stores.length)} متاجر`:''}</h2>
  ${storesHtml}
  <div class="card"><div class="tot"><span>إجمالي الفاتورة</span><span>${fmt(qt.subtotal)}</span></div>
  <div class="tot"><span>التوصيل ${qt.pass_active?`<span class="tag">باقة: متبقي ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?'مجاني':fmt(qt.delivery_fee)}</span></div>
