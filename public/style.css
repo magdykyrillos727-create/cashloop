@@ -57,7 +57,8 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .tot.green>span:last-child{font-weight:900}
 .tot>span:last-child{font-weight:700}
 .tot.b>span:last-child,.tot.green>span:last-child{font-weight:inherit}
-.sub b,.sub strong{font-weight:600}
+/* the price is the second thing a customer looks for after the photo, so it carries its own weight */
+.sub b,.sub strong{font-weight:700;font-size:15px}
 .chat-msg{line-height:1.7}
 .logo{letter-spacing:-.2px}
 
