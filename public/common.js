@@ -62,6 +62,15 @@ function sizeRank(s){
   return SIZE_ORDER[k]||900;
 }
 function sortSizes(list){return (list||[]).slice().sort((a,b)=>{const d=sizeRank(a.size)-sizeRank(b.size);return d||String(a.size||'').localeCompare(String(b.size||''))})}
+// the shoe feed carries English colour names ("black", "white") next to Arabic ones in the clothing
+// feed, so a card could show "black" beside a summary line reading أسود. One Arabic word everywhere.
+function colourAr(v){
+  if(!v) return '';
+  const a=String(v.colour_ar||'').trim();
+  if(a) return a;
+  const c=String(v.colour||'').trim();
+  return COLOUR_EN_AR[c.toLowerCase()]||c;
+}
 function nameHtml(n, ar, en){
   const f=splitName(n);
   const A0=(ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar;
