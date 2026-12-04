@@ -22,6 +22,7 @@ const GEMINI_MODELS = (process.env.GEMINI_MODELS || process.env.GEMINI_MODEL || 
   .split(',').map(m => m.trim()).filter(Boolean);
 require('fs').mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const db = C.open(DB_FILE);
+T.setSynonyms(C.loadSynonymMap(db));   // the search layer takes the synonym list as data
 seed(db);
 // The assistant reads from its own read-only connection, so no code path in it can place an order,
 // touch the ledger or change a price. Ordering happens only through /api/orders after the customer confirms.
@@ -153,17 +154,59 @@ app.get('/api/wallet', auth, wrap(req => {
   let bal = 0; const entries = rows.map(r => { bal += r.type === 'EARN' ? r.amount : -r.amount; return { ...r, balance_after: bal }; }).reverse();
   return { available: C.walletBalance(db, req.customer.id), held: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), entries };
 }));
-// Cart preview, same maths as createOrder (read-only)
+// Per-line cashback for stores that show it, computed on the cash part of each line. The lines are made to
+// add back to the store's own cashback total exactly, with any rounding difference on the largest line.
+function perLine(s) {
+  const ratio = s.gross ? s.cash / s.gross : 0;
+  const rows = s.rows.map(r => ({ product_id: r.product_id, variant_id: r.variant_id, qty: r.qty, price: r.price, name: r.name,
+    line: r.price * r.qty, cashback: s.show_cashback ? C.pct(Math.floor(r.price * r.qty * ratio), s.cashback_bp) : 0 }));
+  if (s.show_cashback && s.cashback) {
+    const diff = s.cashback - rows.reduce((a, r) => a + r.cashback, 0);
+    if (diff && rows.length) { const big = rows.reduce((a, b) => (b.line >= a.line ? b : a), rows[0]); big.cashback += diff; }
+  }
+  return rows;
+}
+// Cart preview across any number of stores, same maths as createGroupOrder (read-only).
 app.post('/api/quote', auth, wrap(req => {
-  const { merchant_id, items = [], use_wallet = false } = req.body;
-  const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(merchant_id); if (!m) throw new Error('المتجر غير موجود');
-  let gross = 0; for (const it of items) { const p = C.storeProduct(db, merchant_id, it.product_id); if (p) gross += p.price * Math.max(0, Math.floor(+it.qty || 0)); }
-  const bal = C.walletBalance(db, req.customer.id), wallet_used = use_wallet ? Math.min(bal, gross) : 0, cash = gross - wallet_used;
+  const raw = req.body.items || [];
+  const lines = raw.map(it => ({ merchant_id: +(it.merchant_id || req.body.merchant_id || 0), product_id: +it.product_id,
+    variant_id: it.variant_id ? +it.variant_id : null, qty: Math.max(0, Math.floor(+it.qty || 0)) })).filter(l => l.merchant_id && l.product_id && l.qty);
+  const byStore = new Map();
+  for (const l of lines) {
+    const p = C.storeProduct(db, l.merchant_id, l.product_id); if (!p) continue;
+    if (!byStore.has(l.merchant_id)) byStore.set(l.merchant_id, { merchant_id: l.merchant_id, rows: [] });
+    byStore.get(l.merchant_id).rows.push({ ...l, price: p.price, name: p.name });
+  }
+  const stores = [...byStore.values()].map(st => {
+    const m = db.prepare('SELECT id,name,emoji,sector,cashback_bp,show_cashback FROM merchants WHERE id=?').get(st.merchant_id) || {};
+    return { ...st, name: m.name, emoji: m.emoji, sector: m.sector, cashback_bp: m.cashback_bp || 0, show_cashback: m.show_cashback == null ? 1 : m.show_cashback,
+      gross: st.rows.reduce((a, r) => a + r.price * r.qty, 0) };
+  });
+  const gross = stores.reduce((a, s) => a + s.gross, 0);
+  const bal = C.walletBalance(db, req.customer.id);
+  const wallet_used = req.body.use_wallet ? Math.min(bal, gross) : 0;
+  const alloc = stores.map(s => wallet_used ? Math.floor(wallet_used * s.gross / gross) : 0);
+  const left = wallet_used - alloc.reduce((a, b) => a + b, 0);
+  if (left > 0 && stores.length) alloc[stores.indexOf(stores.reduce((a, b) => a.gross >= b.gross ? a : b))] += left;
+  let cashback = 0;
+  stores.forEach((s, i) => { s.wallet_used = alloc[i]; s.cash = s.gross - alloc[i]; s.cashback = C.pct(s.cash, s.cashback_bp); cashback += s.cashback; });
   const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r;
   const fee = rem > 0 ? 0 : C.setting(db, 'fallback_delivery_fee');
-  return { subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem, cash_to_pay: cash + fee, new_cashback: C.pct(cash, m.cashback_bp), cashback_bp: m.cashback_bp, show_cashback: m.show_cashback };
+  const cash = gross - wallet_used;
+  return { subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem,
+    cash_to_pay: cash + fee, new_cashback: cashback, show_cashback: stores.some(s => s.show_cashback) ? 1 : 0,
+    stores: stores.map(s => ({ merchant_id: s.merchant_id, name: s.name, emoji: s.emoji, gross: s.gross, wallet_used: s.wallet_used, cash: s.cash,
+      cashback: s.cashback, cashback_bp: s.cashback_bp, show_cashback: s.show_cashback, lines: perLine(s) })) };
 }));
-app.post('/api/orders', auth, wrap(req => db.prepare('SELECT * FROM orders WHERE id=?').get(C.createOrder(db, req.customer.id, req.body))));
+// One invoice across stores: one payment, one delivery charge, and a sub-order per store underneath.
+app.post('/api/orders', auth, wrap(req => {
+  const lines = (req.body.items || []).map(it => ({ merchant_id: +(it.merchant_id || req.body.merchant_id || 0), product_id: +it.product_id,
+    variant_id: it.variant_id ? +it.variant_id : null, qty: it.qty }));
+  const r = C.createGroupOrder(db, req.customer.id, { lines, use_wallet: !!req.body.use_wallet, address: req.body.address,
+    prescriptions: req.body.prescriptions || [], prescription_id: req.body.prescription_id ? +req.body.prescription_id : null });
+  return { id: r.group_id, group_id: r.group_id, order_ids: r.order_ids,
+    orders: r.order_ids.map(id => db.prepare('SELECT o.*, m.name merchant_name FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.id=?').get(id)) };
+}));
 app.get('/api/orders', auth, wrap(req => db.prepare('SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
   .map(o => ({ ...o, items: db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
     rx_photos: db.prepare('SELECT COUNT(*) n FROM prescriptions WHERE order_id=?').get(o.id).n }))));
@@ -357,6 +400,18 @@ app.get('/api/admin/orders', adminOnly, wrap(req => db.prepare(`SELECT o.*, m.na
   ORDER BY o.id DESC LIMIT 200`).all()));
 
 // ---------- admin ----------
+// Synonyms: the owner extends the Egyptian word list from the dashboard, no code change.
+app.get('/api/admin/synonyms', adminOnly, wrap(() => C.listSynonyms(db)));
+app.post('/api/admin/synonyms', adminOnly, wrap(req => {
+  const r = C.addSynonym(db, req.body.term, req.body.canonical);
+  T.setSynonyms(C.loadSynonymMap(db));
+  return r;
+}));
+app.delete('/api/admin/synonyms/:term', adminOnly, wrap(req => {
+  const n = C.removeSynonym(db)(decodeURIComponent(req.params.term));
+  T.setSynonyms(C.loadSynonymMap(db));
+  return { removed: n };
+}));
 app.get('/api/admin/merchants', adminOnly, wrap(() => db.prepare('SELECT * FROM merchants ORDER BY id').all()));
 app.post('/api/admin/merchants', adminOnly, wrap(req => ({ id: C.addMerchant(db, { name: req.body.name, sector: req.body.sector, emoji: req.body.emoji || '🏪' }) })));
 app.post('/api/admin/products/:id/variants', adminOnly, wrap(req => C.setVariants(db, +req.params.id, req.body.variants || [])));

@@ -1,6 +1,19 @@
 // Arabic-aware text helpers shared by search, the catalog and the assistant.
 // One implementation so a query means the same thing everywhere in the app.
 
+// Egyptian synonyms and spelling variants. The list is data (data/synonyms.json) and can be extended
+// from the admin dashboard, so a word a customer used that we missed is a one-line fix, not a release.
+const SYNONYM_GROUPS = (() => { try { return require('../data/synonyms.json'); } catch (e) { return []; } })();
+let SYN = null;
+function buildSyn(extra) {
+  const m = new Map();
+  for (const g of SYNONYM_GROUPS) { if (!Array.isArray(g) || !g.length) continue; const canon = norm(g[0]); for (const t of g) m.set(norm(t), canon); }
+  for (const [t, c] of extra || []) m.set(norm(t), norm(c));
+  return m;
+}
+const setSynonyms = extra => { SYN = buildSyn(extra); };
+const canonWord = w => (SYN || (SYN = buildSyn())).get(w) || w;
+
 // strip diacritics/tatweel, unify alef/ya/ta-marbuta, Arabic-Indic digits to Latin
 const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
   .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();
@@ -30,14 +43,35 @@ const fuzzyHit = (hay, t) => {
   for (const w of hay.split(' ')) { if (!w || Math.abs(w.length - t.length) > budget) continue; if (lev(w, t) <= budget) return true; }
   return false;
 };
+// Canonical haystack: the same words with every synonym replaced by its group's canonical form, so
+// "بتنجان" finds "باذنجان" in either direction. Cached per row because the catalog is large.
+const HAY_CACHE = new WeakMap();
+const hayCanon = p => {
+  if (HAY_CACHE.has(p)) return HAY_CACHE.get(p);
+  const words = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].filter(Boolean).join(' ')).split(' ').filter(Boolean);
+  const h = words.map(canonWord).join(' ');
+  HAY_CACHE.set(p, h); return h;
+};
+const wholeWord = (hay, t) => new RegExp('(^|\\s)' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)').test(hay);
 const searchScore = (p, q) => {
-  const n = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' '));
-  const ts = queryTokens(q); if (!ts.length) return 0;
-  let hits = 0, fuzzy = 0;
-  for (const t of ts) { if (n.includes(t)) hits++; else if (fuzzyHit(n, t)) { hits += 0.7; fuzzy++; } }
+  const own = norm([p.name_ar, p.name, p.name_en, p.category, p.subcategory].filter(Boolean).join(' '));
+  const n = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' ')) + ' ' + hayCanon(p);
+  const ts = queryTokens(q).map(canonWord); if (!ts.length) return 0;
+  let hits = 0, fuzzy = 0, whole = 0;
+  for (const t of ts) {
+    // A whole word in the product's own name beats a fragment inside a long description, which is what
+    // made "عيش" surface baking paper and "توم" surface garlic-flavoured snacks.
+    if (wholeWord(own, t)) { hits++; whole++; }
+    else if (n.includes(t)) hits += 0.8;
+    else if (fuzzyHit(n, t)) { hits += 0.5; fuzzy++; }
+  }
   if (!hits) return 0;
-  // an exact match always outranks a fuzzy one, and a fuzzy-only hit never ranks above a real match
-  return hits / ts.length + (hits >= ts.length ? 1 : 0) - (fuzzy ? 0.3 : 0);
+  // The customer's own word, unmapped, still counts for more than its synonym: "لبن" prefers a shelf
+  // that actually spells it لبن over one that says حليب الشوفان.
+  const rawBonus = queryTokens(q).some(t => wholeWord(own, t)) ? 0.35 : 0;
+  // Concise names rank first: a five-word product name that happens to contain the word is weaker evidence.
+  const brevity = 1 / (1 + Math.max(0, own.split(' ').length - 3) * 0.12);
+  return (hits / ts.length + (whole >= ts.length ? 1 : 0) + whole * 0.25 + rawBonus - (fuzzy ? 0.3 : 0)) * brevity;
 };
 const matches = (p, q) => searchScore(p, q) > 0;
 const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
@@ -49,4 +83,4 @@ const cleanEn = s => String(s || '')
 // A card's secondary line stays Arabic: the raw English category is a source artefact, not copy.
 const arabicOnly = list => list.filter(x => x && /[\u0600-\u06FF]/.test(String(x)));
 
-module.exports = { norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly };
+module.exports = { norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, SYNONYM_GROUPS };

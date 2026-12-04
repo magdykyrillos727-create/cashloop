@@ -150,6 +150,14 @@ function open(file = ':memory:') {
   if (!has('customers', 'assistant_name')) db.exec('ALTER TABLE customers ADD COLUMN assistant_name TEXT');
   if (!has('order_items', 'variant_id')) db.exec('ALTER TABLE order_items ADD COLUMN variant_id INTEGER');
   if (!has('order_items', 'variant_label')) db.exec('ALTER TABLE order_items ADD COLUMN variant_label TEXT');
+  // Egyptian synonyms live in the database, seeded from data/synonyms.json, so a word we missed can be
+  // added from the admin dashboard without a code change.
+  db.exec(`CREATE TABLE IF NOT EXISTS synonyms(term TEXT PRIMARY KEY, canonical TEXT NOT NULL, created_at TEXT)`);
+  try {
+    const groups = require('../data/synonyms.json');
+    const insSyn = db.prepare('INSERT OR IGNORE INTO synonyms(term,canonical,created_at) VALUES(?,?,?)');
+    for (const g of groups) { if (!Array.isArray(g) || !g.length) continue; for (const t of g) insSyn.run(String(t).trim(), String(g[0]).trim(), now()); }
+  } catch (e) { /* the seed file is optional */ }
   // One invoice across stores: the customer sees one order and one payment; each store gets its own
   // sub-order so commission, cashback and settlement stay per store.
   db.exec(`CREATE TABLE IF NOT EXISTS order_groups(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
@@ -202,6 +210,17 @@ function balance(db, account, { customer_id, merchant_id } = {}) {
   return DEBIT_NORMAL.has(account) ? r.d - r.c : r.c - r.d;
 }
 const walletBalance = (db, customer_id) => balance(db, 'WALLET_LIAB', { customer_id });
+
+// Synonyms: read them all, add one, remove one. The search layer takes the list as data.
+const listSynonyms = db => db.prepare('SELECT term,canonical FROM synonyms ORDER BY canonical,term').all();
+const loadSynonymMap = db => listSynonyms(db).map(r => [r.term, r.canonical]);
+function addSynonym(db, term, canonical) {
+  const t = String(term || '').trim(), c = String(canonical || '').trim();
+  if (!t || !c) throw new Error('اكتب الكلمة والمرادف');
+  db.prepare('INSERT INTO synonyms(term,canonical,created_at) VALUES(?,?,?) ON CONFLICT(term) DO UPDATE SET canonical=excluded.canonical').run(t, c, now());
+  return { term: t, canonical: c };
+}
+const removeSynonym = db => term => db.prepare('DELETE FROM synonyms WHERE term=?').run(String(term || '').trim()).changes;
 
 function addCustomer(db, phone, name) {
   const ex = db.prepare('SELECT * FROM customers WHERE phone=?').get(phone);
@@ -662,37 +681,59 @@ const setDriverActive = (db, id, active) => {
   db.prepare("UPDATE users SET active=?, token=CASE WHEN ? THEN token ELSE NULL END WHERE driver_id=?").run(active ? 1 : 0, active ? 1 : 0, id);
 };
 // What a driver sees: orders ready for pickup that nobody took, plus the ones he already has.
-function driverBoard(db, driver_id) {
-  const ready = db.prepare(`SELECT o.id,o.status,o.gross,o.cash_due,o.delivery_fee,o.address,o.created_at,o.driver_id,o.delivery_status,
-      m.name merchant_name, m.address merchant_address, m.phone merchant_phone, c.name customer_name, c.phone customer_phone
-    FROM orders o JOIN merchants m ON m.id=o.merchant_id JOIN customers c ON c.id=o.customer_id
-    WHERE o.status='ready' AND o.driver_id IS NULL ORDER BY o.id`).all();
-  const mine = db.prepare(`SELECT o.id,o.status,o.gross,o.cash_due,o.delivery_fee,o.address,o.created_at,o.driver_id,o.delivery_status,o.driver_fee,
-      m.name merchant_name, m.address merchant_address, m.phone merchant_phone, c.name customer_name, c.phone customer_phone
-    FROM orders o JOIN merchants m ON m.id=o.merchant_id JOIN customers c ON c.id=o.customer_id
-    WHERE o.driver_id=? AND o.status IN ('ready','delivered') ORDER BY (o.status='delivered'), o.id`).all(driver_id);
-  const withItems = o => ({ ...o, items: db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id) });
-  return { ready: ready.map(withItems), mine: mine.map(withItems) };
+// One invoice, one driver: the driver takes the whole order, collects the invoice's cash plus the fee
+// once, and every store's sub-order is delivered together. A legacy single-store order is just an
+// invoice with one sub-order, so the same code path serves both.
+function invoiceRows(db, where, args = []) {
+  const rows = db.prepare(`SELECT COALESCE(o.group_id,o.id) gid, o.*, m.name merchant_name, m.phone merchant_phone, m.address merchant_address,
+      c.name customer_name, c.phone customer_phone
+    FROM orders o JOIN merchants m ON m.id=o.merchant_id JOIN customers c ON c.id=o.customer_id ${where} ORDER BY gid, o.id`).all(...args);
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.gid)) map.set(r.gid, { id: r.gid, order_ids: [], stores: [], items: [], status: 'ready', delivery_status: r.delivery_status,
+      address: r.address, created_at: r.created_at, customer_name: r.customer_name, customer_phone: r.customer_phone,
+      cash_due: 0, delivery_fee: 0, gross: 0, driver_fee: 0, driver_id: r.driver_id });
+    const g = map.get(r.gid);
+    g.order_ids.push(r.id); g.stores.push(r.merchant_name);
+    g.cash_due += r.cash_due; g.delivery_fee += r.delivery_fee; g.gross += r.gross; g.driver_fee += r.driver_fee || 0;
+    if (!g.delivery_status && r.delivery_status) g.delivery_status = r.delivery_status;
+    for (const it of db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(r.id)) g.items.push({ ...it, store: r.merchant_name });
+    if (r.status !== 'ready') g.status = r.status;      // one store not ready means the invoice is not ready
+  }
+  return [...map.values()].map(g => ({ ...g, merchant_name: [...new Set(g.stores)].join(' · '), cash_to_collect: g.cash_due + g.delivery_fee }));
 }
-function claimOrder(db, driver_id, order_id) {
+function driverBoard(db, driver_id) {
+  const ready = invoiceRows(db, "WHERE o.status IN ('ready','delivered') AND o.driver_id IS NULL").filter(g => g.status === 'ready');
+  const mine = invoiceRows(db, 'WHERE o.driver_id=?', [driver_id]);
+  return { ready, mine: mine.sort((a, b) => (a.delivery_status === 'delivered') - (b.delivery_status === 'delivered') || a.id - b.id) };
+}
+function claimOrder(db, driver_id, gid) {
   return db.transaction(() => {
     const d = db.prepare('SELECT * FROM drivers WHERE id=? AND active=1').get(driver_id);
     if (!d) throw new Error('السائق غير متاح');
-    const o = db.prepare('SELECT * FROM orders WHERE id=?').get(order_id);
-    if (!o || o.status !== 'ready') throw new Error('الأوردر مش جاهز للاستلام');
-    if (o.driver_id) throw new Error('الأوردر اتاخد من سائق تاني');
-    db.prepare("UPDATE orders SET driver_id=?, driver_fee=?, delivery_status='claimed' WHERE id=?").run(driver_id, d.fee_per_order, order_id);
-    return { order_id, driver_fee: d.fee_per_order, delivery_status: 'claimed' };
+    const rows = db.prepare('SELECT * FROM orders WHERE COALESCE(group_id,id)=? ORDER BY id').all(gid);
+    if (!rows.length) throw new Error('الأوردر غير موجود');
+    if (rows.some(o => o.status !== 'ready')) throw new Error('الأوردر مش جاهز للاستلام');
+    if (rows.some(o => o.driver_id)) throw new Error('الأوردر اتاخد من سائق تاني');
+    rows.forEach((o, i) => db.prepare("UPDATE orders SET driver_id=?, driver_fee=?, delivery_status='claimed' WHERE id=?")
+      .run(driver_id, i === 0 ? d.fee_per_order : 0, o.id));   // the fee is earned once per invoice, not once per store
+    db.prepare('UPDATE order_groups SET driver_id=? WHERE id=?').run(driver_id, gid);
+    return { order_id: gid, driver_fee: d.fee_per_order, delivery_status: 'claimed' };
   })();
 }
 const DRIVER_FLOW = { claimed: ['picked_up'], picked_up: ['on_way'], on_way: ['delivered'] };
-function driverSetStatus(db, driver_id, order_id, status) {
-  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(order_id);
-  if (!o || o.driver_id !== driver_id) throw new Error('الأوردر مش بتاعك');
-  if (!(DRIVER_FLOW[o.delivery_status] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
-  if (status === 'delivered') { completeOrderAndSettle(db, order_id); db.prepare("UPDATE orders SET delivery_status='delivered' WHERE id=?").run(order_id); return { order_id, delivery_status: 'delivered' }; }
-  db.prepare('UPDATE orders SET delivery_status=? WHERE id=?').run(status, order_id);
-  return { order_id, delivery_status: status };
+function driverSetStatus(db, driver_id, gid, status) {
+  const rows = db.prepare('SELECT * FROM orders WHERE COALESCE(group_id,id)=? ORDER BY id').all(gid);
+  if (!rows.length) throw new Error('الأوردر غير موجود');
+  if (rows.some(o => o.driver_id !== driver_id)) throw new Error('الأوردر مش بتاعك');
+  const cur = (rows.find(o => o.delivery_status) || {}).delivery_status;
+  if (!(DRIVER_FLOW[cur] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
+  if (status === 'delivered') {
+    for (const o of rows) { completeOrderAndSettle(db, o.id); db.prepare("UPDATE orders SET delivery_status='delivered' WHERE id=?").run(o.id); }
+    return { order_id: gid, delivery_status: 'delivered' };
+  }
+  db.prepare('UPDATE orders SET delivery_status=? WHERE COALESCE(group_id,id)=?').run(status, gid);
+  return { order_id: gid, delivery_status: status };
 }
 const driverEarnings = (db, driver_id) => db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(driver_fee),0) earned FROM orders WHERE driver_id=? AND status='delivered'`).get(driver_id);
 
@@ -719,7 +760,7 @@ function walletConsistency(db) {
   });
 }
 
-module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   settlementView, settleMerchant, treasury, walletConsistency };
