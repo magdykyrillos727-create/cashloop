@@ -66,7 +66,9 @@ function ai2CartPayload() {
 function ai2SetCart(c) {
   if (!c) return;
   cart = { m: c.merchant_id || null, i: {} };
-  for (const it of (c.items || [])) cart.i[it.variant_id ? `${it.product_id}:${it.variant_id}` : `${it.product_id}`] = it.qty;
+  // the whole app keys a cart line as merchant:product[:variant]; the voice cart has to use the
+  // same key or the next turn reads it back as an empty line and the basket looks reset
+  for (const it of (c.items || [])) cart.i[`${c.merchant_id || 0}:${it.product_id}${it.variant_id ? ':' + it.variant_id : ''}`] = it.qty;
   saveCart();
 }
 
