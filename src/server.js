@@ -124,11 +124,25 @@ app.get('/api/merchants/:id', wrap(req => {
   // the count the customer reads is about the shelf in front of them, so it is counted after the
   // category and search filters: "120 من 352" for shoes, not the whole 594 item catalogue.
   const total = products.length;
-  // A pharmacy holds 24k items: never send or render the whole shelf at once.
-  const LIMIT = 120;
+  // No cap and no truncation: the whole shelf goes to the client. It stays fast because the payload
+  // carries only what a card renders, and variants come from one query for the store instead of one
+  // query per product (a 24k item pharmacy was 24k extra queries before).
   const shown = products.length;
-  if (!req.query.q && products.length > LIMIT) products = products.slice(0, LIMIT);
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, truncated: shown > products.length, products: C.withVariants(db, IMG.withPhotos(products, m.sector)).map(p => ({ ...p, name_en: cleanEn(p.name_en) })) };
+  const vmap = new Map();
+  for (const v of db.prepare(`SELECT v.id,v.product_id,v.colour,v.colour_ar,v.size,v.stock,v.price
+      FROM product_variants v JOIN store_products sp ON sp.product_id=v.product_id
+      WHERE sp.merchant_id=? ORDER BY v.colour,v.size`).all(m.id)) {
+    if (!vmap.has(v.product_id)) vmap.set(v.product_id, []);
+    vmap.get(v.product_id).push(v);
+  }
+  const cards = products.map(p => {
+    const card = { id: p.id, sku: p.sku, name: p.name, name_ar: p.name_ar, name_en: cleanEn(p.name_en),
+      category: p.category, subcategory: p.subcategory, unit: p.unit, price: p.price, price_override: p.price_override,
+      image_url: p.image_url, emoji: p.emoji, description: p.description, in_stock: p.in_stock, rx: p.rx };
+    const vs = vmap.get(p.id);
+    return vs && vs.length ? { ...card, variants: vs } : card;
+  });
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, truncated: false, products: IMG.withPhotos(cards, m.sector) };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
