@@ -85,7 +85,7 @@ function sectorIn(t) {
   return null;
 }
 
-function handle(db, { customer_id, text, cart, confirm_token, address, use_wallet }) {
+async function handle(db, { customer_id, text, cart, confirm_token, address, use_wallet }) {
   const ctx = { db, customer_id, cart: normCart(cart), address, confirm_token };
   const said = String(text || '').trim();
   const calls = [];
@@ -344,6 +344,43 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     const total = (s.result && s.result.count) || 0;
     if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي. تحب أدور على حاجة تانية؟` });
     return out({ spoken: `أيوه، فيه ${AR(total)} ${pq}. أرخصهم ${items[0].name_ar || items[0].name} بـ ${money(items[0].price)} من ${items[0].merchant_name}. تحبه؟`, suggestions: items.slice(0, 6) });
+  }
+
+  // A daypart is not a product: "فطار" has no shelf, so the honest answer is the staples that make one.
+  {
+    const daypart = /(فطار|الفطار)/.test(T) ? { ar: 'الفطار', words: ['بيض', 'جبنه', 'عيش', 'لبن'] }
+      : /(غدا|الغدا|غداء)/.test(T) ? { ar: 'الغدا', words: ['فراخ', 'ارز', 'خضار'] }
+      : /(عشاء|العشاء)/.test(T) ? { ar: 'العشاء', words: ['جبنه', 'عيش', 'بيض', 'شاي'] } : null;
+    if (daypart) {
+      const found = [];
+      for (const w of daypart.words) {
+        const r2 = run('search_products', { query: w, sectors: ['hyper'] });
+        const it = ((r2.result && r2.result.items) || [])[0];
+        if (it) found.push(it);
+      }
+      if (found.length) return out({ spoken: `مفيش وجبة جاهزة اسمها ${daypart.ar}، بس دي حاجات ${daypart.ar} عندنا: ${found.map(i => `${i.name_ar || i.name} بـ ${money(i.price)}`).join('، ')}. تحب أضيف حاجة منهم؟`, suggestions: found });
+    }
+  }
+
+  // ---------- a cooking, meal or health request is a basket, not a product word ----------
+  // "عايز أعمل مكرونة بشاميل" or "عندي برد" go through the same brain the chat uses, so the voice
+  // assistant builds the same basket instead of searching the sentence as a product name.
+  {
+    const M = require('./meals');
+    const A = require('./assistant');
+    if (M.detectSymptom(said) || M.detectMeal(said) || M.looksLikeCooking(said)) {
+      let r = null;
+      try { r = await A.respond(db, said, {}); } catch (e) { r = null; }
+      const items = (r && r.items) || [];
+      if (items.length) {
+        const mid = items[0].merchant_id;
+        ctx.cart = { merchant_id: mid, items: [] };
+        for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: it.variant_id || null, qty: it.qty || 1, merchant_id: mid });
+        const inv = invoice(db, customer_id, ctx.cart);
+        return out({ spoken: r.answer, invoice: inv, suggestions: items.slice(0, 6) });
+      }
+      if (r && r.answer) return out({ spoken: r.answer });
+    }
   }
 
   if (wantsInvoice(said) && !wantsAdd(said)) {
