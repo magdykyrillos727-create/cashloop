@@ -13,7 +13,8 @@ const GEMINI_KEY = (() => {
   if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
   try { return require('fs').readFileSync(KEY_FILE, 'utf8').trim(); } catch { return ''; }
 })();
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+const GEMINI_MODELS = (process.env.GEMINI_MODELS || process.env.GEMINI_MODEL || 'gemini-3.8-flash,gemini-3.7-flash,gemini-flash-lite-latest')
+  .split(',').map(m => m.trim()).filter(Boolean);
 require('fs').mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const db = C.open(DB_FILE);
 seed(db);
@@ -41,7 +42,19 @@ const ownsOrder = (req, o) => { if (!o) throw fail('الأوردر غير موج
 // Arabic-aware search: strip diacritics/tatweel, unify alef/ya/ta-marbuta/digits
 const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
   .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();
-const matches = (p, q) => { const n = norm([p.name, p.category, p.subcategory, p.sku].join(' ')); return norm(q).split(' ').every(t => n.includes(t)); };
+// Filler words Egyptian customers type around the actual product ("عايز حليب", "عندكم باراسيتامول؟").
+const FILLER = new Set(['عايز','عاوز','عايزه','عاوزه','ممكن','عندكم','عندك','فين','هل','يا','لو','سمحت','من','في','ايه','بكام','كام','بكم','سعر','اسعار',
+  'انا','محتاج','محتاجه','اريد','و','علي','عن','بتاع','دي','ده','هو','هي','معايا','اكون','اجيب','بتاعك','عندكو','فيه']);
+const queryTokens = q => norm(q).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(' ').filter(t => t.length > 1 && !FILLER.has(t));
+// Scored match: any real product word matches (filler is ignored), full overlap ranks first.
+const searchScore = (p, q) => {
+  const n = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' '));
+  const ts = queryTokens(q); if (!ts.length) return 0;
+  let hits = 0; for (const t of ts) if (n.includes(t)) hits++;
+  return hits ? hits / ts.length + (hits === ts.length ? 1 : 0) : 0;
+};
+const matches = (p, q) => searchScore(p, q) > 0;
+const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
 
 // catalog helpers
 function catalogCategories(db, mid) {
@@ -58,7 +71,7 @@ function catalogIds(db, mid, body = {}) {
   const where = ['p.active=1', 'p.controlled=0'], args = [];
   if (cat) { where.push('p.category=?'); args.push(cat); }
   let rows = db.prepare(`SELECT p.id,p.sku,p.name,p.category,p.subcategory FROM products p WHERE ${where.join(' AND ')}`).all(...args);
-  if (q) rows = rows.filter(p => matches(p, q));
+  if (q) rows = searchRanked(rows, q);
   return rows.map(r => r.id);
 }
 
@@ -78,15 +91,16 @@ app.get('/api/merchants/:id', wrap(req => {
   let products = C.storeProducts(db, m.id);
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
   if (req.query.category) products = products.filter(p => p.category === req.query.category);
-  if (req.query.q) products = products.filter(p => matches(p, req.query.q));
+  if (req.query.q) products = searchRanked(products, req.query.q);
   return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, products };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
-  return db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
+  const rows = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
-    WHERE m.active=1 AND p.active=1`).all().filter(p => matches(p, q)).slice(0, 40);
+    WHERE m.active=1 AND p.active=1`).all();
+  return searchRanked(rows, q).slice(0, 40);
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   hold: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), remaining_deliveries: db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r })));
@@ -163,7 +177,7 @@ app.get('/api/staff/catalog{/:mid}', both, wrap(req => {
     CASE WHEN sp.product_id IS NULL THEN 0 ELSE 1 END AS selected
     FROM products p LEFT JOIN store_products sp ON sp.product_id=p.id AND sp.merchant_id=?
     WHERE ${where.join(' AND ')} ORDER BY p.name`).all(mid, ...args);
-  if (q) rows = rows.filter(p => matches(p, q));
+  if (q) rows = searchRanked(rows, q);
   const total = rows.length, selected = rows.filter(p => p.selected).length;
   if (req.query.only === 'unselected') rows = rows.filter(p => !p.selected);
   return { total, selected, shown: Math.min(rows.length, limit), items: rows.slice(0, limit), categories: catalogCategories(db, mid) };
@@ -224,29 +238,36 @@ const today = () => new Date().toISOString().slice(0, 10);
 app.post('/api/assistant', wrap(async req => {
   const q = String(req.body.q || '').trim().slice(0, 300);
   if (!q) throw new Error('اكتب سؤالك');
-  const local = db.prepare(`SELECT p.name, COALESCE(sp.price,p.price) price, m.name merchant_name FROM products p
+  const local = searchRanked(db.prepare(`SELECT p.name, p.name_ar, p.name_en, COALESCE(sp.price,p.price) price, m.name merchant_name FROM products p
     JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
-    WHERE m.active=1 AND p.active=1 AND p.controlled=0`).all().filter(p => matches(p, q)).slice(0, 6);
+    WHERE m.active=1 AND p.active=1 AND p.controlled=0`).all(), q).slice(0, 6);
   const fallback = { mode: 'fallback', results: local, message: local.length ? 'دي أقرب نتائج من المتاجر' : 'مفيش نتائج مطابقة، جرّب كلمة تانية' };
   if (!GEMINI_KEY) return { ...fallback, reason: 'no_key' };
   if (geminiState.day !== today()) geminiState = { day: today(), calls: 0, blockedUntil: 0 };
   if (Date.now() < geminiState.blockedUntil) return { ...fallback, reason: 'quota' };
-  try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text:
-        'انت مساعد مشتريات لمتجر مصري اسمه Cash Loop. رد بالعامية المصرية في سطرين بحد أقصى، بدون أسعار مخترعة وبدون وعود توصيل. سؤال العميل: ' + q }] }],
-        generationConfig: { maxOutputTokens: 200, temperature: 0.4 } }),
-      signal: AbortSignal.timeout(12000)
-    });
-    if (r.status === 429 || r.status === 403) { geminiState.blockedUntil = Date.now() + 3600e3; return { ...fallback, reason: 'quota' }; }
-    if (!r.ok) return { ...fallback, reason: 'error' };
-    const j = await r.json();
-    const text = j?.candidates?.[0]?.content?.parts?.map(p => p.text).join(' ').trim();
-    if (!text) return { ...fallback, reason: 'empty' };
-    geminiState.calls++;
-    return { mode: 'ai', text, results: local };
-  } catch { return { ...fallback, reason: 'offline' }; }
+  // Try each model in order: a busy or retired model must not break the assistant.
+  let lastDetail = '';
+  for (const model of GEMINI_MODELS) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text:
+          'انت مساعد مشتريات لمتجر مصري اسمه Cash Loop. رد بالعامية المصرية في سطرين بحد أقصى، بدون أسعار مخترعة وبدون وعود توصيل. سؤال العميل: ' + q }] }],
+          generationConfig: { maxOutputTokens: 400, temperature: 0.4 } }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (r.status === 403) { geminiState.blockedUntil = Date.now() + 3600e3; return { ...fallback, reason: 'quota' }; }
+      if (r.status === 429) { lastDetail = model + ' http 429'; continue; }
+      if (!r.ok) { lastDetail = model + ' http ' + r.status; continue; }
+      const j = await r.json();
+      const text = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
+      if (!text) { lastDetail = model + ' empty'; continue; }
+      geminiState.calls++;
+      return { mode: 'ai', model, text, results: local };
+    } catch (e) { lastDetail = model + ' ' + String((e && (e.name || e.message)) || '').slice(0, 40); }
+  }
+  if (lastDetail.includes('http 429')) { geminiState.blockedUntil = Date.now() + 60e3; return { ...fallback, reason: 'quota', detail: lastDetail.slice(0, 160) }; }
+  return { ...fallback, reason: lastDetail.includes('empty') || lastDetail.includes('http') ? 'error' : 'offline', detail: lastDetail.slice(0, 160) };
 }));
 
 // ---------- admin ----------
