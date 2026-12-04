@@ -61,6 +61,9 @@ const hayCanon = p => {
 };
 const stripAl = w => (w.length > 4 && w.startsWith('ال')) ? w.slice(2) : (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w;
 const wholeWord = (hay, t) => new RegExp('(^|\\s)' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)').test(hay);
+// Words that turn a query word into a flavour when they open a product name.
+const FLAVOUR_HOST = new Set(['جبنه', 'جبن', 'توست', 'كيك', 'بسكويت', 'بسكوت', 'شيبسي', 'شيبس', 'عصير', 'زبادي', 'صابون', 'صابونه',
+  'شامبو', 'شوكولاته', 'مربي', 'حلاوه', 'ايس', 'ساندوتش', 'سندوتش', 'بيتزا', 'برجر', 'نودلز', 'فليكس', 'جيلي', 'مهلبيه', 'بسبوسه', 'طحينيه', 'لبن', 'حليب'].filter(w => w !== 'لبن' && w !== 'حليب'));
 const searchScore = (p, q) => {
   const own = norm([p.name_ar, p.name, p.name_en, p.category, p.subcategory].filter(Boolean).join(' '));
   const n = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' ')) + ' ' + hayCanon(p);
@@ -73,7 +76,9 @@ const searchScore = (p, q) => {
     // a whole-word hit, not a fragment, or "توست حليب" outranks the milk itself.
     const t2 = stripAl(t);
     if (wholeWord(own, t) || wholeWord(ownCanon(p), t) || (t2 !== t && (wholeWord(own, t2) || wholeWord(ownCanon(p), t2)))) { hits++; whole++; }
-    else if (n.includes(t) || (t2 !== t && n.includes(t2))) hits += 0.8;
+    // A short word buried inside another word is usually a different thing: "شطة" (chili) is not
+    // "قشطة" (cream), and "زيت" (oil) is not "زيتون" (olives). It still counts, but far below a real hit.
+    else if (n.includes(t) || (t2 !== t && n.includes(t2))) hits += t.length <= 3 ? 0.2 : 0.8;
     else if (fuzzyHit(n, t)) { hits += 0.5; fuzzy++; }
   }
   if (!hits) return 0;
@@ -85,7 +90,12 @@ const searchScore = (p, q) => {
   const rawBonus = queryTokens(q).some(t => wholeWord(own, t)) ? 0.35 : 0;
   // Concise names rank first: a five-word product name that happens to contain the word is weaker evidence.
   const brevity = 1 / (1 + Math.max(0, own.split(' ').length - 3) * 0.12);
-  return (hits / ts.length + (whole >= ts.length ? 1 : 0) + whole * 0.25 + rawBonus - (fuzzy ? 0.3 : 0)) * brevity;
+  let score = (hits / ts.length + (whole >= ts.length ? 1 : 0) + whole * 0.25 + rawBonus - (fuzzy ? 0.3 : 0)) * brevity;
+  // A product that opens with another product's name is using the query word as a flavour, not as
+  // the thing itself: "جبنة شيدر بالكمون" is cheese, "توست بالكمون" is toast, "زبادي بالقرفة" is yoghurt.
+  const host = own.split(' ').slice(0, 2).find(w => FLAVOUR_HOST.has(w));
+  if (host && !ts.some(t => t === host || stripAl(t) === host)) score *= 0.3;
+  return score;
 };
 
 // Everyday grocery and household words. A query made only of these is a grocery query: it must land
