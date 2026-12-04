@@ -97,7 +97,7 @@ async function ai2Say(text) {
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
     ai2Render(); ai2Speak(r.spoken);
     // the assistant can open the screen its answer is about (wallet, orders, the pass)
-    if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 450);
+    if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes
   } catch (e) {
     const msg = e && e.status === 401 ? 'سجّل دخول الأول يا فندم.' : 'حصلت مشكلة في الشبكة، قولي تاني.';
     AI2.log.push({ me: false, t: msg }); ai2Render(); ai2Speak(msg);
@@ -147,6 +147,14 @@ function ai2Render() {
    })() : ''}
    <button class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
    <div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`;
+  // the newest reply is the one being read: the panel scrolls itself to the bottom on every render
+  const lg = el.querySelector('.v2-log');
+  if (lg) {
+    lg.scrollTop = lg.scrollHeight;
+    // the panel must not hide behind the cart bar and the nav: keep its newest line above them
+    const r = lg.getBoundingClientRect(), room = window.innerHeight - 168;
+    if (r.bottom > room) window.scrollBy(0, r.bottom - room);
+  }
   // the invoice is the thing to watch: she steps into the corner, leans toward each card as it
   // lands, nods when it is confirmed, and comes back to full size when she speaks again
   if (inv && inv.lines && inv.lines.length) {

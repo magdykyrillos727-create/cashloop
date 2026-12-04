@@ -39,7 +39,7 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
 R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=me.assistant_name;
  setTimeout(()=>ai2Render(),0);
  return `<h2>${t('مساعد','Assistant')} ${esc(AI2.name)}</h2>
- <div class="orbwrap"><div class="char" id="ai2char" style="width:min(74vw,300px)"></div><div class="orbstate" id="aiorbstate">${esc(orbLabel(ORB.state))}</div></div><div id="ai2"></div>
+ <div class="orbwrap"><div class="char" id="ai2char" style="width:min(46vw,200px)"></div><div class="orbstate" id="aiorbstate">${esc(orbLabel(ORB.state))}</div></div><div id="ai2"></div>
  <div class="card"><b>${t('اسم المساعد','Assistant name')}</b><div class="sub">${t('تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم','You can give it any name, and the word you call it by is that same name')}</div>
  <div class="row"><input class="search" id="aname" value="${esc(AI2.name)}" placeholder="${t('مثال: علي، هدى، سارة','Example: Ali, Hoda, Sara')}"><button class="btn sm" onclick="saveName()">${t('غيّر','Change')}</button></div></div>
  <div class="card"><b>${t('اكتب بدل ما تتكلم','Type instead of talking')}</b><input class="search" id="a2q" placeholder="${t('مثال: عايز تيشيرت ابيض','Example: I want a white t-shirt')}" onkeydown="if(event.key==='Enter')ai2Say(this.value)"><button class="btn sm alt" onclick="ai2Say(document.getElementById('a2q').value)">${t('ابعت','Send')}</button></div>`};

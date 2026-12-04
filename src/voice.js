@@ -15,6 +15,8 @@ const CONFIRM_WORDS = ['ابعت', 'ارسل', 'أرسل', 'اعمله', 'أعم
 const NEGATIONS = ['مش', 'بلاش', 'لا ', 'مات', 'استنى', 'لأ'];
 const money = p => `${Math.round((p || 0) / 100).toLocaleString('ar-EG')} جنيه`;
 const AR = n => Number(n || 0).toLocaleString('ar-EG');
+// Spoken money never says "0 pounds": a cashback under a pound is said as it is.
+const moneyS = p => (p > 0 && p < 100) ? 'أقل من جنيه' : money(p);
 const STATUS_AR = { placed: 'اتسجل ووصل للمتجر', preparing: 'بيتجهز', ready: 'جاهز للخروج', delivered: 'اتسلم', cancelled: 'اتلغى' };
 // Cashback the customer will actually earn: on the cash they hand over, never on redeemed wallet
 // credit, and only for stores that advertise it. Regulated stores (the pharmacy) stay silent.
@@ -24,7 +26,7 @@ function cashbackFor(db, customer_id, inv, use_wallet) {
   if (use_wallet) wallet_used = Math.min(C.walletBalance(db, customer_id), inv.total);
   return C.pct(inv.total - wallet_used, inv.cashback_bp);
 }
-const cbLine = cb => cb > 0 ? ` وهيرجعلك ${money(cb)} على المحفظة.` : '';
+const cbLine = cb => cb > 0 ? ` وهيرجعلك ${moneyS(cb)} على المحفظة.` : '';
 // Cashback detail for the spoken answer: per item where the store shows it, one transaction-level
 // sentence where it does not (the pharmacy). The item amounts add back to the store total exactly.
 function cbDetail(db, customer_id, inv, use_wallet) {
@@ -75,6 +77,10 @@ function productQuery(t) {
 const SECTOR_WORDS = new Set(['بقاله', 'سوبر', 'ماركت', 'هايبر', 'سوق', 'صيدليه', 'صيدلي', 'دوا', 'ادويه', 'روشته', 'مطعم', 'مطاعم',
   'اكل', 'جاهز', 'ملابس', 'هدوم', 'لبس', 'احذيه', 'جزم', 'كوتشي', 'طلبات']);
 const productQueryNoSector = t => productQuery(t).split(' ').filter(w => w && !SECTOR_WORDS.has(w) && !SECTOR_WORDS.has(w.replace(/^ال/, ''))).join(' ').trim();
+// A one or two word answer to the assistant's own question ("نستله", "التاني", "الكبير") is a pick,
+// not an unknown sentence: it is searched like a product so the clarification never dead-ends.
+const isBarePick = t => { const w = norm(t).split(/\s+/).filter(Boolean);
+  return w.length > 0 && w.length <= 3 && !/^(مش|لا|لأ|بلاش)/.test(w[0]); };
 const SECTORS_AR = { hyper: 'هايبر', pharmacy: 'صيدلية', restaurant: 'مطعم', clothes: 'ملابس' };
 function sectorIn(t) {
   const n = norm(t);
@@ -222,7 +228,7 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
     const inv = invNow();
     if (!inv.lines.length) return out({ spoken: 'السلة فاضية يا فندم، مفيش إجمالي.' });
     const cb = cashbackFor(db, customer_id, inv, use_wallet);
-    return out({ spoken: `الإجمالي ${money(inv.total)} على ${AR(inv.lines.length)} صنف.${cb > 0 ? ` وهيرجعلك كاش باك ${money(cb)}.` : ''}`, invoice: inv });
+    return out({ spoken: `الإجمالي ${money(inv.total)} على ${AR(inv.lines.length)} صنف.${cb > 0 ? ` وهيرجعلك كاش باك ${moneyS(cb)}.` : ''}`, invoice: inv });
   }
   if (/(كام صنف|كام حاجه في السله|كام حاجة في السلة|عدد الاصناف)/.test(T)) {
     const inv = invNow();
@@ -235,7 +241,7 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
     if (inv.lines.length) {
       const cb = cashbackFor(db, customer_id, inv, use_wallet);
       if (!cb) return out({ spoken: inv.show_cashback ? 'الطلب ده كله مدفوع من المحفظة، والكاش باك بيتحسب على الكاش بس. ادفع كاش وهيرجعلك.' : 'المتجر ده مش بيدّي كاش باك.', invoice: inv });
-      return out({ spoken: `هيرجعلك ${money(cb)} على المحفظة من الطلب ده، وبيتحسب على الكاش اللي بتدفعه بس.`, invoice: inv });
+      return out({ spoken: `هيرجعلك ${moneyS(cb)} على المحفظة من الطلب ده، وبيتحسب على الكاش اللي بتدفعه بس.`, invoice: inv });
     }
     const rows = db.prepare("SELECT name,sector,cashback_bp FROM merchants WHERE active=1 AND show_cashback=1 AND cashback_bp>0").all();
     return out({ spoken: rows.length ? 'الكاش باك بيختلف من متجر للتاني: ' + rows.map(m => `${m.name} ${(m.cashback_bp / 100).toFixed(0)}%`).join('، ') + '. والصيدلية مش بتحسب كاش باك على الأدوية.' : 'مفيش متجر بيدّي كاش باك دلوقتي.' });
@@ -389,14 +395,16 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
     return out({ spoken: speakInvoice(inv, cbDetail(db, customer_id, inv, use_wallet)), invoice: inv });
   }
 
-  if (wantsAdd(said) || wantsSearch(said)) {
+  // a bare pick ("نستله", "الكبير") answers the assistant's own question, so it goes straight into the cart
+  const addMode = wantsAdd(said) || (isBarePick(said) && !wantsSearch(said));
+  if (wantsAdd(said) || wantsSearch(said) || isBarePick(said)) {
     const query = productQueryNoSector(said) || '';
     const cap = maxPriceIn(said);
     const s = run('search_products', { query, sectors: sector ? [sector] : null, ...(cap ? { max_price: cap / 100 } : {}) });
     const items = (s.result && s.result.items) || [];
     if (!items.length) return out({ spoken: `مفيش عندنا ${query || 'الحاجة دي'} دلوقتي. تحب أدور على حاجة تانية؟` });
     const best = items[0];
-    if (wantsAdd(said)) {
+    if (addMode) {
       // when two candidates are equally good, ask one short question instead of guessing
       const TXT = require('./text');
       const scored = items.slice(0, 3).map(r => ({ r, s: TXT.searchScore(r, query) })).filter(x => x.s > 0);
