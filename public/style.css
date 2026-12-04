@@ -162,3 +162,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
   body.wide #app td .nm{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
   body.wide #app td .nm-en{-webkit-line-clamp:1}
 }
+/* money on an order card: a label must never be split from its amount, so each figure is one unit
+   and the row wraps between figures instead of inside them. */
+.tot{display:flex;flex-wrap:wrap;gap:4px 12px}
+.tot span{white-space:nowrap}
