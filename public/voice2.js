@@ -95,9 +95,23 @@ function ai2Render() {
   el.innerHTML = `
    <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}</div>
    <div class="v2-log">${AI2.log.map(m => `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}</div>
-   ${inv && inv.lines && inv.lines.length ? `<div class="card"><b>الفاتورة</b>${inv.lines.map((l, i) => `<div class="tot"><span>${AR(i + 1)}) ${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''} × ${AR(l.qty)}</span><span>${fmt(l.line)}</span></div>`).join('')}
-     <div class="tot b"><span>الإجمالي</span><span>${fmt(inv.total)}</span></div>
-     <div class="sub">قول "تمام ابعت" وأنا أرسلها، أو "شيل التاني" أو "خليه اتنين"</div></div>` : ''}
+   ${inv && inv.lines && inv.lines.length ? (() => {
+     const step = 160, base = 120;
+     const cards = inv.lines.map((l, i) => `<div class="buildcard" style="animation-delay:${base + i * step}ms"><div class="tot"><span><span class="bcheck">✓</span>${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''} × ${AR(l.qty)}</span><span>${fmt(l.line)}</span></div></div>`).join('');
+     const after = base + inv.lines.length * step + 120;
+     return `<div class="card"><b>${t('الفاتورة','Your invoice')}</b>${cards}
+     <div class="binv" style="animation-delay:${after}ms">
+       <span class="bcoin" style="animation-delay:${after + 120}ms">🪙</span>
+       <span class="bcoin" style="animation-delay:${after + 260}ms;inset-inline-end:44px">🪙</span>
+       <span class="bcoin" style="animation-delay:${after + 400}ms;inset-inline-end:82px">🪙</span>
+       <div class="tot b"><span>${t('الإجمالي','Total')}</span><span>${fmt(inv.total)}</span></div>
+       <div class="sub">${t('قول "تمام ابعت" وأنا أرسلها، أو "شيل التاني" أو "خليه اتنين"','Say "ok send it" and I send it, or "remove the second one" or "make it two"')}</div>
+     </div></div>`;
+   })() : ''}
    <button class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
    <div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`;
 }
+
+// Capture helper: drives the same renderer with a sample invoice, so the animation can be filmed
+// without a microphone. The real flow fills AI2.lastInvoice from /assistant/voice and renders identically.
+window.ai2Demo = inv => { AI2.lastInvoice = inv; ai2Render(); };

@@ -51,3 +51,13 @@
   .orb[data-state=speaking]{box-shadow:0 0 0 2px #ff5a7266,0 14px 44px #e0233f88}
   .orb[data-state=listening]::after{display:none}
 }
+
+/* ---- the assistant builds the invoice in front of the customer ----
+   Each matched item lands as a lit card with its check and price, then the totals slide in and the
+   cashback coins drop onto the panel. Short: about 160ms per item, so three items finish in half a second. */
+.buildcard{opacity:0;transform:translateY(10px) scale(.96);animation:buildIn .32s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes buildIn{to{opacity:1;transform:none}}
+.binv{position:relative;opacity:0;transform:translateY(14px);animation:buildIn .36s ease forwards}
+.bcoin{position:absolute;inset-inline-end:6px;top:-6px;font-size:16px;opacity:0;pointer-events:none;animation:coinDrop 1.05s ease forwards}
+@keyframes coinDrop{0%{opacity:0;transform:translateY(-22px) scale(.7)}55%{opacity:1}100%{opacity:0;transform:translateY(20px) scale(1.05)}}
+.bcheck{color:#5fe3a1;font-weight:900;margin-inline-end:4px}
