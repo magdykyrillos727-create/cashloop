@@ -21,6 +21,7 @@ function runExample(ex) {
   const m = C.addMerchant(db, { name: 'تاجر', sector: ex.sector, commission_bp: ex.c, cashback_bp: ex.b });
   const p = C.addProduct(db, m, 'فاتورة', q(ex.invoice));
   if (ex.opening) C.openingWallet(db, cust.id, q(ex.opening));
+  db.prepare('UPDATE customers SET remaining_deliveries=1 WHERE id=?').run(cust.id); // fixture: active pass, so delivery fees stay out of the invoice figures
   const oid = C.placeOrder(db, cust.id, { merchant_id: m, items: [{ product_id: p, qty: 1 }], use_wallet: true });
   C.deliverOrder(db, oid);
   C.settleMerchant(db, m);

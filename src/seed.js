@@ -1,23 +1,39 @@
 const C = require('./core');
 const q = x => Math.round(x * 100);
+// [name, price, emoji, category, subcategory, unit]
 const STORES = [
-  { name: 'هايبر بني مزار', sector: 'hyper', emoji: '🛒', products: [['أرز مصري ١ كجم', 38, '🍚'], ['زيت عباد الشمس ١ لتر', 78, '🫒'], ['سكر ١ كجم', 32, '🍬'], ['لبن كامل الدسم ١ لتر', 36, '🥛'], ['مكرونة ٤٠٠ جم', 14, '🍝'], ['شاي ٢٥٠ جم', 85, '🍵']] },
-  { name: 'سوبر ماركت الأمل', sector: 'hyper', emoji: '🧺', products: [['بيض ٣٠ بيضة', 140, '🥚'], ['جبنة رومي ربع كيلو', 95, '🧀'], ['عصير ١ لتر', 28, '🧃'], ['منظف أرضيات', 45, '🧴']] },
-  { name: 'صيدلية الشفاء', sector: 'pharmacy', emoji: '💊', products: [['فيتامين سي ٢٠ قرص', 90, '🍊'], ['مسكن للألم ٢٤ قرص', 42, '💊'], ['شراب كحة للأطفال', 55, '🧪'], ['كريم ترطيب', 120, '🧴'], ['واقي شمس', 180, '☀️']] },
-  { name: 'محل الأناقة للملابس', sector: 'clothes', emoji: '👕', products: [['تيشرت قطن', 250, '👕'], ['بنطلون جينز', 450, '👖'], ['حذاء رياضي', 650, '👟'], ['جاكيت شتوي', 900, '🧥']] },
-  { name: 'مطعم الأصيل', sector: 'restaurant', emoji: '🍽️', products: [['وجبة كباب', 160, '🍖'], ['كشري كبير', 45, '🍲'], ['فراخ مشوية', 140, '🍗'], ['سلطة', 20, '🥗']] },
-  { name: 'بيتزا بني مزار', sector: 'restaurant', emoji: '🍕', products: [['بيتزا مارجريتا', 110, '🍕'], ['بيتزا مشكل جبن', 150, '🍕'], ['بطاطس', 35, '🍟']] },
+  { name: 'هايبر بني مزار', sector: 'hyper', emoji: '🛒', products: [
+    ['أرز مصري', 38, '🍚', 'بقالة', 'حبوب', 'كجم'], ['زيت عباد الشمس', 78, '🫒', 'بقالة', 'زيوت', 'لتر'], ['سكر', 32, '🍬', 'بقالة', 'سكر وملح', 'كجم'],
+    ['لبن كامل الدسم', 36, '🥛', 'ألبان', 'لبن', 'لتر'], ['مكرونة', 14, '🍝', 'بقالة', 'مكرونة', '٤٠٠ جم'], ['شاي', 85, '🍵', 'مشروبات', 'شاي', '٢٥٠ جم'] ] },
+  { name: 'سوبر ماركت الأمل', sector: 'hyper', emoji: '🧺', products: [
+    ['بيض', 140, '🥚', 'ألبان', 'بيض', '٣٠ بيضة'], ['جبنة رومي', 95, '🧀', 'ألبان', 'جبن', 'ربع كيلو'], ['عصير', 28, '🧃', 'مشروبات', 'عصائر', 'لتر'], ['منظف أرضيات', 45, '🧴', 'منظفات', 'منزل', 'عبوة'] ] },
+  { name: 'صيدلية الشفاء', sector: 'pharmacy', emoji: '💊', products: [
+    ['فيتامين سي', 90, '🍊', 'مكملات', 'فيتامينات', '٢٠ قرص'], ['مسكن للألم', 42, '💊', 'أدوية', 'مسكنات', '٢٤ قرص'], ['شراب كحة للأطفال', 55, '🧪', 'أدوية', 'أطفال', 'زجاجة'],
+    ['كريم ترطيب', 120, '🧴', 'عناية', 'بشرة', 'عبوة'], ['واقي شمس', 180, '☀️', 'عناية', 'بشرة', 'عبوة'] ] },
+  { name: 'محل الأناقة للملابس', sector: 'clothes', emoji: '👕', products: [
+    ['تيشرت قطن', 250, '👕', 'ملابس', 'رجالي', 'قطعة'], ['بنطلون جينز', 450, '👖', 'ملابس', 'رجالي', 'قطعة'], ['حذاء رياضي', 650, '👟', 'أحذية', 'رجالي', 'زوج'], ['جاكيت شتوي', 900, '🧥', 'ملابس', 'شتوي', 'قطعة'] ] },
+  { name: 'مطعم الأصيل', sector: 'restaurant', emoji: '🍽️', products: [
+    ['وجبة كباب', 160, '🍖', 'مشويات', 'كباب', 'وجبة'], ['كشري كبير', 45, '🍲', 'أطباق', 'كشري', 'طبق'], ['فراخ مشوية', 140, '🍗', 'مشويات', 'فراخ', 'نص فرخة'], ['سلطة', 20, '🥗', 'أطباق', 'سلطات', 'طبق'] ] },
+  { name: 'بيتزا بني مزار', sector: 'restaurant', emoji: '🍕', products: [
+    ['بيتزا مارجريتا', 110, '🍕', 'بيتزا', 'كلاسيك', 'حجم وسط'], ['بيتزا مشكل جبن', 150, '🍕', 'بيتزا', 'جبن', 'حجم وسط'], ['بطاطس', 35, '🍟', 'جانبية', 'بطاطس', 'طبق'] ] },
 ];
 function seed(db, { demoHistory = true } = {}) {
   if (db.prepare('SELECT COUNT(*) n FROM merchants').get().n) return;
-  const ids = STORES.map(s => { const m = C.addMerchant(db, s); s.products.forEach(([n, p, e]) => C.addProduct(db, m, n, q(p), e)); return m; });
+  const ids = STORES.map((s, si) => {
+    const m = C.addMerchant(db, s);
+    s.products.forEach(([n, p, e, cat, sub, unit], i) => C.addProduct(db, m, n, q(p), e, { sku: `M${m}-${String(i + 1).padStart(3, '0')}`, category: cat, subcategory: sub, unit }));
+    return m;
+  });
+  const devPw = process.env.ADMIN_PASSWORD || 'admin123';
+  C.addStaff(db, { role: 'admin', username: 'admin', password: devPw });
+  ids.forEach(m => C.addStaff(db, { role: 'merchant', username: 'merchant' + m, password: process.env.MERCHANT_DEMO_PASSWORD || 'demo123', merchant_id: m }));
   const cust = C.addCustomer(db, '01000000001', 'كيرلس (تجريبي)');
   if (!demoHistory) return;
+  C.buyDeliveryPack(db, cust.id, { confirmed: true });
   const prod = (m, i) => db.prepare('SELECT id FROM products WHERE merchant_id=? ORDER BY id LIMIT 1 OFFSET ?').get(m, i).id;
-  // Real flow, not hand-made balances: a few delivered orders, one paying partly from wallet.
-  const o1 = C.placeOrder(db, cust.id, { merchant_id: ids[0], items: [{ product_id: prod(ids[0], 1), qty: 10 }, { product_id: prod(ids[0], 0), qty: 10 }] }); C.deliverOrder(db, o1);
-  const o2 = C.placeOrder(db, cust.id, { merchant_id: ids[2], items: [{ product_id: prod(ids[2], 0), qty: 1 }, { product_id: prod(ids[2], 3), qty: 1 }] }); C.deliverOrder(db, o2);
-  const o3 = C.placeOrder(db, cust.id, { merchant_id: ids[4], items: [{ product_id: prod(ids[4], 3), qty: 1 }], use_wallet: true }); C.deliverOrder(db, o3);
+  const o1 = C.createOrder(db, cust.id, { merchant_id: ids[0], items: [{ product_id: prod(ids[0], 1), qty: 10 }, { product_id: prod(ids[0], 0), qty: 10 }] }); C.completeOrderAndSettle(db, o1);
+  const o2 = C.createOrder(db, cust.id, { merchant_id: ids[2], items: [{ product_id: prod(ids[2], 0), qty: 1 }, { product_id: prod(ids[2], 3), qty: 1 }] }); C.completeOrderAndSettle(db, o2);
+  const o3 = C.createOrder(db, cust.id, { merchant_id: ids[4], items: [{ product_id: prod(ids[4], 3), qty: 1 }], use_wallet: true }); C.completeOrderAndSettle(db, o3);
   C.settleMerchant(db, ids[0]);
 }
 module.exports = { seed, STORES };
