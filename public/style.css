@@ -116,3 +116,12 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .chip.col .swatch[data-c="بنفسجي"]{background:#6b4a9c}
 .chip.col .swatch[data-c="ذهبي"]{background:#c9a227}
 .chip.col .swatch[data-c="فضي"]{background:#c0c4c8}
+
+/* Merchant portal tables on a phone: eight columns squeezed into 390px used to break every
+   header and cell into one letter per line. Keep the cells whole and let the card scroll. */
+@media (max-width:640px){
+  body.wide #app .card{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  body.wide #app table{min-width:600px}
+  body.wide #app th,body.wide #app td{white-space:nowrap;vertical-align:middle}
+  body.wide #app td:nth-child(2),body.wide #app th:nth-child(2){white-space:normal;min-width:150px}
+}
