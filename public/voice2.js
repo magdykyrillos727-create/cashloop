@@ -31,8 +31,31 @@ function ai2Speak(text, onend) {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ar-EG'; u.rate = 1; const v = ai2Voice(); if (v) u.voice = v;
-    u.onend = () => { AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
-    AI2.speaking = true; orbSet('speaking'); window.speechSynthesis.speak(u);
+    AI2.speaking = true; orbSet('speaking');
+    const noVoice = !ai2Voice();
+    let ended = false, heard = false, fb = null;
+    const finish = () => {
+      if (ended) return; ended = true; clearInterval(fb);
+      AI2.speaking = false; if (window.charMouth) window.charMouth(0);
+      orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend();
+    };
+    // the mouth follows the voice itself: one open/close per word the engine reports
+    u.onboundary = () => { heard = true; if (window.charMouth) window.charMouth(.7 + Math.random() * .3); };
+    u.onend = finish; u.onerror = finish;
+    // engines that report no word boundaries fall back to the length of the sentence
+    setTimeout(() => {
+      if (ended || heard) return;
+      fb = setInterval(() => { if (window.charMouth) window.charMouth(.55 + Math.random() * .45); }, 115);
+      setTimeout(() => clearInterval(fb), Math.max(700, text.length * 72));
+    }, 400);
+    setTimeout(finish, Math.max(3200, text.length * 88 + 2600));  // never leave her talking forever
+    // a device with no Arabic voice cannot make sound, so she still mouths the sentence while it is
+    // on screen instead of standing still through a reply the customer is reading
+    if (noVoice) {
+      fb = setInterval(() => { if (window.charMouth) window.charMouth(.55 + Math.random() * .45); }, 115);
+      setTimeout(() => clearInterval(fb), Math.max(700, text.length * 72));
+    }
+    else window.speechSynthesis.speak(u);
   } catch (e) { onend && onend(); }
 }
 function ai2BargeIn() { if (AI2.speaking) { try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }
@@ -114,6 +137,26 @@ function ai2Render() {
    })() : ''}
    <button class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
    <div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`;
+  // the invoice is the thing to watch: she steps into the corner, leans toward each card as it
+  // lands, nods when it is confirmed, and comes back to full size when she speaks again
+  if (inv && inv.lines && inv.lines.length) {
+    if (window.charCompact) window.charCompact(true);
+    requestAnimationFrame(() => {
+      const ch = document.querySelector('.char:not(.mini)');
+      el.querySelectorAll('.buildcard').forEach((c, i) => setTimeout(() => {
+        if (ch) {
+          const cb = c.getBoundingClientRect(), hb = ch.getBoundingClientRect();
+          const dx = Math.max(-1, Math.min(1, (cb.left + cb.width / 2 - (hb.left + hb.width / 2)) / 220));
+          const dy = Math.max(-1, Math.min(1, (cb.top + cb.height / 2 - (hb.top + hb.height / 2)) / 260));
+          if (window.charLook) window.charLook(dx, dy);
+        }
+        if (window.charNod) window.charNod();
+      }, 120 + i * 160));
+    });
+  } else {
+    if (window.charCompact) window.charCompact(false);
+    if (window.charLook) window.charLook(0, 0);
+  }
 }
 
 // Capture helper: drives the same renderer with a sample invoice, so the animation can be filmed

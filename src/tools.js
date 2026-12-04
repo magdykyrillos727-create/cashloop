@@ -10,7 +10,7 @@ const IMG = require('./images');
 const TOOL_SPECS = [
   { name: 'search_products', description: 'Find products in the catalogue by words and attributes (colour, size, gender, price ceiling).',
     parameters: { type: 'object', properties: { query: { type: 'string' }, colour: { type: 'string' }, size: { type: 'string' }, gender: { type: 'string' }, max_price: { type: 'number' } }, required: ['query'] } },
-  { name: 'add_to_cart', description: 'Add a product (and variant) to the cart.', parameters: { type: 'object', properties: { product_id: { type: 'number' }, variant_id: { type: 'number' }, qty: { type: 'number' } }, required: ['product_id'] } },
+  { name: 'add_to_cart', description: 'Add a product (and variant) to the cart.', parameters: { type: 'object', properties: { product_id: { type: 'number' }, variant_id: { type: 'number' }, qty: { type: 'number' }, merchant_id: { type: 'number' } }, required: ['product_id'] } },
   { name: 'set_quantity', description: 'Set the quantity of a cart line by its 1-based number.', parameters: { type: 'object', properties: { line: { type: 'number' }, qty: { type: 'number' } }, required: ['line', 'qty'] } },
   { name: 'remove_line', description: 'Remove a cart line by its 1-based number.', parameters: { type: 'object', properties: { line: { type: 'number' } }, required: ['line'] } },
   { name: 'read_invoice', description: 'Read the current invoice back: lines, quantities, total.', parameters: { type: 'object', properties: {} } },
@@ -119,7 +119,10 @@ function runTool(name, args, ctx) {
     case 'search_products': return { name, result: searchProducts(db, args || {}) };
     case 'add_to_cart': {
       const pid = +args.product_id; const qty = Math.max(1, Math.floor(+args.qty || 1));
-      const p = db.prepare('SELECT merchant_id FROM store_products WHERE product_id=? LIMIT 1').get(pid);
+      // the store that was searched is the store the customer means: a product can sit in more than one
+      // store, and taking an arbitrary row would silently swap the basket to another store
+      const p = (args.merchant_id && db.prepare('SELECT merchant_id FROM store_products WHERE product_id=? AND merchant_id=?').get(pid, +args.merchant_id))
+        || db.prepare('SELECT merchant_id FROM store_products WHERE product_id=? LIMIT 1').get(pid);
       if (!p) return { name, error: 'المنتج مش موجود' };
       if (cart.merchant_id && cart.merchant_id !== p.merchant_id) cart = { merchant_id: p.merchant_id, items: [] };
       cart.merchant_id = p.merchant_id;

@@ -99,7 +99,7 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     const best = items[0];
     if (wantsAdd(said)) {
       const variant = (best.matching_variants || [])[0];
-      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyIn(said) || 1 });
+      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyIn(said) || 1, merchant_id: best.merchant_id });
       const inv = invoice(db, customer_id, ctx.cart);
       const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
       return out({ spoken: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv, suggestions: items.slice(0, 6) });

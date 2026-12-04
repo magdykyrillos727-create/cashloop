@@ -2,7 +2,14 @@
 .charwrap{display:grid;place-items:center}
 .charwrap .char{margin:0 auto}
 /* the character box: the stills are portrait, so the box keeps that ratio */
-  .char{position:relative;width:300px;aspect-ratio:1122/1402;transform-origin:50% 100%}
+  .char{position:relative;width:300px;aspect-ratio:1122/1402;transform-origin:50% 100%;--m:0;--lx:0;--ly:0}
+/* the lean: the head turns toward what she is reading */
+.char .art{position:absolute;inset:0;transform:translate(calc(var(--lx) * 5px), calc(var(--ly) * 4px)) rotate(calc(var(--lx) * 1.6deg));transition:transform .45s ease}
+.char .artin{position:absolute;inset:0}
+.char.nod .artin{animation:nod .62s ease}
+@keyframes nod{0%,100%{transform:translateY(0)}35%{transform:translateY(6px) rotate(.7deg)}70%{transform:translateY(-2px)}}
+/* in the corner while the invoice is on screen */
+.char.compact{position:fixed;inset-inline-start:10px;bottom:122px;width:104px !important;z-index:40;filter:drop-shadow(0 10px 20px rgba(0,0,0,.55))}
   .char img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
   #v2,#v3{transition:opacity .45s ease}
   /* v3 carries its own navy background, so its edges are feathered into ours and it is scaled to
@@ -28,11 +35,11 @@
   .char.think .glow{opacity:.55}
 
   /* eyelids: a patch of her own skin that comes down over each eye */
-  .lid{position:absolute;background:linear-gradient(180deg,#a9c7e3 0%,#93b8db 60%,#88aed3 100%);
+  .lid{position:absolute;background:linear-gradient(180deg,#a3c1dd 0%,#8fb4d6 55%,#84a9cd 100%);
     border-radius:46% 46% 52% 52%/64% 64% 38% 38%;transform:scaleY(0);transform-origin:50% 4%;opacity:.96;
-    filter:blur(.6px);pointer-events:none}
-  .lid.l{left:31.2%;top:25.6%;width:9.6%;height:6.6%}
-  .lid.r{left:49.2%;top:26.6%;width:9.6%;height:6.6%}
+    filter:blur(1.1px);pointer-events:none}
+  .lid.l{left:31.8%;top:26.2%;width:8.6%;height:5.6%}
+  .lid.r{left:49.8%;top:27.2%;width:8.6%;height:5.6%}
   @keyframes blink{0%,93%,100%{transform:scaleY(0)}94.6%,96.4%{transform:scaleY(.95)}}
   .char.blink .lid{animation:blink 5.2s ease-in-out infinite}
   .char.blink .lid.r{animation-delay:.05s}
@@ -40,9 +47,8 @@
   /* mouth: a soft dark shape that opens and closes while she talks */
   .mouth{position:absolute;left:35.2%;top:38.8%;width:11.2%;height:4%;border-radius:50%;
     background:radial-gradient(circle at 50% 42%, #04121f 0%, #10314f 58%, rgba(16,49,79,0) 100%);filter:blur(.4px);
-    opacity:0;transform:scaleY(.2);transform-origin:50% 40%;pointer-events:none}
-  @keyframes talk{0%,100%{transform:scaleY(.3);opacity:.75}22%{transform:scaleY(1.35);opacity:1}44%{transform:scaleY(.5);opacity:.85}68%{transform:scaleY(1.1);opacity:.95}86%{transform:scaleY(.35);opacity:.8}}
-  .char.speak .mouth{animation:talk .52s ease-in-out infinite}
+    transform-origin:50% 40%;pointer-events:none;
+    transform:scaleY(calc(.1 + var(--m) * 1.5));opacity:calc(var(--m) * .95)}
 
   /* cashback: the coin drops into her hands and the glow swells */
   .coin{position:absolute;left:46%;top:-6%;width:13%;aspect-ratio:1;border-radius:50%;opacity:0;
