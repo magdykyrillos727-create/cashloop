@@ -177,7 +177,12 @@ app.post('/api/quote', auth, wrap(req => {
   for (const l of lines) {
     const p = C.storeProduct(db, l.merchant_id, l.product_id); if (!p) continue;
     if (!byStore.has(l.merchant_id)) byStore.set(l.merchant_id, { merchant_id: l.merchant_id, rows: [] });
-    byStore.get(l.merchant_id).rows.push({ ...l, price: p.price, name: p.name });
+    let unit = p.price;
+    if (l.variant_id) {
+      const vr = db.prepare('SELECT price FROM product_variants WHERE id=? AND product_id=?').get(l.variant_id, p.id);
+      if (vr && vr.price > 0) unit = vr.price;                       // the size's own price wins over the product price
+    }
+    byStore.get(l.merchant_id).rows.push({ ...l, price: unit, name: p.name });
   }
   const stores = [...byStore.values()].map(st => {
     const m = db.prepare('SELECT id,name,emoji,sector,cashback_bp,show_cashback FROM merchants WHERE id=?').get(st.merchant_id) || {};
