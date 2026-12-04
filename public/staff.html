@@ -32,7 +32,7 @@ T.orders=async()=>{const os=await api('/staff/orders');
   if(S.role==='admin'&&['placed','preparing','ready'].includes(o.status))s('delivered','تم التسليم وتحصيل الكاش');
   if(o.status==='placed'||(S.role==='admin'&&['preparing','ready'].includes(o.status)))s('cancelled',S.role==='admin'?'إلغاء':'رفض','alt');return b.join(' ')};
  return `<h2>الأوردرات</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>#${AR(o.id)} ${S.role==='admin'?esc(o.merchant_name)+' · ':''}${esc(o.customer_name)}</b><span class="st-${o.status}"><b>${stAr[o.status]}</b></span></div>
- <div class="sub">${dt(o.created_at)} · ${esc(o.address)} · ${esc(o.customer_phone)}</div><div class="sub">${o.items.map(i=>esc(i.name)+' ×'+AR(i.qty)).join('، ')}</div>
+ <div class="sub">${dt(o.created_at)} · ${esc(o.address)} · ${esc(o.customer_phone)}</div><div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' ×'+AR(i.qty)).join('، ')}</div>
  ${o.rx_required?`<div class="sub">📋 فيه أصناف روشتة · ${o.rx_photos&&o.rx_photos.length?o.rx_photos.map(p=>`<button class="btn sm alt" onclick="showRxPhoto(${p.id})">عرض الروشتة</button>`).join(' '):'مفيش صورة مرفوعة'}</div>`:''}
  <div class="tot"><span>الفاتورة ${fmt(o.gross)}</span><span>محفظة ${fmt(o.wallet_used)} · كاش ${fmt(o.cash_due)} · توصيل ${o.pass_used?'باقة':fmt(o.delivery_fee)}</span></div>${act(o)}</div>`).join('')||'<div class="card">لا توجد أوردرات</div>')};
 window.setSt=async(id,status)=>{if(status==='delivered'&&!confirm('تأكيد التسليم وتحصيل الكاش؟ العملية تسجل العمولة والكاش باك ولا يمكن التراجع.'))return;
@@ -47,7 +47,7 @@ T.rx=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
  const total=RQ.items.reduce((a,i)=>a+i.price*i.qty,0);
  const b=RQ.pid?`<div class="card"><h3>بناء عرض سعر للروشتة #${AR(RQ.pid)}</h3>
   <input id="rxs" value="${esc(RQ.q||'')}" placeholder="ابحث في منتجات متجرك بالاسم أو الـ SKU" onchange="rqSearch(this.value)">
-  ${found.length?`<table><tr><th>المنتج</th><th>السعر</th><th class="no-print"></th></tr>${found.map(p=>`<tr><td>${esc(p.name)}${p.rx?' <span class="bad">روشتة</span>':''}</td><td>${fmt(p.price)}</td><td class="no-print"><button class="btn sm" onclick="rqAdd(${p.id})">أضف</button></td></tr>`).join('')}</table>`:'<div class="hint">اكتب حاجة في البحث عشان تلاقي المنتج.</div>'}
+  ${found.length?`<table><tr><th>المنتج</th><th>السعر</th><th class="no-print"></th></tr>${found.map(p=>`<tr><td>${nameHtml(p.name)}${p.rx?' <span class="bad">روشتة</span>':''}</td><td>${fmt(p.price)}</td><td class="no-print"><button class="btn sm" onclick="rqAdd(${p.id})">أضف</button></td></tr>`).join('')}</table>`:'<div class="hint">اكتب حاجة في البحث عشان تلاقي المنتج.</div>'}
   ${RQ.items.length?`<table><tr><th>المضاف</th><th>الكمية</th><th>الإجمالي</th><th class="no-print"></th></tr>${RQ.items.map((i,n)=>`<tr><td>${esc(i.name)}</td><td><button class="btn sm alt" onclick="rqQty(${n},-1)">−</button> ${AR(i.qty)} <button class="btn sm alt" onclick="rqQty(${n},1)">+</button></td><td>${fmt(i.price*i.qty)}</td><td class="no-print"><button class="btn sm ghost" onclick="rqQty(${n},-999)">حذف</button></td></tr>`).join('')}</table>
    <div class="tot b"><span>إجمالي العرض</span><span>${fmt(total)}</span></div><button class="btn" onclick="rqSend()">ابعت العرض للعميل</button>`:'<div class="hint">ضيف الأصناف اللي في الروشتة.</div>'}
   <button class="btn sm ghost" onclick="RQ={pid:null,items:[],q:''};route()">إلغاء</button></div>`:'';
@@ -83,7 +83,7 @@ T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
  return mSel()+
  `<h2>منتجات متجرك (${AR(ps.length)})</h2>
  <div class="card"><div class="hint" style="margin:0 0 8px">دي المنتجات اللي بتظهر للعميل في المتجر. أي منتج تشيله بيفضل في الكتالوج وتقدر ترجعه في أي وقت.</div>
- <table><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th>الوحدة</th><th>المخزون</th><th class="no-print"></th></tr>${ps.map(p=>`<tr><td>${esc(p.sku||'')}</td><td>${esc(p.name)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}</td><td>${esc(p.unit||'')}</td>
+ <table><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th>الوحدة</th><th>المخزون</th><th class="no-print"></th></tr>${ps.map(p=>`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}</td><td>${esc(p.unit||'')}</td>
  <td><label class="sw"><input type="checkbox" ${p.in_stock?'checked':''} onchange="stock(${p.id},this.checked)"> ${p.in_stock?'متوفر':'غير متوفر'}</label>
  <label class="sw"><input type="checkbox" ${p.rx?'checked':''} onchange="setRxFlag(${p.id},this.checked)"> روشتة${p.rx_override!==null&&p.rx_override!==undefined?' (تعديل)':''}</label></td>
  <td class="no-print"><button class="btn sm alt" onclick="unselectP(${p.id})">إزالة</button></td></tr>`).join('')||'<tr><td colspan=7>لسه مختارتش منتجات من الكتالوج</td></tr>'}</table></div>
@@ -92,7 +92,7 @@ T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
  <select onchange="catCat=this.value;route()"><option value="">كل الأقسام</option>${cat.categories.map(c=>`<option value="${esc(c.name)}" ${catCat===c.name?'selected':''}>${esc(c.name)} — ${AR(c.selected)} من ${AR(c.total)}</option>`).join('')}</select>
  <div class="admin-bar"><button class="btn sm" onclick="catAddAll()">أضف كل النتائج لمتجرك</button>${catCat||catQ?`<button class="btn sm ghost" onclick="catQ='';catCat='';route()">مسح الفلتر</button>`:''}</div>
  <div class="hint" style="margin:6px 0">${cat.shown<cat.total?`بيظهر ${AR(cat.shown)} من ${AR(cat.total)} نتيجة. ضيّق البحث أو اختار قسم.`:`${AR(cat.total)} نتيجة.`} المختار منهم: ${AR(cat.selected)}.</div>
- <table><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th class="no-print"></th></tr>${cat.items.map(p=>`<tr><td>${esc(p.sku||'')}</td><td>${esc(p.name)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}</td>
+ <table><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th class="no-print"></th></tr>${cat.items.map(p=>`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}</td>
  <td class="no-print">${p.rx?'<span class="bad">روشتة</span> ':''}${p.selected?'<span class="ok">موجود ✓</span>':`<button class="btn sm" onclick="catAdd(${p.id})">أضف</button>`}</td></tr>`).join('')||'<tr><td colspan=5>مفيش نتائج</td></tr>'}</table></div>
  <div class="card"><h3>استيراد منتجات (CSV أو Excel)</h3><div class="sub">الأعمدة: sku, name, category, subcategory, price, unit, in_stock, image_url. نفس الـ SKU بيتحدّث.</div>
  <select id="imp_target">${S.role==='admin'?`<option value="catalog">الكتالوج العام (كل المتاجر)</option>`:''}<option value="store">لمتجر واحد مختار</option></select>

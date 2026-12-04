@@ -12,3 +12,23 @@ async function apiCall(p,o={},hdr={}){const h={'content-type':'application/json'
  const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status});return j}
 async function download(p,hdr,name){const r=await fetch('/api'+p,{headers:hdr});if(!r.ok)return toast('تعذر التنزيل');const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+
+// Arabic name is the primary line, the Latin name and strength a smaller second line.
+const ARABIC=/[\u0600-\u06FF]/;
+function splitName(n){
+  const s=String(n||'').trim();
+  if(s.includes('|')){const [a,...b]=s.split('|');return {ar:a.trim(),en:b.join('|').trim()}}
+  const m=s.match(/[A-Za-z]/);
+  if(ARABIC.test(s)&&m){const i=s.indexOf(m[0]);return {ar:s.slice(0,i).trim().replace(/[\-–—,|]+$/,'').trim(),en:s.slice(i).trim()}}
+  return ARABIC.test(s)?{ar:s,en:''}:{ar:'',en:s};
+}
+function nameHtml(n){
+  const {ar,en}=splitName(n);
+  if(!ar) return `<b class="nm" dir="ltr">${esc(en)}</b>`;
+  return `<b class="nm">${esc(ar)}</b>`+(en?`<span class="nm-en">${esc(en)}</span>`:'');
+}
+function applyFont(){
+  const q=new URLSearchParams(location.search).get('font')||localStorage.font||'cairo';
+  document.documentElement.dataset.font=q==='tajawal'?'tajawal':'cairo';
+}
+applyFont();
