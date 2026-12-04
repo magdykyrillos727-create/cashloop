@@ -119,9 +119,11 @@ app.get('/api/merchants/:id', wrap(req => {
   if (!m) throw fail('المتجر غير موجود', 404);
   let products = C.storeProducts(db, m.id);
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
-  const total = products.length;
   if (req.query.category) products = products.filter(p => p.category === req.query.category);
   if (req.query.q) products = searchRanked(products, req.query.q);
+  // the count the customer reads is about the shelf in front of them, so it is counted after the
+  // category and search filters: "120 من 352" for shoes, not the whole 594 item catalogue.
+  const total = products.length;
   // A pharmacy holds 24k items: never send or render the whole shelf at once.
   const LIMIT = 120;
   const shown = products.length;
