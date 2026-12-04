@@ -27,35 +27,104 @@ function catalog(db, sectors) {
   return sectors ? rows.filter(r => sectors.includes(r.sector)) : rows;
 }
 
-// How well one catalog row answers one ingredient. A whole-name hit beats a word inside a name.
-function ingredientScore(row, terms) {
-  const name = norm([row.name_ar, row.name_en, row.name].filter(Boolean).join(' '));
+// How well one catalog row answers one ingredient. A whole-name hit beats a word inside a name,
+// and a plain ingredient beats a prepared dish that happens to mention it: for a béchamel the
+// customer wants flour, not tortilla bread, and milk, not a tea-flavoured milk drink.
+const PREPARED = /(ستيكس|ستيك|محشي|محشى|جاهز|مجمد|مجمّد|مقلي|مقلى|شيبسي|كيك|بسكويت|حلو|كرواسون|دوناتس|ساندوتش|سندوتش|برجر|بيتزا|شوربه|شوربة|مشروب|عصير|نسكافيه|قهوه|قهوة|شاي|حليب شاي|راب|رايب|جيلي|ايس كريم|بوظه|بوظة|شوكولاته|شوكولاتة|مربى|عسل|صوص|مايونيز|كاتشب|فطير|معجنات|بانيه|كفته|كفتة|سجق|لانشون|بسطرمه|بسطرمة|مخلل|زيتون|مكسرات|تسالي|حلوى|مهلبيه|مهلبية|ام علي|أم علي|بسبوسه|بسبوسة|قطايف|كنافه|كنافة|رنجه|رنجة|مدخن|مدخنة|سردين|سناك|شيبس|دقه|دقة|توابل جاهزة)/;
+// A pack the family cannot use for one dish: 2 kg and up is wholesale, not a cooking pack.
+const BULK = /(\b[2-9]|\b[1-9][0-9])\s*(كجم|كيلو|كيلوجرام|لتر)/;
+// The ingredient has to be what the product IS, not a flavour it mentions: "جبنة بالزبدة" is cheese,
+// not butter, and "رنجة في زيت" is herring, not oil. So the word must sit in the head of the name.
+function ingredientScore(row, terms, avoid, require, spec_max, ownLen) {
+  const rawName = [row.name_ar, row.name].filter(Boolean).join(' ');
+  const arName = norm(rawName);
+  const enName = norm(row.name_en || '');
   const hay = norm([row.name, row.name_ar, row.name_en, row.category, row.subcategory].join(' '));
+  const words = arName.split(' ').filter(Boolean);
+  const arabic = /[\u0600-\u06FF]/.test(arName);
+  if (arabic && PREPARED.test(arName)) return 0;              // a ready dish is never the ingredient
+  const hit = re => re.test(arName) || re.test(rawName);      // the regexes are written the way the shop writes, with ة
+  if (avoid && hit(avoid)) return 0;                          // the wrong form of the right thing: green fava for dried, date milk for milk
+  if (require && !hit(require)) return 0;                     // cheese is not eggplant just because both can be رومي
   let best = 0;
-  for (const t of terms) {
+  for (let ti = 0; ti < terms.length; ti++) {
+    const t = terms[ti];
     const nt = norm(t);
-    if (!nt || nt.length < 2) continue;
-    if (!hay.includes(nt)) continue;
-    let sc = nt.length * 2;
-    if (name === nt) sc += 60; else if (name.startsWith(nt)) sc += 20; else if (name.includes(nt)) sc += 8;
+    if (!nt || nt.length < 2 || !hay.includes(nt)) continue;
+    // the term may be more than one word: "فلفل رومي" has to appear as those two words in a row
+    const tw = nt.split(' ');
+    let idx = -1;
+    for (let i = 0; i + tw.length <= words.length; i++) {
+      if (tw.every((w, k) => words[i + k] === w || words[i + k].replace(/^ال/, '') === w)) { idx = i; break; }
+    }
+    if (idx < 0) {
+      // The English name is used only for a product that has no Arabic name to read.
+      if (arabic) continue;
+      const en = enName.split(' ').filter(Boolean);
+      if (!en.includes(nt)) continue;
+      idx = 0;
+    }
+    if (idx > 2) continue;                                   // the ingredient is not the subject of the name
+    if (idx > 0 && (words[idx - 1] === 'في' || words[idx - 1] === 'مع')) continue;
+    // terms are listed most specific first: "رومي" beats the generic "جبنة", "موزاريلا" beats both.
+    // Only the ingredient's own words count; the English aliases are never more specific than they are.
+    const rank = ownLen ? Math.max(0, ownLen - ti) : 0;
+    let sc = nt.length * 2 + (idx === 0 ? 34 : 16) + rank * 12;
+    if (arName === nt) sc += 60;
+    // a cooking pack, not a wholesale sack: the size in the unit line decides
+    const size = gramsOf(row);
+    if (size > 1800) continue;
+    if (spec_max && size > spec_max) continue;
+    if (size >= 150 && size <= 1500) sc += 8;
     best = Math.max(best, sc);
   }
   return best;
 }
 
-// Best product for one ingredient among the rows of a single store (cheapest wins ties).
+// Best product for one ingredient among the rows of a single store. A normal cooking pack wins:
+// among equally good matches the one closest to the middle of the price range is chosen, so the
+// basket is neither a sachet nor a wholesale sack.
+// Pack size in grams/millilitres from the unit line or the name; 0 when it cannot be read.
+function gramsOf(row) {
+  const unit = norm(String(row.unit || '')).trim();
+  const t = norm(unit + ' ' + (row.name_ar || row.name || ''));
+  const m = t.match(/(\d+(?:\.\d+)?)\s*(كجم|كيلو|كيلوجرام|جم|جرام|لتر|مل)/);
+  // "لبن كامل الدسم | لتر" is a one-litre pack even though no number is written
+  if (!m) return /^(كجم|كيلو|كيلوجرام|لتر|جم|جرام|مل)$/.test(unit) ? 1000 : 0;
+  const n = parseFloat(m[1]);
+  return /كجم|كيلو|كيلوجرام|لتر/.test(m[2]) ? n * 1000 : n;
+}
 function bestIn(rows, spec, child = false) {
-  let best = null, bestScore = 0;
+  const cands = [];
   for (const r of rows) {
-    let sc = ingredientScore(r, [...(spec.terms || []), ...(spec.en || [])]);
+    let sc = ingredientScore(r, [...(spec.terms || []), ...(spec.en || [])], spec.avoid, spec.require, spec.maxGrams, (spec.terms || []).length);
     if (sc && child && Array.isArray(spec.child)) {
       const childHit = ingredientScore(r, spec.child);
       sc += childHit ? 30 : -20;   // a child at home: the children's version wins, the adult one only as a last resort
     }
-    if (!sc) continue;
-    if (!best || sc > bestScore || (sc === bestScore && r.price < best.price)) { best = r; bestScore = sc; }
+    if (sc) cands.push({ r, sc });
   }
-  return best;
+  if (!cands.length) return null;
+  const top = Math.max(...cands.map(c => c.sc));
+  const near = cands.filter(c => c.sc >= top - 6);
+  if (near.length === 1) return near[0].r;
+  // a cooking amount, not a wholesale sack: the pack closest to what one dish needs, then the cheaper one
+  if (spec.targetGrams) {
+    const t = spec.targetGrams;
+    const dist = c => { const g = gramsOf(c.r); return g ? Math.abs(Math.log(g / t)) : 0.7; };
+    near.sort((a, b) => dist(a) - dist(b) || a.r.price - b.r.price);
+    return near[0].r;
+  }
+  // the plainest name wins: "أرز مصري" over "أرز بسمتي فاخر ٥ كيلو مع كيس"
+  near.sort((a, b) => norm(a.r.name_ar || a.r.name || '').split(' ').length - norm(b.r.name_ar || b.r.name || '').split(' ').length);
+  // a family buys the ordinary pack: among equally good matches, the plainest name that is not a
+  // single sachet. Price only breaks a tie between two equally plain names.
+  const prices = near.map(c => c.r.price).sort((a, b) => a - b);
+  const median = prices[Math.floor(prices.length / 2)];
+  const plainest = near[0];
+  const sameLength = near.filter(c => norm(c.r.name_ar || c.r.name || '').split(' ').length === norm(plainest.r.name_ar || plainest.r.name || '').split(' ').length);
+  const normal = sameLength.filter(c => c.r.price >= median * 0.45).sort((a, b) => a.r.price - b.r.price)[0];
+  return (normal || plainest).r;
 }
 
 function line(row, qty) {
