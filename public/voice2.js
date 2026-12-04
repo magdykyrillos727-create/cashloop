@@ -101,10 +101,12 @@ function ai2Render() {
      const after = base + inv.lines.length * step + 120;
      return `<div class="card"><b>${t('الفاتورة','Your invoice')}</b>${cards}
      <div class="binv" style="animation-delay:${after}ms">
-       <span class="bcoin" style="animation-delay:${after + 120}ms"></span>
-       <span class="bcoin" style="animation-delay:${after + 260}ms;inset-inline-end:44px"></span>
-       <span class="bcoin" style="animation-delay:${after + 400}ms;inset-inline-end:82px"></span>
-       <div class="tot b"><span>${t('الإجمالي','Total')}</span><span>${fmt(inv.total)}</span></div>
+       <div class="tot b brow"><span>${t('الإجمالي','Total')}</span><span>${fmt(inv.total)}</span>
+         <span class="bcoin" style="animation-delay:${after + 140}ms"></span>
+         <span class="bcoin" style="animation-delay:${after + 250}ms;inset-inline-end:46px"></span></div>
+       ${inv.cashback > 0 ? `<div class="tot cbrow brow" style="animation-delay:${after + 320}ms"><span>${t('كاش باك','Cashback')}</span><span class="ok">${fmt(inv.cashback)}</span>
+         <span class="bcoin" style="animation-delay:${after + 440}ms"></span>
+         <span class="bcoin" style="animation-delay:${after + 550}ms;inset-inline-end:46px"></span></div>` : ''}
        <div class="sub">${t('قول "تمام ابعت" وأنا أرسلها، أو "شيل التاني" أو "خليه اتنين"','Say "ok send it" and I send it, or "remove the second one" or "make it two"')}</div>
      </div></div>`;
    })() : ''}

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cashloop - المساعد</title>
+<style>
+  :root{ --maroon:#2a0009; --navy:#0b1730; --blue:#2f6fd0; --cyan:#8fd6ff; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:radial-gradient(circle at 50% 44%, #46080f 0%, #24040b 52%, #0d0105 100%);
+    display:grid;place-items:center;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;color:#fff}
+  .stage{position:relative;width:360px;height:400px}
+  .stage svg{width:100%;height:100%;display:block;overflow:visible}
+
+  /* ---- states ---- */
+  #eyes{transform-box:fill-box;transform-origin:50% 50%;transition:transform .22s ease}
+  #glow{opacity:.55;transition:opacity .25s ease}
+  .s-listen #eyes{transform:scale(1.14)}
+  .s-listen #glow{opacity:1}
+  .s-think #eyes{transform:scale(.62) translateY(-3px)}
+  .s-think #glow{opacity:.75}
+  .s-speak #eyes{transform:scale(1.02)}
+  #pods circle.lit{opacity:.35;transition:opacity .25s ease}
+  .s-listen #pods circle.lit{opacity:1}
+  .s-think #pods circle.lit{opacity:.55}
+
+  /* blink: a slow natural cycle, and it stops while thinking */
+  @keyframes blink{0%,92%,100%{transform:scaleY(1)}94%,96%{transform:scaleY(.08)}}
+  #eyes{animation:blink 5.4s ease-in-out infinite}
+  .s-think #eyes{animation:none}
+  .s-listen #eyes{animation-duration:4.2s}
+
+  /* floating checklist cards + coins */
+  @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+  .float{animation:floaty 4.4s ease-in-out infinite;transform-box:fill-box}
+  .float.d1{animation-delay:-1.1s} .float.d2{animation-delay:-2.3s} .float.d3{animation-delay:-3.2s}
+  @keyframes spin{0%{transform:translateY(0) rotate(-6deg);opacity:.95}100%{transform:translateY(-10px) rotate(6deg);opacity:.75}}
+  .coin{animation:spin 3.6s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 50%}
+  .coin.c2{animation-delay:-1.2s} .coin.c3{animation-delay:-2.4s}
+
+  /* thinking dots */
+  #dots{opacity:0;transition:opacity .2s}
+  .s-think #dots{opacity:1}
+  @keyframes dotp{0%,100%{opacity:.25}50%{opacity:1}}
+  #dots circle{animation:dotp 1.1s ease-in-out infinite}
+  #dots circle:nth-child(2){animation-delay:.18s} #dots circle:nth-child(3){animation-delay:.36s}
+</style></head>
+<body>
+<div class="stage s-idle" id="stage">
+<svg viewBox="0 0 360 400" aria-label="مساعد كاشلوب">
+  <defs>
+    <radialGradient id="headG" cx="38%" cy="26%" r="78%">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".62" stop-color="#f4f7fc"/><stop offset="1" stop-color="#d9e2f0"/>
+    </radialGradient>
+    <linearGradient id="rimG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9ad4ff" stop-opacity=".95"/><stop offset=".5" stop-color="#9ad4ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="visorG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16294f"/><stop offset=".55" stop-color="#0a1630"/><stop offset="1" stop-color="#050d1f"/>
+    </linearGradient>
+    <radialGradient id="visorGlow" cx="50%" cy="50%" r="55%">
+      <stop offset="0" stop-color="#57c8ff" stop-opacity=".55"/><stop offset="1" stop-color="#57c8ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="eyeG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#bfe9ff"/><stop offset="1" stop-color="#7fc9ff"/>
+    </linearGradient>
+    <linearGradient id="podG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5aa2ff"/><stop offset="1" stop-color="#1c4a9c"/>
+    </linearGradient>
+    <linearGradient id="bodyG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f7fdd"/><stop offset="1" stop-color="#17356e"/>
+    </linearGradient>
+    <linearGradient id="chestG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dbe6f6"/>
+    </linearGradient>
+    <radialGradient id="coinG" cx="34%" cy="28%" r="72%">
+      <stop offset="0" stop-color="#fffbe0"/><stop offset=".38" stop-color="#ffe45c"/><stop offset=".72" stop-color="#ffc61a"/><stop offset="1" stop-color="#d99b00"/>
+    </radialGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="eyeGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="headClip"><path d="M180 44c52 0 88 40 88 98 0 66-40 112-88 112s-88-46-88-112c0-58 36-98 88-98z"/></clipPath>
+    <linearGradient id="crownG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf4e6"/><stop offset="1" stop-color="#e9dcc3"/></linearGradient>
+    <linearGradient id="faceG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef4fd"/><stop offset="1" stop-color="#d8e4f6"/></linearGradient>
+    <linearGradient id="cardG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6fd0ff" stop-opacity=".22"/><stop offset="1" stop-color="#2a7fd0" stop-opacity=".12"/>
+    </linearGradient>
+  </defs>
+
+  <!-- floor glow -->
+  <ellipse cx="180" cy="372" rx="118" ry="16" fill="#000" opacity=".45" filter="url(#soft)"/>
+
+  <!-- floating checklist cards -->
+  <g class="float d1" opacity=".95">
+    <rect x="0" y="112" width="74" height="24" rx="10" fill="url(#cardG)" stroke="#7fd0ff" stroke-opacity=".6" stroke-width="1.2"/>
+    <circle cx="60" cy="124" r="7.5" fill="#22c98a" opacity=".95"/>
+    <path d="M56.8 124.2l2.4 2.4 4.1-4.7" fill="none" stroke="#04231a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="8" y="120" width="40" height="5" rx="2.5" fill="#bfe9ff" opacity=".7"/>
+  </g>
+  <g class="float d2" opacity=".9">
+    <rect x="298" y="196" width="60" height="22" rx="9" fill="url(#cardG)" stroke="#7fd0ff" stroke-opacity=".55" stroke-width="1.2"/>
+    <circle cx="311" cy="207" r="7" fill="#22c98a" opacity=".95"/>
+    <path d="M307.9 207.2l2.2 2.2 3.9-4.4" fill="none" stroke="#04231a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="322" y="203" width="30" height="4.6" rx="2.3" fill="#bfe9ff" opacity=".65"/>
+  </g>
+  <g class="float d3" opacity=".85">
+    <rect x="290" y="72" width="66" height="20" rx="9" fill="url(#cardG)" stroke="#7fd0ff" stroke-opacity=".45" stroke-width="1.1"/>
+    <circle cx="301" cy="82" r="6.6" fill="#22c98a" opacity=".9"/>
+    <path d="M298.1 82.2l2.1 2.1 3.6-4.1" fill="none" stroke="#04231a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="312" y="79.6" width="34" height="4.6" rx="2.3" fill="#bfe9ff" opacity=".6"/>
+  </g>
+
+  <!-- coins -->
+  <g class="coin"><circle cx="64" cy="52" r="9" fill="url(#coinG)" stroke="#a87500" stroke-width="1"/><circle cx="64" cy="52" r="5" fill="none" stroke="#a87500" stroke-opacity=".5"/></g>
+  <g class="coin c2"><circle cx="300" cy="248" r="7.5" fill="url(#coinG)" stroke="#a87500" stroke-width="1"/><circle cx="300" cy="248" r="4" fill="none" stroke="#a87500" stroke-opacity=".5"/></g>
+  <g class="coin c3"><circle cx="26" cy="284" r="8" fill="url(#coinG)" stroke="#a87500" stroke-width="1"/><circle cx="26" cy="284" r="4.4" fill="none" stroke="#a87500" stroke-opacity=".5"/></g>
+
+  <!-- body -->
+  <path d="M74 400c0-76 48-124 106-124s106 48 106 124z" fill="url(#bodyG)"/>
+  <path d="M126 300c14-12 32-18 54-18s40 6 54 18c-10 20-30 32-54 32s-44-12-54-32z" fill="url(#chestG)" opacity=".95"/>
+  <circle cx="180" cy="306" r="6.5" fill="#5fd0ff" opacity=".9"/>
+  <!-- neck -->
+  <rect x="158" y="232" width="44" height="52" rx="16" fill="#e6eefb"/>
+
+  <!-- ear pods -->
+  <g id="pods">
+    <circle cx="80" cy="152" r="30" fill="url(#podG)" stroke="#0d2a5c" stroke-width="2"/>
+    <circle cx="80" cy="152" r="19" fill="#0b1c3c"/>
+    <circle class="lit" cx="80" cy="152" r="11" fill="#63c8ff"/>
+    <circle cx="272" cy="152" r="30" fill="url(#podG)" stroke="#0d2a5c" stroke-width="2"/>
+    <circle cx="272" cy="152" r="19" fill="#0b1c3c"/>
+    <circle class="lit" cx="272" cy="152" r="11" fill="#63c8ff"/>
+  </g>
+
+  <!-- head, tilted a few degrees like the reference -->
+  <g transform="rotate(-5 180 160)">
+  <path d="M180 44c52 0 88 40 88 98 0 66-40 112-88 112s-88-46-88-112c0-58 36-98 88-98z" fill="url(#headG)"/>
+  <g clip-path="url(#headClip)">
+    <path d="M104 104C112 62 144 44 180 44s68 18 76 60c-22-18-48-26-76-26s-54 8-76 26z" fill="url(#crownG)"/>
+    <path d="M104 104C126 86 152 78 180 78s54 8 76 26l1 6c-22-16-48-24-77-24s-55 8-77 24z" fill="#c9b48e" opacity=".5"/>
+    <path d="M94 150c24-12 52-18 86-18s62 6 86 18v72c-20 16-50 26-86 26s-66-10-86-26z" fill="url(#faceG)" opacity=".92"/>
+    <path d="M180 250c22 0 40-4 56-10v8c-16 6-34 10-56 10s-40-4-56-10v-8c16 6 34 10 56 10z" fill="#b9c9e0" opacity=".8"/>
+  </g>
+  <!-- blue rim light on the left edge -->
+  <path d="M180 44c52 0 88 40 88 98 0 66-40 112-88 112s-88-46-88-112c0-58 36-98 88-98z" fill="none" stroke="url(#rimG)" stroke-width="5" stroke-linejoin="round" opacity=".9"/>
+  <path d="M118 96c-12 16-18 34-18 52 0 20 6 38 16 52" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- visor band across the eyes -->
+  <path d="M84 142c0-12 10-20 22-20h148c12 0 22 8 22 20v14c0 12-10 20-22 20H106c-12 0-22-8-22-20z" fill="url(#visorG)"/>
+  <path d="M84 142c0-12 10-20 22-20h148c12 0 22 8 22 20v14c0 12-10 20-22 20H106c-12 0-22-8-22-20z" fill="none" stroke="#2b4d86" stroke-width="2"/>
+  <ellipse id="glow" cx="180" cy="150" rx="84" ry="20" fill="url(#visorGlow)"/>
+  <path d="M90 136c8-8 18-12 30-12h120c12 0 22 4 30 12" fill="none" stroke="#7fd0ff" stroke-opacity=".4" stroke-width="2.6" stroke-linecap="round"/>
+
+  <!-- eyes: open, friendly -->
+  <g id="eyes" filter="url(#eyeGlow)">
+    <rect x="122" y="136" width="40" height="28" rx="14" fill="url(#eyeG)"/>
+    <rect x="198" y="136" width="40" height="28" rx="14" fill="url(#eyeG)"/>
+    <circle cx="133" cy="146" r="5" fill="#ffffff" opacity=".95"/>
+    <circle cx="209" cy="146" r="5" fill="#ffffff" opacity=".95"/>
+  </g>
+
+  <!-- smile + blush -->
+  <path d="M164 192q16 14 32 0" fill="none" stroke="#8f4a63" stroke-width="5" stroke-linecap="round"/>
+  <path d="M166 200q14 8 28 0" fill="none" stroke="#c97a92" stroke-width="3.4" stroke-linecap="round" opacity=".75"/>
+  <ellipse cx="134" cy="186" rx="14" ry="7.5" fill="#ff8fa8" opacity=".26"/>
+  <ellipse cx="226" cy="186" rx="14" ry="7.5" fill="#ff8fa8" opacity=".26"/>
+  </g>
+
+  <!-- thinking dots -->
+  <g id="dots">
+    <circle cx="150" cy="20" r="4.5" fill="#9ad4ff"/><circle cx="168" cy="20" r="4.5" fill="#9ad4ff"/><circle cx="186" cy="20" r="4.5" fill="#9ad4ff"/>
+  </g>
+</svg>
+</div>
+<script>
+window.setChar = s => { const el = document.getElementById('stage'); el.className = 'stage s-' + s; return s; };
+</script>
+</body></html>
