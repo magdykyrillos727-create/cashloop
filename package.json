@@ -1,0 +1,19 @@
+{
+  "name": "cashloop",
+  "version": "1.0.0",
+  "description": "",
+  "main": "src/server.js",
+  "scripts": {
+    "test": "node test.js",
+    "start": "node src/server.js",
+    "examples": "node src/examples.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0"
+  },
+  "private": true
+}

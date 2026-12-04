@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cash Loop</title>
+<style>
+:root{--bg:#0f0003;--s1:#2a0710;--s2:#3a0c18;--s3:#5a1626;--red:#e0233f;--red2:#8d1530;--pink:#ff5a72;--cream:#e5e5e7;--ink:#2a0710;--mut:#b99aa2}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif;max-width:480px;margin-inline:auto;min-height:100vh;padding-bottom:84px}
+header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px}
+.logo{font-weight:800;font-size:22px}.logo i{color:var(--pink);font-style:normal}
+.pill{background:var(--s2);border-radius:20px;padding:6px 12px;font-size:13px}
+h2{font-size:18px;margin:18px 16px 8px}
+.card{background:var(--cream);color:var(--ink);border-radius:16px;padding:14px;margin:10px 16px}
+.hero{background:linear-gradient(135deg,var(--red2),#6d1023);border-radius:20px;margin:8px 16px;padding:18px}
+.hero small{color:#ffd0d8}.hero b{display:block;font-size:34px;margin:4px 0}
+.row{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.emoji{font-size:30px;width:48px;height:48px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.grow{flex:1;min-width:0}.sub{font-size:12.5px;color:#7a4752}.tag{display:inline-block;background:var(--red);color:#fff;border-radius:10px;padding:2px 8px;font-size:12px;font-weight:700}
+.btn{background:var(--red);color:#fff;border:0;border-radius:14px;padding:12px 18px;font-size:16px;font-weight:700;width:100%;cursor:pointer}
+.btn.sm{width:auto;padding:6px 14px;font-size:14px;border-radius:10px}.btn.alt{background:var(--s3)}.btn:disabled{opacity:.4}
+.qty{display:flex;align-items:center;gap:10px}.qty button{width:32px;height:32px;border-radius:10px;border:0;background:var(--red);color:#fff;font-size:18px;cursor:pointer}
+nav{position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:auto;background:var(--s1);display:flex;border-top:1px solid var(--s3)}
+nav a{flex:1;text-align:center;padding:12px 0 14px;color:var(--mut);text-decoration:none;font-size:13px}nav a.on{color:var(--pink);font-weight:700}nav span{display:block;font-size:20px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:0 16px}.chip{background:var(--s2);border-radius:16px;padding:6px 12px;white-space:nowrap;font-size:14px;cursor:pointer}.chip.on{background:var(--red)}
+.tot{display:flex;justify-content:space-between;padding:4px 0}.tot.b{font-weight:800;font-size:18px;border-top:1px dashed #aaa;margin-top:6px;padding-top:8px}.green{color:#b3122e;font-weight:700}
+input[type=text],input[type=tel],input[type=password],input:not([type]){width:100%;padding:12px;border-radius:12px;border:0;background:#fff;color:var(--ink);font-size:16px;margin:6px 0}
+label.sw{display:flex;gap:10px;align-items:center;font-weight:700}input[type=checkbox]{width:22px;height:22px;accent-color:var(--red)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;text-align:start;border-bottom:1px solid #c9c9cc}th{color:#7a4752}
+.ok{color:#0a7a3b;font-weight:800}.bad{color:#c0102a;font-weight:800}.mono{font-variant-numeric:tabular-nums}
+.toast{position:fixed;top:12px;left:12px;right:12px;max-width:456px;margin:auto;background:linear-gradient(90deg,var(--red),var(--pink));padding:12px 14px;border-radius:14px;font-weight:700;z-index:9}
+.admin-tabs{display:flex;gap:8px;padding:0 16px;flex-wrap:wrap}
+.st-placed{color:#a35a00}.st-delivered{color:#0a7a3b}.st-cancelled{color:#888}
+</style></head><body>
+<header><div class="logo">cash<i>loop</i></div><div id="who" class="pill"></div></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s);
+const fmt=c=>(c/100).toLocaleString('ar-EG',{minimumFractionDigits:0,maximumFractionDigits:2})+' ج';
+const pc=bp=>(bp/100).toLocaleString('ar-EG')+'٪';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}');
+const saveCart=()=>localStorage.cart=JSON.stringify(cart);
+async function api(p,o={}){const h={'content-type':'application/json'};if(localStorage.token)h['x-token']=localStorage.token;if(sessionStorage.ak)h['x-admin-key']=sessionStorage.ak;
+ const r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined});const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status});return j}
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)}
+const greet=()=>new Date().getHours()<12?'صباح الخير':'مساء الخير';
+const SECT=[['all','الكل'],['hyper','هايبر'],['pharmacy','صيدلية'],['clothes','ملابس وأحذية'],['restaurant','مطاعم']];
+let sector='all';
+function nav(){const r=location.hash||'#/';const items=[['#/','🏠','الرئيسية'],['#/cart','🛒','السلة'],['#/orders','📦','طلباتي'],['#/wallet','👛','المحفظة'],['#/admin','⚙️','الإدارة']];
+ $('#nav').innerHTML=items.map(([h,e,t])=>`<a href="${h}" class="${r===h||(h!=='#/'&&r.startsWith(h))?'on':''}"><span>${e}</span>${t}</a>`).join('')}
+async function who(){try{const m=await api('/me');$('#who').textContent='👛 '+fmt(m.wallet);return m}catch{ $('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login';return null}}
+const R={};
+R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),who()]);
+ return `<div class="hero"><small>${greet()} ${esc(me?me.name:'')}</small><b>${me?fmt(me.wallet):'سجّل دخول'}</b><small>رصيد الكاش باك، تصرفه في أي أوردر ليك عند التجار الشركاء</small></div>
+ <h2>المتاجر</h2><div class="chips">${SECT.map(([k,t])=>`<span class="chip ${sector===k?'on':''}" onclick="sector='${k}';route()">${t}</span>`).join('')}</div>
+ ${ms.filter(m=>sector==='all'||m.sector===sector).map(m=>`<a href="#/s/${m.id}" style="text-decoration:none"><div class="card row"><div class="emoji">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b><div class="sub">${m.sector_ar}</div></div><span class="tag">كاش باك ${pc(m.cashback_bp)}</span></div></a>`).join('')}`};
+R['/s']=async id=>{const m=await api('/merchants/'+id);const q=p=>cart.m===m.id?(cart.i[p]||0):0;
+ return `<h2>${m.emoji} ${esc(m.name)} <span class="tag">كاش باك ${pc(m.cashback_bp)}</span></h2>
+ ${m.products.map(p=>`<div class="card row"><div class="emoji">${p.emoji}</div><div class="grow"><b>${esc(p.name)}</b><div class="sub">${fmt(p.price)}</div></div>
+ <div class="qty"><button onclick="chg(${m.id},${p.id},-1)">−</button><b>${q(p.id).toLocaleString('ar-EG')}</b><button onclick="chg(${m.id},${p.id},1)">+</button></div></div>`).join('')}
+ <div style="padding:8px 16px"><a href="#/cart"><button class="btn">اعرض السلة</button></a></div>`};
+window.chg=(m,p,d)=>{if(cart.m!==m){cart={m,i:{}}}cart.i[p]=Math.max(0,(cart.i[p]||0)+d);if(!cart.i[p])delete cart.i[p];saveCart();route()};
+let useWallet=true,addr=localStorage.addr||'';
+R['/cart']=async()=>{if(!cart.m||!Object.keys(cart.i).length)return `<h2>السلة</h2><div class="card">السلة فاضية. اختار متجر وضيف منتجات.</div>`;
+ const [m,me]=await Promise.all([api('/merchants/'+cart.m),who()]);let gross=0;
+ const lines=Object.entries(cart.i).map(([pid,qty])=>{const p=m.products.find(x=>x.id==pid);gross+=p.price*qty;return `<div class="tot"><span>${p.emoji} ${esc(p.name)} × ${qty.toLocaleString('ar-EG')}</span><span>${fmt(p.price*qty)}</span></div>`}).join('');
+ const bal=me?me.wallet:0,wu=useWallet?Math.min(bal,gross):0,cash=gross-wu,cb=Math.floor((cash*m.cashback_bp+5000)/10000);
+ return `<h2>سلة ${esc(m.name)}</h2><div class="card">${lines}<div class="tot"><span>إجمالي الفاتورة</span><span>${fmt(gross)}</span></div>
+ <label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;route()"> ادفع من رصيدك المحفوظ (${fmt(bal)})</label>
+ <div class="tot"><span>من رصيدك المحفوظ</span><span>−${fmt(wu)}</span></div>
+ <div class="tot b"><span>تدفع كاش عند الاستلام</span><span>${fmt(cash)}</span></div>
+ <div class="tot green"><span>كاش باك جديد (على الكاش المدفوع فقط)</span><span>+${fmt(cb)}</span></div></div>
+ <div class="card"><b>عنوان التوصيل</b><input id="addr" value="${esc(addr)}" placeholder="الشارع، العلامة المميزة" oninput="addr=this.value;localStorage.addr=addr"></div>
+ <div style="padding:8px 16px"><button class="btn" onclick="place()">تأكيد الطلب</button></div>`};
+window.place=async()=>{if(!addr.trim())return toast('اكتب عنوان التوصيل');try{const items=Object.entries(cart.i).map(([product_id,qty])=>({product_id:+product_id,qty}));
+ const o=await api('/orders',{method:'POST',body:{merchant_id:cart.m,items,use_wallet:useWallet,address:addr}});cart={m:null,i:{}};saveCart();toast('تم الطلب رقم '+o.id.toLocaleString('ar-EG'));location.hash='#/orders'}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
+R['/orders']=async()=>{const os=await api('/orders');const ST={placed:'في الطريق، الدفع كاش عند الاستلام',delivered:'وصل ✓',cancelled:'ملغي'};
+ return `<h2>طلباتي</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${o.id.toLocaleString('ar-EG')}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
+ <div class="sub">${o.items.map(i=>esc(i.name)+' ×'+i.qty).join('، ')}</div>
+ <div class="tot"><span>الفاتورة</span><span>${fmt(o.gross)}</span></div><div class="tot"><span>من المحفظة</span><span>${fmt(o.wallet_used)}</span></div><div class="tot"><span>${o.status==='delivered'?'دفعت كاش':'تدفع كاش'}</span><span>${fmt(o.cash_due)}</span></div>
+ ${o.status==='delivered'?`<div class="tot green"><span>كاش باك نزل في محفظتك</span><span>+${fmt(o.cashback)}</span></div>`:o.status==='placed'?`<div class="sub">هينزل ${fmt(o.cashback)} كاش باك بعد التسليم</div>`:''}</div>`).join('')||'<div class="card">لسه مفيش طلبات</div>')};
+R['/wallet']=async()=>{const w=await api('/wallet');const K={opening:'رصيد افتتاحي',wallet_hold:'استخدام في أوردر',wallet_release:'إرجاع (إلغاء)',cashback_issued:'كاش باك جديد'};
+ return `<div class="hero"><small>رصيد المحفظة</small><b>${fmt(w.balance)}</b></div><h2>سجل الحركات</h2><div class="card"><table><tr><th>الحركة</th><th>أوردر</th><th>له/عليه</th><th>الرصيد</th></tr>
+ ${w.entries.map(e=>`<tr><td>${K[e.kind]||e.kind}</td><td>${e.order_id?'#'+e.order_id.toLocaleString('ar-EG'):''}</td><td class="${e.credit?'ok':'bad'}">${e.credit?'+'+fmt(e.credit):'−'+fmt(e.debit)}</td><td>${fmt(e.balance)}</td></tr>`).join('')||'<tr><td colspan=4>لا توجد حركات</td></tr>'}</table></div>`};
+R['/login']=async()=>`<h2>تسجيل الدخول</h2><div class="card"><input id="nm" placeholder="الاسم"><input id="ph" type="tel" placeholder="رقم الموبايل"><button class="btn" onclick="login()">دخول</button>
+ <div class="sub" style="margin-top:8px">نسخة تجريبية: مفيش كود تحقق لسه (محتاج رقم يبعت SMS). رقم تجريبي فيه طلبات: ‎01000000001</div></div>`;
+window.login=async()=>{try{const r=await api('/login',{method:'POST',body:{phone:$('#ph').value,name:$('#nm').value}});localStorage.token=r.token;location.hash='#/'}catch(e){toast(e.message)}};
+// ---- admin ----
+let atab='settlement';
+const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر'};
+const treas=t=>`<div class="card"><b>الخزنة: هل تغطي الالتزامات؟ <span class="${t.covered&&t.equation_ok&&t.books_balanced?'ok':'bad'}">${t.covered&&t.equation_ok&&t.books_balanced?'نعم ✓':'لا ✗'}</span></b>
+ <div class="tot"><span>الكاش في الخزنة</span><span>${fmt(t.cash)}</span></div><div class="tot"><span>أرصدة محافظ العملاء</span><span>${fmt(t.wallets)}</span></div><div class="tot"><span>محفوظ لأوردرات قيد التوصيل</span><span>${fmt(t.hold)}</span></div>
+ <div class="tot"><span>مستحق للتجار (لم يُدفع)</span><span>${fmt(t.payable)}</span></div><div class="tot"><span>صافي الأرباح المحتجزة</span><span>${fmt(t.profit)}</span></div>
+ <div class="sub">القاعدة: الكاش ≥ أرصدة المحافظ + الأرباح (+ ما هو مستحق للتجار). الفرق: ${fmt(t.surplus)}</div></div>`;
+R['/admin']=async()=>{if(!sessionStorage.ak)return `<h2>الإدارة</h2><div class="card"><input id="ak" type="password" placeholder="مفتاح الإدارة"><button class="btn" onclick="sessionStorage.ak=$('#ak').value;route()">دخول</button></div>`;
+ const tabs=`<div class="admin-tabs">${[['settlement','التسوية'],['ledger','دفتر القيد'],['orders','الأوردرات'],['examples','الأمثلة الخمسة']].map(([k,t])=>`<span class="chip ${atab===k?'on':''}" onclick="atab='${k}';route()">${t}</span>`).join('')}</div>`;
+ try{
+ if(atab==='settlement'){const d=await api('/admin/settlement');return tabs+treas(d.treasury)+`<h2>تسوية التجار (أوردرات مسلمة لم تُسوَّ)</h2>`+d.merchants.map(v=>`<div class="card"><div class="row"><b>${v.merchant.emoji} ${esc(v.merchant.name)}</b><span class="sub">${v.n.toLocaleString('ar-EG')} أوردر · عمولة ${pc(v.merchant.commission_bp)}</span></div>
+  <div class="tot"><span>إجمالي الفواتير</span><span class="mono">${fmt(v.gross)}</span></div><div class="tot"><span>العمولة</span><span>${fmt(v.commission)}</span></div><div class="tot"><span>كاش باك صادر</span><span>${fmt(v.cashback_issued)}</span></div><div class="tot"><span>كاش باك مستخدم (من المحفظة)</span><span>${fmt(v.cashback_redeemed)}</span></div>
+  <div class="tot"><span>صافي ربح كاش لوب</span><span>${fmt(v.net_profit)}</span></div><div class="tot b"><span>المستحق للدفع للتاجر</span><span>${fmt(v.payout)}</span></div>
+  <button class="btn sm" ${v.n?'':'disabled'} onclick="settle(${v.merchant.id})">ادفع وسوّي</button></div>`).join('')}
+ if(atab==='ledger'){const d=await api('/admin/ledger');return tabs+treas(d.treasury)+`<h2>دفتر القيد المزدوج</h2>`+d.journal.map(j=>`<div class="card"><div class="row"><b>#${j.id.toLocaleString('ar-EG')} ${esc(j.kind)}</b><span class="sub">${esc(j.memo)}</span></div><table><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr>${j.lines.map(l=>`<tr><td>${ACC[l.account]}${l.customer_id?' (ع'+l.customer_id+')':''}${l.merchant_id?' (ت'+l.merchant_id+')':''}</td><td>${l.debit?fmt(l.debit):''}</td><td>${l.credit?fmt(l.credit):''}</td></tr>`).join('')}</table></div>`).join('')}
+ if(atab==='orders'){const os=await api('/admin/orders');return tabs+`<h2>الأوردرات</h2>`+os.map(o=>`<div class="card"><div class="row"><b>#${o.id.toLocaleString('ar-EG')} ${esc(o.merchant_name)}</b><span class="st-${o.status}"><b>${o.status}</b></span></div><div class="sub">${esc(o.customer_name)} · ${esc(o.address)}</div>
+  <div class="tot"><span>فاتورة ${fmt(o.gross)}</span><span>محفظة ${fmt(o.wallet_used)} · كاش ${fmt(o.cash_due)}</span></div>
+  ${o.status==='placed'?`<button class="btn sm" onclick="act(${o.id},'deliver')">تم التسليم وتحصيل الكاش</button> <button class="btn sm alt" onclick="act(${o.id},'cancel')">إلغاء</button>`:''}</div>`).join('')}
+ const ex=await api('/examples');return tabs+`<h2>الأمثلة الخمسة للتسوية</h2>`+ex.map(e=>`<div class="card"><div class="row"><b>${e.n.toLocaleString('ar-EG')}. ${esc(e.title)}</b><span class="${e.ok?'ok':'bad'}">${e.ok?'مطابق ✓':'غير مطابق ✗'}</span></div>
+  <table><tr><th>البند</th><th>المتوقع</th><th>الناتج</th></tr>${e.checks.map(c=>`<tr><td>${{cash_from_customer:'كاش من العميل',merchant_due:'مستحق التاجر',commission:'العمولة',new_cashback:'كاش باك جديد',net_profit:'صافي ربحك'}[c.k]}</td><td>${c.expected.toLocaleString('ar-EG')}</td><td class="${c.ok?'ok':'bad'}">${c.actual.toLocaleString('ar-EG')}</td></tr>`).join('')}</table>
+  <div class="sub">الخزنة بعد الدفع للتاجر: ${e.closing.cash.toLocaleString('ar-EG')} ج = محفظة العميل ${e.closing.wallet.toLocaleString('ar-EG')} + ربحك ${e.closing.profit.toLocaleString('ar-EG')} <span class="${e.closing.ok?'ok':'bad'}">${e.closing.ok?'✓':'✗'}</span></div></div>`).join('')
+ }catch(e){if(e.status===401){delete sessionStorage.ak;return R['/admin']()}throw e}};
+window.act=async(id,a)=>{try{await api(`/admin/orders/${id}/${a}`,{method:'POST'});toast('تم');route()}catch(e){toast(e.message)}};
+window.settle=async id=>{try{await api('/admin/settle/'+id,{method:'POST'});toast('تمت التسوية');route()}catch(e){toast(e.message)}};
+async function route(){nav();const [,a,b]=(location.hash||'#/').slice(1).split('/');const key='/'+(a||'');const f=R[key];
+ try{$('#app').innerHTML=await (f?f(b):'<div class="card">الصفحة غير موجودة</div>');if(key!=='/'&&key!=='/cart')who()}catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
+addEventListener('hashchange',route);route();
+</script></body></html>
