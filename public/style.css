@@ -125,3 +125,31 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
   body.wide #app th,body.wide #app td{white-space:nowrap;vertical-align:middle}
   body.wide #app td:nth-child(2),body.wide #app th:nth-child(2){white-space:normal;min-width:150px}
 }
+@media (max-width:640px){
+  /* the sections table only carries five narrow columns; it fits without a sideways scroll,
+     so its checkbox and reorder arrows stay visible instead of hiding off-screen. */
+  body.wide #app table.secs{min-width:0;width:100%}
+  body.wide #app table.secs td:first-child{min-width:0}
+  body.wide #app table.secs input[type=text],
+  body.wide #app table.secs td:first-child input{max-width:104px;width:100%}
+}
+@media (max-width:640px){
+  body.wide #app table.secs th,
+  body.wide #app table.secs td{white-space:normal;padding:6px 4px}
+  body.wide #app table.secs td:first-child input{max-width:96px;width:100%}
+  body.wide #app table.secs .btn.sm{padding:4px 6px;font-size:12px}
+}
+@media (max-width:640px){
+  body.wide #app table.secs{font-size:12px;table-layout:fixed}
+  body.wide #app table.secs th{font-size:11px;white-space:nowrap;padding:6px 2px}
+  body.wide #app table.secs td{padding:6px 2px}
+  body.wide #app table.secs td:first-child input{max-width:112px;width:100%;padding:6px 6px}
+  body.wide #app table.secs th:nth-child(1),body.wide #app table.secs td:nth-child(1){width:34%}
+  body.wide #app table.secs th:nth-child(2),body.wide #app table.secs td:nth-child(2){width:20%}
+  body.wide #app table.secs th:nth-child(3),body.wide #app table.secs td:nth-child(3){width:14%}
+  body.wide #app table.secs th:nth-child(4),body.wide #app table.secs td:nth-child(4){width:18%}
+  body.wide #app table.secs th:nth-child(5),body.wide #app table.secs td:nth-child(5){width:14%}
+}
+@media (max-width:640px){
+  body.wide #app table.secs th{white-space:normal;font-size:10.5px;line-height:1.2;overflow-wrap:break-word}
+}

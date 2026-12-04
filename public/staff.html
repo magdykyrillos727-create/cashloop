@@ -127,7 +127,7 @@ T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
  return mSel()+
  `<h2>أقسام المتجر (${AR((SEC||[]).length)})</h2>
  <div class="card"><div class="hint" style="margin:0 0 8px">دي الأقسام اللي بتظهر للعميل كشرايط فوق. غيّر الاسم، رتّبهم بأسهم، أو خفي قسم من غير ما تشيل منتجاته.</div>
- <table><tr><th>الاسم الظاهر</th><th>القسم الأصلي</th><th>منتجات</th><th>ترتيب</th><th>ظاهر</th></tr>${(SEC||[]).map((sec,i)=>`<tr><td><input value="${esc(sec.label)}" onchange="SEC[${i}].label=this.value"></td><td class="sub">${esc(sec.category)}</td><td>${AR(sec.count)}</td>
+ <table class="secs"><tr><th>الاسم الظاهر</th><th>القسم الأصلي</th><th>منتجات</th><th>ترتيب</th><th>ظاهر</th></tr>${(SEC||[]).map((sec,i)=>`<tr><td><input value="${esc(sec.label)}" onchange="SEC[${i}].label=this.value"></td><td class="sub">${esc(sec.category)}</td><td>${AR(sec.count)}</td>
   <td class="no-print"><button class="btn sm alt" onclick="moveSec(${i},-1)">▲</button> <button class="btn sm alt" onclick="moveSec(${i},1)">▼</button></td>
   <td><label class="sw"><input type="checkbox" ${sec.hidden?'':'checked'} onchange="SEC[${i}].hidden=!this.checked"></label></td></tr>`).join('')||'<tr><td colspan=5>مفيش أقسام بعد</td></tr>'}</table>
  <button class="btn sm" onclick="saveSec()">حفظ الأقسام</button></div>
