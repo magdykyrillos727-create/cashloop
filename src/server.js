@@ -1,5 +1,6 @@
 const path = require('path');
 const express = require('express');
+const zlib = require('zlib');
 const C = require('./core');
 const R = require('./reports');
 const I = require('./importer');
@@ -30,6 +31,23 @@ const dbRO = new (require('better-sqlite3'))(DB_FILE, { readonly: true, fileMust
 
 const app = express();
 app.use(express.json({ limit: '6mb' }));
+// The pharmacy shelf is 24,897 products, about 9.5 MB of JSON raw. Nothing is truncated, so the
+// response is gzipped when the client accepts it: the same payload lands at roughly a tenth of that,
+// which is the difference between a usable and an unusable first paint on mobile data.
+app.use((req, res, next) => {
+  if (!/gzip/.test(String(req.headers['accept-encoding'] || ''))) return next();
+  const sendJson = res.json.bind(res);
+  res.json = body => {
+    const raw = Buffer.from(JSON.stringify(body));
+    if (raw.length < 2048) return sendJson(body);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.end(zlib.gzipSync(raw, { level: 6 }));
+    return res;
+  };
+  next();
+});
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 const wrap = f => (req, res) => { const fail = e => res.status(e.status || 400).json({ error: e.message }); try { const r = f(req, res); if (r && typeof r.then === 'function') { r.then(v => { if (v !== undefined) res.json(v); }).catch(fail); return; } if (r !== undefined) res.json(r); } catch (e) { fail(e); } };
