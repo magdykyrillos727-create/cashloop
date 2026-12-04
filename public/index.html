@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0f0003"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#150004"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Cash Loop">
 <title>Cash Loop</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/prototype.css"></head><body>
-<header><div class="logo">cash<i>loop</i></div><button id="who" class="pill"></button></header>
+<header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
 <script src="/common.js"></script>
@@ -18,15 +18,21 @@ async function loadMe(){try{ME=await api('/me');$('#who').innerHTML='👛 '+fmt(
 const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+b,0);
 function cartBar(){const n=cartCount();$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>🛒 السلة (${AR(n)})</span><span>عرض وتأكيد</span></div>`:''}
 const R={};
-R['/']=async()=>{const [ms,me,q]=await Promise.all([api('/merchants'),loadMe(),Promise.resolve()]);MS=ms;
- return `<div class="hero"><small>${greet()} ${esc(me?me.name:'')}</small><b>${me?fmt(me.wallet):'سجّل دخول'}</b><small>${me?(me.remaining_deliveries>0?`باقة التوصيل: ${AR(me.remaining_deliveries)} توصيلة مجانية متبقية`:'مفيش باقة توصيل فعالة'):'رصيد الكاش باك بيتصرف عند التجار الشركاء'}</small></div>
- <div class="card aicard"><div class="sub">مساعد كاش لوب</div>
-  <input class="search" id="aiq" placeholder="اكتب أكلة أو حاجة محتاجها… مثال: عايز أعمل مكرونة بشاميل" onkeydown="if(event.key==='Enter')askAI(this.value)">
-  <div class="chips">${['عايز أعمل مكرونة بشاميل','كشري','عايز أعمل أكلة','سلطة خضرا'].map(t=>`<button class="chip" onclick="askAI('${t}')">${t}</button>`).join('')}</div>
-  <div id="ai"></div></div>
- <input class="search" id="q" placeholder="ابحث عن منتج في كل المتاجر..." oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><div id="results"></div>
- <div id="stores"><h2>المتاجر</h2><div class="chips">${SECT.map(([k,t])=>`<button class="chip ${sector===k?'on':''}" onclick="sector='${k}';route()">${t}</button>`).join('')}</div>
- ${ms.filter(m=>sector==='all'||m.sector===sector).map(m=>`<a href="#/s/${m.id}" style="text-decoration:none"><div class="card row"><div class="emoji">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b><div class="sub">${m.sector_ar}</div></div>${m.show_cashback?'<span class="tag">كاش باك '+pc(m.cashback_bp)+'</span>':''}</div></a>`).join('')}</div>`};
+R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);MS=ms;
+ const rate=s=>{const m=ms.find(x=>x.sector===s);return m?m.cashback_bp:0};
+ const S4=[['hyper','هايبر','🛒'],['pharmacy','صيدلية','💊'],['clothes','ملابس وأحذية','👕'],['restaurant','مطاعم','🍽️']];
+ const shown=ms.filter(m=>sector==='all'||m.sector===sector);
+ return `<div class="p-hi">${greet()} يا ${esc(me?me.name:'')} 👋</div>
+ <div class="p-name">كل طلب بيرجعلك فلوس</div>
+ <a class="p-mic" href="#/ai"><div><b>كلّم Cash Loop</b><span>قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.</span></div><i>🎙️</i></a>
+ <div class="p-card"><small>رصيد الكاش باك · يتصرف في المحلات الشريكة</small><div class="p-bal">${me?fmt(me.wallet):'سجّل دخول'}</div>
+  <div class="p-row"><a class="p-pill l" href="#/wallet">عداد التوفير</a><a class="p-pill" href="#/wallet">ادفع بالرصيد</a></div></div>
+ <div class="p-sec"><h3>كاش باك على كل حاجة</h3></div>
+ <div class="p-cats">${S4.map(([k,t,ic])=>`<button class="p-cat ${sector===k?'on':''}" onclick="sector='${sector===k?'all':k}';route()"><div>${ic}</div>${t}<em>${pc(rate(k))}٪</em></button>`).join('')}</div>
+ <input class="search p-search" id="q" placeholder="ابحث عن منتج في كل المتاجر..." oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><div id="results"></div>
+ <div id="stores"><div class="p-sec"><h3>${sector==='all'?'المتاجر':esc((S4.find(x=>x[0]===sector)||['','المتاجر'])[1])}</h3>${sector==='all'?'':'<button class="p-clear" onclick="sector=\'all\';route()">الكل</button>'}</div>
+ ${shown.map(m=>`<a href="#/s/${m.id}" class="p-store"><div class="p-ic">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b><span>${m.sector_ar}</span></div>${m.show_cashback?`<div class="p-tag">${pc(m.cashback_bp)}٪ كاش باك</div>`:''}</a>`).join('')}</div>
+ ${me&&me.remaining_deliveries>0?`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>باقة التوصيل شغالة</b><span>${AR(me.remaining_deliveries)} توصيلة مجانية متبقية</span></div></a>`:`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>باقة التوصيل</b><span>${AR(SETTINGS?SETTINGS.pack_deliveries:15)} توصيلة · ${fmt(SETTINGS?SETTINGS.pack_price:3000)}</span></div></a>`}`};
 // Deep link: #/ai/<query> opens the home screen with the assistant already answering.
 R['/ai']=async q=>{const html=await R['/']();setTimeout(()=>askAI(decodeURIComponent(q||'')),120);return html};
 let st;window.doSearch=v=>{clearTimeout(st);st=setTimeout(async()=>{const el=$('#results');if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
