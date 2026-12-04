@@ -202,6 +202,38 @@ async function expandWithModel(q, { key, models }) {
   return null;
 }
 
+// --- attribute layer: colour, size, gender, price ceiling, Egyptian product words -----------------
+const T = require('./tools');
+const COLOUR_WORDS = /ابيض|اسود|احمر|ازرق|اخضر|اصفر|رمادي|رمادى|بيج|بني|بنفسجي|وردي|بينك|كحلي|تركواز/;
+const GARMENT_WORDS = /تيشيرت|تيشرت|كوتشي|كوتشى|جزمة|بنطلون|قميص|هودي|فستان|جاكيت|شبشب|شراب|كاب|شنطة|حزام|مقاس/;
+const GENDER_WORDS = /رجالي|حريمي|نسائي|ولادي|بناتي|اطفال/;
+const PRICE_CEILING = /(?:اقل من|تحت|مش اكتر من|بحد اقصي|لحد)\s*(\d+)/;
+
+function attributeAnswer(db, query) {
+  const q = norm(query);
+  const ceiling = q.match(PRICE_CEILING);
+  const isAttr = GARMENT_WORDS.test(q) || (COLOUR_WORDS.test(q) && /عايز|عاوز|هات|محتاج|فين|بكام/.test(q)) || GENDER_WORDS.test(q);
+  if (!isAttr) return null;
+  const res = T.searchProducts(db, { query, max_price: ceiling ? +ceiling[1] : null, sectors: ['clothes'] });
+  const said = ['عايز','عاوز','هاتلي','هات','محتاج','فين','بكام','لو سمحت','يا','حاجة','حاجه','ممكن']
+    .reduce((t, w) => t.split(w).join(' '), query).replace(/\s+/g, ' ').trim() || query;
+  const items = res.items || [];
+  if (!items.length) {
+    return { mode: 'attribute', intent: 'search', answer: `مفيش عندنا ${query} دلوقتي. لو تحب أدور على حاجة قريبة منها، قولي اللون أو المقاس.`,
+      meal: null, serves: null, merchant: null, items: [], total: 0, missing: [], results: [], needs_confirm: false, confirm_line: CONFIRM_LINE };
+  }
+  const first = items[0];
+  const colours = [...new Set(items.flatMap(i => (i.matching_variants || []).map(v => v.colour_ar || v.colour)).filter(Boolean))].slice(0, 4);
+  const sizes = [...new Set(items.flatMap(i => (i.matching_variants || []).map(v => v.size)).filter(Boolean))].slice(0, 6);
+  const n = Number(res.count || items.length).toLocaleString('ar-EG');
+  let answer = `لقيت ${n} ${res.count === 1 ? 'حاجة مناسبة' : 'حاجة مناسبة'} لـ ${said}.`;
+  if (colours.length) answer += ` الألوان المتاحة: ${colours.join('، ')}.`;
+  if (sizes.length) answer += ` المقاسات: ${sizes.join('، ')}.`;
+  answer += ` الأرخص ${first.name_ar || first.name} بـ ${money(first.price)}. تحب أضيفه؟`;
+  return { mode: 'attribute', intent: 'search', answer, meal: null, serves: null, merchant: first.merchant_name || null,
+    items: items.map(i => ({ ...i, emoji: i.emoji || '👕' })), total: 0, missing: [], results: [], needs_confirm: false, confirm_line: CONFIRM_LINE, count: res.count };
+}
+
 async function respond(db, q, { key = '', models = [] } = {}) {
   const query = String(q || '').trim().slice(0, 300);
   if (!query) throw new Error('اكتب سؤالك');
@@ -211,6 +243,10 @@ async function respond(db, q, { key = '', models = [] } = {}) {
     return { mode: 'confirm', intent: 'confirm', answer: `مفيش أوردر بيتعمل من الشات. ${CONFIRM_LINE} في السلة.`, confirm_line: CONFIRM_LINE,
       needs_confirm: false, meal: null, serves: null, merchant: null, items: [], total: 0, missing: [], results: [] };
   }
+
+  // Clothing, shoes and anything with attributes: the whole catalogue answers, not just food.
+  const attr = attributeAnswer(db, query);
+  if (attr) return attr;
 
   const empathy = mentionsSick(query) ? pick(mentionsChild(query) ? EMPATHY_OTHER : EMPATHY_SELF, query) : '';
   const withWarmth = text => (empathy ? `${empathy}. ${text}` : text);

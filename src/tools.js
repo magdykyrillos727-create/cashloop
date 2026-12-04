@@ -63,13 +63,14 @@ function searchProducts(db, args) {
   const size = args.size || sizeOf(q);
   const gender = args.gender || genderOf(q);
   const types = typesOf(q);
-  const maxPrice = args.max_price ? Math.round(+args.max_price * 100) : null;
+  const maxPrice = args.max_price ? Math.round(+args.max_price * 100) : null;   // EGP in, piastres internally
+  const sectors = Array.isArray(args.sectors) && args.sectors.length ? args.sectors : null;
   let rows = db.prepare(`SELECT p.id product_id, p.sku, p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.unit, p.emoji, p.image_url,
       COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.show_cashback
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1`).all();
   const hay = r => norm([r.name_ar, r.name_en, r.name, r.category, r.subcategory].filter(Boolean).join(' '));
-  let list = rows;
+  let list = sectors ? rows.filter(r => sectors.includes(r.sector)) : rows;
   // A garment or shoe word is a hard filter: "تيشيرت" must not fall back to pastry.
   const hasTerm = (h, x) => /[a-z]/.test(x) ? new RegExp('(^|[^a-z])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z]|$)').test(h) : h.includes(x);
   if (types.length) list = list.filter(r => types.some(x => hasTerm(hay(r), norm(x))));
