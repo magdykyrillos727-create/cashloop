@@ -89,13 +89,35 @@ function thumb(p){return `<img src="${esc(p.image_url||p.image_fallback||'/img/g
 window.pickColour=(pid,c)=>{SC[pid]=c;SV[pid]=null;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.pickSize=(pid,vid)=>{if(!vid)return;SV[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 let storeQ='',storeCat='';
+// The shelf arrives whole, but only the first screenful is built into the page. More cards are added
+// as the customer scrolls, so a 24k item pharmacy does not stall the phone while it paints.
+const SHELF_STEP = 40;
+let SP = [], SPi = 0, IO = null;
+const shelfSub = p => [p.category, p.subcategory].filter(x => x && /[\u0600-\u06FF]/.test(x)).join(' · ');
+window.shelfFill = n => {
+  const box = document.getElementById('shelf'); if (!box || SPi >= SP.length) return;
+  const chunk = SP.slice(SPi, SPi + n); SPi += chunk.length;
+  const d = document.createElement('div');
+  d.innerHTML = chunk.map(p => prodRow(p, shelfSub(p))).join('');
+  box.appendChild(d);
+  if (SPi >= SP.length) { const t2 = document.getElementById('shelfmore'); if (t2) t2.remove(); if (IO) { IO.disconnect(); IO = null; } }
+};
+window.shelfWatch = () => {
+  const t2 = document.getElementById('shelfmore');
+  if (!t2 || !SP.length || SPi >= SP.length) return;
+  if (!('IntersectionObserver' in window)) { shelfFill(SP.length - SPi); return; }
+  if (IO) { IO.disconnect(); IO = null; }
+  IO = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) shelfFill(SHELF_STEP); }, { rootMargin: '800px' });
+  IO.observe(t2);
+};
 R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}`);
+ SP = m.products || []; SPi = Math.min(SHELF_STEP, SP.length);
  return `<h2>${m.emoji} ${esc(m.name)} ${m.show_cashback?`<span class="tag">كاش باك ${pc(m.cashback_bp)}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
  <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">${t('الكل','All')}</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
- ${m.truncated?`<div class="sub truncnote">${t(`بيظهر ${AR(m.products.length)} من ${AR(m.total)} صنف. اختار قسم من فوق أو ابحث بالاسم.`,`Showing ${m.products.length} of ${m.total} items. Pick a section above or search by name.`)}</div>`:''}
- ${m.products.map(p=>prodRow(p,[p.category,p.subcategory].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))).join('')||`<div class="card">${t('مفيش منتجات','No products yet')}</div>`}`};
+ <div id="shelf">${m.products.slice(0,SHELF_STEP).map(p=>prodRow(p,shelfSub(p))).join('')||`<div class="card">${t('مفيش منتجات','No products yet')}</div>`}</div>
+ <div id="shelfmore"></div>`};
 window.chg=(m,k,d)=>{cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();
  const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.hash='#/login';return}
@@ -236,7 +258,7 @@ R['/login']=async()=>`<h2>${t('تسجيل الدخول','Log in')}</h2><div clas
  <div class="sub" style="margin-top:8px">${t('نسخة تجريبية: لسه مفيش كود تحقق بالرسائل. رقم تجريبي فيه طلبات: ‎01000000001','Test version: there is no SMS verification code yet. A test number with orders: 01000000001')}</div></div>`;
 window.login=async()=>{try{const r=await api('/login',{method:'POST',body:{phone:$('#ph').value,name:$('#nm').value}});localStorage.token=r.token;location.hash='#/'}catch(e){toast(e.message)}};
 async function route(keep){nav();cartBar();const [,a,b]=(location.hash||'#/').slice(1).split('/');const f=R['/'+(a||'')];
- try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):`<div class="card">${t('الصفحة غير موجودة','Page not found')}</div>`);if(!['/'].includes('/'+(a||'')))loadMe()}
+ try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):`<div class="card">${t('الصفحة غير موجودة','Page not found')}</div>`);if(window.shelfWatch)shelfWatch();if(!['/'].includes('/'+(a||'')))loadMe()}
  catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
 addEventListener('hashchange',()=>route());route();
 </script></body></html>
