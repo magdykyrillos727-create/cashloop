@@ -1,0 +1,92 @@
+// Voice ordering intent router. It turns one Egyptian-Arabic utterance into tool calls from
+// src/tools.js and a spoken reply. The wake word itself is handled on the phone, before this runs.
+const { runTool, cartToken, invoice, normCart } = require('./tools');
+const { norm } = require('./text');
+
+const NUM = { 'واحد': 1, 'اتنين': 2, 'اثنين': 2, 'تلاته': 3, 'تلاتة': 3, 'ثلاثه': 3, 'اربعه': 4, 'اربعة': 4, 'خمسه': 5, 'خمسة': 5,
+  'سته': 6, 'ستة': 6, 'سبعه': 7, 'سبعة': 7, 'تمانيه': 8, 'تمانية': 8, 'تسعه': 9, 'تسعة': 9, 'عشره': 10, 'عشرة': 10 };
+const CONFIRM_WORDS = ['ابعت', 'ارسل', 'أرسل', 'اعمله', 'أعمله', 'اكد', 'أكد', 'اتمم', 'أتمم', 'خلص', 'يلا ابعت', 'تمام ابعت', 'ايوه اكد', 'أيوه أكد', 'تمام اكد'];
+const NEGATIONS = ['مش', 'بلاش', 'لا ', 'مات', 'استنى', 'لأ'];
+const money = p => `${Math.round((p || 0) / 100).toLocaleString('ar-EG')} جنيه`;
+const AR = n => Number(n || 0).toLocaleString('ar-EG');
+
+const isConfirm = t => { const n = norm(t); if (NEGATIONS.some(x => n.includes(norm(x)))) return false;
+  return CONFIRM_WORDS.some(w => n === norm(w) || n.endsWith(' ' + norm(w)) || n.startsWith(norm(w) + ' ')); };
+const qtyIn = t => { const n = norm(t); const d = n.match(/\b(\d{1,2})\b/); if (d) return +d[1];
+  for (const [w, v] of Object.entries(NUM)) if (n.includes(norm(w))) return v; return null; };
+const lineRef = t => { const n = norm(t); if (/التاني|التانيه|التانية/.test(n)) return 2; if (/التالت|التالته|التالتة/.test(n)) return 3;
+  if (/الاول|الاولي|الاولى/.test(n)) return 1; if (/الاخير|الاخيره|الاخيرة/.test(n)) return -1; return null; };
+const wantsInvoice = t => /فاتوره|فاتورة|قولي|اقرا|اقرأ|ايه عندي|اي عندي/.test(norm(t));
+const wantsRemove = t => /شيل|امسح|احذف|الغى|الغي/.test(norm(t));
+const wantsAdd = t => /هات|عايز|عاوز|ضيف|زود|اضف|أضف|محتاج|جيبي|جيب/.test(norm(t));
+const wantsSearch = t => /فين|عندكم|موجود|بكام|سعر/.test(norm(t));
+
+function handle(db, { customer_id, text, cart, confirm_token, address, use_wallet }) {
+  const ctx = { db, customer_id, cart: normCart(cart), address, confirm_token };
+  const said = String(text || '').trim();
+  const calls = [];
+  const run = (name, args) => { const r = runTool(name, args, { ...ctx, cart: ctx.cart }); calls.push({ name, args, ...r }); if (r.cart) ctx.cart = r.cart; return r; };
+  const row = db.prepare('SELECT assistant_name FROM customers WHERE id=?').get(customer_id);
+  const name = (row && row.assistant_name) || 'كاشلوب';
+  const out = extra => ({ tool_calls: calls, cart: ctx.cart, invoice: invoice(db, customer_id, ctx.cart), confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name, ...extra });
+
+  if (!said) return out({ spoken: '' });
+
+  if (isConfirm(said)) {
+    const r = run('place_order', { confirm_token: confirm_token, address, use_wallet: !!use_wallet });
+    if (r.error) return out({ spoken: r.stale ? 'السلة اتغيرت يا فندم، خليني أقرألك الفاتورة تاني.' : r.error, error: r.error });
+    return out({ spoken: `تم يا فندم، الطلب رقم ${AR(r.result.order_id)}. دفعت ${money(r.result.cash_due)} كاش، وكاش باك ${money(r.result.cashback)}.`, placed: r.result });
+  }
+
+  if (/خلي|خليه|خليها|خليهم|غير الكميه|غير الكمية/.test(norm(said))) {
+    const q = qtyIn(said); const ref = lineRef(said); const lines = ctx.cart.items;
+    const idx = ref === -1 ? lines.length : (ref || lines.length);
+    if (q != null && idx >= 1 && idx <= lines.length) {
+      run('set_quantity', { line: idx, qty: q });
+      const inv = invoice(db, customer_id, ctx.cart);
+      return out({ spoken: `تمام، خليتها ${AR(q)}. الفاتورة بقت ${money(inv.total)}.`, invoice: inv });
+    }
+  }
+
+  if (wantsRemove(said)) {
+    const ref = lineRef(said); const lines = ctx.cart.items;
+    const idx = ref === -1 ? lines.length : (ref || lines.length);
+    if (idx >= 1 && idx <= lines.length) {
+      run('remove_line', { line: idx });
+      const inv = invoice(db, customer_id, ctx.cart);
+      return out({ spoken: `شلتها. الفاتورة بقت ${money(inv.total)}.`, invoice: inv });
+    }
+  }
+
+  if (wantsInvoice(said) && !wantsAdd(said)) {
+    const inv = invoice(db, customer_id, ctx.cart);
+    calls.push({ name: 'read_invoice', result: inv });
+    return out({ spoken: speakInvoice(inv), invoice: inv });
+  }
+
+  if (wantsAdd(said) || wantsSearch(said)) {
+    const query = said.replace(/\b(هات لي|هاتلي|هات|عايز|عاوز|ضيف|زود|اضف|أضف|محتاج|فين|عندكم|موجود|بكام|سعر|يا|كاشلوب|لو سمحت)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const s = run('search_products', { query });
+    const items = (s.result && s.result.items) || [];
+    if (!items.length) return out({ spoken: `مفيش عندنا ${query || 'الحاجة دي'} دلوقتي. تحب أدور على حاجة تانية؟` });
+    const best = items[0];
+    if (wantsAdd(said)) {
+      const variant = (best.matching_variants || [])[0];
+      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyIn(said) || 1 });
+      const inv = invoice(db, customer_id, ctx.cart);
+      const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
+      return out({ spoken: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}. الفاتورة بقت ${money(inv.total)}. أقرألك الفاتورة؟`, invoice: inv, suggestions: items.slice(0, 6) });
+    }
+    return out({ spoken: `لقيت ${AR(s.result.count)} حاجة. الأرخص ${best.name_ar || best.name} بـ ${money(best.price)}.`, suggestions: items.slice(0, 6) });
+  }
+
+  return out({ spoken: 'مش فاهم قصدك يا فندم. تقولي عايز إيه وأنا أجهزه.' });
+}
+
+function speakInvoice(inv) {
+  if (!inv.lines || !inv.lines.length) return 'السلة فاضية يا فندم.';
+  const parts = inv.lines.map((l, i) => `${i + 1}) ${l.name}${l.variant ? ' ' + l.variant : ''}، ${l.qty}`).join('. ');
+  return `الفاتورة فيها ${parts}. الإجمالي ${Math.round(inv.total / 100).toLocaleString('ar-EG')} جنيه. أبعتها؟`;
+}
+
+module.exports = { handle, speakInvoice, isConfirm };

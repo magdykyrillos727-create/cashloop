@@ -8,6 +8,7 @@ const { runAll } = require('./examples');
 const T = require('./text');
 const AI = require('./assistant');
 const IMG = require('./images');
+const V = require('./voice');
 
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'cashloop.db');
 // Gemini key: from the environment, or from a private key file outside the repo. Never logged, never sent to the client.
@@ -129,7 +130,18 @@ app.get('/api/search', wrap(req => {
   return searchRanked(rows, q).slice(0, 40).map(r => IMG.withPhoto(r, r.sector));
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
+  assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',
   hold: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), remaining_deliveries: db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r })));
+// The assistant's name is the customer's own: it is the wake word and what it calls itself.
+app.post('/api/me/assistant-name', auth, wrap(req => {
+  const raw = String(req.body.name || '').trim().replace(/\s+/g, ' ');
+  if (raw.length < 2 || raw.length > 20) throw fail('الاسم لازم يكون من ٢ لـ ٢٠ حرف', 400);
+  db.prepare('UPDATE customers SET assistant_name=? WHERE id=?').run(raw, req.customer.id);
+  return { assistant_name: raw };
+}));
+// One utterance in, tool calls and a spoken reply out. The cart lives on the phone and comes back changed.
+app.post('/api/assistant/voice', auth, wrap(req => V.handle(db, { customer_id: req.customer.id, text: req.body.text,
+  cart: req.body.cart, confirm_token: req.body.confirm_token, address: req.body.address, use_wallet: req.body.use_wallet })));
 app.get('/api/wallet', auth, wrap(req => {
   const rows = db.prepare(`SELECT id,order_id,type,amount,ts,memo FROM wallet_transactions WHERE customer_id=? ORDER BY id`).all(req.customer.id);
   let bal = 0; const entries = rows.map(r => { bal += r.type === 'EARN' ? r.amount : -r.amount; return { ...r, balance_after: bal }; }).reverse();

@@ -25,8 +25,8 @@ const COLOURS = {
   'بنفسجي': 'purple', 'وردي': 'pink', 'بينك': 'pink', 'كحلي': 'navy', 'تركواز': 'turquoise', 'اوف وايت': 'off white',
 };
 const TYPES = {
-  'تيشيرت': ['تيشيرت', 't-shirt', 'tshirt', 'tee'], 'تيشرت': ['تيشيرت', 't-shirt', 'tshirt', 'tee'],
-  'كوتشي': ['كوتشي', 'حذاء', 'sneaker', 'trainer', 'shoe'], 'جزمة': ['جزمة', 'حذاء', 'shoe'],
+  'تيشيرت': ['تيشيرت', 'تيشرت', 'تي شيرت', 't-shirt', 'tshirt', 't shirt'], 'تيشرت': ['تيشيرت', 'تيشرت', 'تي شيرت', 't-shirt', 'tshirt', 't shirt'],
+  'كوتشي': ['كوتشي', 'كوتشى', 'حذاء', 'sneaker', 'trainer', 'shoe'], 'كوتشى': ['كوتشي', 'كوتشى', 'حذاء', 'sneaker', 'shoe'], 'جزمة': ['جزمة', 'حذاء', 'shoe'],
   'بنطلون': ['بنطلون', 'pants', 'trouser', 'jeans'], 'قميص': ['قميص', 'shirt'], 'هودي': ['هودي', 'hoodie'],
   'فستان': ['فستان', 'dress'], 'جاكيت': ['جاكيت', 'jacket'], 'شبشب': ['شبشب', 'slipper', 'sandal'],
   'شراب': ['شراب', 'sock'], 'كاب': ['كاب', 'cap'], 'شنطة': ['شنطة', 'bag'], 'حزام': ['حزام', 'belt'],
@@ -43,7 +43,13 @@ const sizeOf = t => { const m = norm(t).match(/\b(xs|s|m|l|xl|xxl|2xl|3xl)\b/); 
 const normCart = cart => ({ merchant_id: cart && cart.merchant_id ? +cart.merchant_id : null,
   items: ((cart && cart.items) || []).map(i => ({ product_id: +i.product_id, variant_id: i.variant_id ? +i.variant_id : null, qty: Math.max(1, Math.floor(+i.qty || 1)) })).filter(i => i.product_id) });
 
-function secret(db) { return C.setting(db, 'confirm_secret') || 'cashloop-confirm'; }
+function secret(db) {
+  const row = db.prepare("SELECT value FROM settings WHERE key='confirm_secret'").get();
+  if (row && row.value) return row.value;
+  const made = crypto.randomBytes(24).toString('hex');
+  db.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)').run('confirm_secret', made);
+  return made;
+}
 function cartToken(db, customer_id, cart) {
   const c = normCart(cart);
   const payload = [customer_id, c.merchant_id || 0, c.items.map(i => `${i.product_id}:${i.variant_id || 0}:${i.qty}`).sort().join(',')].join('|');
@@ -64,16 +70,25 @@ function searchProducts(db, args) {
     WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1`).all();
   const hay = r => norm([r.name_ar, r.name_en, r.name, r.category, r.subcategory].filter(Boolean).join(' '));
   let list = rows;
-  if (types.length) { const t = list.filter(r => types.some(x => hay(r).includes(norm(x)))); if (t.length) list = t; }
-  if (colour) { const c = list.filter(r => hay(r).includes(norm(colour)) || (r.variants || []).length); if (c.length) list = c; }
-  if (gender) { const g = list.filter(r => hay(r).includes(norm(gender))); if (g.length) list = g; }
-  if (q) { const ranked = searchRanked(list, q); if (ranked.length) list = ranked; }
+  // A garment or shoe word is a hard filter: "تيشيرت" must not fall back to pastry.
+  const hasTerm = (h, x) => /[a-z]/.test(x) ? new RegExp('(^|[^a-z])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z]|$)').test(h) : h.includes(x);
+  if (types.length) list = list.filter(r => types.some(x => hasTerm(hay(r), norm(x))));
+  if (gender) list = list.filter(r => hay(r).includes(norm(gender)) || !/men|women|kids/.test(hay(r)));
+  if (q && !types.length) { const ranked = searchRanked(list, q); if (ranked.length) list = ranked; }
   if (maxPrice) list = list.filter(r => r.price <= maxPrice);
   // variant-level colour/size filtering for clothing and shoes
+  const COLOUR_AR = { white: 'ابيض', black: 'اسود', red: 'احمر', blue: 'ازرق', green: 'اخضر', yellow: 'اصفر', grey: 'رمادي', beige: 'بيج', brown: 'بني', purple: 'بنفسجي', pink: 'وردي', navy: 'كحلي' };
   list = list.map(r => { const vs = C.variantsFor(db, r.product_id); return vs.length ? { ...r, variants: vs } : r; })
-    .filter(r => { if (!r.variants) return true;
-      const ok = r.variants.filter(v => (!colour || norm([v.colour, v.colour_ar].join(' ')).includes(norm(colour)) || norm([v.colour, v.colour_ar].join(' ')).includes(norm(colour === 'white' ? 'ابيض' : colour === 'black' ? 'اسود' : colour))) && (!size || norm(v.size) === norm(size)) && v.stock > 0);
-      r.matching_variants = ok; return ok.length > 0; });
+    .filter(r => {
+      if (!r.variants) return !colour;   // a product with no variants cannot satisfy a colour request
+      const ok = r.variants.filter(v => {
+        const vh = norm([v.colour, v.colour_ar].join(' '));
+        const colourOk = !colour || vh.includes(norm(colour)) || vh.includes(norm(COLOUR_AR[colour] || colour));
+        const sizeOk = !size || norm(v.size) === norm(size);
+        return colourOk && sizeOk && v.stock > 0;
+      });
+      r.matching_variants = ok; return ok.length > 0;
+    });
   list.sort((a, b) => a.price - b.price);
   return { count: list.length, items: list.slice(0, 12).map(r => ({ ...r, image_url: IMG.imageFor(r, r.sector) })) };
 }
@@ -103,7 +118,7 @@ function runTool(name, args, ctx) {
     case 'search_products': return { name, result: searchProducts(db, args || {}) };
     case 'add_to_cart': {
       const pid = +args.product_id; const qty = Math.max(1, Math.floor(+args.qty || 1));
-      const p = db.prepare('SELECT id, merchant_id FROM store_products WHERE product_id=? LIMIT 1').get(pid);
+      const p = db.prepare('SELECT merchant_id FROM store_products WHERE product_id=? LIMIT 1').get(pid);
       if (!p) return { name, error: 'المنتج مش موجود' };
       if (cart.merchant_id && cart.merchant_id !== p.merchant_id) cart = { merchant_id: p.merchant_id, items: [] };
       cart.merchant_id = p.merchant_id;

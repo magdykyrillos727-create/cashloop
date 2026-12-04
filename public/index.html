@@ -6,6 +6,7 @@
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
 <script src="/common.js"></script>
+<script src="/voice2.js"></script>
 <script>
 let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=true,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
 const saveCart=()=>localStorage.cart=JSON.stringify(cart);
@@ -24,7 +25,7 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  const shown=ms.filter(m=>sector==='all'||m.sector===sector);
  return `<div class="p-hi">${greet()} يا ${esc(me?me.name:'')} 👋</div>
  <div class="p-name">كل طلب بيرجعلك فلوس</div>
- <a class="p-mic" href="#/ai"><div><b>كلّم Cash Loop</b><span>قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.</span></div><i>🎙️</i></a>
+ <a class="p-mic" href="#/voice"><div><b>كلّم Cash Loop</b><span>قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.</span></div><i>🎙️</i></a>
  <div class="p-card"><small>رصيد الكاش باك · يتصرف في المحلات الشريكة</small><div class="p-bal">${me?fmt(me.wallet):'سجّل دخول'}</div>
   <div class="p-row"><a class="p-pill l" href="#/wallet">عداد التوفير</a><a class="p-pill" href="#/wallet">ادفع بالرصيد</a></div></div>
  <div class="p-sec"><h3>كاش باك على كل حاجة</h3></div>
@@ -34,6 +35,14 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  ${shown.map(m=>`<a href="#/s/${m.id}" class="p-store"><div class="p-ic">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b><span>${m.sector_ar}</span></div>${m.show_cashback?`<div class="p-tag">${pc(m.cashback_bp)}٪ كاش باك</div>`:''}</a>`).join('')}</div>
  ${me&&me.remaining_deliveries>0?`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>باقة التوصيل شغالة</b><span>${AR(me.remaining_deliveries)} توصيلة مجانية متبقية</span></div></a>`:`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>باقة التوصيل</b><span>${AR(SETTINGS?SETTINGS.pack_deliveries:15)} توصيلة · ${fmt(SETTINGS?SETTINGS.pack_price:3000)}</span></div></a>`}`};
 // Deep link: #/ai/<query> opens the home screen with the assistant already answering.
+R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=me.assistant_name;
+ setTimeout(()=>ai2Render(),0);
+ return `<h2>مساعد ${esc(AI2.name)}</h2><div id="ai2"></div>
+ <div class="card"><b>اسم المساعد</b><div class="sub">تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم</div>
+ <div class="row"><input class="search" id="aname" value="${esc(AI2.name)}" placeholder="مثال: علي، هدى، سارة"><button class="btn sm" onclick="saveName()">غيّر</button></div></div>
+ <div class="card"><b>اكتب بدل ما تتكلم</b><input class="search" id="a2q" placeholder="مثال: عايز تيشيرت ابيض" onkeydown="if(event.key==='Enter')ai2Say(this.value)"><button class="btn sm alt" onclick="ai2Say(document.getElementById('a2q').value)">ابعت</button></div>`};
+window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
+ try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast('تمام، اسمي بقى '+AI2.name);ai2Speak('تمام، ناديني '+AI2.name);route()}catch(e){toast(e.message)}};
 R['/ai']=async q=>{const html=await R['/']();setTimeout(()=>askAI(decodeURIComponent(q||'')),120);return html};
 let st;window.doSearch=v=>{clearTimeout(st);st=setTimeout(async()=>{const el=$('#results');if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
  const r=await api('/search?q='+encodeURIComponent(v));$('#stores').style.display='none';

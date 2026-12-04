@@ -1,0 +1,89 @@
+// Hands-free voice ordering. Wake word first ("كاشلوب" or "يا كاشلوب", or whatever name the customer set),
+// then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
+// Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
+// some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
+const AI2 = { rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false };
+
+const ai2Norm = s => String(s || '').replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
+
+function ai2Voice() {
+  const synth = window.speechSynthesis; if (!synth) return null;
+  const vs = synth.getVoices() || [];
+  return vs.find(v => /ar[-_]EG/i.test(v.lang)) || vs.find(v => /^ar/i.test(v.lang)) || null;
+}
+function ai2Speak(text, onend) {
+  if (!text || !window.speechSynthesis) { onend && onend(); return; }
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ar-EG'; u.rate = 1; const v = ai2Voice(); if (v) u.voice = v;
+    u.onend = () => { AI2.speaking = false; onend && onend(); };
+    AI2.speaking = true; window.speechSynthesis.speak(u);
+  } catch (e) { onend && onend(); }
+}
+function ai2BargeIn() { if (AI2.speaking) { try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; } }
+
+function ai2CartPayload() {
+  return { merchant_id: cart.m || null, items: Object.entries(cart.i).map(([k, qty]) => { const p = parseKey(k); return { product_id: p.product_id, variant_id: p.variant_id, qty }; }) };
+}
+function ai2SetCart(c) {
+  if (!c) return;
+  cart = { m: c.merchant_id || null, i: {} };
+  for (const it of (c.items || [])) cart.i[it.variant_id ? `${it.product_id}:${it.variant_id}` : `${it.product_id}`] = it.qty;
+  saveCart();
+}
+
+async function ai2Say(text) {
+  if (AI2.busy) return;
+  const said = ai2Norm(text); if (!said) return;
+  const name = ai2Norm(AI2.name);
+  const woke = said.includes(name) || said.includes('يا ' + name);
+  if (!AI2.awake && !woke) return;
+  const clean = said.replace('يا ' + name, '').replace(name, '').trim();
+  AI2.awake = true;
+  if (!clean) { ai2Speak(`أيوه يا فندم، معاك ${AI2.name}.`); ai2Render(); ai2KeepAwake(); return; }
+  AI2.busy = true;
+  try {
+    const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet } });
+    AI2.name = r.assistant_name || AI2.name;
+    ai2SetCart(r.cart); AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null;
+    AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken });
+    if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
+    if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
+    ai2Render(); ai2Speak(r.spoken);
+  } catch (e) {
+    const msg = e && e.status === 401 ? 'سجّل دخول الأول يا فندم.' : 'حصلت مشكلة في الشبكة، قولي تاني.';
+    AI2.log.push({ me: false, t: msg }); ai2Render(); ai2Speak(msg);
+  } finally { AI2.busy = false; ai2KeepAwake(); }
+}
+function ai2KeepAwake() { clearTimeout(AI2.quiet); AI2.quiet = setTimeout(() => { AI2.awake = false; ai2Render(); }, 30000); }
+
+function ai2Start() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast('الصوت مش مدعوم على المتصفح ده'); return; }
+  AI2.armed = true;
+  const rec = new SR(); rec.lang = 'ar-EG'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = ev => {
+    ai2BargeIn();
+    let fin = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) fin += ev.results[i][0].transcript + ' ';
+    if (fin.trim()) ai2Say(fin);
+  };
+  rec.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { AI2.armed = false; toast('لازم تسمح بالميكروفون'); ai2Render(); } };
+  rec.onend = () => { if (AI2.armed) setTimeout(() => { try { rec.start(); } catch (e) {} }, 350); };
+  try { rec.start(); AI2.rec = rec; ai2Render(); } catch (e) { AI2.armed = false; }
+}
+function ai2Stop() { AI2.armed = false; AI2.awake = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null; try { window.speechSynthesis.cancel(); } catch (e) {} ai2Render(); }
+
+function ai2Render() {
+  const el = document.getElementById('ai2'); if (!el) return;
+  const inv = AI2.lastInvoice;
+  el.innerHTML = `
+   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك…' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}</div>
+   <div class="v2-log">${AI2.log.map(m => `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}</div>
+   ${inv && inv.lines && inv.lines.length ? `<div class="card"><b>الفاتورة</b>${inv.lines.map((l, i) => `<div class="tot"><span>${AR(i + 1)}) ${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''} × ${AR(l.qty)}</span><span>${fmt(l.line)}</span></div>`).join('')}
+     <div class="tot b"><span>الإجمالي</span><span>${fmt(inv.total)}</span></div>
+     <div class="sub">قول "تمام ابعت" وأنا أرسلها، أو "شيل التاني" أو "خليه اتنين"</div></div>` : ''}
+   <button class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
+   <div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`;
+}

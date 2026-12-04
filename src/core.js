@@ -9,7 +9,7 @@ const SECTORS = {
   clothes:    { ar: 'ملابس وأحذية', commission_bp: 1500, cashback_bp: 1000 },
   restaurant: { ar: 'مطاعم',        commission_bp: 1000, cashback_bp: 600 },
 };
-const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 1500 };
+const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 1500, default_assistant_name: 'كاشلوب' };
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
 const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '' };
 
@@ -146,6 +146,7 @@ function open(file = ':memory:') {
   if (!has('merchants', 'phone2')) db.exec('ALTER TABLE merchants ADD COLUMN phone2 TEXT');
   if (!has('merchants', 'note')) db.exec('ALTER TABLE merchants ADD COLUMN note TEXT');
   if (!has('merchants', 'open')) db.exec('ALTER TABLE merchants ADD COLUMN open INTEGER NOT NULL DEFAULT 1');
+  if (!has('customers', 'assistant_name')) db.exec('ALTER TABLE customers ADD COLUMN assistant_name TEXT');
   if (!has('order_items', 'variant_id')) db.exec('ALTER TABLE order_items ADD COLUMN variant_id INTEGER');
   if (!has('order_items', 'variant_label')) db.exec('ALTER TABLE order_items ADD COLUMN variant_label TEXT');
   if (!has('merchants', 'show_cashback')) {

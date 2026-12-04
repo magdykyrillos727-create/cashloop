@@ -73,3 +73,8 @@ h3{font-size:17px;font-weight:700}
 .p-row .p-pill{background:#1a0006 !important;color:#ffd9de !important;border:0;opacity:1;mix-blend-mode:normal}
 .p-row .p-pill.l{background:#ffffff !important;color:#6d1023 !important}
 .p-card>*{position:relative;z-index:1}
+/* hands-free voice screen */
+.v2-state{background:var(--s1);border:1px solid var(--s3);border-radius:14px;padding:10px 14px;font-size:13px;color:var(--mut);margin:0 0 10px}
+.v2-state.on{border-color:var(--red);color:var(--red)}
+.v2-log{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.v2-note{text-align:center;margin:10px 0 20px}
