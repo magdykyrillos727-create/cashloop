@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#150004"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Cash Loop">
-<title>Cash Loop</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/prototype.css"></head><body>
+<title>Cash Loop</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/prototype.css"><link rel="stylesheet" href="/orb.css"></head><body>
 <header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
@@ -25,7 +25,7 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  const shown=ms.filter(m=>sector==='all'||m.sector===sector);
  return `<div class="p-hi">${greet()}${LANG==='en'?' ':''}${esc(me?me.name:'')} 👋</div>
  <div class="p-name">${t('كل طلب بيرجعلك فلوس','Every order pays you back')}</div>
- <a class="p-mic" href="#/voice"><div><b>${t('كلّم Cash Loop','Talk to Cash Loop')}</b><span>${t('قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.','Say what you want: it recommends, orders, and shows the invoice. Your money comes back.')}</span></div><i>🎙️</i></a>
+ <a class="p-mic" href="#/voice" onclick="orbSet('listening')"><div><b>${t('كلّم Cash Loop','Talk to Cash Loop')}</b><span>${t('قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.','Say what you want: it recommends, orders, and shows the invoice. Your money comes back.')}</span></div><span class="orb" data-state="${ORB.state}"><i></i><i></i><i></i><em>🎙️</em></span></a>
  <div class="p-card"><small>${t('رصيد الكاش باك · يتصرف في المحلات الشريكة','Cashback balance · spend it at partner stores')}</small><div class="p-bal">${me?fmt(me.wallet):t('سجّل دخول','Log in')}</div>
   <div class="p-row"><a class="p-pill l" href="#/savings">${t('عداد التوفير','Savings meter')}</a><a class="p-pill" href="#/wallet">${t('ادفع بالرصيد','Pay with balance')}</a></div></div>
  <div class="p-sec"><h3>${t('كاش باك على كل حاجة','Cashback on everything')}</h3></div>
@@ -37,7 +37,8 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
 // Deep link: #/ai/<query> opens the home screen with the assistant already answering.
 R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=me.assistant_name;
  setTimeout(()=>ai2Render(),0);
- return `<h2>${t('مساعد','Assistant')} ${esc(AI2.name)}</h2><div id="ai2"></div>
+ return `<h2>${t('مساعد','Assistant')} ${esc(AI2.name)}</h2>
+ <div class="orbwrap"><span class="orb" id="ai2orb" data-state="${ORB.state}"><i></i><i></i><i></i><em>🎙️</em></span><div class="orbstate" id="aiorbstate">${esc(orbLabel(ORB.state))}</div></div><div id="ai2"></div>
  <div class="card"><b>${t('اسم المساعد','Assistant name')}</b><div class="sub">${t('تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم','You can give it any name, and the word you call it by is that same name')}</div>
  <div class="row"><input class="search" id="aname" value="${esc(AI2.name)}" placeholder="${t('مثال: علي، هدى، سارة','Example: Ali, Hoda, Sara')}"><button class="btn sm" onclick="saveName()">${t('غيّر','Change')}</button></div></div>
  <div class="card"><b>${t('اكتب بدل ما تتكلم','Type instead of talking')}</b><input class="search" id="a2q" placeholder="${t('مثال: عايز تيشيرت ابيض','Example: I want a white t-shirt')}" onkeydown="if(event.key==='Enter')ai2Say(this.value)"><button class="btn sm alt" onclick="ai2Say(document.getElementById('a2q').value)">${t('ابعت','Send')}</button></div>`};
@@ -138,9 +139,9 @@ function armVoice(snapshot,readback){
    r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;onSpoken(e.results[i][0].transcript)}};
    r.onerror=()=>{};r.onend=()=>{if(VOICE.armed){try{r.start()}catch{}}};
    r.start();VOICE.rec=r}catch{VOICE.ok=false}
-  try{const u=new SpeechSynthesisUtterance(readback);u.lang='ar-EG';speechSynthesis.speak(u)}catch{}
+  try{orbSet('speaking');const u=new SpeechSynthesisUtterance(readback);u.lang='ar-EG';u.onend=()=>orbSet(VOICE.armed?'listening':'idle');speechSynthesis.speak(u)}catch{orbSet('idle')}
 }
-function disarmVoice(){VOICE.armed=null;try{VOICE.rec&&VOICE.rec.stop()}catch{}VOICE.rec=null}
+function disarmVoice(){VOICE.armed=null;try{VOICE.rec&&VOICE.rec.stop()}catch{}VOICE.rec=null;orbSet('idle')}
 function onSpoken(text){
   // nothing on screen -> a spoken confirm does nothing at all
   if(!VOICE.armed||!$('.drawer'))return;

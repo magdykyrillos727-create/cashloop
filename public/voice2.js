@@ -4,6 +4,19 @@
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
 const AI2 = { rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false };
 
+// The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
+// so the home entry point and the assistant page always show the same thing.
+const ORB = { state: 'idle' };
+function orbLabel(s) {
+  return { idle: t('جاهز لما تقولي', 'Ready when you speak'), listening: t('بسمعك', 'Listening'),
+    thinking: t('بفكر', 'Thinking'), speaking: t('برد عليك', 'Speaking') }[s] || '';
+}
+function orbSet(state) {
+  ORB.state = state;
+  document.querySelectorAll('.orb').forEach(o => { o.dataset.state = state; });
+  const l = document.getElementById('aiorbstate'); if (l) l.textContent = orbLabel(state);
+}
+
 const ai2Norm = s => String(s || '').replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
 
 function ai2Voice() {
@@ -17,11 +30,11 @@ function ai2Speak(text, onend) {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ar-EG'; u.rate = 1; const v = ai2Voice(); if (v) u.voice = v;
-    u.onend = () => { AI2.speaking = false; onend && onend(); };
-    AI2.speaking = true; window.speechSynthesis.speak(u);
+    u.onend = () => { AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
+    AI2.speaking = true; orbSet('speaking'); window.speechSynthesis.speak(u);
   } catch (e) { onend && onend(); }
 }
-function ai2BargeIn() { if (AI2.speaking) { try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; } }
+function ai2BargeIn() { if (AI2.speaking) { try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }
 
 function ai2CartPayload() {
   return { merchant_id: cart.m || null, items: Object.entries(cart.i).map(([k, qty]) => { const p = parseKey(k); return { product_id: p.product_id, variant_id: p.variant_id, qty }; }) };
@@ -42,7 +55,7 @@ async function ai2Say(text) {
   const clean = said.replace('يا ' + name, '').replace(name, '').trim();
   AI2.awake = true;
   if (!clean) { ai2Speak(`أيوه يا فندم، معاك ${AI2.name}.`); ai2Render(); ai2KeepAwake(); return; }
-  AI2.busy = true;
+  AI2.busy = true; orbSet('thinking');
   try {
     const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet } });
     AI2.name = r.assistant_name || AI2.name;
@@ -69,17 +82,18 @@ function ai2Start() {
     for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) fin += ev.results[i][0].transcript + ' ';
     if (fin.trim()) ai2Say(fin);
   };
+  rec.onstart = () => orbSet('listening');
   rec.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { AI2.armed = false; toast('لازم تسمح بالميكروفون'); ai2Render(); } };
   rec.onend = () => { if (AI2.armed) setTimeout(() => { try { rec.start(); } catch (e) {} }, 350); };
-  try { rec.start(); AI2.rec = rec; ai2Render(); } catch (e) { AI2.armed = false; }
+  try { rec.start(); AI2.rec = rec; orbSet('listening'); ai2Render(); } catch (e) { AI2.armed = false; }
 }
-function ai2Stop() { AI2.armed = false; AI2.awake = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null; try { window.speechSynthesis.cancel(); } catch (e) {} ai2Render(); }
+function ai2Stop() { AI2.armed = false; AI2.awake = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null; try { window.speechSynthesis.cancel(); } catch (e) {} orbSet('idle'); ai2Render(); }
 
 function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
   el.innerHTML = `
-   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك…' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}</div>
+   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}</div>
    <div class="v2-log">${AI2.log.map(m => `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}</div>
    ${inv && inv.lines && inv.lines.length ? `<div class="card"><b>الفاتورة</b>${inv.lines.map((l, i) => `<div class="tot"><span>${AR(i + 1)}) ${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''} × ${AR(l.qty)}</span><span>${fmt(l.line)}</span></div>`).join('')}
      <div class="tot b"><span>الإجمالي</span><span>${fmt(inv.total)}</span></div>
