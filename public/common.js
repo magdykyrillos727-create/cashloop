@@ -29,8 +29,3 @@ function nameHtml(n, ar, en){
   if(!A) return `<b class="nm" dir="ltr">${esc(E||n||'')}</b>`;
   return `<b class="nm">${esc(A)}</b>`+(E?`<span class="nm-en">${esc(E)}</span>`:'');
 }
-function applyFont(){
-  const q=new URLSearchParams(location.search).get('font')||localStorage.font||'cairo';
-  document.documentElement.dataset.font=q==='tajawal'?'tajawal':'cairo';
-}
-applyFont();
