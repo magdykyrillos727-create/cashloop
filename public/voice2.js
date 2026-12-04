@@ -32,30 +32,15 @@ function ai2Speak(text, onend) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ar-EG'; u.rate = 1; const v = ai2Voice(); if (v) u.voice = v;
     AI2.speaking = true; orbSet('speaking');
-    const noVoice = !ai2Voice();
-    let ended = false, heard = false, fb = null;
+    let ended = false;
     const finish = () => {
-      if (ended) return; ended = true; clearInterval(fb);
-      AI2.speaking = false; if (window.charMouth) window.charMouth(0);
+      if (ended) return; ended = true;
+      AI2.speaking = false;
       orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend();
     };
-    // the mouth follows the voice itself: one open/close per word the engine reports
-    u.onboundary = () => { heard = true; if (window.charMouth) window.charMouth(.7 + Math.random() * .3); };
     u.onend = finish; u.onerror = finish;
-    // engines that report no word boundaries fall back to the length of the sentence
-    setTimeout(() => {
-      if (ended || heard) return;
-      fb = setInterval(() => { if (window.charMouth) window.charMouth(.55 + Math.random() * .45); }, 115);
-      setTimeout(() => clearInterval(fb), Math.max(700, text.length * 72));
-    }, 400);
-    setTimeout(finish, Math.max(3200, text.length * 88 + 2600));  // never leave her talking forever
-    // a device with no Arabic voice cannot make sound, so she still mouths the sentence while it is
-    // on screen instead of standing still through a reply the customer is reading
-    if (noVoice) {
-      fb = setInterval(() => { if (window.charMouth) window.charMouth(.55 + Math.random() * .45); }, 115);
-      setTimeout(() => clearInterval(fb), Math.max(700, text.length * 72));
-    }
-    else window.speechSynthesis.speak(u);
+    setTimeout(finish, Math.max(3200, text.length * 88 + 2600));  // never leave her in the speaking state forever
+    window.speechSynthesis.speak(u);
   } catch (e) { onend && onend(); }
 }
 function ai2BargeIn() { if (AI2.speaking) { try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }
