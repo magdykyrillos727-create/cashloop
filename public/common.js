@@ -1,13 +1,15 @@
 const $=s=>document.querySelector(s);
-const AR=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
-// Money: whole pounds stay clean, and a real fraction keeps two digits with a visible separator.
-// The Arabic decimal separator (٫) renders as nothing in some fonts, which made 7.28 look like 728.
-const num=v=>{const s=(Math.round(v*100)/100).toFixed(2).replace(/\.?0+$/,'');const [i,f]=s.split('.');
-  return AR(i.replace(/\B(?=(\d{3})+$)/g,','))+(f?'.'+AR(f):'')};
-const fmt=c=>'<bdi>'+num(c/100)+' '+t('ج','EGP')+'</bdi>';
-const pc=bp=>'<bdi>'+num(bp/100)+'٪</bdi>';
+// Digits are Latin everywhere, money and counts, in both languages: 123 and 1,103.90.
+// Money keeps two decimals only when the amount really has a fraction, so 1,103.90 and 2,167 both read clean.
+const AR=n=>String(n);
+const num=(v,money)=>{const x=Math.round(v*100)/100;
+  const s=money?(Number.isInteger(x)?String(x):x.toFixed(2)):String(x);
+  const [i,f]=s.split('.');
+  return i.replace(/\B(?=(\d{3})+$)/g,',')+(f?'.'+f:'')};
+const fmt=c=>'<bdi>'+num(c/100,true)+' '+t('ج','EGP')+'</bdi>';
+const pc=bp=>'<bdi>'+num(bp/100)+'%</bdi>';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const dt=s=>s?new Date(s).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'}):'';
+const dt=s=>s?new Date(s).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'}):'';
 const dday=s=>s?new Date(s).toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'}):'';
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)}
 async function apiCall(p,o={},hdr={}){const h={'content-type':'application/json',...hdr};
@@ -47,6 +49,7 @@ function stripColourFromEn(en, ar) {
 function sizeLabel(s){
   let t=String(s==null?'':s).trim();
   if(!t) return '';
+  t=t.replace(/[\u0660-\u0669]/g,d=>String(d.charCodeAt(0)-0x0660));   // sizes print in Latin digits like everything else
   if(/^[0-9a-z]{1,4}$/i.test(t)) return t.toUpperCase();
   const small=/^(of|in|and|the|with|per)$/i;
   return t.replace(/[A-Za-z]+/g, (w,i)=>small.test(w)&&i>0?w.toLowerCase():w.charAt(0).toUpperCase()+w.slice(1).toLowerCase());
