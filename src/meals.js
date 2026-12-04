@@ -94,14 +94,14 @@ const MEALS = [
   { name: 'ملوخية', aliases: ['ملوخيه'], serves: 4, ingredients: [
     { ar: 'ملوخية', terms: ['ملوخية'], en: ["molokhia", "mallow", "jute"], qty: 1 },
     { ar: 'فراخ', terms: ['فراخ', 'دجاج'], en: ["chicken"], qty: 1, targetGrams: 1200, avoid: /(شاورما|بانيه|ستربس|ناجتس|برجر|مجمد)/ },
-    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1 },
+    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1, require: /توم|ثوم/, avoid: /(بودر|بودرة|مطحون|صيني|كيلو|بالبالوزن|مجفف)/ },
     { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
   ] },
   { name: 'بامية', aliases: ['باميه'], serves: 4, ingredients: [
     { ar: 'بامية', terms: ['بامية'], en: ["okra"], qty: 1 },
     { ar: 'لحمة', terms: ['لحم', 'لحمة'], en: ["beef", "meat"], qty: 1, require: /لحم/, targetGrams: 1000, avoid: /(برجر|كفتة|كفته|سجق|لانشون|بسطرمة|شاورما|بانيه|مفروم|حواوشي|كباب|للفتة|ضاني|سمبوسك|كوكتيل)/ },
     { ar: 'صلصة', terms: ['صلصة', 'معجون طماطم'], en: ["tomato paste", "sauce", "passata"], qty: 1 },
-    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1 },
+    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1, require: /توم|ثوم/, avoid: /(بودر|بودرة|مطحون|صيني|كيلو|بالبالوزن|مجفف)/ },
   ] },
   { name: 'محشي', aliases: ['محشى', 'محشي كرنب', 'محشي ورق عنب'], serves: 5, ingredients: [
     { ar: 'أرز', terms: ['ارز', 'أرز'], en: ["rice"], qty: 1 },
@@ -113,7 +113,7 @@ const MEALS = [
   { name: 'كبدة إسكندراني', aliases: ['كبدة', 'كبده'], serves: 3, ingredients: [
     { ar: 'كبدة', terms: ['كبدة بقري', 'كبدة ضاني', 'كبدة'], en: ["liver"], qty: 1, require: /كبدة/, avoid: /(دجاج|فراخ|اسماك|سجق)/ },
     { ar: 'فلفل', terms: ['فلفل رومي', 'فلفل'], en: ["pepper", "capsicum"], qty: 1, require: /فلفل/, avoid: /(حار|شطه|شطة|مخلل|بودرة|اسود)/ },
-    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1 },
+    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1, require: /توم|ثوم/, avoid: /(بودر|بودرة|مطحون|صيني|كيلو|بالبالوزن|مجفف)/ },
     { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
   ] },
 ];
