@@ -12,6 +12,8 @@
 :root{--bg:#0f0003;--s1:#2a0710;--s2:#3a0c18;--s3:#5a1626;--div:#651a2c;--red:#e0233f;--pink:#ff5a72;--deep:#8d1530;--cream:#e5e5e7;--creamb:#d0d0d2;--ink:#2a0710;--ink2:#5b3b41;--body:#f1e4e6;--mut:#d6b8bd;--dim:#bd9aa0;--tint:#ffd9de}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:#fff;font-family:"Plex Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;font-weight:400;letter-spacing:normal;max-width:520px;margin-inline:auto;min-height:100vh;padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
+/* with the cart bar on screen the page must clear the nav AND the bar */
+body.has-cart{padding-bottom:calc(168px + env(safe-area-inset-bottom,0px))}
 body.wide{max-width:980px}
 header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 6px;gap:8px}
 .logo{font-weight:800;font-size:22px}.logo i{color:var(--pink);font-style:normal}
@@ -48,7 +50,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .card{overflow-x:auto}body.wide main{overflow-x:hidden}
 .ok{color:#5fe3a1;font-weight:800}.bad{color:#ff8a9e;font-weight:800}.warn{color:#f2b552;font-weight:700}
 .toast{position:fixed;top:12px;left:12px;right:12px;max-width:496px;margin:auto;background:linear-gradient(90deg,var(--red),var(--pink));padding:12px 14px;border-radius:14px;font-weight:700;z-index:99}
-.cartbar{position:fixed;bottom:64px;left:12px;right:12px;max-width:496px;margin:auto;background:var(--red);border-radius:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:800;cursor:pointer;z-index:19;box-shadow:0 6px 20px #0008}
+.cartbar{position:fixed;bottom:calc(86px + env(safe-area-inset-bottom,0px));left:12px;right:12px;max-width:496px;margin:auto;background:var(--red);border-radius:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:800;cursor:pointer;z-index:19;box-shadow:0 6px 20px #0008}
 .drawer-bg{position:fixed;inset:0;background:#000a;z-index:30}.drawer{position:fixed;bottom:0;left:0;right:0;max-width:520px;margin:auto;background:var(--bg);border-radius:22px 22px 0 0;max-height:92vh;overflow:auto;z-index:31;padding-bottom:20px;border-top:2px solid var(--red)}
 .drawer .card{margin:10px 12px}.grab{width:44px;height:5px;background:var(--div);border-radius:3px;margin:10px auto}
 .admin-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;padding:0 16px}.admin-bar label{font-size:12px;color:var(--mut);display:block}.admin-bar input,.admin-bar select{width:auto;margin:2px 0;padding:8px}

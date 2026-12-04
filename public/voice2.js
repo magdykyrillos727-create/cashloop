@@ -55,6 +55,7 @@ function ai2SetCart(c) {
   // same key or the next turn reads it back as an empty line and the basket looks reset
   for (const it of (c.items || [])) cart.i[`${c.merchant_id || 0}:${it.product_id}${it.variant_id ? ':' + it.variant_id : ''}`] = it.qty;
   saveCart();
+  if (typeof cartBar === 'function') cartBar();   // the cart bar must follow the voice cart too
 }
 
 async function ai2Say(text) {

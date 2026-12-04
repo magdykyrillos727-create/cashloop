@@ -85,6 +85,19 @@ const searchScore = (p, q) => {
   const brevity = 1 / (1 + Math.max(0, own.split(' ').length - 3) * 0.12);
   return (hits / ts.length + (whole >= ts.length ? 1 : 0) + whole * 0.25 + rawBonus - (fuzzy ? 0.3 : 0)) * brevity;
 };
+
+// Everyday grocery and household words. A query made only of these is a grocery query: it must land
+// in the hypermarket before anything else, never on a pharmacy shelf that happens to share a word
+// ("سكر" is sugar on the shelf and glucose in the hospital aisle).
+// Everyday grocery and household words. A query made only of these is a grocery query: it must land
+// in the hypermarket before anything else, never on a pharmacy shelf that happens to share a word
+// ("سكر" is sugar on the shelf and glucose in the hospital aisle).
+const GROCERY = new Set('ارز رز مكرونه معكرونه شعيريه سباجيتي دقيق سميد سكر ملح زيت زيتون سمن زبده لبن حليب جبنه رومي بيضه بيض شاي نسكافيه قهوه شوكولاته بسكويت كيك مياه ميه عصير مشروب صابون مسحوق مناديل ورق تواليت منظف كلور مطهر سائل جلي اطباق خضار فاكهه طماطم بندوره خيار بطاطس بطاطا بصل توم كوسه باذنجان بتنجان فلفل جزر ليمون برتقان موز تفاح عنب فراوله مانجا فراخ دجاج لحوم لحمة بانيه سمك جمبري تونه سردين فول عدس لوبيا فاصوليا حمص رقاق عيش خبز توست حلاوه طحينيه مربي عسل خل صلصه كاتشب مايونيز مسترده بهارات كمون كزبره شطه قرفه زنجبيل'.split(' '));
+const PHARMACY = new Set('اقراص قرص كبسوله كبسولات شراب امبول حقن حقنه مرهم كريم لبوس قطره بخاخ فيتامين مضاد حيوي مسكن خافض حراره برشام لزقه شاش بلاستر سرنجه محلول سيروم مرطب'.split(' '));
+const tokensOf = q => queryTokens(q).map(canonWord);
+const groceryQuery = q => { const t = tokensOf(q); return t.length > 0 && t.every(x => GROCERY.has(x)); };
+const pharmacyQuery = q => tokensOf(q).some(x => PHARMACY.has(x));
+
 const matches = (p, q) => searchScore(p, q) > 0;
 const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
 
@@ -95,4 +108,4 @@ const cleanEn = s => String(s || '')
 // A card's secondary line stays Arabic: the raw English category is a source artefact, not copy.
 const arabicOnly = list => list.filter(x => x && /[\u0600-\u06FF]/.test(String(x)));
 
-module.exports = { norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, SYNONYM_GROUPS };
+module.exports = { norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, GROCERY, PHARMACY };

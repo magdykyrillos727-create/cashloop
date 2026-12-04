@@ -18,7 +18,7 @@ function nav(){const r=location.hash||'#/';const it=[['#/','🏠',t('الرئي�
  $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${e}</span>${t}</a>`).join('')}
 async function loadMe(){try{ME=await api('/me');$('#who').innerHTML='👛 '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
 const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+b,0);
-function cartBar(){const n=cartCount();$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>🛒 ${t('السلة','Cart')} (${AR(n)})</span><span>${t('عرض وتأكيد','Review and confirm')}</span></div>`:''}
+function cartBar(){const n=cartCount();document.body.classList.toggle('has-cart',!!n);$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>🛒 ${t('السلة','Cart')} (${AR(n)})</span><span>${t('عرض وتأكيد','Review and confirm')}</span></div>`:''}
 const R={};
 R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);MS=ms;
  const rate=s=>{const m=ms.find(x=>x.sector===s);return m?m.cashback_bp:0};

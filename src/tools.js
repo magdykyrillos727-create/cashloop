@@ -75,7 +75,14 @@ function searchProducts(db, args) {
   const hasTerm = (h, x) => /[a-z]/.test(x) ? new RegExp('(^|[^a-z])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z]|$)').test(h) : h.includes(x);
   if (types.length) list = list.filter(r => types.some(x => hasTerm(hay(r), norm(x))));
   if (gender) list = list.filter(r => hay(r).includes(norm(gender)) || !/men|women|kids/.test(hay(r)));
-  if (q && !types.length) { const ranked = searchRanked(list, q); if (ranked.length) list = ranked; }
+  if (q && !types.length) {
+    // everyday groceries are looked for on the grocery shelf first; a pharmacy row that shares a word
+    // ("سكر" as glucose, "ارز" inside a supplement name) must not answer a grocery question
+    const TXT = require('./text');
+    if (TXT.groceryQuery(q) && !TXT.pharmacyQuery(q)) { const g = list.filter(r => r.sector === 'hyper'); if (g.length) list = g; }
+    else if (TXT.pharmacyQuery(q)) { const ph = list.filter(r => r.sector === 'pharmacy'); if (ph.length) list = ph; }
+    const ranked = searchRanked(list, q); if (ranked.length) list = ranked;
+  }
   if (maxPrice) list = list.filter(r => r.price <= maxPrice);
   // variant-level colour/size filtering for clothing and shoes
   const COLOUR_AR = { white: 'ابيض', black: 'اسود', red: 'احمر', blue: 'ازرق', green: 'اخضر', yellow: 'اصفر', grey: 'رمادي', beige: 'بيج', brown: 'بني', purple: 'بنفسجي', pink: 'وردي', navy: 'كحلي' };
