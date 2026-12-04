@@ -78,3 +78,4 @@ h3{font-size:17px;font-weight:700}
 .v2-state.on{border-color:var(--red);color:var(--red)}
 .v2-log{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
 .v2-note{text-align:center;margin:10px 0 20px}
+.truncnote{margin:8px 16px 4px;color:var(--mut)}

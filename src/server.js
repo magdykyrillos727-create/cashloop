@@ -117,9 +117,14 @@ app.get('/api/merchants/:id', wrap(req => {
   if (!m) throw fail('المتجر غير موجود', 404);
   let products = C.storeProducts(db, m.id);
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
+  const total = products.length;
   if (req.query.category) products = products.filter(p => p.category === req.query.category);
   if (req.query.q) products = searchRanked(products, req.query.q);
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), products: C.withVariants(db, IMG.withPhotos(products, m.sector)) };
+  // A pharmacy holds 24k items: never send or render the whole shelf at once.
+  const LIMIT = 120;
+  const shown = products.length;
+  if (!req.query.q && products.length > LIMIT) products = products.slice(0, LIMIT);
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, truncated: shown > products.length, products: C.withVariants(db, IMG.withPhotos(products, m.sector)) };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
