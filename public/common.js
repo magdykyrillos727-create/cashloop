@@ -4,7 +4,7 @@ const AR=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
 // The Arabic decimal separator (٫) renders as nothing in some fonts, which made 7.28 look like 728.
 const num=v=>{const s=(Math.round(v*100)/100).toFixed(2).replace(/\.?0+$/,'');const [i,f]=s.split('.');
   return AR(i.replace(/\B(?=(\d{3})+$)/g,','))+(f?'.'+AR(f):'')};
-const fmt=c=>'<bdi>'+num(c/100)+' ج</bdi>';
+const fmt=c=>'<bdi>'+num(c/100)+' '+t('ج','EGP')+'</bdi>';
 const pc=bp=>'<bdi>'+num(bp/100)+'٪</bdi>';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dt=s=>s?new Date(s).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'}):'';
@@ -79,3 +79,18 @@ function nameHtml(n, ar, en){
   const sp=splitSize(A0);
   return `<b class="nm">${esc(sp.name)}</b>`+(sp.size?`<span class="nm-size">${esc(sp.size)}</span>`:'')+(E?`<span class="nm-en">${esc(E)}</span>`:'');
 }
+
+// ---- language: the customer picks Arabic or English; Arabic is the default ----
+const LANG_KEY = 'cl_lang';
+let LANG = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'ar';
+const t = (ar, en) => (LANG === 'en' && en ? en : ar);
+function applyLang() {
+  const en = LANG === 'en';
+  document.documentElement.lang = en ? 'en' : 'ar';
+  document.documentElement.dir = en ? 'ltr' : 'rtl';
+  if (document.body) document.body.classList.toggle('en', en);
+  const b = document.getElementById('langbtn');
+  if (b) { b.textContent = en ? 'ع' : 'EN'; b.title = en ? 'العربية' : 'English'; }
+}
+function toggleLang() { LANG = LANG === 'en' ? 'ar' : 'en'; localStorage.setItem(LANG_KEY, LANG); location.reload(); }
+applyLang();
