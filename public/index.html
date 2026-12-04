@@ -93,7 +93,7 @@ R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(st
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
  <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">الكل</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
  ${m.truncated?`<div class="sub truncnote">بيظهر ${AR(m.products.length)} من ${AR(m.total)} صنف. اختار قسم من فوق أو ابحث بالاسم.</div>`:''}
- ${m.products.map(p=>prodRow(p,[p.category,p.subcategory].filter(Boolean).join(' · '))).join('')||'<div class="card">مفيش منتجات</div>'}`};
+ ${m.products.map(p=>prodRow(p,[p.category,p.subcategory].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))).join('')||'<div class="card">مفيش منتجات</div>'}`};
 window.chg=(m,k,d)=>{if(cart.m!==m)cart={m,i:{}};cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();
  const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.openCart=async()=>{if(!cart.m)return;if(!await loadMe()){location.hash='#/login';return}
