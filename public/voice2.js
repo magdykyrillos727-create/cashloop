@@ -96,6 +96,8 @@ async function ai2Say(text) {
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
     ai2Render(); ai2Speak(r.spoken);
+    // the assistant can open the screen its answer is about (wallet, orders, the pass)
+    if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 450);
   } catch (e) {
     const msg = e && e.status === 401 ? 'سجّل دخول الأول يا فندم.' : 'حصلت مشكلة في الشبكة، قولي تاني.';
     AI2.log.push({ me: false, t: msg }); ai2Render(); ai2Speak(msg);

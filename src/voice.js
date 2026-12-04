@@ -1,6 +1,11 @@
 // Voice ordering intent router. It turns one Egyptian-Arabic utterance into tool calls from
 // src/tools.js and a spoken reply. The wake word itself is handled on the phone, before this runs.
-const { runTool, cartToken, invoice, normCart } = require('./tools');
+//
+// The ladder below is the whole command surface: corrections, cart reading, money questions
+// (total, cashback, wallet, savings, delivery, pass), order questions (status, repeat, cancel),
+// catalogue questions (price, availability, cheapest, what is in a store) and navigation.
+// Anything it does not understand gets an honest "I did not catch that" plus what it can do.
+const { runTool, cartToken, invoice, normCart, searchProducts } = require('./tools');
 const C = require('./core');
 const { norm } = require('./text');
 
@@ -10,6 +15,7 @@ const CONFIRM_WORDS = ['ابعت', 'ارسل', 'أرسل', 'اعمله', 'أعم
 const NEGATIONS = ['مش', 'بلاش', 'لا ', 'مات', 'استنى', 'لأ'];
 const money = p => `${Math.round((p || 0) / 100).toLocaleString('ar-EG')} جنيه`;
 const AR = n => Number(n || 0).toLocaleString('ar-EG');
+const STATUS_AR = { placed: 'اتسجل ووصل للمتجر', preparing: 'بيتجهز', ready: 'جاهز للخروج', delivered: 'اتسلم', cancelled: 'اتلغى' };
 // Cashback the customer will actually earn: on the cash they hand over, never on redeemed wallet
 // credit, and only for stores that advertise it. Regulated stores (the pharmacy) stay silent.
 function cashbackFor(db, customer_id, inv, use_wallet) {
@@ -45,6 +51,40 @@ const wantsRemove = t => /شيل|امسح|احذف|الغى|الغي/.test(norm(
 const wantsAdd = t => /هات|عايز|عاوز|ضيف|زود|اضف|أضف|محتاج|جيبي|جيب/.test(norm(t));
 const wantsSearch = t => /فين|عندكم|موجود|بكام|سعر/.test(norm(t));
 
+// Money ceiling spoken in a sentence: "تحت 100" / "أقل من ٥٠" / "مش أغلى من ٨٠" (EGP in, piastres out)
+function maxPriceIn(t) {
+  const n = norm(t);
+  const m = n.match(/(?:تحت|اقل من|ارخص من|مش اكتر من|مش اكثر من|مش اغلي من|في حدود)\s*(\d{1,5})/);
+  return m ? Math.round(+m[1]) * 100 : null;
+}
+// The words that are instructions, not product names. Stripping them is what lets "عايز 2 أرز تحت 50"
+// turn into the query "أرز" with qty 2 and a 50 pound ceiling.
+const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'هات', 'هاتلي', 'هات لي', 'ضيف', 'زود', 'اضف', 'محتاج', 'جيبي', 'جيب', 'ممكن', 'لو',
+  'سمحت', 'يا', 'كاشلوب', 'من', 'في', 'علي', 'عن', 'بكام', 'سعر', 'اسعار', 'فين', 'عندكم', 'عندك', 'موجود', 'فيه', 'هل', 'ايه', 'اي',
+  'ال', 'و', 'بس', 'كده', 'لي', 'انا', 'محتاج', 'نفس', 'حاجه', 'حاجة', 'كمان', 'تحت', 'اقل', 'اكتر', 'اكثر', 'ارخص', 'اغلي', 'جنيه',
+  'الجنيه', 'دلوقتي', 'النهارده', 'عندنا', 'قولي', 'وريني', 'شوف', 'ابعت', 'رقم', 'كام', 'قد', 'ايه؟', 'عشان', 'خلي', 'خليه', 'خليها']);
+function productQuery(t) {
+  const words = norm(t)
+    .replace(/(تحت|اقل من|ارخص من|مش اكتر من|مش اكثر من|مش اغلي من|في حدود)\s*\d+/g, ' ')   // the price ceiling is not part of the product name
+    .replace(/[؟?!.،,]/g, ' ').split(/\s+/)
+    .filter(w => w && !STOP.has(w) && !/^\d+$/.test(w) && !/^(جنيه|ج\.م)$/.test(w))
+    .map(w => (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w);          // "للصداع" is the word صداع
+  return words.join(' ').trim();
+}
+// The store word is a filter, not a product: "وريني البقالة" asks what the grocery has, not for a thing called بقالة.
+const SECTOR_WORDS = new Set(['بقاله', 'سوبر', 'ماركت', 'هايبر', 'سوق', 'صيدليه', 'صيدلي', 'دوا', 'ادويه', 'روشته', 'مطعم', 'مطاعم',
+  'اكل', 'جاهز', 'ملابس', 'هدوم', 'لبس', 'احذيه', 'جزم', 'كوتشي', 'طلبات']);
+const productQueryNoSector = t => productQuery(t).split(' ').filter(w => w && !SECTOR_WORDS.has(w) && !SECTOR_WORDS.has(w.replace(/^ال/, ''))).join(' ').trim();
+const SECTORS_AR = { hyper: 'هايبر', pharmacy: 'صيدلية', restaurant: 'مطعم', clothes: 'ملابس' };
+function sectorIn(t) {
+  const n = norm(t);
+  if (/صيدلي|دوا|ادويه|روشته/.test(n)) return 'pharmacy';
+  if (/بقاله|سوبر ماركت|هايبر|سوق/.test(n)) return 'hyper';
+  if (/مطعم|اكل جاهز|مطاعم|طلبات اكل/.test(n)) return 'restaurant';
+  if (/ملابس|هدوم|لبس|احذيه|جزم|كوتشي/.test(n)) return 'clothes';
+  return null;
+}
+
 function handle(db, { customer_id, text, cart, confirm_token, address, use_wallet }) {
   const ctx = { db, customer_id, cart: normCart(cart), address, confirm_token };
   const said = String(text || '').trim();
@@ -67,11 +107,33 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     return out({ spoken: `تم يا فندم، الطلب رقم ${AR(r.result.order_id)}. دفعت ${money(r.result.cash_due)} كاش.${cb > 0 ? ` وكاش باك ${money(cb)} على المحفظة.` : ''}`, placed: r.result });
   }
 
-  // ---------- corrections: the customer fixes the invoice in one sentence, never starts over ----------
   const T = norm(said);
+
+  // ---------- small talk, identity, help: answered, never treated as a product search ----------
+  if (/^(السلام عليكم|سلام عليكم|اهلا|أهلا|هاي|هلا|ازيك|ازيك يا|صباح الخير|مساء الخير|صباح الفل|مساء الفل)/.test(T) || T === 'اهلا بيك')
+    return out({ spoken: `أهلاً يا فندم، أنا ${name}. قولي عايز إيه وأنا أجهزه وأقرألك الفاتورة.` });
+  if (/^(شكرا|متشكر|تسلم|تسلمي|ربنا يكرمك|شكرا يا)/.test(T) || /^شكرا/.test(T))
+    return out({ spoken: 'العفو يا فندم، تحت أمرك.' });
+  if (/(بتعرف تعمل|بتعرفي تعمل|تقدر تعمل|تعملي ايه|مساعدة|مساعده|الاوامر|اوامر)/.test(T))
+    return out({ spoken: 'أقدر أضيف وأشيل وأغيّر الكميات، وأقرا الفاتورة والإجمالي، وأقولك الكاش باك ورصيد المحفظة، والتوصيل والباقة، وأتابع طلبك وأكرر آخر طلب، وأدور على أي حاجة في المتاجر وأقولك سعرها وأرخصها. قولي وأنا أنفذ.' });
+  if (/(اسمك ايه|انت مين|مين انت)/.test(T))
+    return out({ spoken: `أنا ${name}، مساعدك في كاشلوب.` });
+  if (/(غير اسمك|خلي اسمك|اسمك يبقى|ناديك)/.test(T))
+    return out({ spoken: 'تقدر تغيّر اسمي من الإعدادات في التطبيق، وأنا أناديك بالاسم اللي تختاره.', route: '#/' });
+  if (/^(تمام|ماشي|اوك|اوكي|خلاص|بس كده|كفايه|كفاية|استنى|بس)$/.test(T))
+    return out({ spoken: 'تحت أمرك يا فندم.' });
+
+  // ---------- questions that must win over the word-matching below (they share words with it) ----------
+  if (/(الغي|الغى|الغاء)\s*(اخر طلب|الطلب اللي فات|الاوردر|اوردر)/.test(T))
+    return out({ spoken: 'مش أقدر ألغي طلب بعد ما يتسجل من هنا. افتح طلباتي وألغيه بزرار واحد، ولو المتجر بدأ يجهزه هيتواصل معاك.', route: '#/orders' });
+  if (/(ادفع بالمحفظه|استخدم المحفظه|من المحفظه|اطلع من المحفظه|دفع بالمحفظة)/.test(T)) {
+    const bal = C.walletBalance(db, customer_id);
+    return out({ spoken: bal > 0 ? `في محفظتك ${money(bal)}. في صفحة الدفع فيه زرار «استخدم المحفظة»، وهو بيخصم المتاح من الحساب والباقي كاش.` : 'محفظتك فاضية دلوقتي، فالحساب كله كاش لحد ما يترجعلك كاش باك.', route: '#/wallet' });
+  }
+  // ---------- corrections: the customer fixes the invoice in one sentence, never starts over ----------
   const STOPW = new Set(['شيل', 'امسح', 'احذف', 'الغي', 'فرغ', 'مش', 'لا', 'عايز', 'عاوز', 'عايزه', 'عاوزه', 'بلاش', 'بدل', 'بدال',
     'هات', 'من', 'في', 'السله', 'علي', 'عن', 'لو', 'سمحت', 'يا', 'كاشلوب', 'التاني', 'التانيه', 'التانية', 'الاول', 'الاولي',
-    'الاولى', 'الاخير', 'الاخيره', 'كل', 'حاجه', 'حاجة', 'الكل', 'ده', 'دي', 'كمان', 'و', 'بس']);
+    'الاولى', 'الاخير', 'الاخيره', 'كل', 'حاجه', 'حاجة', 'الكل', 'ده', 'دي', 'كمان', 'و', 'بس', 'خلي', 'خليه', 'خليها', 'خليهم', 'غير', 'الكميه', 'الكمية']);
   const cwords = T.split(/\s+/).filter(w => w && !STOPW.has(w) && !/^\d+$/.test(w));
   const lineName = it => { const p = db.prepare('SELECT name_ar,name FROM products WHERE id=?').get(it.product_id); return (p && (p.name_ar || p.name)) || ''; };
   const bare = w => String(w).replace(/^ال/, '');
@@ -82,8 +144,9 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
   const afterChange = msg => { const inv = invoice(db, customer_id, ctx.cart);
     return out({ spoken: `${msg} الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv }); };
 
-  // "شيل كل حاجة" / "الغي الطلب"
-  if (/(شيل|امسح|احذف|الغي|فرغ)/.test(T) && /(كل حاجه|كل حاجة|الكل)/.test(T)) {
+  // "شيل كل حاجة" / "الغي الطلب" / "فضي السلة"
+  if (/(شيل|امسح|احذف|الغي|فرغ|فضي)/.test(T) && /(كل حاجه|كل حاجة|الكل|السله|السلة|الطلب)/.test(T)) {
+    if (!ctx.cart.items.length) return out({ spoken: 'السلة فاضية أصلاً يا فندم.' });
     ctx.cart = { merchant_id: null, items: [] };
     return out({ spoken: 'شلت كل حاجة من السلة. تحب نبدأ من الأول؟', invoice: invoice(db, customer_id, ctx.cart) });
   }
@@ -120,6 +183,7 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
       // by position ("التاني") or by name ("خلي الأرز 2"), never by a silent guess
       let idx = ref === -1 ? lines.length : ref;
       if (!idx) { const m = matchLines(cwords); if (m.length > 1) return out({ spoken: `فيه ${m.slice(0, 2).map(x => x.name).join(' ولا ')}. أغيّر أنهي واحدة؟` }); if (m.length === 1) idx = m[0].i + 1; }
+      if (!idx && cwords.length && matchLines(cwords).length === 0) return out({ spoken: `مفيش ${cwords.join(' ')} في الفاتورة.` });
       if (idx && idx >= 1 && idx <= lines.length) {
         run('set_quantity', { line: idx, qty: q });
         const inv = invoice(db, customer_id, ctx.cart);
@@ -147,15 +211,151 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     return afterChange(`شلت ${nm}.`);
   }
 
+  // ---------- reading the cart: what is in it, what it costs, how many things ----------
+  const invNow = () => invoice(db, customer_id, ctx.cart);
+  if (/(السله فيها|ايه في السله|في السله ايه|قولي السله|اعرض السله|وريني السله|اقرا السله|الفاتوره)/.test(T) && !wantsAdd(said)) {
+    const inv = invNow();
+    calls.push({ name: 'read_invoice', result: inv });
+    return out({ spoken: speakInvoice(inv, cbDetail(db, customer_id, inv, use_wallet)), invoice: inv });
+  }
+  if (/(الاجمالي|الحساب|المجموع|هو كلفني|هتتكلف|هكلف|ادفع كام|هو بكام|كلفني كام)/.test(T) && !/صنف/.test(T)) {
+    const inv = invNow();
+    if (!inv.lines.length) return out({ spoken: 'السلة فاضية يا فندم، مفيش إجمالي.' });
+    const cb = cashbackFor(db, customer_id, inv, use_wallet);
+    return out({ spoken: `الإجمالي ${money(inv.total)} على ${AR(inv.lines.length)} صنف.${cb > 0 ? ` وهيرجعلك كاش باك ${money(cb)}.` : ''}`, invoice: inv });
+  }
+  if (/(كام صنف|كام حاجه في السله|كام حاجة في السلة|عدد الاصناف)/.test(T)) {
+    const inv = invNow();
+    return out({ spoken: inv.lines.length ? `في السلة ${AR(inv.lines.length)} صنف، بإجمالي ${money(inv.total)}.` : 'السلة فاضية يا فندم.', invoice: inv });
+  }
+
+  // ---------- money: cashback, wallet, savings ----------
+  if (/(كاش باك|كاشباك|هيرجعلي|بيرجعلي|هيترجعلي)/.test(T)) {
+    const inv = invNow();
+    if (inv.lines.length) {
+      const cb = cashbackFor(db, customer_id, inv, use_wallet);
+      if (!cb) return out({ spoken: inv.show_cashback ? 'الطلب ده كله مدفوع من المحفظة، والكاش باك بيتحسب على الكاش بس. ادفع كاش وهيرجعلك.' : 'المتجر ده مش بيدّي كاش باك.', invoice: inv });
+      return out({ spoken: `هيرجعلك ${money(cb)} على المحفظة من الطلب ده، وبيتحسب على الكاش اللي بتدفعه بس.`, invoice: inv });
+    }
+    const rows = db.prepare("SELECT name,sector,cashback_bp FROM merchants WHERE active=1 AND show_cashback=1 AND cashback_bp>0").all();
+    return out({ spoken: rows.length ? 'الكاش باك بيختلف من متجر للتاني: ' + rows.map(m => `${m.name} ${(m.cashback_bp / 100).toFixed(0)}%`).join('، ') + '. والصيدلية مش بتحسب كاش باك على الأدوية.' : 'مفيش متجر بيدّي كاش باك دلوقتي.' });
+  }
+  if (/(المحفظه|رصيدي|الرصيد|فلوسي|كاش في المحفظه)/.test(T)) {
+    const bal = C.walletBalance(db, customer_id);
+    const held = C.balance(db, 'ORDER_HOLD', { customer_id });
+    return out({ spoken: `في محفظتك ${money(bal)}${held ? `، وفيه ${money(held)} محجوز لطلب لسه ما اتسلمش` : ''}.`, route: '#/wallet' });
+  }
+  if (/(وفرت|وفير|التوفير|وفرت كام|وفّرت)/.test(T)) {
+    const earned = db.prepare("SELECT COALESCE(SUM(amount),0) s FROM wallet_transactions WHERE customer_id=? AND type='EARN'").get(customer_id).s;
+    const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id).r || 0;
+    const fee = C.setting(db, 'fallback_delivery_fee');
+    return out({ spoken: `وفّرت ${money(earned)} كاش باك على المحفظة${rem > 0 ? `، والتوصيل مجاني مع الباقة (فاضل ${AR(rem)} توصيلة)` : `، والتوصيل بـ ${money(fee)}`}.` });
+  }
+
+  // ---------- delivery and the pass ----------
+  if (/(الباقه|باقة التوصيل|الپاس|باس التوصيل|اشتراك التوصيل)/.test(T)) {
+    const price = C.setting(db, 'pack_price'), n = C.setting(db, 'pack_deliveries');
+    const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id).r || 0;
+    return out({ spoken: `باقة التوصيل ${money(price)} لـ ${AR(n)} توصيلة، والتوصيلة بعد كده بتتخصم من الباقة.${rem > 0 ? ` فاضل عندك ${AR(rem)} توصيلة.` : ' مش مفعّلة عندك دلوقتي.'}`, route: '#/pass' });
+  }
+  if (/(التوصيل بكام|الشحن بكام|التوصيل كام|الشحن كام|رسوم التوصيل|التوصيل ببلاش)/.test(T)) {
+    const fee = C.setting(db, 'fallback_delivery_fee');
+    const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id).r || 0;
+    return out({ spoken: rem > 0 ? `التوصيل مجاني عندك، فاضل ${AR(rem)} توصيلة في الباقة.` : `التوصيل بـ ${money(fee)}. ولو عملت الباقة، التوصيلة بتطلع أرخص.`, route: rem > 0 ? undefined : '#/pass' });
+  }
+
+  // ---------- orders: status, repeat, cancel ----------
+  const lastOrder = () => db.prepare(`SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id
+    WHERE o.customer_id=? ORDER BY o.id DESC LIMIT 1`).get(customer_id);
+  if (/(طلبي فين|الطلب وصل|وصل ولا|اخر طلب|اخر اوردر|طلبي|طلباتي|الشحنه|الشحنة|الاوردر بتاعي|اوردر امبارح)/.test(T)
+      && !/(كرر|نفس|زي المره|اللي فات)/.test(T)) {
+    const o = lastOrder();
+    if (!o) return out({ spoken: 'مفيش طلبات لسه يا فندم. أول طلب هيظهر هنا.', route: '#/orders' });
+    return out({ spoken: `آخر طلب رقم ${AR(o.id)} من ${o.merchant_name} بـ ${money(o.gross)}، وحالته: ${STATUS_AR[o.status] || o.status}.`, route: '#/orders' });
+  }
+  if (/(كرر|نفس الطلب|زي المره اللي فاتت|نفس اللي فات|اللي طلبته قبل كده|هات طلبي القديم)/.test(T)) {
+    const o = lastOrder();
+    if (!o) return out({ spoken: 'مفيش طلب قديم أكرره يا فندم.' });
+    const items = db.prepare('SELECT product_id, variant_id, qty FROM order_items WHERE order_id=?').all(o.id);
+    if (!items.length) return out({ spoken: 'الطلب القديم مفيهوش أصناف تتكرر.' });
+    // one order belongs to one store, so the repeat lands in that store's cart, replacing whatever was there
+    ctx.cart = { merchant_id: o.merchant_id, items: [] };
+    for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: it.variant_id || null, qty: it.qty || 1, merchant_id: o.merchant_id });
+    const inv = invNow();
+    return out({ spoken: `رجعت لك نفس طلب ${o.merchant_name}: ${AR(inv.lines.length)} صنف بإجمالي ${money(inv.total)}. أقرألك الفاتورة؟`, invoice: inv });
+  }
+
+
+  // ---------- the rest of the questions a customer asks before ordering ----------
+  if (/(العنوان|عنواني|بتوصلوا فين|بتوصل فين)/.test(T)) {
+    const a = String(address || '').trim();
+    return out({ spoken: a ? `عنوان التوصيل المسجل: ${a}.` : 'مفيش عنوان مسجل. اكتبه من صفحة الطلبات وأنا أستخدمه في الطلب.', route: a ? undefined : '#/orders' });
+  }
+  if (/(المتاجر|المحلات|عندك كام متجر|ايه المتاجر|مين المتاجر|المحل الفلاني)/.test(T)) {
+    const ms = db.prepare('SELECT name,sector FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all();
+    return out({ spoken: ms.length ? `عندنا ${AR(ms.length)} متجر: ${ms.map(m => m.name).join('، ')}.` : 'مفيش متاجر مفتوحة دلوقتي.' });
+  }
+  if (/(اسمي ايه|انا مين|اسمي ايه يا)/.test(T)) {
+    const c = db.prepare('SELECT name FROM customers WHERE id=?').get(customer_id);
+    return out({ spoken: `انت ${(c && c.name) || 'يا فندم'}، وأنا ${name}.` });
+  }
+  if (/(روشته|روشتتي|الوصفه|الوصفة)/.test(T))
+    return out({ spoken: 'ارفع صورة الروشتة من صفحة روشتتي، والصيدلية تسعّرها وتوصلك للتأكيد.', route: '#/rx' });
+  if (/(بالتوصيل|مع التوصيل|الحساب مع التوصيل|الطلب بكام مع)/.test(T)) {
+    const inv = invNow();
+    if (!inv.lines.length) return out({ spoken: 'السلة فاضية يا فندم.' });
+    const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id).r || 0;
+    const fee = rem > 0 ? 0 : C.setting(db, 'fallback_delivery_fee');
+    return out({ spoken: `الطلب ${money(inv.total)}${fee ? `، والتوصيل ${money(fee)}، فالإجمالي ${money(inv.total + fee)}` : '، والتوصيل مجاني بالباقة'}.`, invoice: inv });
+  }
+  // ---------- catalogue questions: what is in a store, what is cheapest, what does X cost, is X there ----------
+  const sector = sectorIn(T);
+  const pq = productQueryNoSector(T);
+
+  if (sector && /(وريني|ايه عندك|عندك ايه|ايه في|شوف|افتح|ادخل|عايز اشوف|دور في)/.test(T) && !pq) {
+    const s = run('search_products', { query: '', sectors: [sector] });
+    const items = (s.result && s.result.items) || [];
+    const total = (s.result && s.result.count) || 0;
+    if (!items.length) return out({ spoken: `مفيش حاجة متاحة في ال${SECTORS_AR[sector]} دلوقتي.` });
+    return out({ spoken: `في ال${SECTORS_AR[sector]} ${AR(total)} صنف. منها ${items.slice(0, 3).map(i => `${i.name_ar || i.name} بـ ${money(i.price)}`).join('، ')}. تحب أدور على حاجة معينة؟`, suggestions: items.slice(0, 6) });
+  }
+
+  if (/(ارخص|اقل سعر|رخيص|ارخص حاجه|ارخص حاجة)/.test(T) && pq) {
+    const s = run('search_products', { query: pq, sectors: sector ? [sector] : null });
+    const items = ((s.result && s.result.items) || []).slice().sort((a, b) => a.price - b.price);
+    if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي.` });
+    const best = items[0];
+    return out({ spoken: `أرخص ${pq}: ${best.name_ar || best.name} بـ ${money(best.price)} من ${best.merchant_name}.`, suggestions: items.slice(0, 6) });
+  }
+
+  if (/(بكام|سعر|اسعار|كام سعر)/.test(T) && pq && !wantsAdd(said)) {
+    const s = run('search_products', { query: pq, sectors: sector ? [sector] : null });
+    const items = (s.result && s.result.items) || [];
+    if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي.` });
+    const sorted = items.slice().sort((a, b) => a.price - b.price);
+    const lo = sorted[0], hi = sorted[sorted.length - 1];
+    return out({ spoken: lo.price === hi.price ? `${lo.name_ar || lo.name} بـ ${money(lo.price)} من ${lo.merchant_name}.`
+      : `الأسعار من ${money(lo.price)} لـ ${money(hi.price)}. أرخصهم ${lo.name_ar || lo.name} بـ ${money(lo.price)} من ${lo.merchant_name}.`, suggestions: items.slice(0, 6) });
+  }
+
+  if (/(فيه|عندكم|موجود|متوفر)/.test(T) && pq && !wantsAdd(said) && !isConfirm(said)) {
+    const s = run('search_products', { query: pq, sectors: sector ? [sector] : null });
+    const items = (s.result && s.result.items) || [];
+    const total = (s.result && s.result.count) || 0;
+    if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي. تحب أدور على حاجة تانية؟` });
+    return out({ spoken: `أيوه، فيه ${AR(total)} ${pq}. أرخصهم ${items[0].name_ar || items[0].name} بـ ${money(items[0].price)} من ${items[0].merchant_name}. تحبه؟`, suggestions: items.slice(0, 6) });
+  }
+
   if (wantsInvoice(said) && !wantsAdd(said)) {
-    const inv = invoice(db, customer_id, ctx.cart);
+    const inv = invNow();
     calls.push({ name: 'read_invoice', result: inv });
     return out({ spoken: speakInvoice(inv, cbDetail(db, customer_id, inv, use_wallet)), invoice: inv });
   }
 
   if (wantsAdd(said) || wantsSearch(said)) {
-    const query = said.replace(/\b(هات لي|هاتلي|هات|عايز|عاوز|ضيف|زود|اضف|أضف|محتاج|فين|عندكم|موجود|بكام|سعر|يا|كاشلوب|لو سمحت)\b/g, ' ').replace(/\s+/g, ' ').trim();
-    const s = run('search_products', { query });
+    const query = productQueryNoSector(said) || '';
+    const cap = maxPriceIn(said);
+    const s = run('search_products', { query, sectors: sector ? [sector] : null, ...(cap ? { max_price: cap / 100 } : {}) });
     const items = (s.result && s.result.items) || [];
     if (!items.length) return out({ spoken: `مفيش عندنا ${query || 'الحاجة دي'} دلوقتي. تحب أدور على حاجة تانية؟` });
     const best = items[0];
@@ -176,7 +376,7 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     return out({ spoken: `لقيت ${AR(s.result.count)} حاجة. الأرخص ${best.name_ar || best.name} بـ ${money(best.price)}.`, suggestions: items.slice(0, 6) });
   }
 
-  return out({ spoken: 'مش فاهم قصدك يا فندم. تقولي عايز إيه وأنا أجهزه.' });
+  return out({ spoken: `مش فاهم قصدك يا فندم. تقولي مثلاً «عايز أرز»، «شيل المكرونة»، «الإجمالي كام»، «الكاش باك»، «طلبي فين»، أو «كرر آخر طلب».` });
 }
 
 function speakInvoice(inv, detail) {

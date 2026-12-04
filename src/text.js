@@ -59,6 +59,7 @@ const hayCanon = p => {
   const h = words.map(canonWord).join(' ');
   HAY_CACHE.set(p, h); return h;
 };
+const stripAl = w => (w.length > 4 && w.startsWith('ال')) ? w.slice(2) : (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w;
 const wholeWord = (hay, t) => new RegExp('(^|\\s)' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)').test(hay);
 const searchScore = (p, q) => {
   const own = norm([p.name_ar, p.name, p.name_en, p.category, p.subcategory].filter(Boolean).join(' '));
@@ -70,8 +71,9 @@ const searchScore = (p, q) => {
     // made "عيش" surface baking paper and "توم" surface garlic-flavoured snacks.
     // A synonym counts exactly like the customer's own word: "لبن" must treat a shelf labelled حليب as
     // a whole-word hit, not a fragment, or "توست حليب" outranks the milk itself.
-    if (wholeWord(own, t) || wholeWord(ownCanon(p), t)) { hits++; whole++; }
-    else if (n.includes(t)) hits += 0.8;
+    const t2 = stripAl(t);
+    if (wholeWord(own, t) || wholeWord(ownCanon(p), t) || (t2 !== t && (wholeWord(own, t2) || wholeWord(ownCanon(p), t2)))) { hits++; whole++; }
+    else if (n.includes(t) || (t2 !== t && n.includes(t2))) hits += 0.8;
     else if (fuzzyHit(n, t)) { hits += 0.5; fuzzy++; }
   }
   if (!hits) return 0;
@@ -92,9 +94,9 @@ const searchScore = (p, q) => {
 // Everyday grocery and household words. A query made only of these is a grocery query: it must land
 // in the hypermarket before anything else, never on a pharmacy shelf that happens to share a word
 // ("سكر" is sugar on the shelf and glucose in the hospital aisle).
-const GROCERY = new Set('ارز رز مكرونه معكرونه شعيريه سباجيتي دقيق سميد سكر ملح زيت زيتون سمن زبده لبن حليب جبنه رومي بيضه بيض شاي نسكافيه قهوه شوكولاته بسكويت كيك مياه ميه عصير مشروب صابون مسحوق مناديل ورق تواليت منظف كلور مطهر سائل جلي اطباق خضار فاكهه طماطم بندوره خيار بطاطس بطاطا بصل توم كوسه باذنجان بتنجان فلفل جزر ليمون برتقان موز تفاح عنب فراوله مانجا فراخ دجاج لحوم لحمة بانيه سمك جمبري تونه سردين فول عدس لوبيا فاصوليا حمص رقاق عيش خبز توست حلاوه طحينيه مربي عسل خل صلصه كاتشب مايونيز مسترده بهارات كمون كزبره شطه قرفه زنجبيل'.split(' '));
-const PHARMACY = new Set('اقراص قرص كبسوله كبسولات شراب امبول حقن حقنه مرهم كريم لبوس قطره بخاخ فيتامين مضاد حيوي مسكن خافض حراره برشام لزقه شاش بلاستر سرنجه محلول سيروم مرطب'.split(' '));
-const tokensOf = q => queryTokens(q).map(canonWord);
+const GROCERY = new Set(('ارز رز مكرونه معكرونه شعيريه سباجيتي دقيق سميد سكر ملح زيت زيتون سمن زبده لبن حليب جبنه رومي بيضه بيض شاي نسكافيه قهوه شوكولاته بسكويت كيك مياه ميه عصير مشروب صابون مسحوق مناديل ورق تواليت منظف كلور مطهر سائل جلي اطباق خضار فاكهه طماطم بندوره خيار بطاطس بطاطا بصل توم كوسه باذنجان بتنجان فلفل جزر ليمون برتقان موز تفاح عنب فراوله مانجا فراخ دجاج لحوم لحمة بانيه سمك جمبري تونه سردين فول عدس لوبيا فاصوليا حمص رقاق عيش خبز توست حلاوه طحينيه مربي عسل خل صلصه كاتشب مايونيز مسترده بهارات كمون كزبره شطه قرفه زنجبيل').split(' ').map(norm));
+const PHARMACY = new Set(('اقراص قرص كبسوله كبسولات شراب امبول حقن حقنه مرهم كريم لبوس قطره بخاخ فيتامين مضاد حيوي مسكن خافض حراره برشام لزقه شاش بلاستر سرنجه محلول سيروم مرطب').split(' ').map(norm));
+const tokensOf = q => queryTokens(q).map(canonWord).map(w => (GROCERY.has(w) || PHARMACY.has(w)) ? w : stripAl(w));
 const groceryQuery = q => { const t = tokensOf(q); return t.length > 0 && t.every(x => GROCERY.has(x)); };
 const pharmacyQuery = q => tokensOf(q).some(x => PHARMACY.has(x));
 

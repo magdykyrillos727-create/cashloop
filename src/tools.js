@@ -94,6 +94,13 @@ function searchProducts(db, args) {
       if (list.some(wholeHit)) list = list.filter(wholeHit);
     }
   }
+  // "مسكن للصداع" is a need, not a product name: when the whole phrase matches nothing, the
+  // pharmacy word alone is the honest answer instead of an empty shelf.
+  if (!list.length && q) {
+    const T3 = require('./text');
+    const ph = T3.queryTokens(q).map(T3.canonWord).find(w => T3.PHARMACY.has(w) || T3.PHARMACY.has(T3.canonWord(w.replace(/^ال/, ''))));
+    if (ph) list = searchRanked(rows.filter(r => r.sector === 'pharmacy'), ph);
+  }
   if (maxPrice) list = list.filter(r => r.price <= maxPrice);
   // variant-level colour/size filtering for clothing and shoes
   const COLOUR_AR = { white: 'ابيض', black: 'اسود', red: 'احمر', blue: 'ازرق', green: 'اخضر', yellow: 'اصفر', grey: 'رمادي', beige: 'بيج', brown: 'بني', purple: 'بنفسجي', pink: 'وردي', navy: 'كحلي' };
