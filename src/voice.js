@@ -19,6 +19,20 @@ function cashbackFor(db, customer_id, inv, use_wallet) {
   return C.pct(inv.total - wallet_used, inv.cashback_bp);
 }
 const cbLine = cb => cb > 0 ? ` وهيرجعلك ${money(cb)} على المحفظة.` : '';
+// Cashback detail for the spoken answer: per item where the store shows it, one transaction-level
+// sentence where it does not (the pharmacy). The item amounts add back to the store total exactly.
+function cbDetail(db, customer_id, inv, use_wallet) {
+  const total = cashbackFor(db, customer_id, inv, use_wallet);
+  if (!total) return { total: 0, lines: [] };
+  const cash = inv.total - (use_wallet ? Math.min(C.walletBalance(db, customer_id), inv.total) : 0);
+  const ratio = inv.total ? cash / inv.total : 0;
+  const lines = (inv.lines || []).map(l => ({ name: l.name, cb: inv.show_cashback ? C.pct(Math.floor(l.line * ratio), inv.cashback_bp) : 0 }));
+  if (inv.show_cashback && lines.length) {
+    const d = total - lines.reduce((a, l) => a + l.cb, 0);
+    if (d) { let bi = 0; lines.forEach((l, i) => { if ((inv.lines[i] || {}).line >= (inv.lines[bi] || {}).line) bi = i; }); lines[bi].cb += d; }
+  }
+  return { total, lines };
+}
 
 const isConfirm = t => { const n = norm(t); if (NEGATIONS.some(x => n.includes(norm(x)))) return false;
   return CONFIRM_WORDS.some(w => n === norm(w) || n.endsWith(' ' + norm(w)) || n.startsWith(norm(w) + ' ')); };
@@ -74,7 +88,7 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
   if (wantsInvoice(said) && !wantsAdd(said)) {
     const inv = invoice(db, customer_id, ctx.cart);
     calls.push({ name: 'read_invoice', result: inv });
-    return out({ spoken: speakInvoice(inv, cashbackFor(db, customer_id, inv, use_wallet)), invoice: inv });
+    return out({ spoken: speakInvoice(inv, cbDetail(db, customer_id, inv, use_wallet)), invoice: inv });
   }
 
   if (wantsAdd(said) || wantsSearch(said)) {
@@ -96,11 +110,20 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
   return out({ spoken: 'مش فاهم قصدك يا فندم. تقولي عايز إيه وأنا أجهزه.' });
 }
 
-function speakInvoice(inv, cashback) {
+function speakInvoice(inv, detail) {
   if (!inv.lines || !inv.lines.length) return 'السلة فاضية يا فندم.';
-  const parts = inv.lines.map((l, i) => `${i + 1}) ${l.name}${l.variant ? ' ' + l.variant : ''}، ${l.qty}`).join('. ');
-  const cb = cashback == null ? 0 : cashback;
-  return `الفاتورة فيها ${parts}. الإجمالي ${Math.round(inv.total / 100).toLocaleString('ar-EG')} جنيه.${cbLine(cb)} أبعتها؟`;
+  const parts = inv.lines.map((l, i) => `${i + 1}) ${l.name}${l.variant ? ' ' + l.variant : ''}، ${l.qty}، بـ ${money(l.line)}`).join('. ');
+  const d = typeof detail === 'number' ? { total: detail, lines: [] } : (detail || { total: 0, lines: [] });
+  let cb = '';
+  if (d.total > 0) {
+    if (inv.show_cashback && d.lines.length) {
+      const per = d.lines.filter(l => l.cb > 0).map(l => `${l.name} ${money(l.cb)}`).join('، ');
+      cb = per ? ` الكاش باك: ${per}، والإجمالي ${money(d.total)} على المحفظة.` : ` وهيرجعلك ${money(d.total)} على المحفظة.`;
+    } else {
+      cb = ` وإجمالي الكاش باك على المعاملة ${money(d.total)} على المحفظة.`;   // pharmacy: never a discount on a medicine
+    }
+  }
+  return `الفاتورة فيها ${parts}. الإجمالي ${money(inv.total)}.${cb} أبعتها؟`;
 }
 
-module.exports = { handle, speakInvoice, isConfirm };
+module.exports = { handle, speakInvoice, isConfirm, cbDetail };

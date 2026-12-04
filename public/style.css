@@ -74,9 +74,19 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .itrow:last-of-type{border-bottom:0}
 .itrow .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .iname{font-size:13.5px;line-height:1.45}
-.iprice{font-size:13.5px;font-weight:700;white-space:nowrap;font-feature-settings:"tnum"}
+.iprice{font-size:15px;font-weight:700;white-space:nowrap;font-feature-settings:"tnum"}
 .cbline{font-size:11.5px;color:var(--red);font-weight:600;white-space:nowrap}
 /* never let a price or a tag be squeezed out of its card: the label shrinks, the number keeps its width */
 .row>b,.row>.grow{min-width:0}
 .row>span,.row>.p-tag,.row>.tag{flex:none}
 .iprice,.itrow .iprice{flex:none}
+/* Money digits must be readable at card size: ٥ is an open circle and ٠ a small dot, and at 12px the
+   two collapse into the same shape. Every amount is set in a font that keeps them apart, one size up,
+   and tabular so a column of prices lines up. */
+.iprice,.tot>span:last-child,.tot b,.p-bal,.hero b,.cbline{
+  font-family:"Noto Sans Arabic","Noto Naskh Arabic","Segoe UI",Tahoma,sans-serif;
+  font-variant-numeric:tabular-nums;font-feature-settings:"tnum";
+}
+.iprice{font-size:15px}
+.tot>span:last-child{font-size:14px;font-weight:700}
+.cbline{font-size:12.5px}
