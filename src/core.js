@@ -9,9 +9,10 @@ const SECTORS = {
   clothes:    { ar: 'ملابس وأحذية', commission_bp: 1500, cashback_bp: 1000 },
   restaurant: { ar: 'مطاعم',        commission_bp: 1000, cashback_bp: 600 },
 };
-const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 1500, default_assistant_name: 'كاشلوب' };
+const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 1500, default_assistant_name: 'كاشلوب',
+  driver_fee_per_order: 100 };   // the owner sets driver pay from the dashboard; it starts low
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
-const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '' };
+const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up' };   // customer may cancel until the driver picks up
 
 // Schedule / controlled drugs (ادوية الجدول) are never sellable in the app.
 const CONTROLLED_CAT = /جدول|مخدر|منوم|مهدئ/;
@@ -149,6 +150,15 @@ function open(file = ':memory:') {
   if (!has('customers', 'assistant_name')) db.exec('ALTER TABLE customers ADD COLUMN assistant_name TEXT');
   if (!has('order_items', 'variant_id')) db.exec('ALTER TABLE order_items ADD COLUMN variant_id INTEGER');
   if (!has('order_items', 'variant_label')) db.exec('ALTER TABLE order_items ADD COLUMN variant_label TEXT');
+  // One invoice across stores: the customer sees one order and one payment; each store gets its own
+  // sub-order so commission, cashback and settlement stay per store.
+  db.exec(`CREATE TABLE IF NOT EXISTS order_groups(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+    gross INTEGER NOT NULL, wallet_used INTEGER NOT NULL DEFAULT 0, cash_due INTEGER NOT NULL, delivery_fee INTEGER NOT NULL DEFAULT 0,
+    pass_used INTEGER NOT NULL DEFAULT 0, address TEXT, status TEXT NOT NULL DEFAULT 'placed', driver_id INTEGER, created_at TEXT NOT NULL)`);
+  if (!has('orders', 'group_id')) db.exec('ALTER TABLE orders ADD COLUMN group_id INTEGER REFERENCES order_groups(id)');
+  if (!has('orders', 'delivery_status')) db.exec('ALTER TABLE orders ADD COLUMN delivery_status TEXT');
+  if (!has('orders', 'driver_id')) db.exec('ALTER TABLE orders ADD COLUMN driver_id INTEGER REFERENCES drivers(id)');
+  if (!has('orders', 'driver_fee')) db.exec('ALTER TABLE orders ADD COLUMN driver_fee INTEGER NOT NULL DEFAULT 0');
   if (!has('merchants', 'show_cashback')) {
     db.exec('ALTER TABLE merchants ADD COLUMN show_cashback INTEGER NOT NULL DEFAULT 1');
     // Regulated stores: the customer still earns cashback, but it is never advertised on the
