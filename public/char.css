@@ -1,0 +1,65 @@
+/* Cash Loop assistant character - built from the approved stills (v2 idle, v3 cashback) */
+.charwrap{display:grid;place-items:center}
+.charwrap .char{margin:0 auto}
+/* the character box: the stills are portrait, so the box keeps that ratio */
+  .char{position:relative;width:300px;aspect-ratio:1122/1402;transform-origin:50% 100%}
+  .char img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+  #v2,#v3{transition:opacity .45s ease}
+  /* v3 carries its own navy background, so its edges are feathered into ours and it is scaled to
+     match the size of the character in v2 before the crossfade */
+  #v3{opacity:0;transform:scale(1.46) translateY(4%);transform-origin:50% 58%;
+    -webkit-mask-image:radial-gradient(ellipse 52% 56% at 50% 50%, #000 34%, rgba(0,0,0,.75) 62%, rgba(0,0,0,0) 96%);
+    mask-image:radial-gradient(ellipse 52% 56% at 50% 50%, #000 34%, rgba(0,0,0,.75) 62%, rgba(0,0,0,0) 96%)}
+  .char.cash #v3{opacity:1}
+  .char.cash #v2{opacity:0}
+
+  /* idle: a slow breath and a small bob, never a bounce */
+  @keyframes bob{0%,100%{transform:translateY(0) rotate(0deg)}50%{transform:translateY(-6px) rotate(-.4deg)}}
+  .char{animation:bob 4.6s ease-in-out infinite}
+  .char.think{animation-duration:3.2s}
+  .char.speak{animation:bob 1.9s ease-in-out infinite}
+
+  /* the glow behind her */
+  .glow{position:absolute;inset:-8% -8% 4% -8%;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle at 50% 42%, rgba(90,180,255,.32), rgba(90,180,255,0) 62%);
+    opacity:.75;transition:opacity .35s ease,transform .35s ease}
+  .char.listen .glow{opacity:1;transform:scale(1.06)}
+  .char.speak .glow{opacity:.95}
+  .char.think .glow{opacity:.55}
+
+  /* eyelids: a patch of her own skin that comes down over each eye */
+  .lid{position:absolute;background:linear-gradient(180deg,#a9c7e3 0%,#93b8db 60%,#88aed3 100%);
+    border-radius:46% 46% 52% 52%/64% 64% 38% 38%;transform:scaleY(0);transform-origin:50% 4%;opacity:.96;
+    filter:blur(.6px);pointer-events:none}
+  .lid.l{left:31.2%;top:25.6%;width:9.6%;height:6.6%}
+  .lid.r{left:49.2%;top:26.6%;width:9.6%;height:6.6%}
+  @keyframes blink{0%,93%,100%{transform:scaleY(0)}94.6%,96.4%{transform:scaleY(.95)}}
+  .char.blink .lid{animation:blink 5.2s ease-in-out infinite}
+  .char.blink .lid.r{animation-delay:.05s}
+
+  /* mouth: a soft dark shape that opens and closes while she talks */
+  .mouth{position:absolute;left:35.2%;top:38.8%;width:11.2%;height:4%;border-radius:50%;
+    background:radial-gradient(circle at 50% 42%, #04121f 0%, #10314f 58%, rgba(16,49,79,0) 100%);filter:blur(.4px);
+    opacity:0;transform:scaleY(.2);transform-origin:50% 40%;pointer-events:none}
+  @keyframes talk{0%,100%{transform:scaleY(.3);opacity:.75}22%{transform:scaleY(1.35);opacity:1}44%{transform:scaleY(.5);opacity:.85}68%{transform:scaleY(1.1);opacity:.95}86%{transform:scaleY(.35);opacity:.8}}
+  .char.speak .mouth{animation:talk .52s ease-in-out infinite}
+
+  /* cashback: the coin drops into her hands and the glow swells */
+  .coin{position:absolute;left:46%;top:-6%;width:13%;aspect-ratio:1;border-radius:50%;opacity:0;
+    background:radial-gradient(circle at 34% 28%,#fffbe0 0 14%,#ffe45c 38%,#ffc61a 72%,#d99b00 100%);
+    box-shadow:inset 0 0 0 3px rgba(255,250,214,.7),0 0 24px rgba(255,196,26,.75);pointer-events:none}
+  @keyframes coinIn{0%{opacity:0;transform:translateY(-40px) scale(.6)}30%{opacity:1}70%{transform:translateY(300px) scale(1)}100%{opacity:0;transform:translateY(330px) scale(1.02)}}
+  .char.cash .coin{animation:coinIn 1.15s ease-in forwards}
+  @keyframes cashGlow{0%{opacity:.6}40%{opacity:1;transform:scale(1.1)}100%{opacity:.8;transform:scale(1)}}
+  .char.cash .glow{animation:cashGlow 1.4s ease-out}
+
+  /* thinking dots */
+  .dots{position:absolute;left:50%;top:-4%;transform:translateX(-50%);display:flex;gap:7px;opacity:0;transition:opacity .2s}
+  .char.think .dots{opacity:1}
+  .dots i{width:8px;height:8px;border-radius:50%;background:#9ad4ff;animation:dotp 1.1s ease-in-out infinite}
+  .dots i:nth-child(2){animation-delay:.18s} .dots i:nth-child(3){animation-delay:.36s}
+  @keyframes dotp{0%,100%{opacity:.25}50%{opacity:1}}
+
+.char.mini{width:56px;aspect-ratio:1;border-radius:50%;overflow:hidden;background:#2a060c;flex:0 0 auto}
+.char.mini img{object-fit:cover;object-position:50% 12%;transform:scale(1.05)}
+.char.mini .lid,.char.mini .mouth,.char.mini .coin,.char.mini .glow{display:none}

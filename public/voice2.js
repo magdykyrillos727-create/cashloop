@@ -14,6 +14,7 @@ function orbLabel(s) {
 function orbSet(state) {
   ORB.state = state;
   document.querySelectorAll('.orb').forEach(o => { o.dataset.state = state; });
+  if (window.setChar) window.setChar(state);
   const l = document.getElementById('aiorbstate'); if (l) l.textContent = orbLabel(state);
 }
 
@@ -99,6 +100,7 @@ function ai2Render() {
      const step = 160, base = 120;
      const cards = inv.lines.map((l, i) => `<div class="buildcard" style="animation-delay:${base + i * step}ms"><div class="tot"><span><span class="bcheck">✓</span>${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''} × ${AR(l.qty)}</span><span>${fmt(l.line)}</span></div></div>`).join('');
      const after = base + inv.lines.length * step + 120;
+     if (inv.cashback > 0 && window.cashback) setTimeout(() => window.cashback(true), after + 300);
      return `<div class="card"><b>${t('الفاتورة','Your invoice')}</b>${cards}
      <div class="binv" style="animation-delay:${after}ms">
        <div class="tot b brow"><span>${t('الإجمالي','Total')}</span><span>${fmt(inv.total)}</span>
