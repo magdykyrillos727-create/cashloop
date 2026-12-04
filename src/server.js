@@ -7,6 +7,13 @@ const { seed } = require('./seed');
 const { runAll } = require('./examples');
 
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'cashloop.db');
+// Gemini key: from the environment, or from a private key file outside the repo. Never logged, never sent to the client.
+const KEY_FILE = process.env.GEMINI_KEY_FILE || path.join(__dirname, '..', '..', '.cashloop-secrets', 'gemini.key');
+const GEMINI_KEY = (() => {
+  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
+  try { return require('fs').readFileSync(KEY_FILE, 'utf8').trim(); } catch { return ''; }
+})();
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
 require('fs').mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const db = C.open(DB_FILE);
 seed(db);
@@ -209,6 +216,37 @@ app.post('/api/staff/import{/:mid}', both, wrap(req => {
   const opts = { dryRun: !!req.body.dry_run };
   if (req.body.target === 'catalog') { if (req.staff.role !== 'admin') throw fail('استيراد الكتالوج للإدارة فقط', 403); return I.importCatalog(db, buf, req.body.filename || '', opts); }
   return I.importProducts(db, scopeMerchant(req), buf, req.body.filename || '', opts);
+}));
+
+// ---------- assistant (Gemini, free tier: degrades to plain search when the quota is gone) ----------
+let geminiState = { day: '', calls: 0, blockedUntil: 0 };
+const today = () => new Date().toISOString().slice(0, 10);
+app.post('/api/assistant', wrap(async req => {
+  const q = String(req.body.q || '').trim().slice(0, 300);
+  if (!q) throw new Error('اكتب سؤالك');
+  const local = db.prepare(`SELECT p.name, COALESCE(sp.price,p.price) price, m.name merchant_name FROM products p
+    JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
+    WHERE m.active=1 AND p.active=1 AND p.controlled=0`).all().filter(p => matches(p, q)).slice(0, 6);
+  const fallback = { mode: 'fallback', results: local, message: local.length ? 'دي أقرب نتائج من المتاجر' : 'مفيش نتائج مطابقة، جرّب كلمة تانية' };
+  if (!GEMINI_KEY) return { ...fallback, reason: 'no_key' };
+  if (geminiState.day !== today()) geminiState = { day: today(), calls: 0, blockedUntil: 0 };
+  if (Date.now() < geminiState.blockedUntil) return { ...fallback, reason: 'quota' };
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text:
+        'انت مساعد مشتريات لمتجر مصري اسمه Cash Loop. رد بالعامية المصرية في سطرين بحد أقصى، بدون أسعار مخترعة وبدون وعود توصيل. سؤال العميل: ' + q }] }],
+        generationConfig: { maxOutputTokens: 200, temperature: 0.4 } }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (r.status === 429 || r.status === 403) { geminiState.blockedUntil = Date.now() + 3600e3; return { ...fallback, reason: 'quota' }; }
+    if (!r.ok) return { ...fallback, reason: 'error' };
+    const j = await r.json();
+    const text = j?.candidates?.[0]?.content?.parts?.map(p => p.text).join(' ').trim();
+    if (!text) return { ...fallback, reason: 'empty' };
+    geminiState.calls++;
+    return { mode: 'ai', text, results: local };
+  } catch { return { ...fallback, reason: 'offline' }; }
 }));
 
 // ---------- admin ----------

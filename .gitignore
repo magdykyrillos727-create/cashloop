@@ -4,3 +4,4 @@ data/
 *.db-wal
 *.db-shm
 load-catalog.js
+../.cashloop-secrets/
