@@ -463,6 +463,74 @@ function completeOrderAndSettle(db, orderId) {
   })();
 }
 
+// One invoice across stores. The customer sees a single order and pays once; inside, each store gets its
+// own sub-order so commission, cashback, merchant payable and settlement stay per store and per rate.
+// Wallet spend is split in proportion to each store's share of the invoice (remainder to the largest store),
+// because cashback is earned on the cash a store actually received. The delivery pass or fee is charged once,
+// on the first store's sub-order, so the invoice never pays two delivery fees.
+function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null }) {
+  const raw = (lines && lines.length ? lines : items) || [];
+  if (!raw.length) throw new Error('السلة فاضية');
+  return db.transaction(() => {
+    const byStore = new Map();
+    for (const l of raw) {
+      const mid = +(l.merchant_id || 0), qty = Math.floor(Number(l.qty));
+      if (!mid || !(qty > 0)) throw new Error('منتج غير صالح');
+      const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(mid);
+      if (!m || !m.active) throw new Error('المتجر غير متاح');
+      const p = storeProduct(db, mid, l.product_id);
+      if (!p) throw new Error('منتج غير صالح');
+      if (!(p.price > 0)) throw new Error('سعر المنتج غير صالح: ' + p.name);
+      if (!p.in_stock) throw new Error('المنتج غير متوفر: ' + p.name);
+      const vs = variantsFor(db, p.id);
+      let v = null;
+      if (vs.length) {
+        v = l.variant_id ? vs.find(x => x.id === +l.variant_id) : null;
+        if (!v) throw new Error('اختار المقاس واللون: ' + p.name);
+        if (v.stock < qty) throw new Error('الكمية المطلوبة غير متاحة: ' + p.name + ' ' + variantLabel(v));
+      }
+      if (!byStore.has(mid)) byStore.set(mid, { m, rows: [] });
+      byStore.get(mid).rows.push({ p, qty, v });
+    }
+    const stores = [...byStore.values()];
+    const shares = stores.map(st => st.rows.reduce((a, r) => a + r.p.price * r.qty, 0));
+    const gross = shares.reduce((a, b) => a + b, 0);
+    const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), gross) : 0;
+    const alloc = shares.map(g => wallet_used ? Math.floor(wallet_used * g / gross) : 0);
+    const left = wallet_used - alloc.reduce((a, b) => a + b, 0);
+    if (left > 0) alloc[shares.indexOf(Math.max(...shares))] += left;
+    const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
+    let delivery_fee = 0, pass_used = 0;
+    if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
+    else delivery_fee = setting(db, 'fallback_delivery_fee');
+    const ts = now();
+    const gid = db.prepare(`INSERT INTO order_groups(customer_id,gross,wallet_used,cash_due,delivery_fee,pass_used,address,status,created_at)
+      VALUES(?,?,?,?,?,?,?,'placed',?)`).run(customer_id, gross, wallet_used, gross - wallet_used, delivery_fee, pass_used, address, ts).lastInsertRowid;
+    const ids = [];
+    const insItem = db.prepare('INSERT INTO order_items(order_id,product_id,name,qty,unit_price,variant_id,variant_label) VALUES(?,?,?,?,?,?,?)');
+    const dec = db.prepare('UPDATE product_variants SET stock=stock-? WHERE id=? AND stock>=?');
+    stores.forEach((st, i) => {
+      const storeGross = shares[i], storeWallet = alloc[i], storeCash = storeGross - storeWallet;
+      const commission = pct(storeGross, st.m.commission_bp);
+      const cashback = pct(storeCash, st.m.cashback_bp);
+      const fee = i === 0 ? delivery_fee : 0;
+      const rx_required = st.rows.some(r => r.p.rx) ? 1 : 0;
+      const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,group_id)
+        VALUES(?,?,'placed',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(customer_id, st.m.id, storeGross, storeWallet, storeCash, commission, cashback, storeGross - commission,
+          st.m.commission_bp, st.m.cashback_bp, fee, i === 0 ? pass_used : 0, address, ts, rx_required, gid).lastInsertRowid;
+      for (const { p: prod, qty, v } of st.rows) {
+        insItem.run(id, prod.id, prod.name, qty, prod.price, v ? v.id : null, v ? variantLabel(v) : null);
+        if (v) dec.run(qty, v.id, qty);
+      }
+      ids.push(id);
+    });
+    if (wallet_used) post(db, 'wallet_hold', ids[0], `invoice #${gid}: wallet reserved across ${stores.length} store(s)`, [
+      { account: 'WALLET_LIAB', customer_id, debit: wallet_used }, { account: 'ORDER_HOLD', customer_id, credit: wallet_used }]);
+    return { group_id: gid, order_ids: ids };
+  })();
+}
+
 function cancelOrder(db, orderId) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
@@ -651,7 +719,7 @@ function walletConsistency(db) {
   });
 }
 
-module.exports = { SECTORS, DEFAULT_SETTINGS, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   settlementView, settleMerchant, treasury, walletConsistency };

@@ -15,7 +15,7 @@ const AR = n => Number(n || 0).toLocaleString('ar-EG');
 function cashbackFor(db, customer_id, inv, use_wallet) {
   if (!inv || !inv.show_cashback || !inv.cashback_bp || !inv.total) return 0;
   let wallet_used = 0;
-  if (use_wallet) { const r = db.prepare('SELECT wallet FROM customers WHERE id=?').get(customer_id); wallet_used = Math.min((r && r.wallet) || 0, inv.total); }
+  if (use_wallet) wallet_used = Math.min(C.walletBalance(db, customer_id), inv.total);
   return C.pct(inv.total - wallet_used, inv.cashback_bp);
 }
 const cbLine = cb => cb > 0 ? ` وهيرجعلك ${money(cb)} على المحفظة.` : '';
