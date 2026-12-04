@@ -118,7 +118,7 @@ app.get('/api/merchants/:id', wrap(req => {
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
   if (req.query.category) products = products.filter(p => p.category === req.query.category);
   if (req.query.q) products = searchRanked(products, req.query.q);
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), products: IMG.withPhotos(products, m.sector) };
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), products: C.withVariants(db, IMG.withPhotos(products, m.sector)) };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
@@ -341,6 +341,7 @@ app.get('/api/admin/orders', adminOnly, wrap(req => db.prepare(`SELECT o.*, m.na
 // ---------- admin ----------
 app.get('/api/admin/merchants', adminOnly, wrap(() => db.prepare('SELECT * FROM merchants ORDER BY id').all()));
 app.post('/api/admin/merchants', adminOnly, wrap(req => ({ id: C.addMerchant(db, { name: req.body.name, sector: req.body.sector, emoji: req.body.emoji || '🏪' }) })));
+app.post('/api/admin/products/:id/variants', adminOnly, wrap(req => C.setVariants(db, +req.params.id, req.body.variants || [])));
 app.post('/api/admin/merchants/:id', adminOnly, wrap(req => { const b = req.body; C.updateMerchant(db, +req.params.id, { name: b.name, active: b.active, commission_bp: b.commission_bp, cashback_bp: b.cashback_bp, show_cashback: b.show_cashback,
   name_en: b.name_en, address: b.address, phone: b.phone, phone2: b.phone2 }); return { ok: true }; }));
 app.post('/api/admin/settings', adminOnly, wrap(req => { for (const [k, v] of Object.entries(req.body)) {

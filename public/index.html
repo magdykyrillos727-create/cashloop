@@ -47,10 +47,30 @@ window.askAI=async v=>{const q=String(v||'').trim();if(!q)return;const el=$('#ai
  el.innerHTML='<div class="sub">بجهز السلة…</div>';
  try{el.innerHTML=aiCard(await api('/assistant',{method:'POST',body:{q}}))}catch(e){el.innerHTML=`<div class="sub bad">${esc(e.message)}</div>`}};
 window.addBasket=(mid,list)=>{cart={m:mid,i:{}};for(const [pid,q] of list)cart.i[pid]=(cart.i[pid]||0)+q;saveCart();cartBar();openCart()};
-const qtyOf=(m,p)=>cart.m===m?(cart.i[p]||0):0;
-function prodRow(p,sub){const q=qtyOf(p.merchant_id,p.id);return `<div class="card row"><div class="emoji"><img src="${esc(p.image_url||p.image_fallback||'/img/grocery.jpg')}" alt="" loading="lazy" onerror="if(this.dataset.fb){this.remove();}else{this.dataset.fb=1;this.src='${esc(p.image_fallback||'/img/grocery.jpg')}'}"></div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+const qtyOf=(m,k)=>cart.m===m?(cart.i[k]||0):0;
+const keyOf=(p,v)=>v?`${p.id}:${v.id}`:`${p.id}`;
+const parseKey=k=>{const [a,b]=String(k).split(':');return {product_id:+a,variant_id:b?+b:null}};
+const SC={},SV={};   // chosen colour and variant per product, kept while browsing
+function prodRow(p,sub){
+ const vs=p.variants||[];
+ if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
  <div class="sub">${esc([sub,p.unit].filter(Boolean).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
- ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},${p.id},-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},${p.id},1)">+</button></div>`:''}</div>`}
+ ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`:''}</div>`}
+ // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
+ const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
+ const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
+ const sizes=vs.filter(v=>((v.colour||v.colour_ar||'—')===col));
+ const v=sizes.find(x=>x.id===SV[p.id])||sizes.find(x=>x.stock>0)||sizes[0]; SV[p.id]=v?v.id:null;
+ const k=keyOf(p,v), q=qtyOf(p.merchant_id,k), soldout=!v||v.stock<1;
+ return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+ <div class="sub">${esc([sub,p.unit].filter(Boolean).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${fmt(p.price)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
+ ${colours.length>1?`<div class="chiprow">${colours.map(c=>`<button class="chip ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')">${esc(c)}</button>`).join('')}</div>`:''}
+ <div class="chiprow sizes">${sizes.map(x=>`<button class="chip ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" onclick="pickSize(${p.id},${x.id})">${esc(x.size||'مقاس واحد')}</button>`).join('')}</div>
+ <div class="row">${v?`<div class="sub">${esc(v.colour_ar||v.colour||'')}${v.size?' · '+esc(v.size):''} · متاح ${AR(v.stock)}</div>`:'<div class="sub">مفيش مقاسات</div>'}
+ ${soldout?'':`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`}</div></div>`}
+function thumb(p){return `<img src="${esc(p.image_url||p.image_fallback||'/img/grocery.jpg')}" alt="" loading="lazy" onerror="if(this.dataset.fb){this.remove();}else{this.dataset.fb=1;this.src='${esc(p.image_fallback||'/img/grocery.jpg')}'}">`}
+window.pickColour=(pid,c)=>{SC[pid]=c;SV[pid]=null;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.pickSize=(pid,vid)=>{SV[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 let storeQ='',storeCat='';
 R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}`);
  return `<h2>${m.emoji} ${esc(m.name)} ${m.show_cashback?`<span class="tag">كاش باك ${pc(m.cashback_bp)}</span>`:''}</h2>
@@ -58,11 +78,13 @@ R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(st
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
  <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">الكل</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
  ${m.products.map(p=>prodRow(p,[p.category,p.subcategory].filter(Boolean).join(' · '))).join('')||'<div class="card">مفيش منتجات</div>'}`};
-window.chg=(m,p,d)=>{if(cart.m!==m)cart={m,i:{}};cart.i[p]=Math.max(0,(cart.i[p]||0)+d);if(!cart.i[p])delete cart.i[p];if(!cartCount())cart={m:null,i:{}};saveCart();
+window.chg=(m,k,d)=>{if(cart.m!==m)cart={m,i:{}};cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();
  const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.openCart=async()=>{if(!cart.m)return;if(!await loadMe()){location.hash='#/login';return}
- const [m,qt]=await Promise.all([api('/merchants/'+cart.m),api('/quote',{method:'POST',body:{merchant_id:cart.m,use_wallet:useWallet,items:Object.entries(cart.i).map(([product_id,qty])=>({product_id:+product_id,qty}))}})]);
- const lines=Object.entries(cart.i).map(([pid,qty])=>{const p=m.products.find(x=>x.id==pid);return p?`<div class="tot"><span>${p.emoji||''} ${esc(p.name_ar||splitName(p.name).ar||p.name)} × ${AR(qty)}</span><span>${fmt(p.price*qty)}</span></div>`:''}).join('');
+ const [m,qt]=await Promise.all([api('/merchants/'+cart.m),api('/quote',{method:'POST',body:{merchant_id:cart.m,use_wallet:useWallet,items:Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}))}})]);
+ const lines=Object.entries(cart.i).map(([k,qty])=>{const {product_id,variant_id}=parseKey(k);const p=m.products.find(x=>x.id==product_id);if(!p)return '';
+  const v=variant_id?(p.variants||[]).find(x=>x.id===variant_id):null;
+  return `<div class="tot"><span>${esc(p.name_ar||splitName(p.name).ar||p.name)}${v?' · '+esc([v.colour_ar||v.colour,v.size].filter(Boolean).join(' ')):''} × ${AR(qty)}</span><span>${fmt(p.price*qty)}</span></div>`}).join('');
  const orderTotal=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
  const readback=`السلة فيها ${AR(cartCount())} أصناف، إجمالي الطلب ${num(orderTotal/100)} جنيه، هتدفع ${num(qt.cash_to_pay/100)} جنيه كاش عند الاستلام.`;
  armVoice({fingerprint:basketFingerprint(),total:orderTotal,count:cartCount(),cash:qt.cash_to_pay},readback);
@@ -119,7 +141,7 @@ window.place=async from=>{
  if(!addr.trim())return toast('اكتب عنوان التوصيل');
  VOICE.placing=true;
  const prescriptions=Object.entries(rxPhotos).map(([product_id,image])=>({product_id:+product_id,image}));
- try{const items=Object.entries(cart.i).map(([product_id,qty])=>({product_id:+product_id,qty}));
+ try{const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
  const o=await api('/orders',{method:'POST',body:{merchant_id:cart.m,items,use_wallet:useWallet,address:addr,prescriptions}});cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();toast('تم الطلب رقم '+AR(o.id));location.hash='#/orders'}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}finally{VOICE.placing=false}};
 const ST={placed:'جديد، في انتظار التاجر',preparing:'بيتجهّز',ready:'جاهز، في الطريق',delivered:'وصل ✓',cancelled:'ملغي'};
 R['/orders']=async()=>{const os=await api('/orders');await loadMe();

@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, customer_id INTEGER NO
   delivery_fee INTEGER NOT NULL DEFAULT 0 CHECK(delivery_fee>=0), pass_used INTEGER NOT NULL DEFAULT 0,
   address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, CHECK(cash_due=gross-wallet_used));
 CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), product_id INTEGER, name TEXT, qty INTEGER NOT NULL CHECK(qty>0), unit_price INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS product_variants(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), colour TEXT, colour_ar TEXT, size TEXT,
+  stock INTEGER NOT NULL DEFAULT 0 CHECK(stock>=0), UNIQUE(product_id,colour,size));
 CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), order_id INTEGER REFERENCES orders(id),
   type TEXT NOT NULL CHECK(type IN ('EARN','REDEEM')), amount INTEGER NOT NULL CHECK(amount>0), ts TEXT NOT NULL, memo TEXT);
 CREATE TABLE IF NOT EXISTS pack_purchases(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), price INTEGER NOT NULL, deliveries INTEGER NOT NULL,
@@ -144,6 +146,8 @@ function open(file = ':memory:') {
   if (!has('merchants', 'phone2')) db.exec('ALTER TABLE merchants ADD COLUMN phone2 TEXT');
   if (!has('merchants', 'note')) db.exec('ALTER TABLE merchants ADD COLUMN note TEXT');
   if (!has('merchants', 'open')) db.exec('ALTER TABLE merchants ADD COLUMN open INTEGER NOT NULL DEFAULT 1');
+  if (!has('order_items', 'variant_id')) db.exec('ALTER TABLE order_items ADD COLUMN variant_id INTEGER');
+  if (!has('order_items', 'variant_label')) db.exec('ALTER TABLE order_items ADD COLUMN variant_label TEXT');
   if (!has('merchants', 'show_cashback')) {
     db.exec('ALTER TABLE merchants ADD COLUMN show_cashback INTEGER NOT NULL DEFAULT 1');
     // Regulated stores: the customer still earns cashback, but it is never advertised on the
@@ -264,6 +268,23 @@ function saveSections(db, merchant_id, sections) {
   db.transaction(() => { sections.forEach((s, i) => up.run(merchant_id, String(s.category), (s.label && String(s.label).trim()) || null, i, s.hidden ? 1 : 0)); })();
   return storeSections(db, merchant_id, { includeHidden: true });
 }
+// Colour/size variants for clothing and shoes: stock lives per variant, price stays on the product.
+function variantsFor(db, product_id) {
+  return db.prepare('SELECT id,product_id,colour,colour_ar,size,stock FROM product_variants WHERE product_id=? ORDER BY colour, size').all(product_id);
+}
+function withVariants(db, rows) {
+  const one = db.prepare('SELECT id,colour,colour_ar,size,stock FROM product_variants WHERE product_id=? ORDER BY colour,size');
+  return rows.map(r => { const v = one.all(r.id); return v.length ? { ...r, variants: v } : r; });
+}
+function setVariants(db, product_id, list) {
+  db.transaction(() => {
+    db.prepare('DELETE FROM product_variants WHERE product_id=?').run(product_id);
+    const ins = db.prepare('INSERT INTO product_variants(product_id,colour,colour_ar,size,stock) VALUES(?,?,?,?,?)');
+    for (const v of list || []) ins.run(product_id, v.colour || null, v.colour_ar || null, v.size || null, Math.max(0, Math.floor(+v.stock || 0)));
+  })();
+  return variantsFor(db, product_id);
+}
+function variantLabel(v) { return [v.colour_ar || v.colour, v.size].filter(Boolean).join(' · '); }
 function storeProducts(db, merchant_id) {
   // products follow the merchant's own section order, then the category, then the name
   return db.prepare(`${STORE_SELECT} WHERE sp.merchant_id=? AND p.active=1 AND p.controlled=0
@@ -352,7 +373,15 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
       if (!p || !(qty > 0)) throw new Error('منتج غير صالح');
       if (!(p.price > 0)) throw new Error('سعر المنتج غير صالح: ' + p.name);   // never sellable at 0 EGP
       if (!p.in_stock) throw new Error('المنتج غير متوفر: ' + p.name);
-      gross += p.price * qty; rows.push({ p, qty }); if (p.rx) rxRows.push({ p, qty });
+      // Clothing and shoes: the customer must pick a colour/size, and stock is per variant.
+      const vs = variantsFor(db, p.id);
+      let v = null;
+      if (vs.length) {
+        v = it.variant_id ? vs.find(x => x.id === +it.variant_id) : null;
+        if (!v) throw new Error('اختار المقاس واللون: ' + p.name);
+        if (v.stock < qty) throw new Error('الكمية المطلوبة غير متاحة: ' + p.name + ' ' + variantLabel(v));
+      }
+      gross += p.price * qty; rows.push({ p, qty, v }); if (p.rx) rxRows.push({ p, qty });
     }
     // Rx flag is recorded on the order, but it does not block anything: a photo is optional.
     let rx_required = rxRows.length ? 1 : 0, rxData = [];
@@ -381,7 +410,12 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     const insPr = db.prepare("INSERT INTO prescriptions(customer_id,order_id,merchant_id,product_id,data,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)");
     for (const r of rxData) insPr.run(customer_id, id, merchant_id, r.product_id, r.data, now());
     if (prescription_id && rx_required) db.prepare("UPDATE prescriptions SET order_id=?, merchant_id=?, status='confirmed' WHERE id=?").run(id, merchant_id, prescription_id);
-    for (const { p, qty } of rows) db.prepare('INSERT INTO order_items(order_id,product_id,name,qty,unit_price) VALUES(?,?,?,?,?)').run(id, p.id, p.name, qty, p.price);
+    const dec = db.prepare('UPDATE product_variants SET stock=stock-? WHERE id=? AND stock>=?');
+    for (const { p, qty, v } of rows) {
+      db.prepare('INSERT INTO order_items(order_id,product_id,name,qty,unit_price,variant_id,variant_label) VALUES(?,?,?,?,?,?,?)')
+        .run(id, p.id, p.name, qty, p.price, v ? v.id : null, v ? variantLabel(v) : null);
+      if (v) dec.run(qty, v.id, qty);
+    }
     if (wallet_used) post(db, 'wallet_hold', id, `order #${id}: wallet reserved`, [
       { account: 'WALLET_LIAB', customer_id, debit: wallet_used }, { account: 'ORDER_HOLD', customer_id, credit: wallet_used }]);
     return id;
@@ -607,6 +641,6 @@ function walletConsistency(db) {
 }
 
 module.exports = { SECTORS, DEFAULT_SETTINGS, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
-  splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, storeSections, saveSections, selectProducts, unselectProducts,
+  splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   settlementView, settleMerchant, treasury, walletConsistency };
