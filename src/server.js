@@ -5,6 +5,8 @@ const R = require('./reports');
 const I = require('./importer');
 const { seed } = require('./seed');
 const { runAll } = require('./examples');
+const T = require('./text');
+const AI = require('./assistant');
 
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'cashloop.db');
 // Gemini key: from the environment, or from a private key file outside the repo. Never logged, never sent to the client.
@@ -18,6 +20,9 @@ const GEMINI_MODELS = (process.env.GEMINI_MODELS || process.env.GEMINI_MODEL || 
 require('fs').mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const db = C.open(DB_FILE);
 seed(db);
+// The assistant reads from its own read-only connection, so no code path in it can place an order,
+// touch the ledger or change a price. Ordering happens only through /api/orders after the customer confirms.
+const dbRO = new (require('better-sqlite3'))(DB_FILE, { readonly: true, fileMustExist: true });
 
 const app = express();
 app.use(express.json({ limit: '6mb' }));
@@ -39,22 +44,8 @@ const staff = roles => (req, res, next) => {
 const scopeMerchant = (req) => { const mid = req.staff.role === 'merchant' ? req.staff.merchant_id : +req.params.mid; if (!mid) throw fail('المتجر مطلوب', 400); return mid; };
 const ownsOrder = (req, o) => { if (!o) throw fail('الأوردر غير موجود', 404); if (req.staff.role === 'merchant' && o.merchant_id !== req.staff.merchant_id) throw fail('غير مصرح', 403); };
 
-// Arabic-aware search: strip diacritics/tatweel, unify alef/ya/ta-marbuta/digits
-const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
-  .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();
-// Filler words Egyptian customers type around the actual product ("عايز حليب", "عندكم باراسيتامول؟").
-const FILLER = new Set(['عايز','عاوز','عايزه','عاوزه','ممكن','عندكم','عندك','فين','هل','يا','لو','سمحت','من','في','ايه','بكام','كام','بكم','سعر','اسعار',
-  'انا','محتاج','محتاجه','اريد','و','علي','عن','بتاع','دي','ده','هو','هي','معايا','اكون','اجيب','بتاعك','عندكو','فيه']);
-const queryTokens = q => norm(q).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(' ').filter(t => t.length > 1 && !FILLER.has(t));
-// Scored match: any real product word matches (filler is ignored), full overlap ranks first.
-const searchScore = (p, q) => {
-  const n = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' '));
-  const ts = queryTokens(q); if (!ts.length) return 0;
-  let hits = 0; for (const t of ts) if (n.includes(t)) hits++;
-  return hits ? hits / ts.length + (hits === ts.length ? 1 : 0) : 0;
-};
-const matches = (p, q) => searchScore(p, q) > 0;
-const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
+// Arabic-aware search lives in src/text.js so the assistant and the store search agree.
+const { norm, matches, searchRanked } = T;
 
 // catalog helpers
 function catalogCategories(db, mid) {
@@ -86,7 +77,7 @@ app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), 
   instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number') })));
 app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji FROM merchants WHERE active=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
 app.get('/api/merchants/:id', wrap(req => {
-  const m = db.prepare('SELECT id,name,sector,cashback_bp,emoji FROM merchants WHERE id=? AND active=1').get(req.params.id);
+  const m = db.prepare('SELECT id,name,name_en,address,phone,phone2,sector,cashback_bp,emoji FROM merchants WHERE id=? AND active=1').get(req.params.id);
   if (!m) throw fail('المتجر غير موجود', 404);
   let products = C.storeProducts(db, m.id);
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
@@ -157,7 +148,7 @@ app.post('/api/staff/orders/:id/status', both, wrap(req => {
   else C.setOrderStatus(db, o.id, s);
   return { ok: true };
 }));
-app.get('/api/staff/me', both, wrap(req => ({ role: req.staff.role, username: req.staff.username, merchant: req.staff.merchant_id ? db.prepare('SELECT id,name,sector,commission_bp,cashback_bp FROM merchants WHERE id=?').get(req.staff.merchant_id) : null })));
+app.get('/api/staff/me', both, wrap(req => ({ role: req.staff.role, username: req.staff.username, merchant: req.staff.merchant_id ? db.prepare('SELECT id,name,name_en,address,phone,phone2,sector,commission_bp,cashback_bp FROM merchants WHERE id=?').get(req.staff.merchant_id) : null })));
 
 // statements (JSON or ?format=csv), default period = current week
 app.get('/api/staff/statement{/:mid}', both, wrap((req, res) => {
@@ -197,6 +188,19 @@ app.post('/api/staff/products{/:mid}', both, wrap(req => {
   if (!b.name || !(price > 0)) throw new Error('الاسم والسعر مطلوبين');
   return { id: C.addProduct(db, mid, b.name, price, '📦', { sku: b.sku || null, category: b.category, subcategory: b.subcategory, unit: b.unit, image_url: b.image_url, in_stock: b.in_stock === 0 ? 0 : 1 }) };
 }));
+app.post('/api/staff/product/:id/edit', both, wrap(req => {
+  const mid = scopeMerchant(req), id = +req.params.id, b = req.body;
+  if (!db.prepare('SELECT 1 x FROM store_products WHERE merchant_id=? AND product_id=?').get(mid, id)) throw fail('المنتج مش في متجرك', 403);
+  if (b.price !== undefined && b.price !== null && String(b.price).trim() !== '') {
+    const price = Math.round(parseFloat(b.price) * 100);
+    if (!(price > 0)) throw new Error('السعر غير صالح');
+    const base = db.prepare('SELECT price FROM products WHERE id=?').get(id).price;
+    db.prepare('UPDATE store_products SET price=? WHERE merchant_id=? AND product_id=?').run(price === base ? null : price, mid, id);
+  }
+  if (b.description !== undefined) db.prepare('UPDATE products SET description=? WHERE id=?').run(String(b.description || '').slice(0, 600) || null, id);
+  if (b.name !== undefined && String(b.name).trim()) db.prepare('UPDATE products SET name=? WHERE id=?').run(String(b.name).trim().slice(0, 120), id);
+  return { ok: true, product: C.storeProduct(db, mid, id) };
+}));
 app.post('/api/staff/product/:id/stock', both, wrap(req => {
   const mid = scopeMerchant(req);
   const r = db.prepare('UPDATE store_products SET in_stock=? WHERE merchant_id=? AND product_id=?').run(req.body.in_stock ? 1 : 0, mid, +req.params.id);
@@ -232,48 +236,29 @@ app.post('/api/staff/import{/:mid}', both, wrap(req => {
   return I.importProducts(db, scopeMerchant(req), buf, req.body.filename || '', opts);
 }));
 
-// ---------- assistant (Gemini, free tier: degrades to plain search when the quota is gone) ----------
+// ---------- assistant: always answers with prices, and can build a whole meal basket ----------
+// The model only expands a dish into ingredients; every price, name and total comes from the catalog.
 let geminiState = { day: '', calls: 0, blockedUntil: 0 };
 const today = () => new Date().toISOString().slice(0, 10);
 app.post('/api/assistant', wrap(async req => {
-  const q = String(req.body.q || '').trim().slice(0, 300);
-  if (!q) throw new Error('اكتب سؤالك');
-  const local = searchRanked(db.prepare(`SELECT p.name, p.name_ar, p.name_en, COALESCE(sp.price,p.price) price, m.name merchant_name FROM products p
-    JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
-    WHERE m.active=1 AND p.active=1 AND p.controlled=0`).all(), q).slice(0, 6);
-  const fallback = { mode: 'fallback', results: local, message: local.length ? 'دي أقرب نتائج من المتاجر' : 'مفيش نتائج مطابقة، جرّب كلمة تانية' };
-  if (!GEMINI_KEY) return { ...fallback, reason: 'no_key' };
   if (geminiState.day !== today()) geminiState = { day: today(), calls: 0, blockedUntil: 0 };
-  if (Date.now() < geminiState.blockedUntil) return { ...fallback, reason: 'quota' };
-  // Try each model in order: a busy or retired model must not break the assistant.
-  let lastDetail = '';
-  for (const model of GEMINI_MODELS) {
-    try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text:
-          'انت مساعد مشتريات لمتجر مصري اسمه Cash Loop. رد بالعامية المصرية في سطرين بحد أقصى، بدون أسعار مخترعة وبدون وعود توصيل. سؤال العميل: ' + q }] }],
-          generationConfig: { maxOutputTokens: 400, temperature: 0.4 } }),
-        signal: AbortSignal.timeout(15000)
-      });
-      if (r.status === 403) { geminiState.blockedUntil = Date.now() + 3600e3; return { ...fallback, reason: 'quota' }; }
-      if (r.status === 429) { lastDetail = model + ' http 429'; continue; }
-      if (!r.ok) { lastDetail = model + ' http ' + r.status; continue; }
-      const j = await r.json();
-      const text = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim();
-      if (!text) { lastDetail = model + ' empty'; continue; }
-      geminiState.calls++;
-      return { mode: 'ai', model, text, results: local };
-    } catch (e) { lastDetail = model + ' ' + String((e && (e.name || e.message)) || '').slice(0, 40); }
+  const canUseModel = Boolean(GEMINI_KEY) && Date.now() >= geminiState.blockedUntil;
+  let out;
+  try {
+    out = await AI.respond(dbRO, req.body.q, { key: canUseModel ? GEMINI_KEY : '', models: GEMINI_MODELS });
+  } catch (e) {
+    if (e && e.status) throw e;
+    out = await AI.respond(dbRO, req.body.q, { key: '', models: [] });
   }
-  if (lastDetail.includes('http 429')) { geminiState.blockedUntil = Date.now() + 60e3; return { ...fallback, reason: 'quota', detail: lastDetail.slice(0, 160) }; }
-  return { ...fallback, reason: lastDetail.includes('empty') || lastDetail.includes('http') ? 'error' : 'offline', detail: lastDetail.slice(0, 160) };
+  if (out.note && out.note.startsWith('model:')) geminiState.calls++;
+  return out;
 }));
 
 // ---------- admin ----------
 app.get('/api/admin/merchants', adminOnly, wrap(() => db.prepare('SELECT * FROM merchants ORDER BY id').all()));
 app.post('/api/admin/merchants', adminOnly, wrap(req => ({ id: C.addMerchant(db, { name: req.body.name, sector: req.body.sector, emoji: req.body.emoji || '🏪' }) })));
-app.post('/api/admin/merchants/:id', adminOnly, wrap(req => { const b = req.body; C.updateMerchant(db, +req.params.id, { name: b.name, active: b.active, commission_bp: b.commission_bp, cashback_bp: b.cashback_bp }); return { ok: true }; }));
+app.post('/api/admin/merchants/:id', adminOnly, wrap(req => { const b = req.body; C.updateMerchant(db, +req.params.id, { name: b.name, active: b.active, commission_bp: b.commission_bp, cashback_bp: b.cashback_bp,
+  name_en: b.name_en, address: b.address, phone: b.phone, phone2: b.phone2 }); return { ok: true }; }));
 app.post('/api/admin/settings', adminOnly, wrap(req => { for (const [k, v] of Object.entries(req.body)) {
   if (k in C.DEFAULT_TEXT_SETTINGS) C.setTsetting(db, k, v); else C.setSetting(db, k, Math.round(+v)); } return { ok: true }; }));
 app.get('/api/admin/packs', adminOnly, wrap(() => db.prepare("SELECT p.*, c.name customer_name, c.phone FROM pack_purchases p JOIN customers c ON c.id=p.customer_id ORDER BY (status='active' AND verified=0) DESC, p.id DESC LIMIT 150").all()));

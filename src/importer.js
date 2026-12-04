@@ -2,7 +2,8 @@
 // Columns (Arabic or English headers): sku, name, category, subcategory, price, unit, in_stock, image_url
 const XLSX = require('xlsx');
 const { isControlled, splitName } = require('./core');
-const HEAD = { sku: ['sku', 'barcode', 'الباركود', 'كود', 'sku/barcode'], name: ['name', 'الاسم', 'اسم المنتج', 'اسم'], category: ['category', 'القسم', 'الفئة'],
+const HEAD = { sku: ['sku', 'barcode', 'الباركود', 'كود', 'sku/barcode'], name: ['name', 'الاسم', 'اسم المنتج', 'اسم'],
+  name_en: ['name_en', 'english', 'الاسم الانجليزي', 'الاسم الإنجليزي'], description: ['description', 'الوصف', 'وصف', 'المكونات', 'ملاحظات'], category: ['category', 'القسم', 'الفئة'],
   subcategory: ['subcategory', 'القسم الفرعي', 'فئة فرعية'], price: ['price', 'السعر'], unit: ['unit', 'الوحدة'], in_stock: ['in_stock', 'stock', 'متوفر', 'المخزون', 'الحالة'], image_url: ['image_url', 'image', 'الصورة', 'رابط الصورة'] };
 const norm = s => String(s ?? '').trim().toLowerCase();
 const arDigits = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, '');
@@ -33,9 +34,9 @@ function readRows(buffer, filename) {
     const url = get('image_url'); if (url && !/^https?:\/\//i.test(url)) errors.push(`سطر ${line}: رابط الصورة غير صالح`);
     const sku = get('sku') || null;
     if (sku) { if (seen.has(sku)) errors.push(`سطر ${line}: SKU مكرر في نفس الملف (${sku})`); seen.add(sku); }
-    const rec = { sku, name: get('name'), category: get('category') || null, subcategory: get('subcategory') || null, unit: get('unit') || null, price, in_stock: parseStock(get('in_stock')), image_url: url || null };
+    const rec = { sku, name: get('name'), name_en: get('name_en') || null, description: get('description') || null, category: get('category') || null, subcategory: get('subcategory') || null, unit: get('unit') || null, price, in_stock: parseStock(get('in_stock')), image_url: url || null };
     if (isControlled(rec)) { blocked.push({ line, sku, name: rec.name, category: rec.category }); return; }
-    recs.push({ sku, name: get('name'), category: get('category') || null, subcategory: get('subcategory') || null, unit: get('unit') || null, price, in_stock: parseStock(get('in_stock')), image_url: url || null });
+    recs.push(rec);
   });
   return { rows: recs.length, errors, recs, blocked };
 }
@@ -44,9 +45,9 @@ function readRows(buffer, filename) {
 // (a price that differs from the catalog price is kept as that store's own price).
 function writeRows(db, merchant_id, recs, { overwritePrice = true } = {}) {
   const sel = db.prepare('SELECT id, price FROM products WHERE sku=?');
-  const upd = db.prepare('UPDATE products SET name=?, name_ar=COALESCE(?,name_ar), name_en=COALESCE(?,name_en), category=?, subcategory=?, unit=?, image_url=?, price=? WHERE id=?');
-  const updNoPrice = db.prepare('UPDATE products SET name=?, name_ar=COALESCE(?,name_ar), name_en=COALESCE(?,name_en), category=?, subcategory=?, unit=?, image_url=? WHERE id=?');
-  const ins = db.prepare('INSERT INTO products(sku,name,name_ar,name_en,category,subcategory,unit,price,image_url) VALUES(?,?,?,?,?,?,?,?,?)');
+  const upd = db.prepare('UPDATE products SET name=?, name_ar=COALESCE(?,name_ar), name_en=COALESCE(?,name_en), description=COALESCE(?,description), category=?, subcategory=?, unit=?, image_url=?, price=? WHERE id=?');
+  const updNoPrice = db.prepare('UPDATE products SET name=?, name_ar=COALESCE(?,name_ar), name_en=COALESCE(?,name_en), description=COALESCE(?,description), category=?, subcategory=?, unit=?, image_url=? WHERE id=?');
+  const ins = db.prepare('INSERT INTO products(sku,name,name_ar,name_en,description,category,subcategory,unit,price,image_url) VALUES(?,?,?,?,?,?,?,?,?,?)');
   const link = db.prepare(`INSERT INTO store_products(merchant_id,product_id,price,in_stock) VALUES(?,?,?,?)
     ON CONFLICT(merchant_id,product_id) DO UPDATE SET in_stock=excluded.in_stock, price=COALESCE(excluded.price, store_products.price)`);
   let created = 0, updated = 0, linked = 0;
@@ -55,13 +56,14 @@ function writeRows(db, merchant_id, recs, { overwritePrice = true } = {}) {
       const ex = p.sku ? sel.get(p.sku) : null;
       let id, override = null;
       const nm = splitName(p.name);
+      const en = p.name_en || nm.en || null;
       if (ex) {
         id = ex.id;
-        if (overwritePrice) upd.run(p.name, nm.ar || null, nm.en || null, p.category, p.subcategory, p.unit, p.image_url, p.price, id);
-        else { updNoPrice.run(p.name, nm.ar || null, nm.en || null, p.category, p.subcategory, p.unit, p.image_url, id); if (ex.price !== p.price) override = p.price; }
+        if (overwritePrice) upd.run(p.name, nm.ar || null, en, p.description ?? null, p.category, p.subcategory, p.unit, p.image_url, p.price, id);
+        else { updNoPrice.run(p.name, nm.ar || null, en, p.description ?? null, p.category, p.subcategory, p.unit, p.image_url, id); if (ex.price !== p.price) override = p.price; }
         updated++;
       } else {
-        id = ins.run(p.sku, p.name, nm.ar || null, nm.en || null, p.category, p.subcategory, p.unit, p.price, p.image_url).lastInsertRowid; created++;
+        id = ins.run(p.sku, p.name, nm.ar || null, en, p.description ?? null, p.category, p.subcategory, p.unit, p.price, p.image_url).lastInsertRowid; created++;
       }
       if (merchant_id) { link.run(merchant_id, id, override, p.in_stock); linked++; }
     }
@@ -141,5 +143,5 @@ function importNames(db, buffer, filename = '', { dryRun = false } = {}) {
   })();
   return { rows: recs.length, errors: [], updated, unknown };
 }
-const TEMPLATE_CSV = '\ufeffsku,name,category,subcategory,price,unit,in_stock,image_url\r\n6221234567890,أرز مصري,بقالة,حبوب,38,كجم,1,\r\n';
+const TEMPLATE_CSV = '\ufeffsku,name,name_en,description,category,subcategory,price,unit,in_stock,image_url\r\n6221234567890,أرز مصري,Egyptian Rice,أرز حبة طويلة,بقالة,حبوب,38,كجم,1,\r\n';
 module.exports = { importProducts, importCatalog, importRxFlags, importNames, readRows, parseTable, TEMPLATE_CSV };

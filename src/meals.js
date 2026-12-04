@@ -1,0 +1,175 @@
+// Egyptian home meals -> the shopping list for them.
+// `terms` are what the customer and the stores actually call the ingredient; `qty` is how many
+// units of whatever pack the store sells one meal needs (the assistant never invents packs).
+const MEALS = [
+  { name: 'مكرونة بشاميل', aliases: ['مكرونه بشاميل', 'بشاميل', 'مكرونة بالبشاميل', 'مكرونه بالبشاميل'], serves: 4, ingredients: [
+    { ar: 'مكرونة', terms: ['مكرونة', 'معكرونة', 'بيني', 'اسباجتي', 'ايطاليانو'], en: ["pasta", "macaroni", "penne", "spaghetti", "noodles"], qty: 1 },
+    { ar: 'لحمة مفرومة', terms: ['لحمة مفرومة', 'لحم مفروم', 'مفروم', 'لحمة'], en: ["minced beef", "ground beef", "beef mince"], qty: 1 },
+    { ar: 'لبن', terms: ['لبن', 'حليب'], en: ["milk"], qty: 1 },
+    { ar: 'دقيق', terms: ['دقيق', 'طحين'], en: ["flour"], qty: 1 },
+    { ar: 'زبدة', terms: ['زبدة', 'سمن'], en: ["butter", "ghee", "margarine"], qty: 1 },
+    { ar: 'جبنة موزاريلا', terms: ['موزاريلا', 'موتزاريلا', 'جبنة رومي', 'جبنة'], en: ["mozzarella", "cheese", "cheddar", "romi"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+  ] },
+  { name: 'كشري', aliases: ['كشرى'], serves: 4, ingredients: [
+    { ar: 'أرز', terms: ['ارز', 'أرز'], en: ["rice"], qty: 1 },
+    { ar: 'مكرونة', terms: ['مكرونة', 'معكرونة', 'اسباجتي'], en: ["pasta", "macaroni", "penne", "spaghetti", "noodles"], qty: 1 },
+    { ar: 'عدس', terms: ['عدس'], en: ["lentil"], qty: 1 },
+    { ar: 'حمص', terms: ['حمص', 'حبوب حمص'], en: ["chickpea", "hummus"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+    { ar: 'صلصة', terms: ['صلصة', 'معجون طماطم', 'طماطم'], en: ["tomato paste", "sauce", "passata"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+  ] },
+  { name: 'مسقعة', aliases: ['مسقعه', 'مقلوبة'], serves: 4, ingredients: [
+    { ar: 'باذنجان', terms: ['باذنجان', 'بتنجان'], en: ["eggplant", "aubergine"], qty: 1 },
+    { ar: 'لحمة مفرومة', terms: ['لحمة مفرومة', 'مفروم', 'لحمة'], en: ["minced beef", "ground beef", "beef mince"], qty: 1 },
+    { ar: 'صلصة', terms: ['صلصة', 'معجون طماطم'], en: ["tomato paste", "sauce", "passata"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+  ] },
+  { name: 'شكشوكة', aliases: ['شكشوكه', 'بيض بالطماطم'], serves: 2, ingredients: [
+    { ar: 'بيض', terms: ['بيض'], en: ["egg"], qty: 1 },
+    { ar: 'طماطم', terms: ['طماطم', 'بندورة'], en: ["tomato"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+    { ar: 'فلفل', terms: ['فلفل'], en: ["pepper", "capsicum"], qty: 1 },
+  ] },
+  { name: 'فتة', aliases: ['فتة لحمة', 'فتة باللحمة'], serves: 4, ingredients: [
+    { ar: 'أرز', terms: ['ارز', 'أرز'], en: ["rice"], qty: 1 },
+    { ar: 'خبز', terms: ['خبز', 'عيش', 'توست'], en: ["bread", "toast"], qty: 1 },
+    { ar: 'لحمة', terms: ['لحمة', 'لحم'], en: ["beef", "meat", "veal"], qty: 1 },
+    { ar: 'صلصة', terms: ['صلصة', 'معجون طماطم'], en: ["tomato paste", "sauce", "passata"], qty: 1 },
+    { ar: 'زبدة', terms: ['زبدة', 'سمن'], en: ["butter", "ghee", "margarine"], qty: 1 },
+  ] },
+  { name: 'رز معمر', aliases: ['رز باللبن في الفرن', 'ارز معمر', 'أرز معمر'], serves: 4, ingredients: [
+    { ar: 'أرز', terms: ['ارز', 'أرز'], en: ["rice"], qty: 1 },
+    { ar: 'لبن', terms: ['لبن', 'حليب'], en: ["milk"], qty: 1 },
+    { ar: 'كريمة طبخ', terms: ['كريمة', 'قشطة'], en: ["cream", "cooking cream"], qty: 1 },
+    { ar: 'زبدة', terms: ['زبدة', 'سمن'], en: ["butter", "ghee", "margarine"], qty: 1 },
+    { ar: 'جبنة', terms: ['جبنة'], en: ["cheese"], qty: 1 },
+  ] },
+  { name: 'بطاطس محمرة', aliases: ['بطاطس محمره', 'شيبسي بيتي'], serves: 3, ingredients: [
+    { ar: 'بطاطس', terms: ['بطاطس', 'بطاطا'], en: ["potato", "fries"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+    { ar: 'ملح', terms: ['ملح'], en: ["salt"], qty: 1 },
+  ] },
+  { name: 'طاجن بطاطس بالفراخ', aliases: ['طاجن فراخ', 'فراخ في الفرن', 'بطاطس بالفراخ'], serves: 4, ingredients: [
+    { ar: 'فراخ', terms: ['فراخ', 'دجاج'], en: ["chicken"], qty: 1 },
+    { ar: 'بطاطس', terms: ['بطاطس', 'بطاطا'], en: ["potato", "fries"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+    { ar: 'صلصة', terms: ['صلصة', 'معجون طماطم'], en: ["tomato paste", "sauce", "passata"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+  ] },
+  { name: 'سلطة خضرا', aliases: ['سلطة', 'سلطه'], serves: 3, ingredients: [
+    { ar: 'خيار', terms: ['خيار'], en: ["cucumber"], qty: 1 },
+    { ar: 'طماطم', terms: ['طماطم', 'بندورة'], en: ["tomato"], qty: 1 },
+    { ar: 'خس', terms: ['خس'], en: ["lettuce"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+    { ar: 'ليمون', terms: ['ليمون'], en: ["lemon"], qty: 1 },
+  ] },
+  { name: 'فول مدمس', aliases: ['فول', 'فول مدمّس'], serves: 3, ingredients: [
+    { ar: 'فول', terms: ['فول'], en: ["fava", "beans", "foul"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+    { ar: 'ليمون', terms: ['ليمون'], en: ["lemon"], qty: 1 },
+    { ar: 'كمون', terms: ['كمون'], en: ["cumin"], qty: 1 },
+  ] },
+  { name: 'طعمية', aliases: ['فلافل', 'طعميه'], serves: 4, ingredients: [
+    { ar: 'فول مدشوش', terms: ['فول', 'فول مدشوش'], en: ["fava beans", "split fava"], qty: 1 },
+    { ar: 'كزبرة', terms: ['كزبرة', 'كزبره'], en: ["coriander", "cilantro"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+  ] },
+  { name: 'شوربة عدس', aliases: ['شوربه عدس', 'عدس'], serves: 3, ingredients: [
+    { ar: 'عدس', terms: ['عدس'], en: ["lentil"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+    { ar: 'جزر', terms: ['جزر'], en: ["carrot"], qty: 1 },
+    { ar: 'كمون', terms: ['كمون'], en: ["cumin"], qty: 1 },
+  ] },
+  { name: 'رز بلبن', aliases: ['رز باللبن', 'ارز باللبن', 'أرز باللبن'], serves: 4, ingredients: [
+    { ar: 'أرز', terms: ['ارز', 'أرز'], en: ["rice"], qty: 1 },
+    { ar: 'لبن', terms: ['لبن', 'حليب'], en: ["milk"], qty: 1 },
+    { ar: 'سكر', terms: ['سكر'], en: ["sugar"], qty: 1 },
+    { ar: 'فانيليا', terms: ['فانيليا'], en: ["vanilla"], qty: 1 },
+  ] },
+  { name: 'ملوخية', aliases: ['ملوخيه'], serves: 4, ingredients: [
+    { ar: 'ملوخية', terms: ['ملوخية'], en: ["molokhia", "mallow", "jute"], qty: 1 },
+    { ar: 'فراخ', terms: ['فراخ', 'دجاج'], en: ["chicken"], qty: 1 },
+    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+  ] },
+  { name: 'بامية', aliases: ['باميه'], serves: 4, ingredients: [
+    { ar: 'بامية', terms: ['بامية'], en: ["okra"], qty: 1 },
+    { ar: 'لحمة', terms: ['لحمة', 'لحم'], en: ["beef", "meat", "veal"], qty: 1 },
+    { ar: 'صلصة', terms: ['صلصة', 'معجون طماطم'], en: ["tomato paste", "sauce", "passata"], qty: 1 },
+    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1 },
+  ] },
+  { name: 'محشي', aliases: ['محشى', 'محشي كرنب', 'محشي ورق عنب'], serves: 5, ingredients: [
+    { ar: 'أرز', terms: ['ارز', 'أرز'], en: ["rice"], qty: 1 },
+    { ar: 'كرنب', terms: ['كرنب'], en: ["cabbage"], qty: 1 },
+    { ar: 'طماطم', terms: ['طماطم'], en: ["tomato"], qty: 1 },
+    { ar: 'بصل', terms: ['بصل'], en: ["onion"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+  ] },
+  { name: 'كبدة إسكندراني', aliases: ['كبدة', 'كبده'], serves: 3, ingredients: [
+    { ar: 'كبدة', terms: ['كبدة', 'كبده'], en: ["liver"], qty: 1 },
+    { ar: 'فلفل', terms: ['فلفل'], en: ["pepper", "capsicum"], qty: 1 },
+    { ar: 'توم', terms: ['توم', 'ثوم'], en: ["garlic"], qty: 1 },
+    { ar: 'زيت', terms: ['زيت'], en: ["oil", "sunflower"], qty: 1 },
+  ] },
+];
+
+
+// Health questions: the assistant greets warmly first, then suggests what fits.
+// `child` items are the children's versions (syrup, suppositories, drops) used when a child is mentioned.
+const SYMPTOMS = [
+  { name: 'برد وسخونة', triggers: ['برد', 'زكام', 'سخونه', 'سخونة', 'حراره', 'حرارة', 'رشح', 'كحه', 'كحة', 'زور', 'حلق'], ingredients: [
+    { ar: 'خافض حرارة', terms: ['باراسيتامول', 'بنادول', 'بارامول', 'سيتامول', 'كولد'], en: ['paracetamol', 'panadol', 'cold'], child: ['شراب', 'اطفال', 'أطفال', 'نقط'], qty: 1 },
+    { ar: 'فيتامين سي', terms: ['فيتامين سي', 'فيتاسيد', 'فيتامين'], en: ['vitamin c'], child: ['شراب', 'اطفال', 'أطفال', 'نقط'], qty: 1 },
+    { ar: 'مضاد هيستامين', terms: ['كلاريتين', 'زيرتك', 'لوراتادين', 'سيتريزين', 'هيستامين'], en: ['loratadine', 'cetirizine'], child: ['شراب', 'اطفال', 'أطفال', 'نقط'], qty: 1 },
+    { ar: 'غرغرة للحلق', terms: ['غرغرة', 'بيتادين', 'استحلاب', 'حلق'], en: ['betadine', 'throat'], qty: 1 },
+  ] },
+  { name: 'مغص أو إسهال', triggers: ['مغص', 'اسهال', 'إسهال', 'بطن', 'قولون', 'ترجيع', 'قيء'], ingredients: [
+    { ar: 'محلول معالجة الجفاف', terms: ['ريهايدرانت', 'محلول جفاف', 'اورال', 'orald'], en: ['oral rehydration'], child: ['اطفال', 'أطفال', 'شراب'], qty: 1 },
+    { ar: 'مضاد مغص', terms: ['بوسكوبان', 'مغص', 'فيسينال'], en: ['buscopan'], child: ['اطفال', 'أطفال', 'نقط', 'شراب'], qty: 1 },
+    { ar: 'بروبيوتيك', terms: ['بروبيوتيك', 'لاكتو', 'زينك'], en: ['probiotic'], child: ['اطفال', 'أطفال', 'شراب'], qty: 1 },
+  ] },
+  { name: 'صداع أو وجع', triggers: ['صداع', 'وجع', 'الم', 'ألم', 'مفاصل', 'ظهر'], ingredients: [
+    { ar: 'مسكن', terms: ['باراسيتامول', 'بنادول', 'بروفين', 'ايبوبروفين'], en: ['paracetamol', 'ibuprofen'], child: ['شراب', 'اطفال', 'أطفال'], qty: 1 },
+    { ar: 'مرهم للعضلات', terms: ['مرهم', 'فولتارين', 'مساج'], en: ['gel', 'diclofenac'], qty: 1 },
+  ] },
+  { name: 'حساسية', triggers: ['حساسيه', 'حساسية', 'هرش', 'حكه', 'حكة', 'طفح'], ingredients: [
+    { ar: 'مضاد هيستامين', terms: ['كلاريتين', 'زيرتك', 'لوراتادين'], en: ['loratadine', 'cetirizine'], child: ['شراب', 'اطفال', 'أطفال', 'نقط'], qty: 1 },
+    { ar: 'كريم للحساسية', terms: ['كريم', 'مرهم', 'هيدروكورتيزون'], en: ['cream', 'hydrocortisone'], qty: 1 },
+  ] },
+];
+const SICK_WORDS = ['تعبان', 'تعبانه', 'مريض', 'مريضه', 'مريضة', 'عيان', 'عايان', 'برد', 'سخونه', 'سخونة', 'حراره', 'حرارة', 'زكام', 'كحه', 'كحة', 'صداع', 'مغص', 'اسهال', 'إسهال', 'حساسيه', 'حساسية', 'وجع', 'الم', 'ألم'];
+const CHILD_WORDS = ['ابني', 'ابنى', 'بنتي', 'بنتى', 'طفل', 'طفله', 'طفلة', 'اطفال', 'أطفال', 'رضيع', 'بيبي', 'عيل', 'عيلي', 'ولدي', 'ولدى'];
+
+function detectSymptom(q) {
+  const n = norm(q);
+  let best = null, bestLen = 0;
+  for (const s of SYMPTOMS) for (const t of s.triggers) { const nt = norm(t); if (nt && n.includes(nt) && nt.length > bestLen) { best = s; bestLen = nt.length; } }
+  return best;
+}
+const mentionsSick = q => { const n = norm(q); return SICK_WORDS.some(w => n.includes(norm(w))); };
+const mentionsChild = q => { const n = norm(q); return CHILD_WORDS.some(w => n.includes(norm(w))); };
+
+// Meal words that mark an "I want to cook" request even when the dish is not in the table.
+const COOK_WORDS = ['اعمل', 'أعمل', 'اطبخ', 'أطبخ', 'اطبخ', 'طبخ', 'اكلة', 'أكلة', 'اكله', 'عشاء', 'غدا', 'غداء', 'فطار', 'سحور', 'وصفة', 'وصفه', 'مكونات', 'محتويات'];
+
+const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+
+// Longest alias wins, so "مكرونة بشاميل" is not read as plain "بشاميل".
+function detectMeal(q) {
+  const n = norm(q);
+  let best = null, bestLen = 0;
+  for (const m of MEALS) for (const a of [m.name, ...m.aliases]) {
+    const na = norm(a);
+    if (na && n.includes(na) && na.length > bestLen) { best = m; bestLen = na.length; }
+  }
+  return best;
+}
+
+const looksLikeCooking = q => { const n = norm(q); return COOK_WORDS.some(w => n.includes(norm(w))); };
+
+module.exports = { MEALS, SYMPTOMS, detectMeal, looksLikeCooking, detectSymptom, mentionsSick, mentionsChild, norm };

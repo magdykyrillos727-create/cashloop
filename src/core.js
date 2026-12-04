@@ -25,12 +25,12 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL
 CREATE TABLE IF NOT EXISTS text_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL, name TEXT NOT NULL, token TEXT UNIQUE,
   remaining_deliveries INTEGER NOT NULL DEFAULT 0 CHECK(remaining_deliveries>=0), created_at TEXT);
-CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sector TEXT NOT NULL CHECK(sector IN ('hyper','pharmacy','clothes','restaurant')),
+CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, address TEXT, phone TEXT, phone2 TEXT, sector TEXT NOT NULL CHECK(sector IN ('hyper','pharmacy','clothes','restaurant')),
   commission_bp INTEGER NOT NULL CHECK(commission_bp BETWEEN 0 AND 10000), cashback_bp INTEGER NOT NULL CHECK(cashback_bp>=0), emoji TEXT, active INTEGER NOT NULL DEFAULT 1,
   CHECK(cashback_bp<=commission_bp));
 CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','merchant')), username TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL,
   token TEXT UNIQUE, merchant_id INTEGER REFERENCES merchants(id), CHECK((role='merchant' AND merchant_id IS NOT NULL) OR (role='admin' AND merchant_id IS NULL)));
-CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, name_ar TEXT, name_en TEXT, category TEXT, subcategory TEXT,
+CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, name_ar TEXT, name_en TEXT, description TEXT, category TEXT, subcategory TEXT,
   unit TEXT, price INTEGER NOT NULL CHECK(price>0), image_url TEXT, emoji TEXT, active INTEGER NOT NULL DEFAULT 1, rx INTEGER NOT NULL DEFAULT 0, controlled INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS store_products(merchant_id INTEGER NOT NULL REFERENCES merchants(id), product_id INTEGER NOT NULL REFERENCES products(id),
   price INTEGER CHECK(price IS NULL OR price>0), in_stock INTEGER NOT NULL DEFAULT 1, rx INTEGER CHECK(rx IS NULL OR rx IN (0,1)), PRIMARY KEY(merchant_id, product_id));
@@ -128,6 +128,11 @@ function open(file = ':memory:') {
   if (!has('products', 'controlled')) db.exec('ALTER TABLE products ADD COLUMN controlled INTEGER NOT NULL DEFAULT 0');
   if (!has('products', 'name_ar')) db.exec('ALTER TABLE products ADD COLUMN name_ar TEXT');
   if (!has('products', 'name_en')) db.exec('ALTER TABLE products ADD COLUMN name_en TEXT');
+  if (!has('products', 'description')) db.exec('ALTER TABLE products ADD COLUMN description TEXT');
+  if (!has('merchants', 'name_en')) db.exec('ALTER TABLE merchants ADD COLUMN name_en TEXT');
+  if (!has('merchants', 'address')) db.exec('ALTER TABLE merchants ADD COLUMN address TEXT');
+  if (!has('merchants', 'phone')) db.exec('ALTER TABLE merchants ADD COLUMN phone TEXT');
+  if (!has('merchants', 'phone2')) db.exec('ALTER TABLE merchants ADD COLUMN phone2 TEXT');
   backfillNames(db);
   markControlled(db);
   const ins = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
@@ -179,14 +184,16 @@ function staffLogin(db, username, password) {
   db.prepare('UPDATE staff SET token=? WHERE id=?').run(token, s.id);
   return { token, role: s.role, merchant_id: s.merchant_id, username: s.username };
 }
-function addMerchant(db, { name, sector, emoji = '🏪', commission_bp, cashback_bp }) {
+function addMerchant(db, { name, sector, emoji = '🏪', commission_bp, cashback_bp, name_en = null, address = null, phone = null, phone2 = null }) {
   const s = SECTORS[sector]; if (!s) throw new Error('قطاع غير معروف');
-  return db.prepare('INSERT INTO merchants(name,sector,commission_bp,cashback_bp,emoji) VALUES(?,?,?,?,?)').run(name, sector, commission_bp ?? s.commission_bp, cashback_bp ?? s.cashback_bp, emoji).lastInsertRowid;
+  return db.prepare('INSERT INTO merchants(name,name_en,address,phone,phone2,sector,commission_bp,cashback_bp,emoji) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(name, name_en, address, phone, phone2, sector, commission_bp ?? s.commission_bp, cashback_bp ?? s.cashback_bp, emoji).lastInsertRowid;
 }
-function updateMerchant(db, id, { commission_bp, cashback_bp, active, name }) {
+function updateMerchant(db, id, { commission_bp, cashback_bp, active, name, name_en, address, phone, phone2 }) {
   const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(id); if (!m) throw new Error('المتجر غير موجود');
-  db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, active=?, name=? WHERE id=?')
-    .run(commission_bp ?? m.commission_bp, cashback_bp ?? m.cashback_bp, active ?? m.active, name ?? m.name, id);
+  db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, active=?, name=?, name_en=?, address=?, phone=?, phone2=? WHERE id=?')
+    .run(commission_bp ?? m.commission_bp, cashback_bp ?? m.cashback_bp, active ?? m.active, name ?? m.name,
+      name_en ?? m.name_en, address ?? m.address, phone ?? m.phone, phone2 ?? m.phone2, id);
 }
 // Adds to the master catalog (by SKU) and, when merchant_id is given, selects it for that store.
 // A different price for an existing catalog SKU is kept as a per-store price override.
@@ -197,13 +204,13 @@ function addProduct(db, merchant_id, name, price, emoji = '📦', extra = {}) {
     let id, override = null;
     if (ex) {
       id = ex.id;
-      db.prepare('UPDATE products SET name=?,name_ar=COALESCE(?,name_ar),name_en=COALESCE(?,name_en),category=?,subcategory=?,unit=?,image_url=?,emoji=COALESCE(?,emoji) WHERE id=?')
-        .run(name, extra.name_ar ?? null, extra.name_en ?? null, extra.category ?? ex.category, extra.subcategory ?? ex.subcategory, extra.unit ?? ex.unit, extra.image_url ?? ex.image_url, emoji || null, id);
+      db.prepare('UPDATE products SET name=?,name_ar=COALESCE(?,name_ar),name_en=COALESCE(?,name_en),description=COALESCE(?,description),category=?,subcategory=?,unit=?,image_url=?,emoji=COALESCE(?,emoji) WHERE id=?')
+        .run(name, extra.name_ar ?? null, extra.name_en ?? null, extra.description ?? null, extra.category ?? ex.category, extra.subcategory ?? ex.subcategory, extra.unit ?? ex.unit, extra.image_url ?? ex.image_url, emoji || null, id);
       if (ex.price !== price) override = price;
     } else {
       const sp = splitName(name);
-      id = db.prepare('INSERT INTO products(sku,name,name_ar,name_en,category,subcategory,unit,price,image_url,emoji) VALUES(?,?,?,?,?,?,?,?,?,?)')
-        .run(sku, name, extra.name_ar ?? (sp.ar || null), extra.name_en ?? (sp.en || null), extra.category ?? null, extra.subcategory ?? null, extra.unit ?? null, price, extra.image_url ?? null, emoji).lastInsertRowid;
+      id = db.prepare('INSERT INTO products(sku,name,name_ar,name_en,description,category,subcategory,unit,price,image_url,emoji) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+        .run(sku, name, extra.name_ar ?? (sp.ar || null), extra.name_en ?? (sp.en || null), extra.description ?? null, extra.category ?? null, extra.subcategory ?? null, extra.unit ?? null, price, extra.image_url ?? null, emoji).lastInsertRowid;
     }
     if (isControlled({ name, category: extra.category })) { db.prepare('UPDATE products SET controlled=1, active=0 WHERE id=?').run(id); return id; }
     if (merchant_id) db.prepare('INSERT INTO store_products(merchant_id,product_id,price,in_stock) VALUES(?,?,?,?) ON CONFLICT(merchant_id,product_id) DO UPDATE SET in_stock=excluded.in_stock, price=COALESCE(excluded.price, store_products.price)')
@@ -212,7 +219,7 @@ function addProduct(db, merchant_id, name, price, emoji = '📦', extra = {}) {
   })();
 }
 // What a store actually sells: the catalog rows it selected, with its own price override when set.
-const STORE_SELECT = `SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
+const STORE_SELECT = `SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.description,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
   COALESCE(sp.price,p.price) AS price, sp.in_stock, CASE WHEN sp.price IS NOT NULL THEN 1 ELSE 0 END AS price_override,
   COALESCE(sp.rx,p.rx) AS rx, p.rx AS rx_catalog, sp.rx AS rx_override
   FROM products p JOIN store_products sp ON sp.product_id=p.id`;

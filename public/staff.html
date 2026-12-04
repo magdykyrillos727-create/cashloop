@@ -77,16 +77,20 @@ T.statement=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;const st=awa
  ${st.orders.map(o=>`<tr><td>#${AR(o.id)}</td><td>${dt(o.delivered_at)}</td><td>${fmt(o.gross)}</td><td>${fmt(o.wallet_used)}</td><td>${fmt(o.commission)}</td><td>${fmt(o.merchant_due)}</td><td class="${o.status==='SETTLED'?'ok':'warn'}">${o.status}</td></tr>`).join('')||'<tr><td colspan=7>لا توجد أوردرات في الفترة</td></tr>'}</table></div>`};
 window.dlStatement=()=>download(`/staff/statement${mid()}?format=csv&${rangeQS()}`,H(),'statement.csv');
 // ---- products + import
-let catQ='',catCat='';
+let catQ='',catCat='',EDIT=null;
 T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
  const [ps,cat]=await Promise.all([api('/staff/products'+mid()),api('/staff/catalog'+mid()+`?q=${encodeURIComponent(catQ)}&category=${encodeURIComponent(catCat)}&limit=40`)]);
  return mSel()+
  `<h2>منتجات متجرك (${AR(ps.length)})</h2>
  <div class="card"><div class="hint" style="margin:0 0 8px">دي المنتجات اللي بتظهر للعميل في المتجر. أي منتج تشيله بيفضل في الكتالوج وتقدر ترجعه في أي وقت.</div>
- <table><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th>الوحدة</th><th>المخزون</th><th class="no-print"></th></tr>${ps.map(p=>`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name,p.name_ar,p.name_en)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}</td><td>${esc(p.unit||'')}</td>
+ <table><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th>الوحدة</th><th>الوصف / المكونات</th><th>المخزون</th><th class="no-print"></th></tr>${ps.map(p=>EDIT===p.id?`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name,p.name_ar,p.name_en)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td>
+ <td><input id="e_price" value="${(p.price/100).toFixed(2)}" inputmode="decimal" style="width:80px"></td><td>${esc(p.unit||'')}</td>
+ <td><input id="e_desc" value="${esc(p.description||'')}" placeholder="المكونات وصلصات الاختيار"></td>
+ <td colspan="2" class="no-print"><button class="btn sm" onclick="saveEdit(${p.id})">حفظ</button> <button class="btn sm ghost" onclick="EDIT=null;route()">إلغاء</button></td></tr>`
+ :`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name,p.name_ar,p.name_en)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}${p.price_override?' <span class="tag">سعر متجرك</span>':''}</td><td>${esc(p.unit||'')}</td><td class="sub">${esc(p.description||'—')}</td>
  <td><label class="sw"><input type="checkbox" ${p.in_stock?'checked':''} onchange="stock(${p.id},this.checked)"> ${p.in_stock?'متوفر':'غير متوفر'}</label>
  <label class="sw"><input type="checkbox" ${p.rx?'checked':''} onchange="setRxFlag(${p.id},this.checked)"> روشتة${p.rx_override!==null&&p.rx_override!==undefined?' (تعديل)':''}</label></td>
- <td class="no-print"><button class="btn sm alt" onclick="unselectP(${p.id})">إزالة</button></td></tr>`).join('')||'<tr><td colspan=7>لسه مختارتش منتجات من الكتالوج</td></tr>'}</table></div>
+ <td class="no-print"><button class="btn sm alt" onclick="EDIT=${p.id};route()">تعديل</button> <button class="btn sm alt" onclick="unselectP(${p.id})">إزالة</button></td></tr>`).join('')||'<tr><td colspan=8>لسه مختارتش منتجات من الكتالوج</td></tr>'}</table></div>
  <h2>الكتالوج العام (${AR(cat.total)} منتج)</h2>
  <div class="card"><input class="search" id="cq" value="${esc(catQ)}" placeholder="ابحث بالاسم أو الـ SKU..." onchange="catQ=this.value;route()">
  <select onchange="catCat=this.value;route()"><option value="">كل الأقسام</option>${cat.categories.map(c=>`<option value="${esc(c.name)}" ${catCat===c.name?'selected':''}>${esc(c.name)} — ${AR(c.selected)} من ${AR(c.total)}</option>`).join('')}</select>
@@ -94,11 +98,12 @@ T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
  <div class="hint" style="margin:6px 0">${cat.shown<cat.total?`بيظهر ${AR(cat.shown)} من ${AR(cat.total)} نتيجة. ضيّق البحث أو اختار قسم.`:`${AR(cat.total)} نتيجة.`} المختار منهم: ${AR(cat.selected)}.</div>
  <table><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th class="no-print"></th></tr>${cat.items.map(p=>`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name,p.name_ar,p.name_en)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}</td>
  <td class="no-print">${p.rx?'<span class="bad">روشتة</span> ':''}${p.selected?'<span class="ok">موجود ✓</span>':`<button class="btn sm" onclick="catAdd(${p.id})">أضف</button>`}</td></tr>`).join('')||'<tr><td colspan=5>مفيش نتائج</td></tr>'}</table></div>
- <div class="card"><h3>استيراد منتجات (CSV أو Excel)</h3><div class="sub">الأعمدة: sku, name, category, subcategory, price, unit, in_stock, image_url. نفس الـ SKU بيتحدّث.</div>
+ <div class="card"><h3>استيراد منتجات (CSV أو Excel)</h3><div class="sub">الأعمدة: sku, name, name_en, description, category, subcategory, price, unit, in_stock, image_url. نفس الـ SKU بيتحدّث.</div>
  <select id="imp_target">${S.role==='admin'?`<option value="catalog">الكتالوج العام (كل المتاجر)</option>`:''}<option value="store">لمتجر واحد مختار</option></select>
  <input type="file" id="f" accept=".csv,.xlsx,.xls"><div class="admin-bar"><button class="btn sm alt" onclick="doImport(true)">فحص قبل الاستيراد</button><button class="btn sm" onclick="doImport(false)">استيراد</button><button class="btn sm ghost" onclick="download('/staff/import-template',H(),'products-template.csv')">تنزيل نموذج</button></div><div id="imp"></div></div>
  <div class="card"><h3>إضافة منتج للكتالوج ولمتجرك</h3><div class="grid2"><input id="n_name" placeholder="الاسم بالعربي"><input id="n_price" placeholder="السعر (جنيه)" inputmode="decimal"><input id="n_sku" placeholder="SKU / باركود"><input id="n_cat" placeholder="القسم"><input id="n_sub" placeholder="القسم الفرعي"><input id="n_unit" placeholder="الوحدة"></div><button class="btn sm" onclick="addP()">إضافة</button></div>`};
 window.setRxFlag=async(id,v)=>{try{await api(`/staff/product/${id}/rx`,{method:'POST',body:{rx:v}});toast(v?'بيتطلب روشتة':'مش بيتطلب روشتة');route()}catch(e){toast(e.message)}};
+window.saveEdit=async id=>{try{await api(`/staff/product/${id}/edit`,{method:'POST',body:{price:$('#e_price').value,description:$('#e_desc').value}});EDIT=null;toast('اتحفظ');route()}catch(e){toast(e.message)}};
 window.stock=async(id,v)=>{try{await api(`/staff/product/${id}/stock`,{method:'POST',body:{in_stock:v}});route()}catch(e){toast(e.message)}};
 window.addP=async()=>{try{await api('/staff/products'+mid(),{method:'POST',body:{name:$('#n_name').value,price:$('#n_price').value,sku:$('#n_sku').value,category:$('#n_cat').value,subcategory:$('#n_sub').value,unit:$('#n_unit').value}});toast('تمت الإضافة');route()}catch(e){toast(e.message)}};
 window.catAdd=async id=>{try{await api('/staff/catalog/select'+mid(),{method:'POST',body:{ids:[id]}});toast('اتضاف لمتجرك');route()}catch(e){toast(e.message)}};

@@ -59,3 +59,9 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .sub b,.sub strong{font-weight:600}
 .chat-msg{line-height:1.7}
 .logo{letter-spacing:-.2px}
+
+.aicard{margin-bottom:10px}
+.aitext{font-size:15px;font-weight:600;line-height:1.7;margin:6px 0 8px}
+.desc{font-size:12px;color:#8a7b7f;margin-top:2px}
+.storemeta{margin:2px 6px 8px;line-height:1.7;word-break:break-word}
+.readback{border:1px solid #5a1020}

@@ -111,3 +111,67 @@ assert.equal(db.prepare('SELECT controlled FROM products WHERE id=?').get(slip).
 assert.equal(C.selectProducts(db, ph.id, [slip]), 0, 'a controlled item cannot be selected into a store');
 assert.throws(() => C.createOrder(db, cust.id, { merchant_id: ph.id, items: [{ product_id: slip, qty: 1 }] }), /منتج غير صالح/, 'controlled item cannot be ordered');
 console.log('all tests passed');
+
+// ---- assistant: meals become a priced basket from one store ----
+const A = require('./src/assistant');
+(async () => {
+  // the seed store has no meal ingredients, so add a small hyper basket the assistant can shop
+  const hyper2 = db.prepare("SELECT id FROM merchants WHERE sector='hyper'").get();
+  const addItem = (sku, ar, price, unit) => {
+    const pid = db.prepare('INSERT INTO products(sku,name,name_ar,name_en,price,unit,category) VALUES(?,?,?,?,?,?,?)').run(sku, ar, ar, null, price, unit, 'بقالة').lastInsertRowid;
+    C.selectProducts(db, hyper2.id, [pid]); return pid;
+  };
+  const pasta = addItem('T-PASTA', 'مكرونة بيني ٤٠٠ جرام', 1250, 'كيس');
+  const milk = addItem('T-MILK', 'لبن كامل الدسم ١ لتر', 3600, 'لتر');
+  const flour = addItem('T-FLOUR', 'دقيق فاخر ١ كيلو', 2100, 'كيلو');
+  addItem('T-BUTTER', 'زبدة طبيعية ٢٥٠ جرام', 9500, 'قطعة');
+  const onion = addItem('T-ONION', 'بصل أحمر ١ كيلو', 1500, 'كيلو');
+
+  // the assistant may never place an order: it only suggests a basket
+  const ordersBefore = db.prepare('SELECT COUNT(*) n FROM orders').get().n;
+  const r = await A.respond(db, 'عايز أعمل مكرونة بشاميل', { key: '', models: [] });
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM orders').get().n, ordersBefore, 'the assistant creates no order');
+  assert.equal(r.intent, 'meal'); assert.equal(r.meal, 'مكرونة بشاميل');
+  assert(r.items.length >= 3, 'the basket has the ingredients the store actually sells');
+  assert(r.items.every(i => i.sku && i.price > 0 && i.qty >= 1), 'every line carries sku, price and quantity');
+  assert.equal(r.total, r.items.reduce((a, i) => a + i.line_total, 0), 'total is the sum of the lines');
+  assert(r.answer.includes('جنيه'), 'the answer always states a price');
+  assert(r.missing.includes('جبنة موزاريلا') && r.missing.includes('لحمة مفرومة'), 'missing ingredients are named');
+  assert.equal(new Set(r.items.map(i => i.merchant_id)).size, 1, 'one basket, one store');
+  assert.equal(r.merchant.id, r.items[0].merchant_id);
+
+  // the basket is a real order the customer can place in one tap
+  const orderId = C.createOrder(db, cust.id, { merchant_id: r.merchant.id, items: r.items.map(i => ({ product_id: i.product_id, qty: i.qty })) });
+  assert(db.prepare('SELECT id FROM orders WHERE id=?').get(orderId));
+  C.cancelOrder(db, orderId); ok(C.treasury(db));
+
+  // a plain product question still comes back priced, in the same shape
+  const s2 = await A.respond(db, 'عايز لبن', { key: '', models: [] });
+  assert.equal(s2.intent, 'search'); assert(s2.items.length >= 1);
+  assert(s2.items[0].price > 0 && s2.total > 0 && s2.answer.includes('جنيه'));
+
+  // a controlled item can never land in a basket
+  db.prepare("UPDATE products SET controlled=1 WHERE sku='T-MILK'").run();
+  const s3 = await A.respond(db, 'عايز لبن', { key: '', models: [] });
+  assert(!s3.items.some(i => i.sku === 'T-MILK'), 'controlled item never enters a basket');
+  db.prepare("UPDATE products SET controlled=0 WHERE sku='T-MILK'").run();
+
+  // health question: a warm line first, then the items that fit, children's version for a child
+  const ph2 = db.prepare("SELECT id FROM merchants WHERE sector='pharmacy'").get();
+  const addRx = (sku, ar, price) => { const pid = db.prepare('INSERT INTO products(sku,name,name_ar,price,unit,category) VALUES(?,?,?,?,?,?)').run(sku, ar, ar, price, 'علبة', 'أدوية').lastInsertRowid; C.selectProducts(db, ph2.id, [pid]); return pid; };
+  addRx('T-PARA', 'باراسيتامول ٥٠٠ مجم أقراص', 1500);
+  const syrup = addRx('T-PARA-KID', 'باراسيتامول شراب للأطفال ١٠٠ مل', 2200);
+  addRx('T-VITC', 'فيتامين سي فوار', 4500);
+  const sick = await A.respond(db, 'عندي برد', { key: '', models: [] });
+  assert(/سلامة/.test(sick.answer.split('.')[0]), 'a sick customer hears a warm line first');
+  assert(sick.items.length >= 1 && sick.total > 0, 'and still gets priced items');
+  assert(sick.answer.includes('راجع السلة واضغط تأكيد'), 'every basket ends with the confirm ask');
+  const kid = await A.respond(db, 'ابني عنده سخونة', { key: '', models: [] });
+  assert(/سلامة/.test(kid.answer.split('.')[0]), 'warmth for the child too');
+  assert(kid.items.some(i => i.product_id === syrup), 'a child gets the children\'s version');
+
+  // nonsense gets a plain answer, never an invented price
+  const s4 = await A.respond(db, 'زززززز', { key: '', models: [] });
+  assert.equal(s4.items.length, 0); assert(!s4.answer.includes('جنيه'));
+  console.log('assistant tests passed');
+})().catch(e => { console.error(e); process.exit(1); });
