@@ -15,13 +15,17 @@ function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${e
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
 const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل'};
 const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['rx','الروشتات'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['examples','الأمثلة الخمسة']]
+function nav(){const tabs=S?(S.role==='admin'?[['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['examples','الأمثلة الخمسة']]
+ :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :[['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']]):[];
- $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':'بوابة التاجر'):''}
+ $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':'بوابة التاجر'):''}
 window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
 const T={};
 T.login=()=>`<div class="card" style="max-width:380px;margin:30px auto"><h3>دخول الإدارة / التاجر</h3><input id="u" placeholder="اسم المستخدم"><input id="p" type="password" placeholder="كلمة المرور"><button class="btn" onclick="login()">دخول</button></div>`;
-window.login=async()=>{try{S=await apiCall('/staff/login',{method:'POST',body:{username:$('#u').value,password:$('#p').value}});sessionStorage.staff=JSON.stringify(S);tab=S.role==='admin'?'settlement':'orders';route()}catch(e){toast(e.message)}};
+window.login=async()=>{const u=$('#u').value,p=$('#p').value;
+ try{S=await apiCall('/staff/login',{method:'POST',body:{username:u,password:p}});sessionStorage.staff=JSON.stringify(S);tab=S.role==='admin'?'settlement':'orders';route();return}catch(e){}
+ try{const r=await apiCall('/auth/login',{method:'POST',body:{identifier:u,password:p}});if(r.role!=='driver')throw new Error('not a driver');
+  S={role:'driver',name:r.name||u,token:r.token,driver_id:r.driver_id};sessionStorage.staff=JSON.stringify(S);tab='board';route();return}catch(e){toast('بيانات الدخول غير صحيحة')}};
 // merchant selector for admin-scoped pages
 const mSel=()=>S.role==='admin'?`<div class="admin-bar no-print"><div><label>المتجر</label><select onchange="MID=+this.value;route()">${MERCHANTS.map(m=>`<option value="${m.id}" ${MID===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div></div>`:'';
 const mid=()=>S.role==='admin'?'/'+MID:'';
@@ -78,6 +82,45 @@ T.statement=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;const st=awa
 window.dlStatement=()=>download(`/staff/statement${mid()}?format=csv&${rangeQS()}`,H(),'statement.csv');
 // ---- products + import
 let catQ='',catCat='',EDIT=null,SEC=null;
+T.board=async()=>{const b=await api('/driver/board');
+ const card=o=>`<div class="card"><div class="row"><b>#${AR(o.id)} · ${esc(o.merchant_name)}</b><span class="st-${o.status}"><b>${stAr[o.status]}</b></span></div>
+  <div class="sub">${esc(o.customer_name)} · ${esc(o.address||'')}</div>
+  <div class="sub">الفاتورة ${fmt(o.gross)} · كاش للتحصيل ${fmt(o.cash_due+o.delivery_fee)}</div>
+  <div class="sub">${o.items.map(i=>esc(i.name)+' ×'+AR(i.qty)).join('، ')}</div>
+  <div class="row"><a class="btn sm alt" href="tel:${esc(o.customer_phone||'')}">اتصل بالعميل</a><button class="btn sm" onclick="claim(${o.id})">استلم الأوردر</button></div></div>`;
+ return `<h2>الأوردرات المتاحة للتوصيل</h2>${b.ready.map(card).join('')||'<div class="card">مفيش أوردرات جاهزة دلوقتي</div>'}`};
+T.mywork=async()=>{const b=await api('/driver/board');
+ const flow={claimed:'picked_up',picked_up:'on_way',on_way:'delivered'};
+ const label={claimed:'استلمت من المتجر',picked_up:'في الطريق للعميل',on_way:'سلّمت وتحصّلت الكاش',delivered:'تم التسليم'};
+ const card=o=>`<div class="card"><div class="row"><b>#${AR(o.id)} · ${esc(o.merchant_name)}</b><span class="sub">${label[o.delivery_status]||o.delivery_status||''}</span></div>
+  <div class="sub">${esc(o.customer_name)} · ${esc(o.address||'')}</div>
+  <div class="sub">تحصّل ${fmt(o.cash_due+o.delivery_fee)} · أجرك ${fmt(o.driver_fee)}</div>
+  ${flow[o.delivery_status]?`<button class="btn sm" onclick="dstatus(${o.id},'${flow[o.delivery_status]}')">${label[flow[o.delivery_status]]}</button>`:''}</div>`;
+ const mine=b.mine.filter(o=>o.status!=='delivered');
+ return `<h2>شغلي الحالي</h2>${mine.map(card).join('')||'<div class="card">مفيش أوردر معاك. خد واحد من المتاح.</div>'}`};
+T.earnings=async()=>{const me=await api('/driver/me');const e=me.earnings||me;
+ return `<h2>حسابي</h2><div class="card"><div class="tot"><span>أوردرات مكتملة</span><span>${AR(e.orders||0)}</span></div>
+ <div class="tot b"><span>إجمالي أجرك</span><span>${fmt(e.earned||0)}</span></div>
+ <div class="sub">أجر كل أوردر ${fmt((me.driver&&me.driver.fee_per_order)||0)}</div></div>`};
+window.claim=async id=>{try{await api('/driver/claim/'+id,{method:'POST'});toast('الأوردر بقى معاك');route()}catch(e){toast(e.message)}};
+window.dstatus=async(id,st)=>{try{await api('/driver/order/'+id+'/status',{method:'POST',body:{status:st}});toast('تم');route()}catch(e){toast(e.message)}};
+
+T.drivers=async()=>{const ds=await api('/admin/drivers');
+ return `<h2>المناديب</h2><div class="card"><b>ضيف مندوب</b><div class="row"><input id="dname" placeholder="الاسم"><input id="dphone" placeholder="الموبايل"><input id="dfee" placeholder="أجر الأوردر (جنيه)" value="15"></div>
+ <div class="row"><input id="duser" placeholder="اسم المستخدم"><input id="dpass" type="password" placeholder="كلمة المرور"><button class="btn sm" onclick="addDriver()">إضافة</button></div></div>
+ ${ds.map(d=>`<div class="card"><div class="row"><b>${esc(d.name)}</b><span class="sub">${d.active?'شغال':'موقوف'}</span></div>
+  <div class="sub">${esc(d.phone||'')} · أجر الأوردر ${fmt(d.fee_per_order||0)}</div>
+  <button class="btn sm ${d.active?'alt':''}" onclick="toggleDriver(${d.id},${d.active?0:1})">${d.active?'إيقاف':'تشغيل'}</button></div>`).join('')||'<div class="card">مفيش مناديب</div>'}`};
+window.addDriver=async()=>{try{await api('/admin/drivers',{method:'POST',body:{name:$('#dname').value,phone:$('#dphone').value,fee_per_order:Math.round((+$('#dfee').value||15)*100),username:$('#duser').value,password:$('#dpass').value}});toast('تمت الإضافة');route()}catch(e){toast(e.message)}};
+window.toggleDriver=async(id,a)=>{try{await api('/admin/drivers/'+id+'/active',{method:'POST',body:{active:!!a}});route()}catch(e){toast(e.message)}};
+T.users=async()=>{const us=await api('/admin/users'+(F.role?'?role='+F.role:''));
+ return `<h2>المستخدمون</h2><div class="admin-bar no-print"><div><label>الدور</label><select onchange="F.role=this.value;route()">
+  ${['','customer','merchant','driver','admin'].map(r=>`<option value="${r}" ${F.role===r?'selected':''}>${r||'الكل'}</option>`).join('')}</select></div></div>
+ ${us.map(u=>`<div class="card"><div class="row"><b>${esc(u.name||u.username||u.phone||'')}</b><span class="sub">${u.role}</span></div>
+  <div class="sub">${esc(u.phone||u.username||'')} · ${u.active?'نشط':'موقوف'}</div>
+  <button class="btn sm ${u.active?'alt':''}" onclick="toggleUser(${u.id},${u.active?0:1})">${u.active?'إيقاف':'تشغيل'}</button></div>`).join('')||'<div class="card">مفيش مستخدمين</div>'}`};
+window.toggleUser=async(id,a)=>{try{await api('/admin/users/'+id+'/active',{method:'POST',body:{active:!!a}});route()}catch(e){toast(e.message)}};
+
 T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
  const [ps,cat,secs]=await Promise.all([api('/staff/products'+mid()),api('/staff/catalog'+mid()+`?q=${encodeURIComponent(catQ)}&category=${encodeURIComponent(catCat)}&limit=40`),api('/staff/sections'+mid())]);
  SEC=secs.map(x=>({category:x.category,label:x.label,hidden:!!x.hidden,count:x.count}));
