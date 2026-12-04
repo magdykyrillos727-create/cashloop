@@ -217,6 +217,38 @@ zero-price guard, variant stock, and assistant behaviour. `node src/examples.js`
 worked settlement examples. There is no browser test suite; UI changes were verified with
 headless Chrome screenshots during development.
 
+## 9a. Product decisions taken in the build
+
+These were chosen deliberately while building, so a new developer keeps them unless the owner says
+otherwise. Each is a one-line summary with the alternative that was rejected.
+
+- Storefront shelf cap: at most 120 products per view with a note saying how many exist in total.
+  Rejected: sending all 24k pharmacy rows, which freezes a phone.
+- Product photos: a category photograph until a real per-product image is loaded, then the real one.
+  Rejected: no image at all, or an icon tile.
+- Arabic search tolerance: an edit-distance fallback so a near-miss spelling still finds the item.
+  Rejected: exact spelling only.
+- Voice conversation window: 30 seconds after a reply before the wake word is needed again.
+  Rejected: staying awake indefinitely, or a 10-second window.
+- Assistant placement: its own screen, opened from the mic card on the home page.
+  Rejected: a floating mic on every screen, or the assistant inline on the home page.
+- Clothing and shoes: colour and size must be chosen before an item can be added to the cart.
+  Rejected: defaulting to the first variant.
+- Search results: capped at 40 rows.
+  Rejected: returning every match.
+- Cashback visibility: rate pills on store cards and sector tiles, hidden for stores with
+  `show_cashback = 0` (the pharmacy).
+  Rejected: hiding rates until the customer is inside a store.
+
+Pending the owner's decision, do not change these on your own:
+- Whether adding an item from another store should clear the cart (today it does).
+- Whether the home screen matches the prototype exactly (losing the search box and two tabs) or
+  keeps them.
+- Driver pay: today a flat per-order fee set per driver.
+- Whether the wallet toggle at checkout is on by default (today it is).
+- The cancellation window: today the customer can cancel only while the order is still new.
+- Whether the spoken assistant says prices out loud (today prices appear on the cards it shows).
+
 ## 10. Honest status
 
 Finished and working:
