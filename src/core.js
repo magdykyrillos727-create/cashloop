@@ -9,8 +9,8 @@ const SECTORS = {
   clothes:    { ar: 'ملابس وأحذية', commission_bp: 1500, cashback_bp: 1000 },
   restaurant: { ar: 'مطاعم',        commission_bp: 1000, cashback_bp: 600 },
 };
-const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 1500, default_assistant_name: 'كاشلوب',
-  driver_fee_per_order: 100 };   // the owner sets driver pay from the dashboard; it starts low
+const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 2000, default_assistant_name: 'كاشلوب',
+  driver_fee_per_order: 100, delivery_saving: 2000, delivery_saving_pass: 2500 };   // owner sets driver pay and the shown delivery saving
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
 const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up' };   // customer may cancel until the driver picks up
 
@@ -150,6 +150,10 @@ function open(file = ':memory:') {
   if (!has('customers', 'assistant_name')) db.exec('ALTER TABLE customers ADD COLUMN assistant_name TEXT');
   if (!has('order_items', 'variant_id')) db.exec('ALTER TABLE order_items ADD COLUMN variant_id INTEGER');
   if (!has('order_items', 'variant_label')) db.exec('ALTER TABLE order_items ADD COLUMN variant_label TEXT');
+  // Delivery is 20 EGP without a pass (it was 15). Move an existing database to the new figure once,
+  // and keep it a setting the owner can tune from the dashboard.
+  db.prepare("UPDATE settings SET value=2000 WHERE key='fallback_delivery_fee' AND value=1500").run();
+  db.prepare("UPDATE settings SET value=2000 WHERE key='delivery_saving' AND value=1500").run();
   // Egyptian synonyms live in the database, seeded from data/synonyms.json, so a word we missed can be
   // added from the admin dashboard without a code change.
   db.exec(`CREATE TABLE IF NOT EXISTS synonyms(term TEXT PRIMARY KEY, canonical TEXT NOT NULL, created_at TEXT)`);

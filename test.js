@@ -33,8 +33,8 @@ for (let i = 0; i < 60; i++) {
 // delivery pass runs out -> fallback fee 15 EGP goes to delivery fee revenue, not to merchant/commission
 const fresh = C.addCustomer(db, '01222222222', 'جديد');
 const f = C.createOrder(db, fresh.id, { merchant_id: ph.id, items: [{ product_id: p.id, qty: 1 }] });
-assert.equal(db.prepare('SELECT delivery_fee d FROM orders WHERE id=?').get(f).d, 1500, 'fallback fee 15 EGP');
-const fee0 = C.treasury(db).delivery_fee_revenue; C.completeOrderAndSettle(db, f); assert.equal(C.treasury(db).delivery_fee_revenue - fee0, 1500);
+assert.equal(db.prepare('SELECT delivery_fee d FROM orders WHERE id=?').get(f).d, 2000, 'fallback fee 20 EGP');
+const fee0 = C.treasury(db).delivery_fee_revenue; C.completeOrderAndSettle(db, f); assert.equal(C.treasury(db).delivery_fee_revenue - fee0, 2000);
 ok(C.treasury(db));
 // pack: self-activated with method+reference; unique reference; unverified until admin verifies; revoke reverses books
 assert.throws(() => C.buyDeliveryPack(db, fresh.id, { method: 'visa', reference: 'ABC123' }), /طريقة/);

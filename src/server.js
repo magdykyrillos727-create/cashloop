@@ -193,7 +193,9 @@ app.post('/api/quote', auth, wrap(req => {
   const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r;
   const fee = rem > 0 ? 0 : C.setting(db, 'fallback_delivery_fee');
   const cash = gross - wallet_used;
-  return { subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem,
+  // What the customer saved on delivery: the subscriber figure while the pass is live, the normal one otherwise.
+  const delivery_saving = rem > 0 ? C.setting(db, 'delivery_saving_pass') : C.setting(db, 'delivery_saving');
+  return { delivery_saving, subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem,
     cash_to_pay: cash + fee, new_cashback: cashback, show_cashback: stores.some(s => s.show_cashback) ? 1 : 0,
     stores: stores.map(s => ({ merchant_id: s.merchant_id, name: s.name, emoji: s.emoji, gross: s.gross, wallet_used: s.wallet_used, cash: s.cash,
       cashback: s.cashback, cashback_bp: s.cashback_bp, show_cashback: s.show_cashback, lines: perLine(s) })) };
