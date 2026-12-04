@@ -83,4 +83,12 @@ h3{font-size:17px;font-weight:700}
 .v2-log:empty{display:none}
 @media (max-height:700px){.v2-log{max-height:28vh}}
 .v2-note{text-align:center;margin:10px 0 calc(96px + env(safe-area-inset-bottom))}
+/* the docked invoice: one summary line, the rows behind a tap, never under the cart bar */
+.invcard{padding:0;overflow:hidden}
+.invsum{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:#fff;padding:13px 14px;font:inherit;font-size:14.5px;font-weight:700;cursor:pointer;text-align:start}
+.invsum .ivn{color:var(--mut);font-weight:600;font-size:13px}
+.invsum .ivtot{margin-inline-start:auto;color:var(--pink);font-weight:800}
+.invsum .ivchev{color:var(--mut);font-size:11px}
+.invbody{max-height:30vh;overflow-y:auto;padding:0 14px 12px;border-top:1px solid #3a1220}
+@media (max-height:700px){.invbody{max-height:26vh}}
 .truncnote{margin:8px 16px 4px;color:var(--mut)}

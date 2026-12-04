@@ -131,10 +131,19 @@ function ai2Render() {
    <div class="v2-log">${AI2.log.map(m => `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}</div>
    ${inv && inv.lines && inv.lines.length ? (() => {
      const step = 160, base = 120;
+     const open = !!AI2.invOpen;
      const cards = inv.lines.map((l, i) => `<div class="buildcard" style="animation-delay:${base + i * step}ms"><div class="tot"><span><span class="bcheck">✓</span>${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''} × ${AR(l.qty)}</span><span>${fmt(l.line)}</span></div></div>`).join('');
      const after = base + inv.lines.length * step + 120;
-     if (inv.cashback > 0 && window.cashback) setTimeout(() => window.cashback(true), after + 300);
-     return `<div class="card"><b>${t('الفاتورة','Your invoice')}</b>${cards}
+     if (open && inv.cashback > 0 && window.cashback) setTimeout(() => window.cashback(true), after + 300);
+     const n = inv.lines.reduce((a, l) => a + (l.qty || 1), 0);
+     // The invoice is docked, not floating: a one-line summary that never sits under the cart bar,
+     // and the full rows one tap away in their own scroll box.
+     return `<div class="card invcard" id="ai2inv">
+       <button class="invsum" onclick="ai2InvToggle()">
+         <span class="ivt">${t('الفاتورة','Your invoice')}</span><span class="ivn">${AR(n)} ${t('قطعة','items')}</span>
+         <span class="ivtot">${fmt(inv.total)}</span><span class="ivchev">${open ? '▲' : '▼'}</span>
+       </button>
+       <div class="invbody" ${open ? '' : 'hidden'}>${cards}
      <div class="binv" style="animation-delay:${after}ms">
        <div class="tot b brow"><span>${t('الإجمالي','Total')}</span><span>${fmt(inv.total)}</span>
          <span class="bcoin" style="animation-delay:${after + 140}ms"></span>
@@ -143,18 +152,16 @@ function ai2Render() {
          <span class="bcoin" style="animation-delay:${after + 440}ms"></span>
          <span class="bcoin" style="animation-delay:${after + 550}ms;inset-inline-end:46px"></span></div>` : ''}
        <div class="sub">${t('قول "تمام ابعت" وأنا أرسلها، أو "شيل التاني" أو "خليه اتنين"','Say "ok send it" and I send it, or "remove the second one" or "make it two"')}</div>
-     </div></div>`;
+     </div></div></div>`;
    })() : ''}
-   <button class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
+   <button id="ai2mic" class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
    <div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`;
   // the newest reply is the one being read: the panel scrolls itself to the bottom on every render
   const lg = el.querySelector('.v2-log');
-  if (lg) {
-    lg.scrollTop = lg.scrollHeight;
-    // the panel must not hide behind the cart bar and the nav: keep its newest line above them
-    const r = lg.getBoundingClientRect(), room = window.innerHeight - 168;
-    if (r.bottom > room) window.scrollBy(0, r.bottom - room);
-  }
+  if (lg) lg.scrollTop = lg.scrollHeight;
+  // nothing may hide behind the cart bar and the nav: the last block on screen is what we keep clear
+  const tail = document.getElementById('ai2mic') || document.getElementById('ai2inv') || lg;
+  if (tail) { const r = tail.getBoundingClientRect(), room = window.innerHeight - 168; if (r.bottom > room) window.scrollBy(0, r.bottom - room); }
   // the invoice is the thing to watch: she steps into the corner, leans toward each card as it
   // lands, nods when it is confirmed, and comes back to full size when she speaks again
   if (inv && inv.lines && inv.lines.length) {
@@ -181,3 +188,5 @@ function ai2Render() {
 // Capture helper: drives the same renderer with a sample invoice, so the animation can be filmed
 // without a microphone. The real flow fills AI2.lastInvoice from /assistant/voice and renders identically.
 window.ai2Demo = inv => { AI2.lastInvoice = inv; ai2Render(); };
+// the invoice summary opens and closes the full rows; the choice survives renders
+window.ai2InvToggle = () => { AI2.invOpen = !AI2.invOpen; ai2Render(); };
