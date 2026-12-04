@@ -153,3 +153,12 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 @media (max-width:640px){
   body.wide #app table.secs th{white-space:normal;font-size:10.5px;line-height:1.2;overflow-wrap:break-word}
 }
+@media (max-width:640px){
+  /* the master catalog browser: drop the category column so the add button lands on screen,
+     and keep every product name to two lines so rows stay scannable */
+  body.wide #app table.cat{min-width:0;width:100%}
+  body.wide #app table.cat th:nth-child(3),body.wide #app table.cat td:nth-child(3){display:none}
+  body.wide #app table.cat td:nth-child(2){min-width:0}
+  body.wide #app td .nm{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  body.wide #app td .nm-en{-webkit-line-clamp:1}
+}
