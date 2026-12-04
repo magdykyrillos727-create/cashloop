@@ -81,7 +81,7 @@ const insProd = db.prepare(`INSERT INTO products(sku,name,name_ar,name_en,descri
 const updProd = db.prepare('UPDATE products SET name=?,name_ar=?,name_en=?,category=?,subcategory=?,price=?,image_url=COALESCE(?,image_url),source_url=COALESCE(?,source_url),active=1 WHERE id=?');
 const link = db.prepare('INSERT OR IGNORE INTO store_products(merchant_id,product_id,in_stock) VALUES(?,?,1)');
 const section = db.prepare('INSERT OR IGNORE INTO store_sections(merchant_id,category,label,position) VALUES(?,?,?,?)');
-const insVar = db.prepare('INSERT INTO product_variants(product_id,colour,colour_ar,size,stock) VALUES(?,?,?,?,?) ON CONFLICT(product_id,colour,size) DO UPDATE SET stock=MAX(stock,excluded.stock)');
+const insVar = db.prepare('INSERT INTO product_variants(product_id,colour,colour_ar,size,stock,price) VALUES(?,?,?,?,?,?) ON CONFLICT(product_id,colour,size) DO UPDATE SET stock=MAX(stock,excluded.stock), price=COALESCE(product_variants.price,excluded.price)');
 // a listing often repeats the same size once per colour; keep each label once
 const split = s => [...new Set(String(s || '').split(',').map(x => x.trim()).filter(Boolean))];
 
@@ -143,7 +143,7 @@ const split = s => [...new Set(String(s || '').split(',').map(x => x.trim()).fil
     if (colours.length && sizes.length) { for (const c of colours) for (const s of sizes) combos.push([c, s]); }
     else if (sizes.length) { for (const s of sizes) combos.push([null, s]); }
     else if (colours.length) { for (const c of colours) combos.push([c, null]); }
-    for (const [c, s] of combos.slice(0, MAX_VARIANTS)) { insVar.run(p.id, c, c, s, stock); stat.variants++; }
+    for (const [c, s] of combos.slice(0, MAX_VARIANTS)) { insVar.run(p.id, c, c, s, stock, p.price); stat.variants++; }
   }
   // a refreshed catalogue replaces the shelf: any clothing row of this store that the new file does
   // not mention goes off the shelf (kept in the catalogue, so it can be brought back).

@@ -303,6 +303,30 @@ app.post('/api/staff/products{/:mid}', both, wrap(req => {
   if (!b.name || !(price > 0)) throw new Error('الاسم والسعر مطلوبين');
   return { id: C.addProduct(db, mid, b.name, price, '📦', { sku: b.sku || null, category: b.category, subcategory: b.subcategory, unit: b.unit, image_url: b.image_url, in_stock: b.in_stock === 0 ? 0 : 1 }) };
 }));
+app.get('/api/staff/product/:id/variants', both, wrap(req => {
+  const mid = scopeMerchant(req), id = +req.params.id;
+  if (!db.prepare('SELECT 1 x FROM store_products WHERE merchant_id=? AND product_id=?').get(mid, id)) throw fail('المنتج مش في متجرك', 403);
+  return { variants: C.variantsFor(db, id), base: db.prepare('SELECT price FROM products WHERE id=?').get(id).price };
+}));
+// a size can carry its own price; an empty box means "use the product price"
+app.post('/api/staff/product/:id/variants', both, wrap(req => {
+  const mid = scopeMerchant(req), id = +req.params.id, b = req.body;
+  if (!db.prepare('SELECT 1 x FROM store_products WHERE merchant_id=? AND product_id=?').get(mid, id)) throw fail('المنتج مش في متجرك', 403);
+  const rows = C.variantsFor(db, id);
+  const want = new Map((b.variants || []).map(v => [+v.id, v.price]));
+  const upd = db.prepare('UPDATE product_variants SET price=? WHERE id=? AND product_id=?');
+  db.transaction(() => {
+    for (const r of rows) {
+      if (!want.has(r.id)) continue;
+      const raw = want.get(r.id);
+      const blank = raw === '' || raw === null || raw === undefined || String(raw).trim() === '';
+      const price = blank ? null : Math.round(parseFloat(String(raw).replace(',', '.')) * 100);
+      if (price !== null && !(price > 0)) throw new Error('سعر المقاس غير صالح');
+      upd.run(price, r.id, id);
+    }
+  })();
+  return { ok: true, variants: C.variantsFor(db, id) };
+}));
 app.post('/api/staff/product/:id/edit', both, wrap(req => {
   const mid = scopeMerchant(req), id = +req.params.id, b = req.body;
   if (!db.prepare('SELECT 1 x FROM store_products WHERE merchant_id=? AND product_id=?').get(mid, id)) throw fail('المنتج مش في متجرك', 403);

@@ -6,7 +6,7 @@
 <nav class="tabs" id="nav"></nav><main id="app"></main>
 <script src="/common.js"></script>
 <script>
-let S=JSON.parse(sessionStorage.staff||'null'),tab=null,MID=null,MERCHANTS=[],F={};
+let S=JSON.parse(sessionStorage.staff||'null'),tab=null,MID=null,MERCHANTS=[],F={},VR=null;
 const H=()=>({'x-staff-token':S&&S.token});
 const norm=s=>String(s??'').trim().toLowerCase();
 const api=(p,o)=>apiCall(p,o,H());
@@ -140,7 +140,7 @@ T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
  :`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name,p.name_ar,p.name_en)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}${p.price_override?' <span class="tag">سعر متجرك</span>':''}</td><td>${esc(p.unit||'')}</td><td class="sub">${esc(p.description||'—')}</td>
  <td><label class="sw"><input type="checkbox" ${p.in_stock?'checked':''} onchange="stock(${p.id},this.checked)"> ${p.in_stock?'متوفر':'غير متوفر'}</label>
  <label class="sw"><input type="checkbox" ${p.rx?'checked':''} onchange="setRxFlag(${p.id},this.checked)"> روشتة${p.rx_override!==null&&p.rx_override!==undefined?' (تعديل)':''}</label></td>
- <td class="no-print"><button class="btn sm alt" onclick="EDIT=${p.id};route()">تعديل</button> <button class="btn sm alt" onclick="unselectP(${p.id})">إزالة</button></td></tr>`).join('')||'<tr><td colspan=8>لسه مختارتش منتجات من الكتالوج</td></tr>'}</table></div>
+ <td class="no-print"><button class="btn sm alt" onclick="EDIT=${p.id};route()">تعديل</button> <button class="btn sm alt" onclick="openVar(${p.id})">المقاسات</button> <button class="btn sm alt" onclick="unselectP(${p.id})">إزالة</button></td></tr>${VR&&VR.pid===p.id?varRow(p):''}`).join('')||'<tr><td colspan=8>لسه مختارتش منتجات من الكتالوج</td></tr>'}</table></div>
  <h2>الكتالوج العام (${AR(cat.total)} منتج)</h2>
  <div class="card"><input class="search" id="cq" value="${esc(catQ)}" placeholder="ابحث بالاسم أو الـ SKU..." onchange="catQ=this.value;route()">
  <select onchange="catCat=this.value;route()"><option value="">كل الأقسام</option>${cat.categories.map(c=>`<option value="${esc(c.name)}" ${catCat===c.name?'selected':''}>${esc(c.name)} — ${AR(c.selected)} من ${AR(c.total)}</option>`).join('')}</select>
@@ -155,6 +155,11 @@ T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
 window.setRxFlag=async(id,v)=>{try{await api(`/staff/product/${id}/rx`,{method:'POST',body:{rx:v}});toast(v?'بيتطلب روشتة':'مش بيتطلب روشتة');route()}catch(e){toast(e.message)}};
 window.moveSec=(i,d)=>{const j=i+d;if(j<0||j>=SEC.length)return;const t=SEC[i];SEC[i]=SEC[j];SEC[j]=t;route()};
 window.saveSec=async()=>{try{await api('/staff/sections'+mid(),{method:'POST',body:{sections:SEC.map((s,i)=>({category:s.category,label:s.label,hidden:s.hidden,position:i}))}});toast('اتحفظت الأقسام');route()}catch(e){toast(e.message)}};
+const varRow=p=>`<tr class="vrow"><td colspan="8"><div class="card" style="margin:6px 0"><h3>أسعار المقاسات — ${esc(splitName(p.name).ar||p.name)}</h3><div class="hint" style="margin:0 0 8px">سيب الخانة فاضية والمقاس ياخد سعر المنتج (${fmt(p.price)}). السعر بالجنيه.</div>
+ <table><tr><th>المقاس</th><th>المخزون</th><th>سعره</th></tr>${VR.rows.map((v,i)=>`<tr><td>${esc([v.colour_ar||v.colour,v.size].filter(Boolean).join(' · '))}</td><td>${AR(v.stock)}</td><td><input id="vp${i}" value="${v.price>0?(v.price/100).toFixed(2):''}" placeholder="${(p.price/100).toFixed(2)}" inputmode="decimal" style="width:90px"></td></tr>`).join('')}</table>
+ <button class="btn sm" onclick="saveVar(${p.id})">حفظ الأسعار</button> <button class="btn sm ghost" onclick="VR=null;route()">إغلاق</button></div></td></tr>`;
+window.openVar=async id=>{try{const r=await api(`/staff/product/${id}/variants`);if(!(r.variants||[]).length)return toast('المنتج ده مش فيه مقاسات');VR={pid:id,rows:r.variants};route()}catch(e){toast(e.message)}};
+window.saveVar=async id=>{try{const vs=VR.rows.map((v,i)=>({id:v.id,price:$('#vp'+i).value}));await api(`/staff/product/${id}/variants`,{method:'POST',body:{variants:vs}});VR=null;toast('اتحفظت أسعار المقاسات');route()}catch(e){toast(e.message)}};
 window.saveEdit=async id=>{try{await api(`/staff/product/${id}/edit`,{method:'POST',body:{price:$('#e_price').value,description:$('#e_desc').value}});EDIT=null;toast('اتحفظ');route()}catch(e){toast(e.message)}};
 window.stock=async(id,v)=>{try{await api(`/staff/product/${id}/stock`,{method:'POST',body:{in_stock:v}});route()}catch(e){toast(e.message)}};
 window.addP=async()=>{try{await api('/staff/products'+mid(),{method:'POST',body:{name:$('#n_name').value,price:$('#n_price').value,sku:$('#n_sku').value,category:$('#n_cat').value,subcategory:$('#n_sub').value,unit:$('#n_unit').value}});toast('تمت الإضافة');route()}catch(e){toast(e.message)}};
