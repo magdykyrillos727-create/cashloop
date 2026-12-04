@@ -42,4 +42,11 @@ const searchScore = (p, q) => {
 const matches = (p, q) => searchScore(p, q) > 0;
 const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
 
-module.exports = { norm, FILLER, queryTokens, searchScore, matches, searchRanked };
+// Source files carry markers the shop should never show: "(N/A)", "(CANCELLED)", stray spacing.
+const cleanEn = s => String(s || '')
+  .replace(/\((?:n\/a|cancelled|canceled|discontinued|illegal import|out of stock|new)\)/ig, ' ')
+  .replace(/\s{2,}/g, ' ').replace(/[\s.·,\-]+$/, '').trim();
+// A card's secondary line stays Arabic: the raw English category is a source artefact, not copy.
+const arabicOnly = list => list.filter(x => x && /[\u0600-\u06FF]/.test(String(x)));
+
+module.exports = { norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly };

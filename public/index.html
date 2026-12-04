@@ -69,7 +69,7 @@ const SC={},SV={};   // chosen colour and variant per product, kept while browsi
 function prodRow(p,sub){
  const vs=p.variants||[];
  if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
- <div class="sub">${esc([sub,p.unit].filter(Boolean).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
+ <div class="sub">${esc([sub,p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
  ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`:''}</div>`}
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];

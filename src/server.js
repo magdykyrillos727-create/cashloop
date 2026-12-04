@@ -8,6 +8,7 @@ const { runAll } = require('./examples');
 const T = require('./text');
 const AI = require('./assistant');
 const IMG = require('./images');
+const { cleanEn } = require('./text');
 const V = require('./voice');
 
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'cashloop.db');
@@ -124,7 +125,7 @@ app.get('/api/merchants/:id', wrap(req => {
   const LIMIT = 120;
   const shown = products.length;
   if (!req.query.q && products.length > LIMIT) products = products.slice(0, LIMIT);
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, truncated: shown > products.length, products: C.withVariants(db, IMG.withPhotos(products, m.sector)) };
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, truncated: shown > products.length, products: C.withVariants(db, IMG.withPhotos(products, m.sector)).map(p => ({ ...p, name_en: cleanEn(p.name_en) })) };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
@@ -132,7 +133,7 @@ app.get('/api/search', wrap(req => {
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp, m.sector
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1`).all();
-  return searchRanked(rows, q).slice(0, 40).map(r => IMG.withPhoto(r, r.sector));
+  return searchRanked(rows, q).slice(0, 40).map(r => ({ ...IMG.withPhoto(r, r.sector), name_en: cleanEn(r.name_en) }));
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',
