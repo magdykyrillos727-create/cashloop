@@ -151,8 +151,8 @@ function runTool(name, args, ctx) {
       const addr = String(args.address || ctx.address || '').trim();
       if (!addr) return { name, error: 'محتاج عنوان التوصيل الأول' };
       const id = C.createOrder(db, customer_id, { merchant_id: cart.merchant_id, items: cart.items.map(i => ({ product_id: i.product_id, variant_id: i.variant_id, qty: i.qty })), use_wallet: !!args.use_wallet, address: addr });
-      const o = db.prepare('SELECT id,gross,cash_due,cashback FROM orders WHERE id=?').get(id);
-      return { name, result: { order_id: o.id, gross: o.gross, cash_due: o.cash_due, cashback: o.cashback }, cart: { merchant_id: null, items: [] } };
+      const o = db.prepare('SELECT o.id,o.gross,o.cash_due,o.cashback,m.show_cashback FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.id=?').get(id);
+      return { name, result: { order_id: o.id, gross: o.gross, cash_due: o.cash_due, cashback: o.cashback, show_cashback: o.show_cashback }, cart: { merchant_id: null, items: [] } };
     }
     default: return { error: 'أداة غير معروفة: ' + name };
   }

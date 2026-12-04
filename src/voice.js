@@ -1,6 +1,7 @@
 // Voice ordering intent router. It turns one Egyptian-Arabic utterance into tool calls from
 // src/tools.js and a spoken reply. The wake word itself is handled on the phone, before this runs.
 const { runTool, cartToken, invoice, normCart } = require('./tools');
+const C = require('./core');
 const { norm } = require('./text');
 
 const NUM = { 'واحد': 1, 'اتنين': 2, 'اثنين': 2, 'تلاته': 3, 'تلاتة': 3, 'ثلاثه': 3, 'اربعه': 4, 'اربعة': 4, 'خمسه': 5, 'خمسة': 5,
@@ -9,6 +10,15 @@ const CONFIRM_WORDS = ['ابعت', 'ارسل', 'أرسل', 'اعمله', 'أعم
 const NEGATIONS = ['مش', 'بلاش', 'لا ', 'مات', 'استنى', 'لأ'];
 const money = p => `${Math.round((p || 0) / 100).toLocaleString('ar-EG')} جنيه`;
 const AR = n => Number(n || 0).toLocaleString('ar-EG');
+// Cashback the customer will actually earn: on the cash they hand over, never on redeemed wallet
+// credit, and only for stores that advertise it. Regulated stores (the pharmacy) stay silent.
+function cashbackFor(db, customer_id, inv, use_wallet) {
+  if (!inv || !inv.show_cashback || !inv.cashback_bp || !inv.total) return 0;
+  let wallet_used = 0;
+  if (use_wallet) { const r = db.prepare('SELECT wallet FROM customers WHERE id=?').get(customer_id); wallet_used = Math.min((r && r.wallet) || 0, inv.total); }
+  return C.pct(inv.total - wallet_used, inv.cashback_bp);
+}
+const cbLine = cb => cb > 0 ? ` وهيرجعلك ${money(cb)} على المحفظة.` : '';
 
 const isConfirm = t => { const n = norm(t); if (NEGATIONS.some(x => n.includes(norm(x)))) return false;
   return CONFIRM_WORDS.some(w => n === norm(w) || n.endsWith(' ' + norm(w)) || n.startsWith(norm(w) + ' ')); };
@@ -28,14 +38,17 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
   const run = (name, args) => { const r = runTool(name, args, { ...ctx, cart: ctx.cart }); calls.push({ name, args, ...r }); if (r.cart) ctx.cart = r.cart; return r; };
   const row = db.prepare('SELECT assistant_name FROM customers WHERE id=?').get(customer_id);
   const name = (row && row.assistant_name) || 'كاشلوب';
-  const out = extra => ({ tool_calls: calls, cart: ctx.cart, invoice: invoice(db, customer_id, ctx.cart), confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name, ...extra });
+  const out = extra => { const inv = invoice(db, customer_id, ctx.cart);
+    return { tool_calls: calls, cart: ctx.cart, invoice: inv, confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name,
+      cashback_preview: cashbackFor(db, customer_id, inv, use_wallet), ...extra }; };
 
   if (!said) return out({ spoken: '' });
 
   if (isConfirm(said)) {
     const r = run('place_order', { confirm_token: confirm_token, address, use_wallet: !!use_wallet });
     if (r.error) return out({ spoken: r.stale ? 'السلة اتغيرت يا فندم، خليني أقرألك الفاتورة تاني.' : r.error, error: r.error });
-    return out({ spoken: `تم يا فندم، الطلب رقم ${AR(r.result.order_id)}. دفعت ${money(r.result.cash_due)} كاش، وكاش باك ${money(r.result.cashback)}.`, placed: r.result });
+    const cb = r.result.show_cashback ? r.result.cashback : 0;
+    return out({ spoken: `تم يا فندم، الطلب رقم ${AR(r.result.order_id)}. دفعت ${money(r.result.cash_due)} كاش.${cb > 0 ? ` وكاش باك ${money(cb)} على المحفظة.` : ''}`, placed: r.result });
   }
 
   if (/خلي|خليه|خليها|خليهم|غير الكميه|غير الكمية/.test(norm(said))) {
@@ -44,7 +57,7 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     if (q != null && idx >= 1 && idx <= lines.length) {
       run('set_quantity', { line: idx, qty: q });
       const inv = invoice(db, customer_id, ctx.cart);
-      return out({ spoken: `تمام، خليتها ${AR(q)}. الفاتورة بقت ${money(inv.total)}.`, invoice: inv });
+      return out({ spoken: `تمام، خليتها ${AR(q)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv });
     }
   }
 
@@ -54,14 +67,14 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     if (idx >= 1 && idx <= lines.length) {
       run('remove_line', { line: idx });
       const inv = invoice(db, customer_id, ctx.cart);
-      return out({ spoken: `شلتها. الفاتورة بقت ${money(inv.total)}.`, invoice: inv });
+      return out({ spoken: `شلتها. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv });
     }
   }
 
   if (wantsInvoice(said) && !wantsAdd(said)) {
     const inv = invoice(db, customer_id, ctx.cart);
     calls.push({ name: 'read_invoice', result: inv });
-    return out({ spoken: speakInvoice(inv), invoice: inv });
+    return out({ spoken: speakInvoice(inv, cashbackFor(db, customer_id, inv, use_wallet)), invoice: inv });
   }
 
   if (wantsAdd(said) || wantsSearch(said)) {
@@ -75,7 +88,7 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
       run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyIn(said) || 1 });
       const inv = invoice(db, customer_id, ctx.cart);
       const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
-      return out({ spoken: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}. الفاتورة بقت ${money(inv.total)}. أقرألك الفاتورة؟`, invoice: inv, suggestions: items.slice(0, 6) });
+      return out({ spoken: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv, suggestions: items.slice(0, 6) });
     }
     return out({ spoken: `لقيت ${AR(s.result.count)} حاجة. الأرخص ${best.name_ar || best.name} بـ ${money(best.price)}.`, suggestions: items.slice(0, 6) });
   }
@@ -83,10 +96,11 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
   return out({ spoken: 'مش فاهم قصدك يا فندم. تقولي عايز إيه وأنا أجهزه.' });
 }
 
-function speakInvoice(inv) {
+function speakInvoice(inv, cashback) {
   if (!inv.lines || !inv.lines.length) return 'السلة فاضية يا فندم.';
   const parts = inv.lines.map((l, i) => `${i + 1}) ${l.name}${l.variant ? ' ' + l.variant : ''}، ${l.qty}`).join('. ');
-  return `الفاتورة فيها ${parts}. الإجمالي ${Math.round(inv.total / 100).toLocaleString('ar-EG')} جنيه. أبعتها؟`;
+  const cb = cashback == null ? 0 : cashback;
+  return `الفاتورة فيها ${parts}. الإجمالي ${Math.round(inv.total / 100).toLocaleString('ar-EG')} جنيه.${cbLine(cb)} أبعتها؟`;
 }
 
 module.exports = { handle, speakInvoice, isConfirm };

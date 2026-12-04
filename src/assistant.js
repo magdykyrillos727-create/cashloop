@@ -3,6 +3,7 @@
 // Arabic. Prices always come from the catalog, never from the model.
 const { norm, searchRanked } = require('./text');
 const IMG = require('./images');
+const C = require('./core');
 const { MEALS, detectMeal, looksLikeCooking, detectSymptom, mentionsSick, mentionsChild } = require('./meals');
 
 const FOOD_SECTORS = ['hyper', 'restaurant'];
@@ -20,7 +21,7 @@ const itemsWord = n => (n === 1 ? 'صنف واحد' : n === 2 ? 'صنفين' : n
 
 function catalog(db, sectors) {
   const rows = db.prepare(`SELECT p.id product_id, p.sku, p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.unit, p.emoji, p.image_url,
-      COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.show_cashback
+      COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.show_cashback, m.cashback_bp
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1`).all();
   return sectors ? rows.filter(r => sectors.includes(r.sector)) : rows;
@@ -98,7 +99,8 @@ function basketFromSpecs(db, specs, sectors, opts = {}) {
   if (!m) return { merchant_id: null, merchant_name: '', items: [], total: 0, missing: specs.map(s => s.ar) };
   const items = m.found.map(f => line(f.product, f.spec.qty || 1));
   const missing = specs.filter(s => !m.found.some(f => f.spec === s)).map(s => s.ar);
-  return { merchant_id: m.id, merchant_name: m.name, items, total: items.reduce((a, i) => a + i.line_total, 0), missing };
+  return { merchant_id: m.id, merchant_name: m.name, items, total: items.reduce((a, i) => a + i.line_total, 0), missing,
+    show_cashback: m.rows[0].show_cashback, cashback_bp: m.rows[0].cashback_bp };
 }
 
 // Plain question -> the closest products, still grouped into one store's basket.
@@ -116,10 +118,16 @@ function basketFromQuery(db, q) {
   for (const m of byMerchant.values()) {
     const items = ranked.filter(r => r.merchant_id === m.id).slice(0, 6).map(r => line(r, 1));
     const total = items.reduce((a, i) => a + i.line_total, 0);
-    const cand = { merchant_id: m.id, merchant_name: m.name, items, total, missing: [] };
+    const cand = { merchant_id: m.id, merchant_name: m.name, items, total, missing: [], show_cashback: m.rows[0].show_cashback, cashback_bp: m.rows[0].cashback_bp };
     if (!best || cand.items.length > best.items.length || (cand.items.length === best.items.length && cand.total < best.total)) best = cand;
   }
   return best;
+}
+
+// What the customer will earn back on this basket. Regulated stores (the pharmacy) never say it.
+function cashbackOf(basket) {
+  if (!basket || !basket.show_cashback || !basket.cashback_bp || !basket.total) return 0;
+  return C.pct(basket.total, basket.cashback_bp);
 }
 
 // The one-line answer. Always carries the real total, and names what the store does not have.
@@ -142,7 +150,7 @@ function shape({ intent, meal, basket, answer, mode, note }) {
   const hasBasket = basket.items.length > 0;
   return {
     mode, intent,
-    answer: hasBasket ? `${answer} ${CONFIRM_LINE}.` : answer,
+    answer: hasBasket ? `${answer}${cashbackOf(basket) > 0 ? ` وهيرجعلك ${money(cashbackOf(basket))} على المحفظة.` : ''} ${CONFIRM_LINE}.` : answer,
     confirm_line: hasBasket ? CONFIRM_LINE : null,
     needs_confirm: hasBasket,
     meal: meal ? meal.name : null,
@@ -150,6 +158,8 @@ function shape({ intent, meal, basket, answer, mode, note }) {
     merchant: basket.merchant_id ? { id: basket.merchant_id, name: basket.merchant_name } : null,
     items: basket.items,
     total: basket.total,
+    cashback: cashbackOf(basket),
+    show_cashback: basket.show_cashback == null ? 1 : basket.show_cashback,
     missing: basket.missing || [],
     results: basket.items, // older clients read `results`
     ...(note ? { note } : {}),
