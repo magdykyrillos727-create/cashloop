@@ -20,7 +20,7 @@ const itemsWord = n => (n === 1 ? 'صنف واحد' : n === 2 ? 'صنفين' : n
 
 function catalog(db, sectors) {
   const rows = db.prepare(`SELECT p.id product_id, p.sku, p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.unit, p.emoji, p.image_url,
-      COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector
+      COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.show_cashback
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1`).all();
   return sectors ? rows.filter(r => sectors.includes(r.sector)) : rows;
@@ -166,6 +166,7 @@ async function expandWithModel(q, { key, models }) {
 - لو الحالة لطفل (ابني/بنتي/طفل/رضيع): اقترح نسخة الأطفال (شراب، تحاميل، نقط) مش نسخة الكبار.
 - سطر واحد أو اتنين بالكتير، وبعدين السلة. ممنوع أي أسعار في كلامك (الأسعار بتيجي من الكتالوج).
 - ممنوع تقول إنك عملت أوردر؛ العميل هو اللي بيراجع السلة ويأكد.
+- ممنوع تذكر الكاش باك أو أي خصم على الدوا خالص، لا في كلامك ولا في وصف صنف.
 أمثلة:
 "عندي برد" -> ألف سلامة عليك. هنختارلك حاجة للبرد والسخونة.
 "ابني عنده سخونة" -> ألف سلامة على اللي تعبان عندك. هجيب نسخة الأطفال من خافض الحرارة.

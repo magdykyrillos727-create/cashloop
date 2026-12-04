@@ -26,7 +26,7 @@ R['/']=async()=>{const [ms,me,q]=await Promise.all([api('/merchants'),loadMe(),P
   <div id="ai"></div></div>
  <input class="search" id="q" placeholder="ابحث عن منتج في كل المتاجر..." oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><div id="results"></div>
  <div id="stores"><h2>المتاجر</h2><div class="chips">${SECT.map(([k,t])=>`<button class="chip ${sector===k?'on':''}" onclick="sector='${k}';route()">${t}</button>`).join('')}</div>
- ${ms.filter(m=>sector==='all'||m.sector===sector).map(m=>`<a href="#/s/${m.id}" style="text-decoration:none"><div class="card row"><div class="emoji">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b><div class="sub">${m.sector_ar}</div></div><span class="tag">كاش باك ${pc(m.cashback_bp)}</span></div></a>`).join('')}</div>`};
+ ${ms.filter(m=>sector==='all'||m.sector===sector).map(m=>`<a href="#/s/${m.id}" style="text-decoration:none"><div class="card row"><div class="emoji">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b><div class="sub">${m.sector_ar}</div></div>${m.show_cashback?'<span class="tag">كاش باك '+pc(m.cashback_bp)+'</span>':''}</div></a>`).join('')}</div>`};
 // Deep link: #/ai/<query> opens the home screen with the assistant already answering.
 R['/ai']=async q=>{const html=await R['/']();setTimeout(()=>askAI(decodeURIComponent(q||'')),120);return html};
 let st;window.doSearch=v=>{clearTimeout(st);st=setTimeout(async()=>{const el=$('#results');if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
@@ -53,7 +53,7 @@ function prodRow(p,sub){const q=qtyOf(p.merchant_id,p.id);return `<div class="ca
  ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},${p.id},-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},${p.id},1)">+</button></div>`:''}</div>`}
 let storeQ='',storeCat='';
 R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}`);
- return `<h2>${m.emoji} ${esc(m.name)} <span class="tag">كاش باك ${pc(m.cashback_bp)}</span></h2>
+ return `<h2>${m.emoji} ${esc(m.name)} ${m.show_cashback?`<span class="tag">كاش باك ${pc(m.cashback_bp)}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
  <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">الكل</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
@@ -72,7 +72,7 @@ window.openCart=async()=>{if(!cart.m)return;if(!await loadMe()){location.hash='#
  <label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ادفع من رصيدك المحفوظ (${fmt(qt.wallet_balance)})</label>
  <div class="tot"><span>خصم من المحفظة</span><span>−${fmt(qt.wallet_used)}</span></div>
  <div class="tot b"><span>تدفع كاش عند الاستلام</span><span>${fmt(qt.cash_to_pay)}</span></div>
- <div class="tot green"><span>كاش باك جديد (على الكاش المدفوع فقط)</span><span>+${fmt(qt.new_cashback)}</span></div>
+ ${qt.show_cashback?`<div class="tot green"><span>كاش باك جديد (على الكاش المدفوع فقط)</span><span>+${fmt(qt.new_cashback)}</span></div>`:''}
  ${!qt.pass_active?`<div class="sub">اشترك في باقة التوصيل: ${fmt(SETTINGS.pack_price)} لـ ${AR(SETTINGS.pack_deliveries)} توصيلة مجانية</div>`:''}</div>
  <div class="card"><b>عنوان التوصيل</b><input id="addr" value="${esc(addr)}" placeholder="الشارع، العلامة المميزة" oninput="addr=this.value;localStorage.addr=addr"></div>
  ${(()=>{const rx=Object.keys(cart.i).map(pid=>m.products.find(x=>x.id==pid)).filter(p=>p&&p.rx);return rx.length?`<div class="card rxblock"><b>📋 أصناف بروشتة</b><div class="sub">لو معاك روشتة، ارفع صورتها (اختياري). الطلب بيمشي عادي من غيرها.</div>
@@ -129,7 +129,7 @@ R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  <div class="tot"><span>التوصيل</span><span>${o.pass_used?'مجاني (باقة)':fmt(o.delivery_fee)}</span></div>
  <div class="tot"><span>${o.status==='delivered'?'دفعت كاش':'تدفع كاش'}</span><span>${fmt(o.cash_due+o.delivery_fee)}</span></div>
  ${o.rx_required?`<div class="sub">📋 فيه أصناف بروشتة${o.rx_photos?' · الصورة مرفوعة':''}</div>`:''}
- ${o.status==='delivered'?`<div class="tot green"><span>كاش باك نزل في محفظتك</span><span>+${fmt(o.cashback)}</span></div>`:o.status==='cancelled'?'':`<div class="sub">هينزل ${fmt(o.cashback)} كاش باك بعد التسليم</div>`}
+ ${o.cashback?`<div class="tot green"><span>كاش باك على المعاملة</span><span>+${fmt(o.cashback)}</span></div>`:''}
  ${o.status==='placed'?`<button class="btn sm alt" onclick="cancelO(${o.id})">إلغاء الطلب</button>`:''}</div>`).join('')||'<div class="card">لسه مفيش طلبات</div>')};
 window.cancelO=async id=>{try{await api(`/orders/${id}/cancel`,{method:'POST'});toast('تم الإلغاء');route()}catch(e){toast(e.message)}};
 R['/wallet']=async()=>{const w=await api('/wallet');await loadMe();

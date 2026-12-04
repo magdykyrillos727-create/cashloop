@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, phone TEXT UNIQUE N
   remaining_deliveries INTEGER NOT NULL DEFAULT 0 CHECK(remaining_deliveries>=0), created_at TEXT);
 CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, address TEXT, phone TEXT, phone2 TEXT, note TEXT, sector TEXT NOT NULL CHECK(sector IN ('hyper','pharmacy','clothes','restaurant')),
   commission_bp INTEGER NOT NULL CHECK(commission_bp BETWEEN 0 AND 10000), cashback_bp INTEGER NOT NULL CHECK(cashback_bp>=0), emoji TEXT, active INTEGER NOT NULL DEFAULT 1,
+  show_cashback INTEGER NOT NULL DEFAULT 1,
   CHECK(cashback_bp<=commission_bp));
 CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','merchant')), username TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL,
   token TEXT UNIQUE, merchant_id INTEGER REFERENCES merchants(id), CHECK((role='merchant' AND merchant_id IS NOT NULL) OR (role='admin' AND merchant_id IS NULL)));
@@ -143,6 +144,12 @@ function open(file = ':memory:') {
   if (!has('merchants', 'phone2')) db.exec('ALTER TABLE merchants ADD COLUMN phone2 TEXT');
   if (!has('merchants', 'note')) db.exec('ALTER TABLE merchants ADD COLUMN note TEXT');
   if (!has('merchants', 'open')) db.exec('ALTER TABLE merchants ADD COLUMN open INTEGER NOT NULL DEFAULT 1');
+  if (!has('merchants', 'show_cashback')) {
+    db.exec('ALTER TABLE merchants ADD COLUMN show_cashback INTEGER NOT NULL DEFAULT 1');
+    // Regulated stores: the customer still earns cashback, but it is never advertised on the
+    // storefront, the cards or the cart - only as an invoice line after the order is confirmed.
+    db.prepare("UPDATE merchants SET show_cashback=0 WHERE sector='pharmacy'").run();
+  }
   if (!has('orders', 'driver_id')) db.exec('ALTER TABLE orders ADD COLUMN driver_id INTEGER REFERENCES drivers(id)');
   if (!has('orders', 'driver_fee')) db.exec('ALTER TABLE orders ADD COLUMN driver_fee INTEGER NOT NULL DEFAULT 0');
   if (!has('orders', 'delivery_status')) db.exec('ALTER TABLE orders ADD COLUMN delivery_status TEXT');
@@ -199,15 +206,17 @@ function staffLogin(db, username, password) {
   db.prepare('UPDATE staff SET token=? WHERE id=?').run(token, s.id);
   return { token, role: s.role, merchant_id: s.merchant_id, username: s.username };
 }
-function addMerchant(db, { name, sector, emoji = '🏪', commission_bp, cashback_bp, name_en = null, address = null, phone = null, phone2 = null, note = null }) {
+function addMerchant(db, { show_cashback, name, sector, emoji = '🏪', commission_bp, cashback_bp, name_en = null, address = null, phone = null, phone2 = null, note = null }) {
   const s = SECTORS[sector]; if (!s) throw new Error('قطاع غير معروف');
-  return db.prepare('INSERT INTO merchants(name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,emoji) VALUES(?,?,?,?,?,?,?,?,?,?)')
-    .run(name, name_en, address, phone, phone2, note, sector, commission_bp ?? s.commission_bp, cashback_bp ?? s.cashback_bp, emoji).lastInsertRowid;
+  // Regulated sectors start with cashback unadvertised; an admin can turn it on per store.
+  const show = show_cashback ?? (sector === 'pharmacy' ? 0 : 1);
+  return db.prepare('INSERT INTO merchants(name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,emoji,show_cashback) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+    .run(name, name_en, address, phone, phone2, note, sector, commission_bp ?? s.commission_bp, cashback_bp ?? s.cashback_bp, emoji, show).lastInsertRowid;
 }
-function updateMerchant(db, id, { commission_bp, cashback_bp, active, name, name_en, address, phone, phone2, note }) {
+function updateMerchant(db, id, { commission_bp, cashback_bp, show_cashback, active, name, name_en, address, phone, phone2, note }) {
   const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(id); if (!m) throw new Error('المتجر غير موجود');
-  db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, active=?, name=?, name_en=?, address=?, phone=?, phone2=?, note=? WHERE id=?')
-    .run(commission_bp ?? m.commission_bp, cashback_bp ?? m.cashback_bp, active ?? m.active, name ?? m.name,
+  db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, show_cashback=?, active=?, name=?, name_en=?, address=?, phone=?, phone2=?, note=? WHERE id=?')
+    .run(commission_bp ?? m.commission_bp, cashback_bp ?? m.cashback_bp, show_cashback ?? m.show_cashback, active ?? m.active, name ?? m.name,
       name_en ?? m.name_en, address ?? m.address, phone ?? m.phone, phone2 ?? m.phone2, note ?? m.note, id);
 }
 // Adds to the master catalog (by SKU) and, when merchant_id is given, selects it for that store.

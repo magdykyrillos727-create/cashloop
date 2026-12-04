@@ -110,9 +110,9 @@ app.post('/api/login', wrap(req => {
 }));
 app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), pack_deliveries: C.setting(db, 'pack_deliveries'), fallback_delivery_fee: C.setting(db, 'fallback_delivery_fee'),
   instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number') })));
-app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji,open FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
+app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji,open,show_cashback FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
 app.get('/api/merchants/:id', wrap(req => {
-  const m = db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,cashback_bp,emoji,open FROM merchants WHERE id=? AND active=1').get(req.params.id);
+  const m = db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,cashback_bp,emoji,open,show_cashback FROM merchants WHERE id=? AND active=1').get(req.params.id);
   if (!m) throw fail('المتجر غير موجود', 404);
   let products = C.storeProducts(db, m.id);
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
@@ -143,7 +143,7 @@ app.post('/api/quote', auth, wrap(req => {
   const bal = C.walletBalance(db, req.customer.id), wallet_used = use_wallet ? Math.min(bal, gross) : 0, cash = gross - wallet_used;
   const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r;
   const fee = rem > 0 ? 0 : C.setting(db, 'fallback_delivery_fee');
-  return { subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem, cash_to_pay: cash + fee, new_cashback: C.pct(cash, m.cashback_bp), cashback_bp: m.cashback_bp };
+  return { subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem, cash_to_pay: cash + fee, new_cashback: C.pct(cash, m.cashback_bp), cashback_bp: m.cashback_bp, show_cashback: m.show_cashback };
 }));
 app.post('/api/orders', auth, wrap(req => db.prepare('SELECT * FROM orders WHERE id=?').get(C.createOrder(db, req.customer.id, req.body))));
 app.get('/api/orders', auth, wrap(req => db.prepare('SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
@@ -341,7 +341,7 @@ app.get('/api/admin/orders', adminOnly, wrap(req => db.prepare(`SELECT o.*, m.na
 // ---------- admin ----------
 app.get('/api/admin/merchants', adminOnly, wrap(() => db.prepare('SELECT * FROM merchants ORDER BY id').all()));
 app.post('/api/admin/merchants', adminOnly, wrap(req => ({ id: C.addMerchant(db, { name: req.body.name, sector: req.body.sector, emoji: req.body.emoji || '🏪' }) })));
-app.post('/api/admin/merchants/:id', adminOnly, wrap(req => { const b = req.body; C.updateMerchant(db, +req.params.id, { name: b.name, active: b.active, commission_bp: b.commission_bp, cashback_bp: b.cashback_bp,
+app.post('/api/admin/merchants/:id', adminOnly, wrap(req => { const b = req.body; C.updateMerchant(db, +req.params.id, { name: b.name, active: b.active, commission_bp: b.commission_bp, cashback_bp: b.cashback_bp, show_cashback: b.show_cashback,
   name_en: b.name_en, address: b.address, phone: b.phone, phone2: b.phone2 }); return { ok: true }; }));
 app.post('/api/admin/settings', adminOnly, wrap(req => { for (const [k, v] of Object.entries(req.body)) {
   if (k in C.DEFAULT_TEXT_SETTINGS) C.setTsetting(db, k, v); else C.setSetting(db, k, Math.round(+v)); } return { ok: true }; }));
