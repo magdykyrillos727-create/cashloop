@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f0003"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png">
-<title>Cash Loop</title><link rel="stylesheet" href="/style.css"></head><body>
+<title>Cash Loop</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/prototype.css"></head><body>
 <header><div class="logo">cash<i>loop</i></div><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
@@ -48,7 +48,7 @@ window.askAI=async v=>{const q=String(v||'').trim();if(!q)return;const el=$('#ai
  try{el.innerHTML=aiCard(await api('/assistant',{method:'POST',body:{q}}))}catch(e){el.innerHTML=`<div class="sub bad">${esc(e.message)}</div>`}};
 window.addBasket=(mid,list)=>{cart={m:mid,i:{}};for(const [pid,q] of list)cart.i[pid]=(cart.i[pid]||0)+q;saveCart();cartBar();openCart()};
 const qtyOf=(m,p)=>cart.m===m?(cart.i[p]||0):0;
-function prodRow(p,sub){const q=qtyOf(p.merchant_id,p.id);return `<div class="card row"><div class="emoji">${p.image_url?`<img src="${esc(p.image_url)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${p.emoji||'📦'}'}))">`:p.emoji||'📦'}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+function prodRow(p,sub){const q=qtyOf(p.merchant_id,p.id);return `<div class="card row"><div class="emoji"><img src="${esc(p.image_url||p.image_fallback||'/img/grocery.jpg')}" alt="" loading="lazy" onerror="if(this.dataset.fb){this.remove();}else{this.dataset.fb=1;this.src='${esc(p.image_fallback||'/img/grocery.jpg')}'}"></div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
  <div class="sub">${esc([sub,p.unit].filter(Boolean).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
  ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},${p.id},-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},${p.id},1)">+</button></div>`:''}</div>`}
 let storeQ='',storeCat='';

@@ -2,6 +2,7 @@
 // ready basket from one store, priced from the live catalog, with a one-line answer in Egyptian
 // Arabic. Prices always come from the catalog, never from the model.
 const { norm, searchRanked } = require('./text');
+const IMG = require('./images');
 const { MEALS, detectMeal, looksLikeCooking, detectSymptom, mentionsSick, mentionsChild } = require('./meals');
 
 const FOOD_SECTORS = ['hyper', 'restaurant'];
@@ -60,6 +61,7 @@ function line(row, qty) {
   return {
     product_id: row.product_id, sku: row.sku, name: row.name, name_ar: row.name_ar, name_en: row.name_en,
     unit: row.unit || '', emoji: row.emoji || '📦', qty: qty || 1, in_stock: 1,
+    image_url: IMG.imageFor(row, row.sector), image_fallback: IMG.imageFor(row, row.sector),
     price: row.price, line_total: row.price * (qty || 1),
     merchant_id: row.merchant_id, merchant_name: row.merchant_name,
   };

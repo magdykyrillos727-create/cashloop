@@ -7,6 +7,7 @@ const { seed } = require('./seed');
 const { runAll } = require('./examples');
 const T = require('./text');
 const AI = require('./assistant');
+const IMG = require('./images');
 
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'cashloop.db');
 // Gemini key: from the environment, or from a private key file outside the repo. Never logged, never sent to the client.
@@ -117,15 +118,15 @@ app.get('/api/merchants/:id', wrap(req => {
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
   if (req.query.category) products = products.filter(p => p.category === req.query.category);
   if (req.query.q) products = searchRanked(products, req.query.q);
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), products };
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), products: IMG.withPhotos(products, m.sector) };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
   const rows = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
-    COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp
+    COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp, m.sector
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1`).all();
-  return searchRanked(rows, q).slice(0, 40);
+  return searchRanked(rows, q).slice(0, 40).map(r => IMG.withPhoto(r, r.sector));
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   hold: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), remaining_deliveries: db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r })));
