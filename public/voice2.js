@@ -25,25 +25,37 @@ function ai2Voice() {
   const vs = synth.getVoices() || [];
   return vs.find(v => /ar[-_]EG/i.test(v.lang)) || vs.find(v => /^ar/i.test(v.lang)) || null;
 }
-function ai2Speak(text, onend) {
-  if (!text || !window.speechSynthesis) { onend && onend(); return; }
+async function ai2Speak(text, onend) {
+  if (!text) { onend && onend(); return; }
+  AI2.speaking = true; orbSet('speaking');
+  let ended = false;
+  const finish = () => { if (ended) return; ended = true; AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
+  // 1) Gemini's voice, generated on our server (the key never reaches the phone)
+  try {
+    const r = await api('/tts', { method: 'POST', body: { text } });
+    if (r && r.audio) {
+      const bytes = Uint8Array.from(atob(r.audio), c => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'audio/wav' }));
+      const a = new Audio(url); AI2.audio = a; AI2.voiceSource = 'gemini';
+      const done = () => { URL.revokeObjectURL(url); AI2.audio = null; finish(); };
+      a.onended = done; a.onerror = done;
+      await a.play().catch(done);
+      return;
+    }
+    AI2.voiceSource = 'phone';
+  } catch (e) { AI2.voiceSource = 'phone'; }
+  // 2) no Gemini key on this server: the phone speaks, and the app does not pretend otherwise
+  if (!window.speechSynthesis) { finish(); return; }
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ar-EG'; u.rate = 1; const v = ai2Voice(); if (v) u.voice = v;
-    AI2.speaking = true; orbSet('speaking');
-    let ended = false;
-    const finish = () => {
-      if (ended) return; ended = true;
-      AI2.speaking = false;
-      orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend();
-    };
     u.onend = finish; u.onerror = finish;
-    setTimeout(finish, Math.max(3200, text.length * 88 + 2600));  // never leave her in the speaking state forever
+    setTimeout(finish, Math.max(3200, text.length * 88 + 2600));
     window.speechSynthesis.speak(u);
-  } catch (e) { onend && onend(); }
+  } catch (e) { finish(); }
 }
-function ai2BargeIn() { if (AI2.speaking) { try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }
+function ai2BargeIn() { if (AI2.speaking) { try { AI2.audio && AI2.audio.pause(); } catch (e) {} try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }
 
 function ai2CartPayload() {
   return { merchant_id: cart.m || null, items: Object.entries(cart.i).map(([k, qty]) => { const p = parseKey(k); return { product_id: p.product_id, variant_id: p.variant_id, qty }; }) };

@@ -181,6 +181,18 @@ app.post('/api/me/assistant-name', auth, wrap(req => {
   return { assistant_name: raw };
 }));
 // One utterance in, tool calls and a spoken reply out. The cart lives on the phone and comes back changed.
+// Gemini speech for the assistant. The key is server-side only; without it the phone falls back
+// to its own voice and the app says so instead of pretending.
+app.post('/api/tts', auth, wrap(async req => {
+  const TTS = require('./tts');
+  const text = String((req.body && req.body.text) || '').trim();
+  if (!text) throw fail('مفيش نص', 400);
+  if (!TTS.hasKey()) return { fallback: true, reason: 'no_key' };
+  const r = await TTS.synth(text);
+  if (!r.ok) return { fallback: true, reason: r.reason };
+  return { fallback: false, audio: r.wav.toString('base64'), mime: r.mime, voice: TTS.VOICE };
+}));
+
 app.post('/api/assistant/voice', auth, wrap(req => V.handle(db, { customer_id: req.customer.id, text: req.body.text,
   cart: req.body.cart, confirm_token: req.body.confirm_token, address: req.body.address, use_wallet: req.body.use_wallet })));
 app.get('/api/wallet', auth, wrap(req => {
