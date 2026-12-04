@@ -68,7 +68,7 @@ function searchProducts(db, args) {
   let rows = db.prepare(`SELECT p.id product_id, p.sku, p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.unit, p.emoji, p.image_url,
       COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.show_cashback
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
-    WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1`).all();
+    WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1 AND COALESCE(p.name_ar,'') NOT LIKE '%ملغى%'`).all();
   const hay = r => norm([r.name_ar, r.name_en, r.name, r.category, r.subcategory].filter(Boolean).join(' '));
   let list = sectors ? rows.filter(r => sectors.includes(r.sector)) : rows;
   // A garment or shoe word is a hard filter: "تيشيرت" must not fall back to pastry.
@@ -81,7 +81,18 @@ function searchProducts(db, args) {
     const TXT = require('./text');
     if (TXT.groceryQuery(q) && !TXT.pharmacyQuery(q)) { const g = list.filter(r => r.sector === 'hyper'); if (g.length) list = g; }
     else if (TXT.pharmacyQuery(q)) { const ph = list.filter(r => r.sector === 'pharmacy'); if (ph.length) list = ph; }
-    const ranked = searchRanked(list, q); if (ranked.length) list = ranked;
+    // no match means no results - never fall back to the whole catalogue
+    list = searchRanked(list, q);
+    // if something matches the word as a whole word, drop items that only contain it inside another
+    // word ("تونة" must not answer with a كرتونة)
+    const TXT2 = require('./text');
+    const rawQ = TXT2.queryTokens(q), qw = rawQ.map(TXT2.canonWord);
+    if (rawQ.length) {
+      const wholeOf = r => norm([r.name_ar, r.name, r.name_en, r.category].filter(Boolean).join(' '));
+      const has = (r, w) => wholeOf(r).split(' ').includes(w);
+      const wholeHit = r => rawQ.some(w => has(r, w)) || qw.some(w => has(r, w));
+      if (list.some(wholeHit)) list = list.filter(wholeHit);
+    }
   }
   if (maxPrice) list = list.filter(r => r.price <= maxPrice);
   // variant-level colour/size filtering for clothing and shoes
@@ -97,7 +108,8 @@ function searchProducts(db, args) {
       });
       r.matching_variants = ok; return ok.length > 0;
     });
-  list.sort((a, b) => a.price - b.price);
+  // relevance order wins when the customer typed words; price order only for a bare browse
+  if (!q || types.length) list.sort((a, b) => a.price - b.price);
   return { count: list.length, items: list.slice(0, 12).map(r => ({ ...r, image_url: IMG.imageFor(r, r.sector) })) };
 }
 

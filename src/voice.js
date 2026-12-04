@@ -67,24 +67,84 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     return out({ spoken: `تم يا فندم، الطلب رقم ${AR(r.result.order_id)}. دفعت ${money(r.result.cash_due)} كاش.${cb > 0 ? ` وكاش باك ${money(cb)} على المحفظة.` : ''}`, placed: r.result });
   }
 
+  // ---------- corrections: the customer fixes the invoice in one sentence, never starts over ----------
+  const T = norm(said);
+  const STOPW = new Set(['شيل', 'امسح', 'احذف', 'الغي', 'فرغ', 'مش', 'لا', 'عايز', 'عاوز', 'عايزه', 'عاوزه', 'بلاش', 'بدل', 'بدال',
+    'هات', 'من', 'في', 'السله', 'علي', 'عن', 'لو', 'سمحت', 'يا', 'كاشلوب', 'التاني', 'التانيه', 'التانية', 'الاول', 'الاولي',
+    'الاولى', 'الاخير', 'الاخيره', 'كل', 'حاجه', 'حاجة', 'الكل', 'ده', 'دي', 'كمان', 'و', 'بس']);
+  const cwords = T.split(/\s+/).filter(w => w && !STOPW.has(w) && !/^\d+$/.test(w));
+  const lineName = it => { const p = db.prepare('SELECT name_ar,name FROM products WHERE id=?').get(it.product_id); return (p && (p.name_ar || p.name)) || ''; };
+  const bare = w => String(w).replace(/^ال/, '');
+  const hit = (hay, w) => hay.includes(w) || hay.includes(bare(w));
+  const matchLines = ws => ctx.cart.items.map((it, i) => ({ i, name: lineName(it), hits: ws.filter(w => hit(norm(lineName(it)), w)).length }))
+    .filter(x => x.hits > 0).sort((a, b) => b.hits - a.hits);
+  const dropLine = idx => run('remove_line', { line: idx + 1 });
+  const afterChange = msg => { const inv = invoice(db, customer_id, ctx.cart);
+    return out({ spoken: `${msg} الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv }); };
+
+  // "شيل كل حاجة" / "الغي الطلب"
+  if (/(شيل|امسح|احذف|الغي|فرغ)/.test(T) && /(كل حاجه|كل حاجة|الكل)/.test(T)) {
+    ctx.cart = { merchant_id: null, items: [] };
+    return out({ spoken: 'شلت كل حاجة من السلة. تحب نبدأ من الأول؟', invoice: invoice(db, customer_id, ctx.cart) });
+  }
+
+  // "مش عايز مكرونة عايز كشري" / "بدل المكرونة بكشري"
+  const repWant = T.match(/^(?:مش\s+)?(?:عايز|عاوز|عايزه|عاوزه)\s+(.+?)\s+(?:مش\s+)?(?:عايز|عاوز|عايزه|عاوزه)\s+(.+)$/);
+  const repBadal = T.match(/بدل\s+(.+?)\s+(ب\S.*)$/);
+  if (repWant || repBadal) {
+    const oldWords = (repWant ? repWant[1] : repBadal[1]).split(/\s+/).filter(w => w && !STOPW.has(w));
+    let newQ = (repWant ? repWant[2] : repBadal[2]).trim();
+    if (!repWant && newQ.length > 2 && newQ.startsWith('ب')) newQ = newQ.slice(1);
+    const m = matchLines(oldWords);
+    if (m.length > 1) return out({ spoken: `فيه أكتر من حاجة: ${m.slice(0, 2).map(x => x.name).join(' ولا ')}. أشيل أنهي واحدة؟` });
+    if (m.length === 1) dropLine(m[0].i);
+    const s2 = run('search_products', { query: newQ });
+    const found = (s2.result && s2.result.items) || [];
+    if (!found.length) return afterChange(m.length ? `شلت ${m[0].name}، بس مفيش ${newQ} عندنا.` : `مفيش ${newQ} عندنا.`);
+    const nb = found[0];
+    run('add_to_cart', { product_id: nb.product_id, variant_id: null, qty: 1, merchant_id: nb.merchant_id });
+    return afterChange(`${m.length ? `شلت ${m[0].name} وحطيت` : 'حطيت'} ${nb.name_ar || nb.name} بـ ${money(nb.price)}.`);
+  }
+
+  // "لا مش ده" - the last thing added was wrong
+  if (/^(لا|لأ|لأه)\s*(مش\s*ده|مش\s*كده|غلط)?$/.test(T) && ctx.cart.items.length) {
+    const last = ctx.cart.items.length;
+    const nm = lineName(ctx.cart.items[last - 1]);
+    dropLine(last - 1);
+    return afterChange(`شلت ${nm}.`);
+  }
+
   if (/خلي|خليه|خليها|خليهم|غير الكميه|غير الكمية/.test(norm(said))) {
     const q = qtyIn(said); const ref = lineRef(said); const lines = ctx.cart.items;
-    const idx = ref === -1 ? lines.length : (ref || lines.length);
-    if (q != null && idx >= 1 && idx <= lines.length) {
-      run('set_quantity', { line: idx, qty: q });
-      const inv = invoice(db, customer_id, ctx.cart);
-      return out({ spoken: `تمام، خليتها ${AR(q)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv });
+    if (q != null && lines.length) {
+      // by position ("التاني") or by name ("خلي الأرز 2"), never by a silent guess
+      let idx = ref === -1 ? lines.length : ref;
+      if (!idx) { const m = matchLines(cwords); if (m.length > 1) return out({ spoken: `فيه ${m.slice(0, 2).map(x => x.name).join(' ولا ')}. أغيّر أنهي واحدة؟` }); if (m.length === 1) idx = m[0].i + 1; }
+      if (idx && idx >= 1 && idx <= lines.length) {
+        run('set_quantity', { line: idx, qty: q });
+        const inv = invoice(db, customer_id, ctx.cart);
+        return out({ spoken: `تمام، خليتها ${AR(q)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv });
+      }
     }
   }
 
   if (wantsRemove(said)) {
-    const ref = lineRef(said); const lines = ctx.cart.items;
-    const idx = ref === -1 ? lines.length : (ref || lines.length);
-    if (idx >= 1 && idx <= lines.length) {
-      run('remove_line', { line: idx });
-      const inv = invoice(db, customer_id, ctx.cart);
-      return out({ spoken: `شلتها. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv });
+    const lines = ctx.cart.items;
+    if (!lines.length) return out({ spoken: 'السلة فاضية أصلاً يا فندم.' });
+    const ref = lineRef(said);
+    if (ref) {
+      const idx = ref === -1 ? lines.length : ref;
+      if (idx >= 1 && idx <= lines.length) { const nm = lineName(lines[idx - 1]); dropLine(idx - 1); return afterChange(`شلت ${nm}.`); }
     }
+    if (cwords.length) {
+      const m = matchLines(cwords);
+      if (m.length > 1) return out({ spoken: `فيه ${m.slice(0, 2).map(x => x.name).join(' ولا ')}. أشيل أنهي واحدة؟` });
+      if (m.length === 1) { dropLine(m[0].i); return afterChange(`شلت ${m[0].name}.`); }
+      return out({ spoken: `مفيش ${cwords.join(' ')} في الفاتورة.` });
+    }
+    const nm = lineName(lines[lines.length - 1]);
+    dropLine(lines.length - 1);
+    return afterChange(`شلت ${nm}.`);
   }
 
   if (wantsInvoice(said) && !wantsAdd(said)) {
@@ -100,6 +160,13 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
     if (!items.length) return out({ spoken: `مفيش عندنا ${query || 'الحاجة دي'} دلوقتي. تحب أدور على حاجة تانية؟` });
     const best = items[0];
     if (wantsAdd(said)) {
+      // when two candidates are equally good, ask one short question instead of guessing
+      const TXT = require('./text');
+      const scored = items.slice(0, 3).map(r => ({ r, s: TXT.searchScore(r, query) })).filter(x => x.s > 0);
+      if (scored.length >= 2 && scored[0].r.product_id !== scored[1].r.product_id && Math.abs(scored[0].s - scored[1].s) < 0.06) {
+        const a = scored[0].r, b = scored[1].r;
+        return out({ spoken: `قصدك ${a.name_ar || a.name} ولا ${b.name_ar || b.name}؟`, suggestions: items.slice(0, 3) });
+      }
       const variant = (best.matching_variants || [])[0];
       run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyIn(said) || 1, merchant_id: best.merchant_id });
       const inv = invoice(db, customer_id, ctx.cart);

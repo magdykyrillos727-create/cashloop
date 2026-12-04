@@ -2,7 +2,7 @@
 // then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
 // Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
-const AI2 = { rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false };
+const AI2 = { rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [] };
 
 // The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
 // so the home entry point and the assistant page always show the same thing.
@@ -67,11 +67,19 @@ async function ai2Say(text) {
   const clean = said.replace('يا ' + name, '').replace(name, '').trim();
   AI2.awake = true;
   if (!clean) { ai2Speak(`أيوه يا فندم، معاك ${AI2.name}.`); ai2Render(); ai2KeepAwake(); return; }
+  // "تراجع" puts the basket back the way it was before the last change
+  if (/^(تراجع|ارجع|رجوع|الغي اللي فات|الغى اللي فات|رجّع)/.test(clean) && AI2.history.length) {
+    cart = JSON.parse(AI2.history.pop()); saveCart(); if (typeof cartBar === 'function') cartBar();
+    AI2.log.push({ me: true, t: clean }, { me: false, t: 'رجعت اللي قبله.' }); ai2Render();
+    ai2Speak('رجعت اللي قبله يا فندم.'); return;
+  }
+  const before = JSON.stringify(cart);
   AI2.busy = true; orbSet('thinking');
   try {
     const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet } });
     AI2.name = r.assistant_name || AI2.name;
     ai2SetCart(r.cart); AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null;
+    if (before !== JSON.stringify(cart)) { AI2.history.push(before); if (AI2.history.length > 12) AI2.history.shift(); }
     AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken });
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
