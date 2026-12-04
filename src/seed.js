@@ -25,8 +25,12 @@ function seed(db, { demoHistory = true } = {}) {
     return m;
   });
   const devPw = process.env.ADMIN_PASSWORD || 'admin123';
-  C.addStaff(db, { role: 'admin', username: 'admin', password: devPw });
-  ids.forEach(m => C.addStaff(db, { role: 'merchant', username: 'merchant' + m, password: process.env.MERCHANT_DEMO_PASSWORD || 'demo123', merchant_id: m }));
+  const merchPw = process.env.MERCHANT_DEMO_PASSWORD || 'demo123';
+  // one users table, four roles: admin, one login per merchant, one demo driver
+  C.addUser(db, { role: 'admin', name: 'المالك', username: 'admin', password: devPw });
+  ids.forEach(m => C.addUser(db, { role: 'merchant', name: 'تاجر ' + m, username: 'merchant' + m, password: merchPw, merchant_id: m }));
+  const driverId = C.addDriver(db, { name: 'محمد السائق (تجريبي)', phone: '01000000002', vehicle: 'موتوسكيل', fee_per_order: 1000 });
+  C.addUser(db, { role: 'driver', name: 'محمد السائق (تجريبي)', phone: '01000000002', username: 'driver1', password: merchPw, driver_id: driverId });
   const cust = C.addCustomer(db, '01000000001', 'كيرلس (تجريبي)');
   if (!demoHistory) return;
   const pk = C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'DEMO-0001' }); C.verifyPack(db, pk);

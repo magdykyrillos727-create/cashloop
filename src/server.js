@@ -30,15 +30,33 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 
 const wrap = f => (req, res) => { const fail = e => res.status(e.status || 400).json({ error: e.message }); try { const r = f(req, res); if (r && typeof r.then === 'function') { r.then(v => { if (v !== undefined) res.json(v); }).catch(fail); return; } if (r !== undefined) res.json(r); } catch (e) { fail(e); } };
 const fail = (m, status) => Object.assign(new Error(m), { status });
+// Every request resolves its token to one users row, and the role on that row decides what it may call.
+const tokenUser = req => C.userByToken(db, req.get('x-staff-token') || req.get('x-token') || req.get('x-driver-token') || '');
 const auth = (req, res, next) => {
-  const c = db.prepare('SELECT * FROM customers WHERE token=?').get(req.get('x-token') || '');
+  let u = tokenUser(req);
+  if (!u) { // a customer session issued before the users table existed still works
+    const c = db.prepare('SELECT * FROM customers WHERE token=?').get(req.get('x-token') || '');
+    u = c ? db.prepare("SELECT * FROM users WHERE customer_id=? AND role='customer' AND active=1").get(c.id) : null;
+  }
+  if (!u || u.role !== 'customer' || !u.customer_id) return res.status(401).json({ error: 'سجّل دخول الأول' });
+  const c = db.prepare('SELECT * FROM customers WHERE id=?').get(u.customer_id);
   if (!c) return res.status(401).json({ error: 'سجّل دخول الأول' });
-  req.customer = c; next();
+  req.user = u; req.customer = c; next();
 };
 const staff = roles => (req, res, next) => {
-  const s = db.prepare('SELECT * FROM staff WHERE token=?').get(req.get('x-staff-token') || '');
-  if (!s || !roles.includes(s.role)) return res.status(401).json({ error: 'غير مصرح' });
-  req.staff = s; next();
+  const u = tokenUser(req);
+  if (!u || !roles.includes(u.role)) return res.status(401).json({ error: 'غير مصرح' });
+  if (u.role === 'merchant' && !u.merchant_id) return res.status(403).json({ error: 'غير مصرح' });
+  req.user = u;
+  req.staff = { id: u.id, role: u.role, merchant_id: u.merchant_id, username: u.username };
+  next();
+};
+const driverOnly = (req, res, next) => {
+  const u = tokenUser(req);
+  if (!u || u.role !== 'driver' || !u.driver_id) return res.status(401).json({ error: 'غير مصرح' });
+  const d = db.prepare('SELECT * FROM drivers WHERE id=? AND active=1').get(u.driver_id);
+  if (!d) return res.status(403).json({ error: 'الحساب موقوف' });
+  req.user = u; req.driver = d; next();
 };
 // a merchant user can only touch their own merchant; admin picks :mid
 const scopeMerchant = (req) => { const mid = req.staff.role === 'merchant' ? req.staff.merchant_id : +req.params.mid; if (!mid) throw fail('المتجر مطلوب', 400); return mid; };
@@ -67,23 +85,39 @@ function catalogIds(db, mid, body = {}) {
 }
 
 // ---------- public / customer ----------
+app.post('/api/auth/login', wrap(req => {
+  const role = req.body.role ? String(req.body.role) : null;
+  if (role && !['customer', 'merchant', 'driver', 'admin'].includes(role)) throw fail('دور غير معروف', 400);
+  const r = C.userLogin(db, { identifier: req.body.identifier || req.body.username || req.body.phone, password: req.body.password || '', role });
+  const m = r.merchant_id ? db.prepare('SELECT name FROM merchants WHERE id=?').get(r.merchant_id) : null;
+  const d = r.driver_id ? db.prepare('SELECT name FROM drivers WHERE id=?').get(r.driver_id) : null;
+  return { ...r, merchant_name: m ? m.name : null, driver_name: d ? d.name : null };
+}));
+app.get('/api/auth/me', wrap(req => {
+  const u = tokenUser(req);
+  if (!u) throw fail('سجّل دخول الأول', 401);
+  return { id: u.id, role: u.role, name: u.name, customer_id: u.customer_id, merchant_id: u.merchant_id, driver_id: u.driver_id };
+}));
 app.post('/api/login', wrap(req => {
   const phone = String(req.body.phone || '').replace(/\D/g, '');
   if (phone.length < 10) throw new Error('رقم الموبايل غير صحيح');
   const c = C.addCustomer(db, phone, String(req.body.name || 'عميل').slice(0, 40));
-  return { token: c.token, name: c.name };
+  if (!db.prepare("SELECT 1 x FROM users WHERE customer_id=? AND role='customer'").get(c.id))
+    C.addUser(db, { role: 'customer', name: c.name, phone: c.phone, customer_id: c.id });
+  const r = C.userLogin(db, { identifier: phone, role: 'customer' });
+  return { token: r.token, name: c.name, role: 'customer' };
 }));
 app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), pack_deliveries: C.setting(db, 'pack_deliveries'), fallback_delivery_fee: C.setting(db, 'fallback_delivery_fee'),
   instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number') })));
-app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji FROM merchants WHERE active=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
+app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji,open FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
 app.get('/api/merchants/:id', wrap(req => {
-  const m = db.prepare('SELECT id,name,name_en,address,phone,phone2,sector,cashback_bp,emoji FROM merchants WHERE id=? AND active=1').get(req.params.id);
+  const m = db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,cashback_bp,emoji,open FROM merchants WHERE id=? AND active=1').get(req.params.id);
   if (!m) throw fail('المتجر غير موجود', 404);
   let products = C.storeProducts(db, m.id);
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
   if (req.query.category) products = products.filter(p => p.category === req.query.category);
   if (req.query.q) products = searchRanked(products, req.query.q);
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, products };
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), products };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
@@ -131,7 +165,7 @@ app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, re
 app.get('/api/pack', auth, wrap(req => db.prepare('SELECT * FROM pack_purchases WHERE customer_id=? ORDER BY id DESC').all(req.customer.id)));
 
 // ---------- staff (merchant + admin) ----------
-app.post('/api/staff/login', wrap(req => C.staffLogin(db, String(req.body.username || ''), String(req.body.password || ''))));
+app.post('/api/staff/login', wrap(req => C.userLogin(db, { identifier: String(req.body.username || ''), password: String(req.body.password || '') })));
 const both = staff(['merchant', 'admin']), adminOnly = staff(['admin']);
 
 app.get('/api/staff/orders', both, wrap(req => {
@@ -148,7 +182,7 @@ app.post('/api/staff/orders/:id/status', both, wrap(req => {
   else C.setOrderStatus(db, o.id, s);
   return { ok: true };
 }));
-app.get('/api/staff/me', both, wrap(req => ({ role: req.staff.role, username: req.staff.username, merchant: req.staff.merchant_id ? db.prepare('SELECT id,name,name_en,address,phone,phone2,sector,commission_bp,cashback_bp FROM merchants WHERE id=?').get(req.staff.merchant_id) : null })));
+app.get('/api/staff/me', both, wrap(req => ({ role: req.staff.role, username: req.staff.username, merchant: req.staff.merchant_id ? db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,COALESCE(open,1) open FROM merchants WHERE id=?').get(req.staff.merchant_id) : null })));
 
 // statements (JSON or ?format=csv), default period = current week
 app.get('/api/staff/statement{/:mid}', both, wrap((req, res) => {
@@ -172,6 +206,16 @@ app.get('/api/staff/catalog{/:mid}', both, wrap(req => {
   const total = rows.length, selected = rows.filter(p => p.selected).length;
   if (req.query.only === 'unselected') rows = rows.filter(p => !p.selected);
   return { total, selected, shown: Math.min(rows.length, limit), items: rows.slice(0, limit), categories: catalogCategories(db, mid) };
+}));
+app.get('/api/staff/sections{/:mid}', both, wrap(req => C.storeSections(db, scopeMerchant(req), { includeHidden: true })));
+app.post('/api/staff/sections{/:mid}', both, wrap(req => {
+  const mid = scopeMerchant(req);
+  const sections = Array.isArray(req.body.sections) ? req.body.sections : [];
+  if (!sections.length) throw new Error('مفيش أقسام');
+  const stocked = new Set(C.storeSections(db, mid, { includeHidden: true }).map(s => s.category));
+  const clean = sections.filter(s => s && stocked.has(String(s.category)))
+    .map(s => ({ category: String(s.category), label: s.label ? String(s.label).slice(0, 40) : null, hidden: !!s.hidden }));
+  return { sections: C.saveSections(db, mid, clean) };
 }));
 app.get('/api/staff/catalog-categories{/:mid}', both, wrap(req => catalogCategories(db, scopeMerchant(req))));
 app.post('/api/staff/catalog/select{/:mid}', both, wrap(req => {
@@ -207,6 +251,24 @@ app.post('/api/staff/product/:id/stock', both, wrap(req => {
   if (!r.changes) throw fail('المنتج مش في متجرك', 403);
   return { ok: true };
 }));
+
+// ---------- merchant: store switch and sales ----------
+app.post('/api/staff/store/open', both, wrap(req => {
+  const mid = scopeMerchant(req);
+  db.prepare('UPDATE merchants SET open=? WHERE id=?').run(req.body.open ? 1 : 0, mid);
+  return { open: req.body.open ? 1 : 0 };
+}));
+app.get('/api/staff/sales{/:mid}', both, wrap(req => {
+  const mid = scopeMerchant(req);
+  const day = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
+    WHERE merchant_id=? AND status='delivered' AND date(delivered_at)=date('now')`).get(mid);
+  const month = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
+    WHERE merchant_id=? AND status='delivered' AND strftime('%Y-%m',delivered_at)=strftime('%Y-%m','now')`).get(mid);
+  const pending = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
+    WHERE merchant_id=? AND status IN ('placed','preparing','ready')`).get(mid);
+  return { today: day, month, pending };
+}));
+
 // prescription inbox: photos waiting for this pharmacy
 const scopeMid = req => {
   const m = req.staff.role === 'merchant' ? req.staff.merchant_id : +(req.params.mid || req.query.mid || 0);
@@ -253,6 +315,27 @@ app.post('/api/assistant', wrap(async req => {
   if (out.note && out.note.startsWith('model:')) geminiState.calls++;
   return out;
 }));
+
+
+// ---------- delivery driver ----------
+app.get('/api/driver/board', driverOnly, wrap(req => ({ ...C.driverBoard(db, req.driver.id), driver: req.driver })));
+app.post('/api/driver/claim/:id', driverOnly, wrap(req => C.claimOrder(db, req.driver.id, +req.params.id)));
+app.post('/api/driver/order/:id/status', driverOnly, wrap(req => C.driverSetStatus(db, req.driver.id, +req.params.id, String(req.body.status || ''))));
+app.get('/api/driver/me', driverOnly, wrap(req => ({ driver: req.driver, ...C.driverEarnings(db, req.driver.id) })));
+
+// ---------- admin: drivers, users, and the switches ----------
+app.get('/api/admin/drivers', adminOnly, wrap(() => C.listDrivers(db)));
+app.post('/api/admin/drivers', adminOnly, wrap(req => {
+  const id = C.addDriver(db, { name: req.body.name, phone: req.body.phone, vehicle: req.body.vehicle, fee_per_order: req.body.fee_per_order });
+  if (req.body.username) C.addUser(db, { role: 'driver', name: req.body.name, phone: req.body.phone, username: req.body.username, password: req.body.password || 'demo123', driver_id: id });
+  return { id };
+}));
+app.post('/api/admin/drivers/:id/active', adminOnly, wrap(req => { C.setDriverActive(db, +req.params.id, !!req.body.active); return { ok: true }; }));
+app.get('/api/admin/users', adminOnly, wrap(req => C.listUsers(db, req.query.role || null)));
+app.post('/api/admin/users/:id/active', adminOnly, wrap(req => { C.setUserActive(db, +req.params.id, !!req.body.active); return { ok: true }; }));
+app.get('/api/admin/orders', adminOnly, wrap(req => db.prepare(`SELECT o.*, m.name merchant_name, c.name customer_name, c.phone customer_phone, d.name driver_name
+  FROM orders o JOIN merchants m ON m.id=o.merchant_id JOIN customers c ON c.id=o.customer_id LEFT JOIN drivers d ON d.id=o.driver_id
+  ORDER BY o.id DESC LIMIT 200`).all()));
 
 // ---------- admin ----------
 app.get('/api/admin/merchants', adminOnly, wrap(() => db.prepare('SELECT * FROM merchants ORDER BY id').all()));
