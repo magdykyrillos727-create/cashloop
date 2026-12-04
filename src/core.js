@@ -141,6 +141,7 @@ function open(file = ':memory:') {
   if (!has('products', 'name_ar')) db.exec('ALTER TABLE products ADD COLUMN name_ar TEXT');
   if (!has('products', 'name_en')) db.exec('ALTER TABLE products ADD COLUMN name_en TEXT');
   if (!has('products', 'description')) db.exec('ALTER TABLE products ADD COLUMN description TEXT');
+  if (!has('products', 'source_url')) db.exec('ALTER TABLE products ADD COLUMN source_url TEXT');
   if (!has('merchants', 'name_en')) db.exec('ALTER TABLE merchants ADD COLUMN name_en TEXT');
   if (!has('merchants', 'address')) db.exec('ALTER TABLE merchants ADD COLUMN address TEXT');
   if (!has('merchants', 'phone')) db.exec('ALTER TABLE merchants ADD COLUMN phone TEXT');
