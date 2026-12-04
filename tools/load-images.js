@@ -14,6 +14,7 @@ const flag = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? (args
 const dry = args.includes('--dry');
 const concurrency = Math.max(1, Math.min(8, +flag('concurrency', 4) || 4));
 const limit = +flag('limit', 0) || 0;
+const resize = !args.includes('--no-resize');
 if (!file) { console.error('usage: node tools/load-images.js <csv> [--concurrency 4] [--limit N] [--dry]'); process.exit(1); }
 
 function readCsv(text) {
@@ -74,9 +75,19 @@ async function worker() {
     if (got.error) { await new Promise(r => setTimeout(r, 700)); got = await fetchOnce(item.url); }
     if (got.error) { stat.failed++; if (stat.failures.length < 10) stat.failures.push(item.sku + ': ' + got.error); continue; }
     const name = hash + '.' + got.ext;
-    fs.writeFileSync(path.join(OUT, name), got.buf);
+    const dest = path.join(OUT, name);
+    fs.writeFileSync(dest, got.buf);
+    // Cards render at about 60px: store a 600px copy so the shelf is not weighed down by full-size
+    // source images. --no-resize keeps the original bytes instead.
+    if (resize) {
+      try {
+        const { execFileSync } = require('child_process');
+        const tool = fs.existsSync('/opt/instinct/media/bin/magick') ? '/opt/instinct/media/bin/magick' : 'magick';
+        execFileSync(tool, [dest, '-resize', '600x600>', '-strip', '-quality', '82', dest], { stdio: 'ignore' });
+      } catch (e) { /* no image tool on this machine: keep the original */ }
+    }
     setImage.run('/img/products/' + name, item.sku);
-    stat.downloaded++; stat.bytes += got.buf.length;
+    stat.downloaded++; stat.bytes += fs.statSync(dest).size;
   }
 }
 (async () => {
