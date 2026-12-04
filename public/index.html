@@ -74,7 +74,7 @@ function prodRow(p,sub){
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
  const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
- const sizes=vs.filter(v=>((v.colour||v.colour_ar||'—')===col));
+ const sizes=sortSizes(vs.filter(v=>((v.colour||v.colour_ar||'—')===col)));
  // never land on a size with no stock: fall back to one the customer can actually buy
  const v=sizes.find(x=>x.id===SV[p.id]&&x.stock>0)||sizes.find(x=>x.stock>0)||sizes[0]; SV[p.id]=v?v.id:null;
  const k=keyOf(p,v), q=qtyOf(p.merchant_id,k), soldout=!v||v.stock<1;

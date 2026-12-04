@@ -51,6 +51,17 @@ function sizeLabel(s){
   const small=/^(of|in|and|the|with|per)$/i;
   return t.replace(/[A-Za-z]+/g, (w,i)=>small.test(w)&&i>0?w.toLowerCase():w.charAt(0).toUpperCase()+w.slice(1).toLowerCase());
 }
+// size chips came out in feed order (11-12 before 13-14 before 7-8), which is hard to scan.
+const SIZE_ORDER={XXS:1,XS:2,S:3,M:4,L:5,XL:6,XXL:7,'3XL':8,'4XL':9,'5XL':10};
+const AR_DIG=d=>String(d.charCodeAt(0)-0x0660);
+function sizeRank(s){
+  const t=sizeLabel(s).replace(/سنوات|سنة|شهور|شهر|Years?|Months?/gi,'').trim();
+  const rng=t.match(/^([0-9\u0660-\u0669]+(?:\.[0-9]+)?)(?:\s*[-\u2013]\s*([0-9\u0660-\u0669]+))?$/);
+  if(rng){const a=parseFloat(rng[1].replace(/[\u0660-\u0669]/g,AR_DIG));const b=rng[2]?parseFloat(rng[2].replace(/[\u0660-\u0669]/g,AR_DIG)):a;return a+b/1000}
+  const k=t.replace(/\s+/g,'').toUpperCase();
+  return SIZE_ORDER[k]||900;
+}
+function sortSizes(list){return (list||[]).slice().sort((a,b)=>{const d=sizeRank(a.size)-sizeRank(b.size);return d||String(a.size||'').localeCompare(String(b.size||''))})}
 function nameHtml(n, ar, en){
   const f=splitName(n);
   const A0=(ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar;
