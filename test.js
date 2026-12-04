@@ -12,7 +12,7 @@ for (const e of runAll()) assert(e.ok, `example ${e.n} failed`);
 const db = C.open(); seed(db);
 ok(C.treasury(db)); assert(C.walletConsistency(db), 'wallet_transactions match ledger');
 const cust = db.prepare('SELECT * FROM customers').get();
-const ph = db.prepare("SELECT * FROM merchants WHERE sector='pharmacy'").get(), p = db.prepare('SELECT * FROM products WHERE merchant_id=?').get(ph.id);
+const ph = db.prepare("SELECT * FROM merchants WHERE sector='pharmacy'").get(), p = db.prepare('SELECT p.* FROM products p JOIN store_products sp ON sp.product_id=p.id WHERE sp.merchant_id=?').get(ph.id);
 
 // cancel restores wallet and pass
 const w0 = C.walletBalance(db, cust.id), r0 = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust.id).r;
@@ -36,12 +36,21 @@ const f = C.createOrder(db, fresh.id, { merchant_id: ph.id, items: [{ product_id
 assert.equal(db.prepare('SELECT delivery_fee d FROM orders WHERE id=?').get(f).d, 1500, 'fallback fee 15 EGP');
 const fee0 = C.treasury(db).delivery_fee_revenue; C.completeOrderAndSettle(db, f); assert.equal(C.treasury(db).delivery_fee_revenue - fee0, 1500);
 ok(C.treasury(db));
-// pack: pending gives nothing until paid; 30 EGP => 15 deliveries, separate revenue
-const pk = C.buyDeliveryPack(db, fresh.id); assert.equal(db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(fresh.id).r, 0);
-const s0 = C.treasury(db).subscription_revenue; C.confirmPackPayment(db, pk);
-assert.equal(db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(fresh.id).r, 15); assert.equal(C.treasury(db).subscription_revenue - s0, 3000);
-assert.throws(() => C.confirmPackPayment(db, pk), /الباقة/, 'cannot confirm twice');
-ok(C.treasury(db));
+// pack: self-activated with method+reference; unique reference; unverified until admin verifies; revoke reverses books
+assert.throws(() => C.buyDeliveryPack(db, fresh.id, { method: 'visa', reference: 'ABC123' }), /طريقة/);
+assert.throws(() => C.buyDeliveryPack(db, fresh.id, { method: 'instapay', reference: '1' }), /رقم العملية/);
+const s0 = C.treasury(db).subscription_revenue;
+const pk = C.buyDeliveryPack(db, fresh.id, { method: 'vodafone_cash', reference: 'VC-778899' });
+assert.equal(db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(fresh.id).r, 15, 'active immediately');
+assert.equal(C.treasury(db).subscription_revenue - s0, 3000); assert.equal(C.treasury(db).unverified_pack_cash, 3000); ok(C.treasury(db));
+assert.throws(() => C.buyDeliveryPack(db, fresh.id, { method: 'instapay', reference: 'VC-778899' }), /مستخدم/, 'reference reuse blocked');
+const o9 = C.createOrder(db, fresh.id, { merchant_id: ph.id, items: [{ product_id: p.id, qty: 1 }] }); // uses 1 delivery
+C.revokePack(db, pk);
+assert.equal(db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(fresh.id).r, 0, 'remaining taken back (never negative)');
+assert.equal(C.treasury(db).subscription_revenue, s0); assert.equal(C.treasury(db).unverified_pack_cash, 0); ok(C.treasury(db));
+const pk2 = C.buyDeliveryPack(db, fresh.id, { method: 'instapay', reference: 'IP-445566' }); C.verifyPack(db, pk2);
+assert.throws(() => C.revokePack(db, pk2), /مؤكدة/, 'verified pack cannot be revoked'); assert.equal(C.treasury(db).unverified_pack_cash, 0);
+C.cancelOrder(db, o9); ok(C.treasury(db));
 // settlement + reports
 for (const m of db.prepare('SELECT id FROM merchants').all()) { try { C.settleMerchant(db, m.id); } catch {} }
 const rep = R.treasuryReport(db, { from: '2000-01-01T00:00:00Z', to: '2100-01-01T00:00:00Z' });
@@ -56,9 +65,49 @@ assert.throws(() => db.prepare("INSERT INTO wallet_transactions(customer_id,type
 const csv = Buffer.from('\ufeffsku,الاسم,القسم,السعر,الوحدة,متوفر\nA1,منتج جديد,قسم,٢٥٫٥,علبة,1\nA2,آخر,قسم,10,علبة,نفذ\n');
 const dry = I.importProducts(db, ph.id, csv, 'x.csv', { dryRun: true }); assert.equal(dry.errors.length, 0);
 const imp = I.importProducts(db, ph.id, csv, 'x.csv'); assert.equal(imp.created, 2);
-assert.equal(db.prepare("SELECT price FROM products WHERE merchant_id=? AND sku='A1'").get(ph.id).price, 2550);
-assert.equal(db.prepare("SELECT in_stock FROM products WHERE merchant_id=? AND sku='A2'").get(ph.id).in_stock, 0);
+assert.equal(db.prepare("SELECT price FROM products WHERE sku='A1'").get().price, 2550, 'new sku lands in the catalog');
+assert.equal(db.prepare("SELECT sp.in_stock FROM store_products sp JOIN products p ON p.id=sp.product_id WHERE p.sku='A2' AND sp.merchant_id=?").get(ph.id).in_stock, 0, 'store selection carries the stock flag');
 assert.equal(I.importProducts(db, ph.id, csv, 'x.csv').updated, 2, 'upsert by sku');
 assert(I.importProducts(db, ph.id, Buffer.from('sku,name,price\nB,bad,abc\n'), 'b.csv').errors.length, 'bad price rejected, nothing written');
-assert.throws(() => C.createOrder(db, cust.id, { merchant_id: ph.id, items: [{ product_id: db.prepare("SELECT id FROM products WHERE sku='A2' AND merchant_id=?").get(ph.id).id, qty: 1 }] }), /غير متوفر/, 'out of stock blocked');
+assert.throws(() => C.createOrder(db, cust.id, { merchant_id: ph.id, items: [{ product_id: db.prepare("SELECT id FROM products WHERE sku='A2'").get().id, qty: 1 }] }), /غير متوفر/, 'out of stock blocked');
+// catalog: a product not selected by the store cannot be ordered from it, and catalog import touches no store
+const other = db.prepare("SELECT id FROM products WHERE sku='A1'").get().id;
+const hyper = db.prepare("SELECT id FROM merchants WHERE sector='hyper'").get();
+assert.throws(() => C.createOrder(db, cust.id, { merchant_id: hyper.id, items: [{ product_id: other, qty: 1 }] }), /منتج غير صالح/, 'store cannot sell an unselected catalog item');
+const cat = I.importCatalog(db, Buffer.from('sku,name,price\nCAT-1,منتج كتالوج,15\n'), 'c.csv');
+assert.equal(cat.created, 1); assert.equal(db.prepare("SELECT COUNT(*) n FROM store_products sp JOIN products p ON p.id=sp.product_id WHERE p.sku='CAT-1'").get().n, 0, 'catalog import selects nothing');
+assert.equal(C.selectProducts(db, hyper.id, [db.prepare("SELECT id FROM products WHERE sku='CAT-1'").get().id]), 1, 'store can select a catalog item');
+assert.equal(C.storeProducts(db, hyper.id).some(x => x.sku === 'CAT-1'), true);
+// ---- prescriptions ----
+const IMG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const rxId=db.prepare("SELECT id FROM products WHERE sku='A1'").get().id;
+db.prepare('UPDATE products SET rx=1 WHERE id=?').run(rxId);
+const noPhotoOrder = C.createOrder(db, cust.id, { merchant_id: ph.id, items: [{ product_id: rxId, qty: 1 }] });
+assert.equal(db.prepare('SELECT rx_required FROM orders WHERE id=?').get(noPhotoOrder).rx_required, 1, 'Rx flag recorded, but ordering is never blocked');
+assert.throws(() => C.addPrescription(db, cust.id, 'not-an-image'), /صورة/, 'non-image rejected');
+const rxOrder = C.createOrder(db, cust.id, { merchant_id: ph.id, items: [{ product_id: rxId, qty: 1 }], prescriptions: [{ product_id: rxId, image: IMG }] });
+assert.equal(db.prepare('SELECT COUNT(*) n FROM prescriptions WHERE order_id=?').get(rxOrder).n, 1, 'order carries the photo');
+assert.equal(db.prepare('SELECT rx_required FROM orders WHERE id=?').get(rxOrder).rx_required, 1);
+// standalone prescription -> pharmacy quote -> customer confirms
+const sp = C.addPrescription(db, cust.id, IMG);
+assert.equal(C.listPrescriptions(db, cust.id).find(x => x.id === sp).status, 'pending');
+const q = C.quotePrescription(db, sp, ph.id, [{ product_id: rxId, qty: 2 }]);
+assert(q.total > 0);
+assert.equal(C.listPrescriptions(db, cust.id).find(x => x.id === sp).quote.total, q.total, 'customer sees the quote');
+const spOrder = C.confirmPrescriptionQuote(db, cust.id, sp, { address: 'شارع النيل' });
+assert.equal(db.prepare('SELECT order_id FROM prescriptions WHERE id=?').get(sp).order_id, spOrder, 'prescription links to the order');
+assert.throws(() => C.quotePrescription(db, sp, ph.id, [{ product_id: rxId, qty: 1 }]), /اتقفلت/, 'confirmed prescription cannot be re-quoted');
+// merchant override: same item without the flag no longer needs a photo
+assert.equal(C.setStoreRx(db, ph.id, rxId, 0), 0);
+C.createOrder(db, cust.id, { merchant_id: ph.id, items: [{ product_id: rxId, qty: 1 }] });
+// controlled items can never be sold or imported
+const bad = I.importCatalog(db, Buffer.from('sku,name,category,price\nCTL-1,ترامادول 50 مجم,ادوية الجدول,20\nCTL-2,منتج عادي,مكملات,30\n'), 'ctl.csv');
+assert.equal(bad.created, 1, 'only the normal row lands');
+assert.equal(bad.blocked.length, 1, 'the schedule item is reported');
+assert.equal(db.prepare("SELECT COUNT(*) n FROM products WHERE sku='CTL-1'").get().n, 0, 'controlled row never enters the catalog');
+const slip = db.prepare('INSERT INTO products(sku,name,category,price) VALUES(?,?,?,?)').run('SLIP-1', 'ترامادول كبسولات', 'مسكنات', 5000).lastInsertRowid;
+assert.equal(C.markControlled(db), 1, 'a slipped-in schedule item is flagged');
+assert.equal(db.prepare('SELECT controlled FROM products WHERE id=?').get(slip).controlled, 1);
+assert.equal(C.selectProducts(db, ph.id, [slip]), 0, 'a controlled item cannot be selected into a store');
+assert.throws(() => C.createOrder(db, cust.id, { merchant_id: ph.id, items: [{ product_id: slip, qty: 1 }] }), /منتج غير صالح/, 'controlled item cannot be ordered');
 console.log('all tests passed');

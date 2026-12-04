@@ -29,8 +29,8 @@ function seed(db, { demoHistory = true } = {}) {
   ids.forEach(m => C.addStaff(db, { role: 'merchant', username: 'merchant' + m, password: process.env.MERCHANT_DEMO_PASSWORD || 'demo123', merchant_id: m }));
   const cust = C.addCustomer(db, '01000000001', 'كيرلس (تجريبي)');
   if (!demoHistory) return;
-  C.buyDeliveryPack(db, cust.id, { confirmed: true });
-  const prod = (m, i) => db.prepare('SELECT id FROM products WHERE merchant_id=? ORDER BY id LIMIT 1 OFFSET ?').get(m, i).id;
+  const pk = C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'DEMO-0001' }); C.verifyPack(db, pk);
+  const prod = (m, i) => db.prepare('SELECT product_id id FROM store_products WHERE merchant_id=? ORDER BY product_id LIMIT 1 OFFSET ?').get(m, i).id;
   const o1 = C.createOrder(db, cust.id, { merchant_id: ids[0], items: [{ product_id: prod(ids[0], 1), qty: 10 }, { product_id: prod(ids[0], 0), qty: 10 }] }); C.completeOrderAndSettle(db, o1);
   const o2 = C.createOrder(db, cust.id, { merchant_id: ids[2], items: [{ product_id: prod(ids[2], 0), qty: 1 }, { product_id: prod(ids[2], 3), qty: 1 }] }); C.completeOrderAndSettle(db, o2);
   const o3 = C.createOrder(db, cust.id, { merchant_id: ids[4], items: [{ product_id: prod(ids[4], 3), qty: 1 }], use_wallet: true }); C.completeOrderAndSettle(db, o3);

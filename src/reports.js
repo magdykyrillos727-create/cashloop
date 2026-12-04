@@ -36,11 +36,11 @@ function treasuryReport(db, q = {}) {
       cashback_issued: cb, net_profit: s.totals.commission - cb, net_payable: s.totals.net_payable, pending_payable: s.totals.pending_payable };
   });
   const p = db.prepare("SELECT COALESCE(SUM(cash_due+delivery_fee),0) c FROM orders WHERE status='delivered' AND delivered_at>=? AND delivered_at<?").get(from, to).c;
-  const packs = db.prepare("SELECT COALESCE(SUM(price),0) c FROM pack_purchases WHERE status='paid' AND paid_at>=? AND paid_at<?").get(from, to).c;
+  const packs = db.prepare("SELECT COALESCE(SUM(price),0) c FROM pack_purchases WHERE status='active' AND created_at>=? AND created_at<?").get(from, to).c;
   return { from, to, merchants,
     period: { cash_collected_from_customers: p + packs, order_cash: p, pack_cash: packs, net_payable_to_merchants: merchants.reduce((s, m) => s + m.net_payable, 0) },
     treasury: { vault_cash: t.cash, net_payable_unpaid: t.payable, wallet_liabilities: t.wallets, held_wallet: t.hold, cumulative_platform_profit: t.profit,
-      subscription_revenue: t.subscription_revenue, delivery_fee_revenue: t.delivery_fee_revenue, surplus: t.surplus },
+      subscription_revenue: t.subscription_revenue, unverified_pack_cash: t.unverified_pack_cash, delivery_fee_revenue: t.delivery_fee_revenue, surplus: t.surplus },
     health: { spec_check: t.spec_covered, strict_check: t.covered, equation_ok: t.equation_ok, books_balanced: t.books_balanced, wallets_match_transactions: C.walletConsistency(db) } };
 }
 

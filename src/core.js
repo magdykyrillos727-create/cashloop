@@ -10,11 +10,19 @@ const SECTORS = {
   restaurant: { ar: 'مطاعم',        commission_bp: 1000, cashback_bp: 600 },
 };
 const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 1500 };
+// Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
+const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '' };
+
+// Schedule / controlled drugs (ادوية الجدول) are never sellable in the app.
+const CONTROLLED_CAT = /جدول|مخدر|منوم|مهدئ/;
+const CONTROLLED_NAME = /\b(TRAMADOL|PREGABALIN|ALPRAZOLAM|CLONAZEPAM|DIAZEPAM|PHENOBARBITAL|MORPHINE|FENTANYL|KETAMINE|CODEINE|TILETAMINE)\b|ترامادول|بريجابالين|البرازولام|كلونازيبام|ديازيبام|مورفين|فنتانيل|كيتامين|كودايين/i;
+const isControlled = p => CONTROLLED_CAT.test(String(p.category || '')) || CONTROLLED_NAME.test(String(p.name || ''));
 
 const pct = (amount, bp) => Math.floor((amount * bp + 5000) / 10000); // round half up, in piasters
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL CHECK(value>=0));
+CREATE TABLE IF NOT EXISTS text_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL, name TEXT NOT NULL, token TEXT UNIQUE,
   remaining_deliveries INTEGER NOT NULL DEFAULT 0 CHECK(remaining_deliveries>=0), created_at TEXT);
 CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sector TEXT NOT NULL CHECK(sector IN ('hyper','pharmacy','clothes','restaurant')),
@@ -22,8 +30,16 @@ CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
   CHECK(cashback_bp<=commission_bp));
 CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','merchant')), username TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL,
   token TEXT UNIQUE, merchant_id INTEGER REFERENCES merchants(id), CHECK((role='merchant' AND merchant_id IS NOT NULL) OR (role='admin' AND merchant_id IS NULL)));
-CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, merchant_id INTEGER NOT NULL REFERENCES merchants(id), sku TEXT, name TEXT NOT NULL, category TEXT, subcategory TEXT,
-  unit TEXT, price INTEGER NOT NULL CHECK(price>0), in_stock INTEGER NOT NULL DEFAULT 1, image_url TEXT, emoji TEXT, UNIQUE(merchant_id, sku));
+CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, category TEXT, subcategory TEXT,
+  unit TEXT, price INTEGER NOT NULL CHECK(price>0), image_url TEXT, emoji TEXT, active INTEGER NOT NULL DEFAULT 1, rx INTEGER NOT NULL DEFAULT 0, controlled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS store_products(merchant_id INTEGER NOT NULL REFERENCES merchants(id), product_id INTEGER NOT NULL REFERENCES products(id),
+  price INTEGER CHECK(price IS NULL OR price>0), in_stock INTEGER NOT NULL DEFAULT 1, rx INTEGER CHECK(rx IS NULL OR rx IN (0,1)), PRIMARY KEY(merchant_id, product_id));
+CREATE TABLE IF NOT EXISTS prescriptions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), order_id INTEGER, merchant_id INTEGER,
+  product_id INTEGER, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','quoted','confirmed','rejected')),
+  note TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS prescription_quotes(id INTEGER PRIMARY KEY, prescription_id INTEGER NOT NULL REFERENCES prescriptions(id),
+  merchant_id INTEGER NOT NULL REFERENCES merchants(id), items_json TEXT NOT NULL, total INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','confirmed','rejected')), order_id INTEGER, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
   status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','delivered','cancelled')),
   gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
@@ -34,7 +50,8 @@ CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER 
 CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), order_id INTEGER REFERENCES orders(id),
   type TEXT NOT NULL CHECK(type IN ('EARN','REDEEM')), amount INTEGER NOT NULL CHECK(amount>0), ts TEXT NOT NULL, memo TEXT);
 CREATE TABLE IF NOT EXISTS pack_purchases(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), price INTEGER NOT NULL, deliveries INTEGER NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('pending','paid')), created_at TEXT NOT NULL, paid_at TEXT);
+  method TEXT NOT NULL CHECK(method IN ('instapay','vodafone_cash')), reference TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL CHECK(status IN ('active','revoked')), verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, verified_at TEXT, revoked_at TEXT);
 CREATE TABLE IF NOT EXISTS settlements(id INTEGER PRIMARY KEY, merchant_id INTEGER NOT NULL REFERENCES merchants(id), period_from TEXT, period_to TEXT, orders_count INTEGER,
   gross INTEGER, commission INTEGER, cashback_issued INTEGER, cashback_redeemed INTEGER, payout INTEGER, created_at TEXT);
 CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL, order_id INTEGER, memo TEXT);
@@ -42,21 +59,68 @@ CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY, journal_id INTEGER NOT 
   debit INTEGER NOT NULL DEFAULT 0, credit INTEGER NOT NULL DEFAULT 0, CHECK(debit>=0 AND credit>=0));
 CREATE INDEX IF NOT EXISTS ix_orders_m ON orders(merchant_id,status,delivered_at);
 CREATE INDEX IF NOT EXISTS ix_lines_acc ON lines(account,customer_id,merchant_id);
+CREATE INDEX IF NOT EXISTS ix_sp_m ON store_products(merchant_id);
+CREATE INDEX IF NOT EXISTS ix_prod_cat ON products(category);
 `;
 // Accounts: CASH(asset) WALLET_LIAB(liab, per customer) ORDER_HOLD(liab) MERCHANT_PAYABLE(liab, per merchant) COMMISSION_REVENUE(income)
 //           CASHBACK_EXPENSE(expense) SUBSCRIPTION_REVENUE(income) DELIVERY_FEE_REVENUE(income)
 const DEBIT_NORMAL = new Set(['CASH', 'CASHBACK_EXPENSE']);
 
+// Old shape: products carried merchant_id (one row per store). New shape: one master catalog + store_products selection.
+function migrateCatalog(db) {
+  const cols = db.prepare('PRAGMA table_info(products)').all().map(c => c.name);
+  if (!cols.includes('merchant_id')) return false;
+  db.exec(`CREATE TABLE IF NOT EXISTS products_new(id INTEGER PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, category TEXT, subcategory TEXT,
+    unit TEXT, price INTEGER NOT NULL CHECK(price>0), image_url TEXT, emoji TEXT, active INTEGER NOT NULL DEFAULT 1);`);
+  const rows = db.prepare('SELECT * FROM products ORDER BY id').all();
+  const ins = db.prepare('INSERT OR IGNORE INTO products_new(id,sku,name,category,subcategory,unit,price,image_url,emoji,active) VALUES(?,?,?,?,?,?,?,?,?,1)');
+  const link = db.prepare('INSERT OR IGNORE INTO store_products(merchant_id,product_id,in_stock) VALUES(?,?,?)');
+  const used = new Set();
+  db.pragma('foreign_keys = OFF');
+  db.transaction(() => {
+    for (const r of rows) {
+      let sku = r.sku || null; if (sku && used.has(sku)) sku = null; if (sku) used.add(sku);
+      ins.run(r.id, sku, r.name, r.category, r.subcategory, r.unit, r.price, r.image_url, r.emoji);
+      if (r.merchant_id) link.run(r.merchant_id, r.id, r.in_stock === 0 ? 0 : 1);
+    }
+    db.exec('DROP TABLE products'); db.exec('ALTER TABLE products_new RENAME TO products');
+  })();
+  db.pragma('foreign_keys = ON');
+  return true;
+}
+
+// Flags any controlled item already in the catalog and removes it from every storefront.
+function markControlled(db) {
+  const rows = db.prepare('SELECT id,name,category,controlled FROM products WHERE controlled=0').all().filter(isControlled);
+  if (!rows.length) return 0;
+  db.transaction(() => { for (const r of rows) { db.prepare('UPDATE products SET controlled=1, active=0 WHERE id=?').run(r.id); db.prepare('DELETE FROM store_products WHERE product_id=?').run(r.id); } })();
+  return rows.length;
+}
+
 function open(file = ':memory:') {
   const db = new Database(file);
   db.pragma('journal_mode = WAL'); db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  migrateCatalog(db);
+  // columns added after the first release
+  const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c);
+  if (!has('products', 'rx')) db.exec('ALTER TABLE products ADD COLUMN rx INTEGER NOT NULL DEFAULT 0');
+  if (!has('store_products', 'rx')) db.exec('ALTER TABLE store_products ADD COLUMN rx INTEGER');
+  if (!has('orders', 'rx_required')) db.exec('ALTER TABLE orders ADD COLUMN rx_required INTEGER NOT NULL DEFAULT 0');
+  if (!has('products', 'controlled')) db.exec('ALTER TABLE products ADD COLUMN controlled INTEGER NOT NULL DEFAULT 0');
+  markControlled(db);
   const ins = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) ins.run(k, v);
+  const insT = db.prepare('INSERT OR IGNORE INTO text_settings(key,value) VALUES(?,?)');
+  for (const [k, v] of Object.entries(DEFAULT_TEXT_SETTINGS)) insT.run(k, v);
   return db;
 }
 const setting = (db, k) => db.prepare('SELECT value FROM settings WHERE key=?').get(k).value;
 const setSetting = (db, k, v) => { if (!(k in DEFAULT_SETTINGS) || !Number.isInteger(v) || v < 0) throw new Error('إعداد غير صالح'); db.prepare('UPDATE settings SET value=? WHERE key=?').run(v, k); };
+const tsetting = (db, k) => { const r = db.prepare('SELECT value FROM text_settings WHERE key=?').get(k); return r ? r.value : ''; };
+const setTsetting = (db, k, v) => { if (!(k in DEFAULT_TEXT_SETTINGS)) throw new Error('إعداد غير صالح');
+  const val = String(v ?? '').trim(); if (val.length > 60) throw new Error('القيمة طويلة أوي');
+  db.prepare('INSERT INTO text_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, val); };
 const now = () => new Date().toISOString();
 
 function post(db, kind, orderId, memo, entries) {
@@ -103,9 +167,47 @@ function updateMerchant(db, id, { commission_bp, cashback_bp, active, name }) {
   db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, active=?, name=? WHERE id=?')
     .run(commission_bp ?? m.commission_bp, cashback_bp ?? m.cashback_bp, active ?? m.active, name ?? m.name, id);
 }
+// Adds to the master catalog (by SKU) and, when merchant_id is given, selects it for that store.
+// A different price for an existing catalog SKU is kept as a per-store price override.
 function addProduct(db, merchant_id, name, price, emoji = '📦', extra = {}) {
-  return db.prepare('INSERT INTO products(merchant_id,sku,name,category,subcategory,unit,price,in_stock,image_url,emoji) VALUES(?,?,?,?,?,?,?,?,?,?)')
-    .run(merchant_id, extra.sku ?? null, name, extra.category ?? null, extra.subcategory ?? null, extra.unit ?? null, price, extra.in_stock ?? 1, extra.image_url ?? null, emoji).lastInsertRowid;
+  return db.transaction(() => {
+    const sku = extra.sku ?? null;
+    const ex = sku ? db.prepare('SELECT * FROM products WHERE sku=?').get(sku) : null;
+    let id, override = null;
+    if (ex) {
+      id = ex.id;
+      db.prepare('UPDATE products SET name=?,category=?,subcategory=?,unit=?,image_url=?,emoji=COALESCE(?,emoji) WHERE id=?')
+        .run(name, extra.category ?? ex.category, extra.subcategory ?? ex.subcategory, extra.unit ?? ex.unit, extra.image_url ?? ex.image_url, emoji || null, id);
+      if (ex.price !== price) override = price;
+    } else {
+      id = db.prepare('INSERT INTO products(sku,name,category,subcategory,unit,price,image_url,emoji) VALUES(?,?,?,?,?,?,?,?)')
+        .run(sku, name, extra.category ?? null, extra.subcategory ?? null, extra.unit ?? null, price, extra.image_url ?? null, emoji).lastInsertRowid;
+    }
+    if (isControlled({ name, category: extra.category })) { db.prepare('UPDATE products SET controlled=1, active=0 WHERE id=?').run(id); return id; }
+    if (merchant_id) db.prepare('INSERT INTO store_products(merchant_id,product_id,price,in_stock) VALUES(?,?,?,?) ON CONFLICT(merchant_id,product_id) DO UPDATE SET in_stock=excluded.in_stock, price=COALESCE(excluded.price, store_products.price)')
+      .run(merchant_id, id, override, extra.in_stock === 0 ? 0 : 1);
+    return id;
+  })();
+}
+// What a store actually sells: the catalog rows it selected, with its own price override when set.
+const STORE_SELECT = `SELECT p.id,p.sku,p.name,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
+  COALESCE(sp.price,p.price) AS price, sp.in_stock, CASE WHEN sp.price IS NOT NULL THEN 1 ELSE 0 END AS price_override,
+  COALESCE(sp.rx,p.rx) AS rx, p.rx AS rx_catalog, sp.rx AS rx_override
+  FROM products p JOIN store_products sp ON sp.product_id=p.id`;
+function storeProducts(db, merchant_id) {
+  return db.prepare(`${STORE_SELECT} WHERE sp.merchant_id=? AND p.active=1 AND p.controlled=0 ORDER BY p.category,p.name`).all(merchant_id);
+}
+function storeProduct(db, merchant_id, product_id) {
+  return db.prepare(`${STORE_SELECT} WHERE sp.merchant_id=? AND p.id=? AND p.active=1 AND p.controlled=0`).get(merchant_id, product_id);
+}
+function selectProducts(db, merchant_id, ids) {
+  const ok = db.prepare('SELECT id FROM products WHERE id=? AND active=1 AND controlled=0');
+  const ins = db.prepare('INSERT OR IGNORE INTO store_products(merchant_id,product_id,in_stock) VALUES(?,?,1)');
+  let n = 0; db.transaction(() => { for (const id of ids) { if (!ok.get(id)) continue; n += ins.run(merchant_id, id).changes; } })(); return n;
+}
+function unselectProducts(db, merchant_id, ids) {
+  const del = db.prepare('DELETE FROM store_products WHERE merchant_id=? AND product_id=?');
+  let n = 0; db.transaction(() => { for (const id of ids) n += del.run(merchant_id, id).changes; })(); return n;
 }
 // Opening wallet balance: cash already held in trust (examples/seed only). Logged as an EARN with no order.
 function openingWallet(db, customer_id, amount, memo = 'opening wallet balance') {
@@ -113,18 +215,84 @@ function openingWallet(db, customer_id, amount, memo = 'opening wallet balance')
   return post(db, 'opening', null, memo, [{ account: 'CASH', debit: amount }, { account: 'WALLET_LIAB', customer_id, credit: amount }]);
 }
 
-function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, address = '' }) {
+// ---- prescriptions: per-order photos, and standalone uploads the pharmacy quotes ----
+const IMG_RE = /^data:image\/(png|jpe?g|webp);base64,/;
+function addPrescription(db, customer_id, data, { merchant_id = null, note = '' } = {}) {
+  const img = String(data || '');
+  if (!IMG_RE.test(img)) throw new Error('ارفع صورة الروشتة (JPG أو PNG)');
+  if (img.length > 2800000) throw new Error('الصورة كبيرة، صورها بجودة أقل');
+  return db.prepare("INSERT INTO prescriptions(customer_id,merchant_id,data,note,status,created_at) VALUES(?,?,?,?,'pending',?)")
+    .run(customer_id, merchant_id, img, String(note || '').slice(0, 200), now()).lastInsertRowid;
+}
+function listPrescriptions(db, customer_id) {
+  const rows = db.prepare('SELECT id,merchant_id,order_id,status,note,created_at FROM prescriptions WHERE customer_id=? ORDER BY id DESC').all(customer_id);
+  const q = db.prepare(`SELECT q.*, m.name merchant_name, m.emoji FROM prescription_quotes q JOIN merchants m ON m.id=q.merchant_id
+    WHERE q.prescription_id=? AND q.status='pending' ORDER BY q.id DESC LIMIT 1`);
+  return rows.map(r => ({ ...r, quote: (() => { const x = q.get(r.id); return x ? { ...x, items: JSON.parse(x.items_json) } : null; })() }));
+}
+// The pharmacy turns a prescription into a priced draft order; the customer confirms it.
+function quotePrescription(db, prescription_id, merchant_id, items = [], note = '') {
+  return db.transaction(() => {
+    const pr = db.prepare("SELECT * FROM prescriptions WHERE id=? AND order_id IS NULL AND status IN ('pending','quoted')").get(prescription_id);
+    if (!pr) throw new Error('الروشتة غير موجودة أو اتقفلت');
+    if (!items.length) throw new Error('ضيف منتجات للروشتة');
+    let total = 0; const clean = [];
+    for (const it of items) {
+      const p = storeProduct(db, merchant_id, it.product_id);
+      const qty = Math.max(1, Math.floor(+it.qty || 1));
+      if (!p) throw new Error('منتج مش في متجرك: ' + it.product_id);
+      total += p.price * qty; clean.push({ product_id: p.id, qty, name: p.name, price: p.price, rx: p.rx });
+    }
+    db.prepare("UPDATE prescription_quotes SET status='rejected' WHERE prescription_id=? AND status='pending'").run(prescription_id);
+    const qid = db.prepare("INSERT INTO prescription_quotes(prescription_id,merchant_id,items_json,total,status,created_at) VALUES(?,?,?,?,'pending',?)")
+      .run(prescription_id, merchant_id, JSON.stringify(clean), total, now()).lastInsertRowid;
+    db.prepare("UPDATE prescriptions SET status='quoted', merchant_id=?, note=COALESCE(NULLIF(?,''),note) WHERE id=?").run(merchant_id, String(note || ''), prescription_id);
+    return { quote_id: qid, total, items: clean.length };
+  })();
+}
+function confirmPrescriptionQuote(db, customer_id, prescription_id, { address = '', use_wallet = false } = {}) {
+  const pr = db.prepare("SELECT * FROM prescriptions WHERE id=? AND customer_id=? AND order_id IS NULL").get(prescription_id, customer_id);
+  if (!pr) throw new Error('الروشتة غير موجودة');
+  const q = db.prepare("SELECT * FROM prescription_quotes WHERE prescription_id=? AND status='pending' ORDER BY id DESC LIMIT 1").get(prescription_id);
+  if (!q) throw new Error('مفيش عرض سعر على الروشتة دي');
+  const items = JSON.parse(q.items_json).map(x => ({ product_id: x.product_id, qty: x.qty }));
+  const order_id = createOrder(db, customer_id, { merchant_id: q.merchant_id, items, use_wallet, address, prescription_id });
+  db.prepare("UPDATE prescription_quotes SET status='confirmed', order_id=? WHERE id=?").run(order_id, q.id);
+  return order_id;
+}
+// Per-item Rx override by the merchant (null = back to the catalog flag).
+function setStoreRx(db, merchant_id, product_id, rx) {
+  const r = db.prepare('UPDATE store_products SET rx=? WHERE merchant_id=? AND product_id=?').run(rx === null ? null : (rx ? 1 : 0), merchant_id, product_id);
+  if (!r.changes) throw new Error('المنتج مش في متجرك');
+  return storeProduct(db, merchant_id, product_id).rx;
+}
+
+function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null }) {
   return db.transaction(() => {
     const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(merchant_id);
     if (!m || !m.active) throw new Error('المتجر غير متاح');
     if (!items || !items.length) throw new Error('السلة فاضية');
-    let gross = 0; const rows = [];
+    let gross = 0; const rows = []; const rxRows = [];
     for (const it of items) {
-      const p = db.prepare('SELECT * FROM products WHERE id=? AND merchant_id=?').get(it.product_id, merchant_id);
+      const p = storeProduct(db, merchant_id, it.product_id);
       const qty = Math.floor(Number(it.qty));
       if (!p || !(qty > 0)) throw new Error('منتج غير صالح');
       if (!p.in_stock) throw new Error('المنتج غير متوفر: ' + p.name);
-      gross += p.price * qty; rows.push({ p, qty });
+      gross += p.price * qty; rows.push({ p, qty }); if (p.rx) rxRows.push({ p, qty });
+    }
+    // Rx flag is recorded on the order, but it does not block anything: a photo is optional.
+    let rx_required = rxRows.length ? 1 : 0, rxData = [];
+    if (rx_required) {
+      const attached = prescription_id ? db.prepare('SELECT * FROM prescriptions WHERE id=? AND customer_id=? AND order_id IS NULL').get(prescription_id, customer_id) : null;
+      if (prescription_id && !attached) throw new Error('الروشتة غير موجودة');
+      if (!attached) {
+        for (const pr of prescriptions || []) {
+          const img = String(pr.image || pr.data || '');
+          if (!/^data:image\/(png|jpe?g|webp);base64,/.test(img)) continue;
+          if (img.length > 2800000) throw new Error('صورة الروشتة كبيرة، صورها بجودة أقل');
+          rxData.push({ product_id: +pr.product_id, data: img });
+        }
+      }
     }
     const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), gross) : 0;     // never negative: capped at available balance
     const cash_due = gross - wallet_used;
@@ -134,8 +302,11 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     let delivery_fee = 0, pass_used = 0;
     if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
     else delivery_fee = setting(db, 'fallback_delivery_fee');
-    const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now()).lastInsertRowid;
+    const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required).lastInsertRowid;
+    const insPr = db.prepare("INSERT INTO prescriptions(customer_id,order_id,merchant_id,product_id,data,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)");
+    for (const r of rxData) insPr.run(customer_id, id, merchant_id, r.product_id, r.data, now());
+    if (prescription_id && rx_required) db.prepare("UPDATE prescriptions SET order_id=?, merchant_id=?, status='confirmed' WHERE id=?").run(id, merchant_id, prescription_id);
     for (const { p, qty } of rows) db.prepare('INSERT INTO order_items(order_id,product_id,name,qty,unit_price) VALUES(?,?,?,?,?)').run(id, p.id, p.name, qty, p.price);
     if (wallet_used) post(db, 'wallet_hold', id, `order #${id}: wallet reserved`, [
       { account: 'WALLET_LIAB', customer_id, debit: wallet_used }, { account: 'ORDER_HOLD', customer_id, credit: wallet_used }]);
@@ -182,21 +353,35 @@ function cancelOrder(db, orderId) {
   })();
 }
 
-// Delivery pass: created pending, becomes active only when the money is received (confirmPackPayment).
-function buyDeliveryPack(db, customer_id, { confirmed = false } = {}) {
+// Delivery pass: self-activated. The customer transfers the price (InstaPay / Vodafone Cash) and enters the transaction reference; the pass
+// activates at once. Until the admin verifies the transfer arrived, the amount counts as UNVERIFIED cash (see treasury). Admin can revoke.
+const PACK_METHODS = ['instapay', 'vodafone_cash'];
+function buyDeliveryPack(db, customer_id, { method, reference } = {}) {
   return db.transaction(() => {
-    const id = db.prepare('INSERT INTO pack_purchases(customer_id,price,deliveries,status,created_at) VALUES(?,?,?,?,?)').run(customer_id, setting(db, 'pack_price'), setting(db, 'pack_deliveries'), 'pending', now()).lastInsertRowid;
-    if (confirmed) confirmPackPayment(db, id);
+    reference = String(reference || '').trim();
+    if (!PACK_METHODS.includes(method)) throw new Error('اختار طريقة الدفع: انستا باي أو فودافون كاش');
+    if (reference.length < 4 || reference.length > 40) throw new Error('اكتب رقم العملية بشكل صحيح');
+    if (db.prepare('SELECT 1 FROM pack_purchases WHERE reference=?').get(reference)) throw new Error('رقم العملية ده مستخدم قبل كده');
+    const price = setting(db, 'pack_price'), deliveries = setting(db, 'pack_deliveries');
+    const id = db.prepare('INSERT INTO pack_purchases(customer_id,price,deliveries,method,reference,status,verified,created_at) VALUES(?,?,?,?,?,?,0,?)').run(customer_id, price, deliveries, method, reference, 'active', now()).lastInsertRowid;
+    post(db, 'pack_paid', null, `delivery pack #${id} (${method} ${reference}), unverified`, [{ account: 'CASH', debit: price }, { account: 'SUBSCRIPTION_REVENUE', credit: price }]);
+    db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+? WHERE id=?').run(deliveries, customer_id);
     return id;
   })();
 }
-function confirmPackPayment(db, purchaseId) {
+function verifyPack(db, id) {
+  const r = db.prepare("UPDATE pack_purchases SET verified=1, verified_at=? WHERE id=? AND status='active' AND verified=0").run(now(), id);
+  if (!r.changes) throw new Error('لا يمكن تأكيد هذه الباقة');
+}
+// Transfer never arrived: reverse the books and take back the remaining deliveries (deliveries already used stay used).
+function revokePack(db, id) {
   return db.transaction(() => {
-    const p = db.prepare('SELECT * FROM pack_purchases WHERE id=?').get(purchaseId);
-    if (!p || p.status !== 'pending') throw new Error('طلب الباقة غير صالح');
-    post(db, 'pack_paid', null, `delivery pack #${p.id}`, [{ account: 'CASH', debit: p.price }, { account: 'SUBSCRIPTION_REVENUE', credit: p.price }]);
-    db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+? WHERE id=?').run(p.deliveries, p.customer_id);
-    db.prepare("UPDATE pack_purchases SET status='paid', paid_at=? WHERE id=?").run(now(), p.id);
+    const p = db.prepare("SELECT * FROM pack_purchases WHERE id=? AND status='active'").get(id);
+    if (!p) throw new Error('الباقة غير موجودة أو ملغية');
+    if (p.verified) throw new Error('الباقة مؤكدة الاستلام ولا يمكن إلغاؤها');
+    post(db, 'pack_revoked', null, `delivery pack #${id} revoked: transfer not received`, [{ account: 'SUBSCRIPTION_REVENUE', debit: p.price }, { account: 'CASH', credit: p.price }]);
+    db.prepare('UPDATE customers SET remaining_deliveries=MAX(0,remaining_deliveries-?) WHERE id=?').run(p.deliveries, p.customer_id);
+    db.prepare("UPDATE pack_purchases SET status='revoked', revoked_at=? WHERE id=?").run(now(), id);
   })();
 }
 
@@ -231,10 +416,11 @@ function treasury(db) {
   const sub = balance(db, 'SUBSCRIPTION_REVENUE'), fees = balance(db, 'DELIVERY_FEE_REVENUE');
   const profit = commission - cashback;              // platform profit from merchant commissions (his "platform_net_profit")
   const retained = profit + sub + fees;              // all retained earnings incl. delivery revenue
+  const unverified = db.prepare("SELECT COALESCE(SUM(price),0) p FROM pack_purchases WHERE status='active' AND verified=0").get().p; // claimed transfers not yet confirmed
   const dr = db.prepare('SELECT COALESCE(SUM(debit),0) d, COALESCE(SUM(credit),0) c FROM lines').get();
   const owed = wallets + hold + payable + retained;
   return { cash, wallets, hold, payable, profit, commission, cashback_issued: cashback, subscription_revenue: sub, delivery_fee_revenue: fees, retained,
-    required: owed, covered: cash >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained)
+    required: owed, unverified_pack_cash: unverified, covered: cash >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
     surplus: cash - owed, equation_ok: cash === owed, books_balanced: dr.d === dr.c };
 }
 // Cross-check: wallet_transactions (+ held) must equal ledger wallet liabilities, per customer.
@@ -245,6 +431,7 @@ function walletConsistency(db) {
   });
 }
 
-module.exports = { SECTORS, DEFAULT_SETTINGS, pct, open, setting, setSetting, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct,
-  openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, confirmPackPayment,
+module.exports = { SECTORS, DEFAULT_SETTINGS, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+  addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, selectProducts, unselectProducts,
+  openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   settlementView, settleMerchant, treasury, walletConsistency };

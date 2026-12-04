@@ -36,6 +36,25 @@ const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g
   .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();
 const matches = (p, q) => { const n = norm([p.name, p.category, p.subcategory, p.sku].join(' ')); return norm(q).split(' ').every(t => n.includes(t)); };
 
+// catalog helpers
+function catalogCategories(db, mid) {
+  return db.prepare(`SELECT p.category AS name, COUNT(*) AS total,
+    SUM(CASE WHEN sp.product_id IS NULL THEN 0 ELSE 1 END) AS selected
+    FROM products p LEFT JOIN store_products sp ON sp.product_id=p.id AND sp.merchant_id=?
+    WHERE p.active=1 AND p.category IS NOT NULL GROUP BY p.category ORDER BY p.category`).all(mid);
+}
+// ids to select: an explicit list, or every catalog row matching a search/category
+function catalogIds(db, mid, body = {}) {
+  if (Array.isArray(body.ids) && body.ids.length) return body.ids.map(Number);
+  const q = String(body.q || '').trim(), cat = String(body.category || '').trim();
+  if (!q && !cat) throw new Error('اختار قسم أو اكتب بحث');
+  const where = ['p.active=1', 'p.controlled=0'], args = [];
+  if (cat) { where.push('p.category=?'); args.push(cat); }
+  let rows = db.prepare(`SELECT p.id,p.sku,p.name,p.category,p.subcategory FROM products p WHERE ${where.join(' AND ')}`).all(...args);
+  if (q) rows = rows.filter(p => matches(p, q));
+  return rows.map(r => r.id);
+}
+
 // ---------- public / customer ----------
 app.post('/api/login', wrap(req => {
   const phone = String(req.body.phone || '').replace(/\D/g, '');
@@ -43,12 +62,13 @@ app.post('/api/login', wrap(req => {
   const c = C.addCustomer(db, phone, String(req.body.name || 'عميل').slice(0, 40));
   return { token: c.token, name: c.name };
 }));
-app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), pack_deliveries: C.setting(db, 'pack_deliveries'), fallback_delivery_fee: C.setting(db, 'fallback_delivery_fee') })));
+app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), pack_deliveries: C.setting(db, 'pack_deliveries'), fallback_delivery_fee: C.setting(db, 'fallback_delivery_fee'),
+  instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number') })));
 app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji FROM merchants WHERE active=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
 app.get('/api/merchants/:id', wrap(req => {
   const m = db.prepare('SELECT id,name,sector,cashback_bp,emoji FROM merchants WHERE id=? AND active=1').get(req.params.id);
   if (!m) throw fail('المتجر غير موجود', 404);
-  let products = db.prepare('SELECT * FROM products WHERE merchant_id=? ORDER BY category, id').all(m.id);
+  let products = C.storeProducts(db, m.id);
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
   if (req.query.category) products = products.filter(p => p.category === req.query.category);
   if (req.query.q) products = products.filter(p => matches(p, req.query.q));
@@ -56,7 +76,10 @@ app.get('/api/merchants/:id', wrap(req => {
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
-  return db.prepare('SELECT p.*, m.name merchant_name, m.cashback_bp FROM products p JOIN merchants m ON m.id=p.merchant_id WHERE m.active=1').all().filter(p => matches(p, q)).slice(0, 40);
+  return db.prepare(`SELECT p.id,p.sku,p.name,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
+    COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp
+    FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
+    WHERE m.active=1 AND p.active=1`).all().filter(p => matches(p, q)).slice(0, 40);
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   hold: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), remaining_deliveries: db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r })));
@@ -69,7 +92,7 @@ app.get('/api/wallet', auth, wrap(req => {
 app.post('/api/quote', auth, wrap(req => {
   const { merchant_id, items = [], use_wallet = false } = req.body;
   const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(merchant_id); if (!m) throw new Error('المتجر غير موجود');
-  let gross = 0; for (const it of items) { const p = db.prepare('SELECT * FROM products WHERE id=? AND merchant_id=?').get(it.product_id, merchant_id); if (p) gross += p.price * Math.max(0, Math.floor(+it.qty || 0)); }
+  let gross = 0; for (const it of items) { const p = C.storeProduct(db, merchant_id, it.product_id); if (p) gross += p.price * Math.max(0, Math.floor(+it.qty || 0)); }
   const bal = C.walletBalance(db, req.customer.id), wallet_used = use_wallet ? Math.min(bal, gross) : 0, cash = gross - wallet_used;
   const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r;
   const fee = rem > 0 ? 0 : C.setting(db, 'fallback_delivery_fee');
@@ -77,13 +100,22 @@ app.post('/api/quote', auth, wrap(req => {
 }));
 app.post('/api/orders', auth, wrap(req => db.prepare('SELECT * FROM orders WHERE id=?').get(C.createOrder(db, req.customer.id, req.body))));
 app.get('/api/orders', auth, wrap(req => db.prepare('SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
-  .map(o => ({ ...o, items: db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id) }))));
+  .map(o => ({ ...o, items: db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
+    rx_photos: db.prepare('SELECT COUNT(*) n FROM prescriptions WHERE order_id=?').get(o.id).n }))));
+// ---- prescriptions ----
+app.post('/api/prescriptions', auth, wrap(req => ({ id: C.addPrescription(db, req.customer.id, req.body.image, { merchant_id: req.body.merchant_id ? +req.body.merchant_id : null, note: req.body.note }) })));
+app.get('/api/prescriptions', auth, wrap(req => C.listPrescriptions(db, req.customer.id)));
+app.get('/api/prescriptions/:id/photo', auth, wrap(req => {
+  const p = db.prepare('SELECT data FROM prescriptions WHERE id=? AND customer_id=?').get(req.params.id, req.customer.id);
+  if (!p) throw fail('مش موجودة', 404); return { data: p.data };
+}));
+app.post('/api/prescriptions/:id/confirm', auth, wrap(req => ({ order_id: C.confirmPrescriptionQuote(db, req.customer.id, +req.params.id, req.body || {}) })));
 app.post('/api/orders/:id/cancel', auth, wrap(req => {
   const o = db.prepare('SELECT * FROM orders WHERE id=? AND customer_id=?').get(req.params.id, req.customer.id);
   if (!o || o.status !== 'placed') throw new Error('لا يمكن إلغاء الأوردر بعد بدء التجهيز');
   C.cancelOrder(db, o.id); return { ok: true };
 }));
-app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id), note: 'هتتفعل الباقة أول ما الدفع يتأكد' })));
+app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id, { method: req.body.method, reference: req.body.reference }), note: 'الباقة اتفعلت' })));
 app.get('/api/pack', auth, wrap(req => db.prepare('SELECT * FROM pack_purchases WHERE customer_id=? ORDER BY id DESC').all(req.customer.id)));
 
 // ---------- staff (merchant + admin) ----------
@@ -93,7 +125,8 @@ const both = staff(['merchant', 'admin']), adminOnly = staff(['admin']);
 app.get('/api/staff/orders', both, wrap(req => {
   const where = req.staff.role === 'merchant' ? 'WHERE o.merchant_id=?' : 'WHERE (? IS NULL OR 1)'; const arg = req.staff.role === 'merchant' ? req.staff.merchant_id : null;
   return db.prepare(`SELECT o.*, m.name merchant_name, c.name customer_name, c.phone customer_phone FROM orders o JOIN merchants m ON m.id=o.merchant_id JOIN customers c ON c.id=o.customer_id ${where} ORDER BY o.id DESC LIMIT 150`).all(...(arg ? [arg] : [null]))
-    .map(o => ({ ...o, items: db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id) }));
+    .map(o => ({ ...o, items: db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
+      rx_photos: db.prepare('SELECT id,product_id FROM prescriptions WHERE order_id=?').all(o.id) }));
 }));
 app.post('/api/staff/orders/:id/status', both, wrap(req => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id); ownsOrder(req, o);
@@ -112,31 +145,81 @@ app.get('/api/staff/statement{/:mid}', both, wrap((req, res) => {
   return st;
 }));
 // products (merchant: own; admin: any)
-app.get('/api/staff/products{/:mid}', both, wrap(req => db.prepare('SELECT * FROM products WHERE merchant_id=? ORDER BY id').all(scopeMerchant(req))));
+app.get('/api/staff/products{/:mid}', both, wrap(req => C.storeProducts(db, scopeMerchant(req))));
+// master catalog: search it, then pick what this store sells
+app.get('/api/staff/catalog{/:mid}', both, wrap(req => {
+  const mid = scopeMerchant(req), q = String(req.query.q || '').trim(), cat = String(req.query.category || '').trim();
+  const limit = Math.min(200, Math.max(1, +req.query.limit || 50));
+  const where = ['p.active=1', 'p.controlled=0'], args = [];
+  if (cat) { where.push('p.category=?'); args.push(cat); }
+  let rows = db.prepare(`SELECT p.id,p.sku,p.name,p.category,p.subcategory,p.unit,p.price,p.emoji,
+    CASE WHEN sp.product_id IS NULL THEN 0 ELSE 1 END AS selected
+    FROM products p LEFT JOIN store_products sp ON sp.product_id=p.id AND sp.merchant_id=?
+    WHERE ${where.join(' AND ')} ORDER BY p.name`).all(mid, ...args);
+  if (q) rows = rows.filter(p => matches(p, q));
+  const total = rows.length, selected = rows.filter(p => p.selected).length;
+  if (req.query.only === 'unselected') rows = rows.filter(p => !p.selected);
+  return { total, selected, shown: Math.min(rows.length, limit), items: rows.slice(0, limit), categories: catalogCategories(db, mid) };
+}));
+app.get('/api/staff/catalog-categories{/:mid}', both, wrap(req => catalogCategories(db, scopeMerchant(req))));
+app.post('/api/staff/catalog/select{/:mid}', both, wrap(req => {
+  const mid = scopeMerchant(req), ids = catalogIds(db, mid, req.body);
+  return { selected: C.selectProducts(db, mid, ids), count: ids.length };
+}));
+app.post('/api/staff/catalog/unselect{/:mid}', both, wrap(req => {
+  const mid = scopeMerchant(req), ids = Array.isArray(req.body.ids) ? req.body.ids.map(Number) : [];
+  if (!ids.length) throw new Error('اختار منتجات');
+  return { removed: C.unselectProducts(db, mid, ids), count: ids.length };
+}));
 app.post('/api/staff/products{/:mid}', both, wrap(req => {
   const mid = scopeMerchant(req), b = req.body, price = Math.round(parseFloat(b.price) * 100);
   if (!b.name || !(price > 0)) throw new Error('الاسم والسعر مطلوبين');
   return { id: C.addProduct(db, mid, b.name, price, '📦', { sku: b.sku || null, category: b.category, subcategory: b.subcategory, unit: b.unit, image_url: b.image_url, in_stock: b.in_stock === 0 ? 0 : 1 }) };
 }));
 app.post('/api/staff/product/:id/stock', both, wrap(req => {
-  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
-  if (!p || (req.staff.role === 'merchant' && p.merchant_id !== req.staff.merchant_id)) throw fail('غير مصرح', 403);
-  db.prepare('UPDATE products SET in_stock=? WHERE id=?').run(req.body.in_stock ? 1 : 0, p.id); return { ok: true };
+  const mid = scopeMerchant(req);
+  const r = db.prepare('UPDATE store_products SET in_stock=? WHERE merchant_id=? AND product_id=?').run(req.body.in_stock ? 1 : 0, mid, +req.params.id);
+  if (!r.changes) throw fail('المنتج مش في متجرك', 403);
+  return { ok: true };
 }));
+// prescription inbox: photos waiting for this pharmacy
+const scopeMid = req => {
+  const m = req.staff.role === 'merchant' ? req.staff.merchant_id : +(req.params.mid || req.query.mid || 0);
+  if (!m) throw fail('اختار المتجر', 400);
+  return m;
+};
+app.get('/api/staff/prescriptions{/:mid}', both, wrap(req => {
+  const mid = scopeMid(req);
+  return db.prepare(`SELECT p.id,p.customer_id,c.name customer_name,c.phone,p.status,p.note,p.created_at,
+    (SELECT COUNT(*) FROM prescription_quotes q WHERE q.prescription_id=p.id AND q.status='pending') has_quote
+    FROM prescriptions p JOIN customers c ON c.id=p.customer_id
+    WHERE p.order_id IS NULL AND (p.merchant_id IS NULL OR p.merchant_id=?) ORDER BY p.id DESC LIMIT 100`).all(mid);
+}));
+app.get('/api/staff/prescriptions/:id/photo{/:mid}', both, wrap(req => {
+  const mid = scopeMid(req);
+  const p = db.prepare('SELECT data FROM prescriptions WHERE id=? AND (merchant_id IS NULL OR merchant_id=?)').get(req.params.id, mid);
+  if (!p) throw fail('مش موجودة', 404); return { data: p.data };
+}));
+app.post('/api/staff/prescriptions/:id/quote{/:mid}', both, wrap(req => C.quotePrescription(db, +req.params.id, scopeMid(req), req.body.items || [], req.body.note)));
+app.post('/api/staff/product/:id/rx', both, wrap(req => ({ rx: C.setStoreRx(db, scopeMerchant(req), +req.params.id, req.body.rx === null ? null : !!req.body.rx) })));
 app.get('/api/staff/import-template', both, (req, res) => res.type('text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="products-template.csv"').send(I.TEMPLATE_CSV));
 // import: JSON {filename, data_base64, dry_run}
 app.post('/api/staff/import{/:mid}', both, wrap(req => {
   const buf = Buffer.from(String(req.body.data_base64 || ''), 'base64'); if (!buf.length) throw new Error('الملف فاضي');
-  return I.importProducts(db, scopeMerchant(req), buf, req.body.filename || '', { dryRun: !!req.body.dry_run });
+  const opts = { dryRun: !!req.body.dry_run };
+  if (req.body.target === 'catalog') { if (req.staff.role !== 'admin') throw fail('استيراد الكتالوج للإدارة فقط', 403); return I.importCatalog(db, buf, req.body.filename || '', opts); }
+  return I.importProducts(db, scopeMerchant(req), buf, req.body.filename || '', opts);
 }));
 
 // ---------- admin ----------
 app.get('/api/admin/merchants', adminOnly, wrap(() => db.prepare('SELECT * FROM merchants ORDER BY id').all()));
 app.post('/api/admin/merchants', adminOnly, wrap(req => ({ id: C.addMerchant(db, { name: req.body.name, sector: req.body.sector, emoji: req.body.emoji || '🏪' }) })));
 app.post('/api/admin/merchants/:id', adminOnly, wrap(req => { const b = req.body; C.updateMerchant(db, +req.params.id, { name: b.name, active: b.active, commission_bp: b.commission_bp, cashback_bp: b.cashback_bp }); return { ok: true }; }));
-app.post('/api/admin/settings', adminOnly, wrap(req => { for (const [k, v] of Object.entries(req.body)) C.setSetting(db, k, Math.round(+v)); return { ok: true }; }));
-app.get('/api/admin/packs', adminOnly, wrap(() => db.prepare("SELECT p.*, c.name customer_name, c.phone FROM pack_purchases p JOIN customers c ON c.id=p.customer_id ORDER BY (status='pending') DESC, p.id DESC LIMIT 100").all()));
-app.post('/api/admin/packs/:id/confirm', adminOnly, wrap(req => { C.confirmPackPayment(db, +req.params.id); return { ok: true }; }));
+app.post('/api/admin/settings', adminOnly, wrap(req => { for (const [k, v] of Object.entries(req.body)) {
+  if (k in C.DEFAULT_TEXT_SETTINGS) C.setTsetting(db, k, v); else C.setSetting(db, k, Math.round(+v)); } return { ok: true }; }));
+app.get('/api/admin/packs', adminOnly, wrap(() => db.prepare("SELECT p.*, c.name customer_name, c.phone FROM pack_purchases p JOIN customers c ON c.id=p.customer_id ORDER BY (status='active' AND verified=0) DESC, p.id DESC LIMIT 150").all()));
+app.post('/api/admin/packs/:id/verify', adminOnly, wrap(req => { C.verifyPack(db, +req.params.id); return { ok: true }; }));
+app.post('/api/admin/packs/:id/revoke', adminOnly, wrap(req => { C.revokePack(db, +req.params.id); return { ok: true }; }));
 app.get('/api/admin/settlement', adminOnly, wrap(req => ({ merchants: C.settlementView(db, req.query), treasury: C.treasury(db),
   history: db.prepare('SELECT s.*, m.name merchant_name FROM settlements s JOIN merchants m ON m.id=s.merchant_id ORDER BY s.id DESC LIMIT 30').all() })));
 app.post('/api/admin/settle/:merchantId', adminOnly, wrap(req => ({ settlement_id: C.settleMerchant(db, +req.params.merchantId, req.body || {}) })));

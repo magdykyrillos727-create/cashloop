@@ -1,7 +1,7 @@
-// Bulk product import from CSV or Excel. Columns (Arabic or English headers):
-// sku, name, category, subcategory, price, unit, in_stock, image_url
+// Bulk import from CSV or Excel into the master catalog, and optionally select the rows for one store.
+// Columns (Arabic or English headers): sku, name, category, subcategory, price, unit, in_stock, image_url
 const XLSX = require('xlsx');
-const C = require('./core');
+const { isControlled } = require('./core');
 const HEAD = { sku: ['sku', 'barcode', 'الباركود', 'كود', 'sku/barcode'], name: ['name', 'الاسم', 'اسم المنتج', 'اسم'], category: ['category', 'القسم', 'الفئة'],
   subcategory: ['subcategory', 'القسم الفرعي', 'فئة فرعية'], price: ['price', 'السعر'], unit: ['unit', 'الوحدة'], in_stock: ['in_stock', 'stock', 'متوفر', 'المخزون', 'الحالة'], image_url: ['image_url', 'image', 'الصورة', 'رابط الصورة'] };
 const norm = s => String(s ?? '').trim().toLowerCase();
@@ -14,16 +14,16 @@ function parseTable(buffer, filename = '') {
 }
 function parseStock(v) { const s = norm(v); if (s === '') return 1; return ['0', 'false', 'no', 'out', 'غير متوفر', 'نفذ', 'نافذ', 'خالص'].includes(s) ? 0 : 1; }
 
-// Returns { rows, errors }; with dryRun=false also writes (upsert by merchant+sku) inside one transaction. Any error rejects the whole file.
-function importProducts(db, merchant_id, buffer, filename, { dryRun = false } = {}) {
+// Reads and validates every row. Returns { rows, errors, recs }.
+function readRows(buffer, filename) {
   const table = parseTable(buffer, filename);
-  if (table.length < 2) return { rows: 0, errors: ['الملف فاضي'], created: 0, updated: 0 };
+  if (table.length < 2) return { rows: 0, errors: ['الملف فاضي'], recs: [] };
   const header = table[0].map(norm); const col = {};
   for (const [k, names] of Object.entries(HEAD)) { const i = header.findIndex(h => names.map(norm).includes(h)); if (i >= 0) col[k] = i; }
   const errors = [];
   for (const need of ['name', 'price']) if (col[need] === undefined) errors.push('عمود مطلوب غير موجود: ' + need);
-  if (errors.length) return { rows: 0, errors, created: 0, updated: 0 };
-  const recs = [];
+  if (errors.length) return { rows: 0, errors, recs: [] };
+  const recs = []; const seen = new Set(); const blocked = [];
   table.slice(1).forEach((r, i) => {
     if (r.every(c => String(c).trim() === '')) return;
     const line = i + 2, get = k => (col[k] === undefined ? '' : String(r[col[k]] ?? '').trim());
@@ -31,18 +31,84 @@ function importProducts(db, merchant_id, buffer, filename, { dryRun = false } = 
     if (!get('name')) errors.push(`سطر ${line}: الاسم مطلوب`);
     if (!(price > 0)) errors.push(`سطر ${line}: السعر غير صالح`);
     const url = get('image_url'); if (url && !/^https?:\/\//i.test(url)) errors.push(`سطر ${line}: رابط الصورة غير صالح`);
-    recs.push({ sku: get('sku') || null, name: get('name'), category: get('category') || null, subcategory: get('subcategory') || null, unit: get('unit') || null, price, in_stock: parseStock(get('in_stock')), image_url: url || null });
+    const sku = get('sku') || null;
+    if (sku) { if (seen.has(sku)) errors.push(`سطر ${line}: SKU مكرر في نفس الملف (${sku})`); seen.add(sku); }
+    const rec = { sku, name: get('name'), category: get('category') || null, subcategory: get('subcategory') || null, unit: get('unit') || null, price, in_stock: parseStock(get('in_stock')), image_url: url || null };
+    if (isControlled(rec)) { blocked.push({ line, sku, name: rec.name, category: rec.category }); return; }
+    recs.push({ sku, name: get('name'), category: get('category') || null, subcategory: get('subcategory') || null, unit: get('unit') || null, price, in_stock: parseStock(get('in_stock')), image_url: url || null });
   });
-  if (errors.length || dryRun) return { rows: recs.length, errors, created: 0, updated: 0, preview: recs.slice(0, 5) };
-  let created = 0, updated = 0;
+  return { rows: recs.length, errors, recs, blocked };
+}
+
+// Writes the rows into the master catalog. With merchant_id, also selects them for that store
+// (a price that differs from the catalog price is kept as that store's own price).
+function writeRows(db, merchant_id, recs, { overwritePrice = true } = {}) {
+  const sel = db.prepare('SELECT id, price FROM products WHERE sku=?');
+  const upd = db.prepare('UPDATE products SET name=?, category=?, subcategory=?, unit=?, image_url=?, price=? WHERE id=?');
+  const updNoPrice = db.prepare('UPDATE products SET name=?, category=?, subcategory=?, unit=?, image_url=? WHERE id=?');
+  const ins = db.prepare('INSERT INTO products(sku,name,category,subcategory,unit,price,image_url) VALUES(?,?,?,?,?,?,?)');
+  const link = db.prepare(`INSERT INTO store_products(merchant_id,product_id,price,in_stock) VALUES(?,?,?,?)
+    ON CONFLICT(merchant_id,product_id) DO UPDATE SET in_stock=excluded.in_stock, price=COALESCE(excluded.price, store_products.price)`);
+  let created = 0, updated = 0, linked = 0;
   db.transaction(() => {
     for (const p of recs) {
-      const ex = p.sku && db.prepare('SELECT id FROM products WHERE merchant_id=? AND sku=?').get(merchant_id, p.sku);
-      if (ex) { db.prepare('UPDATE products SET name=?,category=?,subcategory=?,unit=?,price=?,in_stock=?,image_url=? WHERE id=?').run(p.name, p.category, p.subcategory, p.unit, p.price, p.in_stock, p.image_url, ex.id); updated++; }
-      else { C.addProduct(db, merchant_id, p.name, p.price, '📦', p); created++; }
+      const ex = p.sku ? sel.get(p.sku) : null;
+      let id, override = null;
+      if (ex) {
+        id = ex.id;
+        if (overwritePrice) upd.run(p.name, p.category, p.subcategory, p.unit, p.image_url, p.price, id);
+        else { updNoPrice.run(p.name, p.category, p.subcategory, p.unit, p.image_url, id); if (ex.price !== p.price) override = p.price; }
+        updated++;
+      } else {
+        id = ins.run(p.sku, p.name, p.category, p.subcategory, p.unit, p.price, p.image_url).lastInsertRowid; created++;
+      }
+      if (merchant_id) { link.run(merchant_id, id, override, p.in_stock); linked++; }
     }
   })();
-  return { rows: recs.length, errors: [], created, updated };
+  return { created, updated, linked };
+}
+
+// Store import: catalog upsert (catalog prices are left alone) + select for the store.
+// Any error rejects the whole file.
+function importProducts(db, merchant_id, buffer, filename, { dryRun = false } = {}) {
+  const { rows, errors, recs, blocked } = readRows(buffer, filename);
+  if (errors.length || dryRun) return { rows, errors, created: 0, updated: 0, linked: 0, preview: recs.slice(0, 5), blocked };
+  const r = writeRows(db, merchant_id, recs, { overwritePrice: false });
+  return { rows, errors: [], ...r, blocked };
+}
+// Catalog import: writes the master catalog only, nothing is selected for any store.
+function importCatalog(db, buffer, filename, { dryRun = false } = {}) {
+  const { rows, errors, recs, blocked } = readRows(buffer, filename);
+  if (errors.length || dryRun) return { rows, errors, created: 0, updated: 0, linked: 0, preview: recs.slice(0, 5), blocked };
+  const r = writeRows(db, null, recs, { overwritePrice: true });
+  return { rows, errors: [], ...r, blocked };
+}
+// Prescription flags: sku,requires_prescription -> products.rx. Unknown SKUs are reported, not created.
+function importRxFlags(db, buffer, filename = '', { dryRun = false } = {}) {
+  const table = parseTable(buffer, filename);
+  if (table.length < 2) return { rows: 0, errors: ['الملف فاضي'], rx: 0, not_rx: 0, unknown: [] };
+  const header = table[0].map(norm);
+  const si = header.indexOf('sku'), ri = header.findIndex(h => ['requires_prescription', 'rx', 'prescription', 'روشتة'].includes(h));
+  if (si < 0 || ri < 0) return { rows: 0, errors: ['الملف لازم يكون فيه sku و requires_prescription'], rx: 0, not_rx: 0, unknown: [] };
+  const errors = [], unknown = [], recs = [];
+  table.slice(1).forEach((r, i) => {
+    if (r.every(c => String(c).trim() === '')) return;
+    const sku = String(r[si] ?? '').trim(), v = String(r[ri] ?? '').trim().toLowerCase();
+    if (!sku) { errors.push(`سطر ${i + 2}: SKU ناقص`); return; }
+    if (!['0', '1', 'true', 'false', 'yes', 'no'].includes(v)) { errors.push(`سطر ${i + 2}: قيمة غير مفهومة ${v}`); return; }
+    recs.push({ sku, rx: ['1', 'true', 'yes'].includes(v) ? 1 : 0 });
+  });
+  const sel = db.prepare('SELECT id FROM products WHERE sku=?'), upd = db.prepare('UPDATE products SET rx=? WHERE id=?');
+  let rx = 0, not_rx = 0, changed = 0;
+  if (!errors.length && !dryRun) db.transaction(() => {
+    for (const r of recs) {
+      const ex = sel.get(r.sku);
+      if (!ex) { unknown.push(r.sku); continue; }
+      changed += upd.run(r.rx, ex.id).changes; if (r.rx) rx++; else not_rx++;
+    }
+  })();
+  if (dryRun) for (const r of recs) { if (!sel.get(r.sku)) unknown.push(r.sku); else if (r.rx) rx++; else not_rx++; }
+  return { rows: recs.length, errors, rx, not_rx, changed, unknown: unknown.slice(0, 20), unknown_count: unknown.length };
 }
 const TEMPLATE_CSV = '\ufeffsku,name,category,subcategory,price,unit,in_stock,image_url\r\n6221234567890,أرز مصري,بقالة,حبوب,38,كجم,1,\r\n';
-module.exports = { importProducts, parseTable, TEMPLATE_CSV };
+module.exports = { importProducts, importCatalog, importRxFlags, readRows, parseTable, TEMPLATE_CSV };

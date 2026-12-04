@@ -1,116 +1,122 @@
 <!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cash Loop</title>
-<style>
-:root{--bg:#0f0003;--s1:#2a0710;--s2:#3a0c18;--s3:#5a1626;--red:#e0233f;--red2:#8d1530;--pink:#ff5a72;--cream:#e5e5e7;--ink:#2a0710;--mut:#b99aa2}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif;max-width:480px;margin-inline:auto;min-height:100vh;padding-bottom:84px}
-header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px}
-.logo{font-weight:800;font-size:22px}.logo i{color:var(--pink);font-style:normal}
-.pill{background:var(--s2);border-radius:20px;padding:6px 12px;font-size:13px}
-h2{font-size:18px;margin:18px 16px 8px}
-.card{background:var(--cream);color:var(--ink);border-radius:16px;padding:14px;margin:10px 16px}
-.hero{background:linear-gradient(135deg,var(--red2),#6d1023);border-radius:20px;margin:8px 16px;padding:18px}
-.hero small{color:#ffd0d8}.hero b{display:block;font-size:34px;margin:4px 0}
-.row{display:flex;align-items:center;gap:12px;justify-content:space-between}
-.emoji{font-size:30px;width:48px;height:48px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;flex:none}
-.grow{flex:1;min-width:0}.sub{font-size:12.5px;color:#7a4752}.tag{display:inline-block;background:var(--red);color:#fff;border-radius:10px;padding:2px 8px;font-size:12px;font-weight:700}
-.btn{background:var(--red);color:#fff;border:0;border-radius:14px;padding:12px 18px;font-size:16px;font-weight:700;width:100%;cursor:pointer}
-.btn.sm{width:auto;padding:6px 14px;font-size:14px;border-radius:10px}.btn.alt{background:var(--s3)}.btn:disabled{opacity:.4}
-.qty{display:flex;align-items:center;gap:10px}.qty button{width:32px;height:32px;border-radius:10px;border:0;background:var(--red);color:#fff;font-size:18px;cursor:pointer}
-nav{position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:auto;background:var(--s1);display:flex;border-top:1px solid var(--s3)}
-nav a{flex:1;text-align:center;padding:12px 0 14px;color:var(--mut);text-decoration:none;font-size:13px}nav a.on{color:var(--pink);font-weight:700}nav span{display:block;font-size:20px}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:0 16px}.chip{background:var(--s2);border-radius:16px;padding:6px 12px;white-space:nowrap;font-size:14px;cursor:pointer}.chip.on{background:var(--red)}
-.tot{display:flex;justify-content:space-between;padding:4px 0}.tot.b{font-weight:800;font-size:18px;border-top:1px dashed #aaa;margin-top:6px;padding-top:8px}.green{color:#b3122e;font-weight:700}
-input[type=text],input[type=tel],input[type=password],input:not([type]){width:100%;padding:12px;border-radius:12px;border:0;background:#fff;color:var(--ink);font-size:16px;margin:6px 0}
-label.sw{display:flex;gap:10px;align-items:center;font-weight:700}input[type=checkbox]{width:22px;height:22px;accent-color:var(--red)}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;text-align:start;border-bottom:1px solid #c9c9cc}th{color:#7a4752}
-.ok{color:#0a7a3b;font-weight:800}.bad{color:#c0102a;font-weight:800}.mono{font-variant-numeric:tabular-nums}
-.toast{position:fixed;top:12px;left:12px;right:12px;max-width:456px;margin:auto;background:linear-gradient(90deg,var(--red),var(--pink));padding:12px 14px;border-radius:14px;font-weight:700;z-index:9}
-.admin-tabs{display:flex;gap:8px;padding:0 16px;flex-wrap:wrap}
-.st-placed{color:#a35a00}.st-delivered{color:#0a7a3b}.st-cancelled{color:#888}
-</style></head><body>
-<header><div class="logo">cash<i>loop</i></div><div id="who" class="pill"></div></header>
-<main id="app"></main>
-<nav id="nav"></nav>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f0003"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png">
+<title>Cash Loop</title><link rel="stylesheet" href="/style.css"></head><body>
+<header><div class="logo">cash<i>loop</i></div><button id="who" class="pill"></button></header>
+<main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
+<nav class="tabs" id="nav"></nav>
+<script src="/common.js"></script>
 <script>
-const $=s=>document.querySelector(s);
-const AR=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
-const num=v=>{const [i,f]=(Math.round(v*100)/100).toFixed(2).split('.');return AR(i.replace(/\B(?=(\d{3})+$)/g,'٬'))+(+f?'٫'+AR(f.replace(/0$/,'')):'')};
-const fmt=c=>'<bdi>'+num(c/100)+' ج</bdi>';
-const pc=bp=>num(bp/100)+'٪';
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}');
+let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=true,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
 const saveCart=()=>localStorage.cart=JSON.stringify(cart);
-async function api(p,o={}){const h={'content-type':'application/json'};if(localStorage.token)h['x-token']=localStorage.token;if(sessionStorage.ak)h['x-admin-key']=sessionStorage.ak;
- const r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined});const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status});return j}
-function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)}
+const api=(p,o)=>apiCall(p,o,localStorage.token?{'x-token':localStorage.token}:{});
 const greet=()=>new Date().getHours()<12?'صباح الخير':'مساء الخير';
 const SECT=[['all','الكل'],['hyper','هايبر'],['pharmacy','صيدلية'],['clothes','ملابس وأحذية'],['restaurant','مطاعم']];
-let sector='all';
-function nav(){const r=location.hash||'#/';const items=[['#/','🏠','الرئيسية'],['#/cart','🛒','السلة'],['#/orders','📦','طلباتي'],['#/wallet','👛','المحفظة'],['#/admin','⚙️','الإدارة']];
- $('#nav').innerHTML=items.map(([h,e,t])=>`<a href="${h}" class="${r===h||(h!=='#/'&&r.startsWith(h))?'on':''}"><span>${e}</span>${t}</a>`).join('')}
-async function who(){try{const m=await api('/me');$('#who').innerHTML='👛 '+fmt(m.wallet);return m}catch{ $('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login';return null}}
+function nav(){const r=location.hash||'#/';const it=[['#/','🏠','الرئيسية'],['#/orders','📦','طلباتي'],['#/rx','📋','روشتتي'],['#/wallet','👛','المحفظة'],['#/pass','🚚','باقة التوصيل']];
+ $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${e}</span>${t}</a>`).join('')}
+async function loadMe(){try{ME=await api('/me');$('#who').innerHTML='👛 '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
+const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+b,0);
+function cartBar(){const n=cartCount();$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>🛒 السلة (${AR(n)})</span><span>عرض وتأكيد</span></div>`:''}
 const R={};
-R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),who()]);
- return `<div class="hero"><small>${greet()} ${esc(me?me.name:'')}</small><b>${me?fmt(me.wallet):'سجّل دخول'}</b><small>رصيد الكاش باك، تصرفه في أي أوردر ليك عند التجار الشركاء</small></div>
- <h2>المتاجر</h2><div class="chips">${SECT.map(([k,t])=>`<span class="chip ${sector===k?'on':''}" onclick="sector='${k}';route()">${t}</span>`).join('')}</div>
- ${ms.filter(m=>sector==='all'||m.sector===sector).map(m=>`<a href="#/s/${m.id}" style="text-decoration:none"><div class="card row"><div class="emoji">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b><div class="sub">${m.sector_ar}</div></div><span class="tag">كاش باك ${pc(m.cashback_bp)}</span></div></a>`).join('')}`};
-R['/s']=async id=>{const m=await api('/merchants/'+id);const q=p=>cart.m===m.id?(cart.i[p]||0):0;
+R['/']=async()=>{const [ms,me,q]=await Promise.all([api('/merchants'),loadMe(),Promise.resolve()]);MS=ms;
+ return `<div class="hero"><small>${greet()} ${esc(me?me.name:'')}</small><b>${me?fmt(me.wallet):'سجّل دخول'}</b><small>${me?(me.remaining_deliveries>0?`باقة التوصيل: ${AR(me.remaining_deliveries)} توصيلة مجانية متبقية`:'مفيش باقة توصيل فعالة'):'رصيد الكاش باك بيتصرف عند التجار الشركاء'}</small></div>
+ <input class="search" id="q" placeholder="ابحث عن منتج في كل المتاجر..." oninput="doSearch(this.value)"><div id="results"></div>
+ <div id="stores"><h2>المتاجر</h2><div class="chips">${SECT.map(([k,t])=>`<button class="chip ${sector===k?'on':''}" onclick="sector='${k}';route()">${t}</button>`).join('')}</div>
+ ${ms.filter(m=>sector==='all'||m.sector===sector).map(m=>`<a href="#/s/${m.id}" style="text-decoration:none"><div class="card row"><div class="emoji">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b><div class="sub">${m.sector_ar}</div></div><span class="tag">كاش باك ${pc(m.cashback_bp)}</span></div></a>`).join('')}</div>`};
+let st;window.doSearch=v=>{clearTimeout(st);st=setTimeout(async()=>{const el=$('#results');if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
+ const r=await api('/search?q='+encodeURIComponent(v));$('#stores').style.display='none';
+ el.innerHTML=`<h2>نتائج البحث</h2>`+(r.map(p=>prodRow(p,p.merchant_name)).join('')||'<div class="card">مفيش نتائج</div>')},250)};
+const qtyOf=(m,p)=>cart.m===m?(cart.i[p]||0):0;
+function prodRow(p,sub){const q=qtyOf(p.merchant_id,p.id);return `<div class="card row"><div class="emoji">${p.image_url?`<img src="${esc(p.image_url)}" alt="">`:p.emoji||'📦'}</div><div class="grow"><b>${esc(p.name)}</b>
+ <div class="sub">${esc([sub,p.unit].filter(Boolean).join(' · '))}</div><div class="sub"><b>${fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
+ ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},${p.id},-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},${p.id},1)">+</button></div>`:''}</div>`}
+let storeQ='',storeCat='';
+R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}`);
  return `<h2>${m.emoji} ${esc(m.name)} <span class="tag">كاش باك ${pc(m.cashback_bp)}</span></h2>
- ${m.products.map(p=>`<div class="card row"><div class="emoji">${p.emoji}</div><div class="grow"><b>${esc(p.name)}</b><div class="sub">${fmt(p.price)}</div></div>
- <div class="qty"><button onclick="chg(${m.id},${p.id},-1)">−</button><b>${AR(q(p.id))}</b><button onclick="chg(${m.id},${p.id},1)">+</button></div></div>`).join('')}
- <div style="padding:8px 16px"><a href="#/cart"><button class="btn">اعرض السلة</button></a></div>`};
-window.chg=(m,p,d)=>{if(cart.m!==m){cart={m,i:{}}}cart.i[p]=Math.max(0,(cart.i[p]||0)+d);if(!cart.i[p])delete cart.i[p];saveCart();route()};
-let useWallet=true,addr=localStorage.addr||'';
-R['/cart']=async()=>{if(!cart.m||!Object.keys(cart.i).length)return `<h2>السلة</h2><div class="card">السلة فاضية. اختار متجر وضيف منتجات.</div>`;
- const [m,me]=await Promise.all([api('/merchants/'+cart.m),who()]);let gross=0;
- const lines=Object.entries(cart.i).map(([pid,qty])=>{const p=m.products.find(x=>x.id==pid);gross+=p.price*qty;return `<div class="tot"><span>${p.emoji} ${esc(p.name)} × ${AR(qty)}</span><span>${fmt(p.price*qty)}</span></div>`}).join('');
- const bal=me?me.wallet:0,wu=useWallet?Math.min(bal,gross):0,cash=gross-wu,cb=Math.floor((cash*m.cashback_bp+5000)/10000);
- return `<h2>سلة ${esc(m.name)}</h2><div class="card">${lines}<div class="tot"><span>إجمالي الفاتورة</span><span>${fmt(gross)}</span></div>
- <label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;route()"> ادفع من رصيدك المحفوظ (${fmt(bal)})</label>
- <div class="tot"><span>من رصيدك المحفوظ</span><span>−${fmt(wu)}</span></div>
- <div class="tot b"><span>تدفع كاش عند الاستلام</span><span>${fmt(cash)}</span></div>
- <div class="tot green"><span>كاش باك جديد (على الكاش المدفوع فقط)</span><span>+${fmt(cb)}</span></div></div>
+ <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
+ <div class="chips"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">الكل</button>${m.categories.map(c=>`<button class="chip ${storeCat===c?'on':''}" onclick="storeCat='${esc(c)}';route()">${esc(c)}</button>`).join('')}</div>
+ ${m.products.map(p=>prodRow(p,p.category)).join('')||'<div class="card">مفيش منتجات</div>'}`};
+window.chg=(m,p,d)=>{if(cart.m!==m)cart={m,i:{}};cart.i[p]=Math.max(0,(cart.i[p]||0)+d);if(!cart.i[p])delete cart.i[p];if(!cartCount())cart={m:null,i:{}};saveCart();
+ const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.openCart=async()=>{if(!cart.m)return;if(!await loadMe()){location.hash='#/login';return}
+ const [m,qt]=await Promise.all([api('/merchants/'+cart.m),api('/quote',{method:'POST',body:{merchant_id:cart.m,use_wallet:useWallet,items:Object.entries(cart.i).map(([product_id,qty])=>({product_id:+product_id,qty}))}})]);
+ const lines=Object.entries(cart.i).map(([pid,qty])=>{const p=m.products.find(x=>x.id==pid);return p?`<div class="tot"><span>${p.emoji||''} ${esc(p.name)} × ${AR(qty)}</span><span>${fmt(p.price*qty)}</span></div>`:''}).join('');
+ $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>سلة ${esc(m.name)}</h2>
+ <div class="card">${lines}<div class="tot"><span>إجمالي الفاتورة</span><span>${fmt(qt.subtotal)}</span></div>
+ <div class="tot"><span>التوصيل ${qt.pass_active?`<span class="tag">باقة: متبقي ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?'مجاني':fmt(qt.delivery_fee)}</span></div>
+ <label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ادفع من رصيدك المحفوظ (${fmt(qt.wallet_balance)})</label>
+ <div class="tot"><span>خصم من المحفظة</span><span>−${fmt(qt.wallet_used)}</span></div>
+ <div class="tot b"><span>تدفع كاش عند الاستلام</span><span>${fmt(qt.cash_to_pay)}</span></div>
+ <div class="tot green"><span>كاش باك جديد (على الكاش المدفوع فقط)</span><span>+${fmt(qt.new_cashback)}</span></div>
+ ${!qt.pass_active?`<div class="sub">اشترك في باقة التوصيل: ${fmt(SETTINGS.pack_price)} لـ ${AR(SETTINGS.pack_deliveries)} توصيلة مجانية</div>`:''}</div>
  <div class="card"><b>عنوان التوصيل</b><input id="addr" value="${esc(addr)}" placeholder="الشارع، العلامة المميزة" oninput="addr=this.value;localStorage.addr=addr"></div>
- <div style="padding:8px 16px"><button class="btn" onclick="place()">تأكيد الطلب</button></div>`};
-window.place=async()=>{if(!addr.trim())return toast('اكتب عنوان التوصيل');try{const items=Object.entries(cart.i).map(([product_id,qty])=>({product_id:+product_id,qty}));
- const o=await api('/orders',{method:'POST',body:{merchant_id:cart.m,items,use_wallet:useWallet,address:addr}});cart={m:null,i:{}};saveCart();toast('تم الطلب رقم '+AR(o.id));location.hash='#/orders'}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
-R['/orders']=async()=>{const os=await api('/orders');const ST={placed:'في الطريق، الدفع كاش عند الاستلام',delivered:'وصل ✓',cancelled:'ملغي'};
+ ${(()=>{const rx=Object.keys(cart.i).map(pid=>m.products.find(x=>x.id==pid)).filter(p=>p&&p.rx);return rx.length?`<div class="card"><b>📋 أصناف بروشتة</b><div class="sub">لو معاك روشتة، ارفع صورتها (اختياري). الطلب بيمشي عادي من غيرها.</div>
+ ${rx.map(p=>`<div class="row" style="margin-top:8px"><span class="grow">${esc(p.name)}</span><input type="file" accept="image/*" capture="environment" style="width:auto" onchange="setRx(${p.id},this)"></div>`).join('')}
+ <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?'✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة':'اختياري: مفيش صور مرفوعة'}</div></div>`:''})()}
+ <div style="padding:0 12px"><button class="btn" onclick="place()">تأكيد الطلب</button><button class="btn ghost" style="margin-top:8px" onclick="closeCart()">كمّل تسوق</button></div></div>`};
+window.closeCart=()=>$('#drawer').innerHTML='';
+window.setRx=(pid,input)=>{const f=input.files[0];if(!f)return;if(f.size>1500000)return toast('الصورة كبيرة، صورها بجودة أقل');
+ const r=new FileReader();r.onload=()=>{rxPhotos[pid]=r.result;const el=$('#rxstat');if(el)el.textContent='✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة'};r.readAsDataURL(f)};
+window.place=async()=>{if(!addr.trim())return toast('اكتب عنوان التوصيل');
+ const prescriptions=Object.entries(rxPhotos).map(([product_id,image])=>({product_id:+product_id,image}));
+ try{const items=Object.entries(cart.i).map(([product_id,qty])=>({product_id:+product_id,qty}));
+ const o=await api('/orders',{method:'POST',body:{merchant_id:cart.m,items,use_wallet:useWallet,address:addr,prescriptions}});cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();toast('تم الطلب رقم '+AR(o.id));location.hash='#/orders'}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
+const ST={placed:'جديد، في انتظار التاجر',preparing:'بيتجهّز',ready:'جاهز، في الطريق',delivered:'وصل ✓',cancelled:'ملغي'};
+R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  return `<h2>طلباتي</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
- <div class="sub">${o.items.map(i=>esc(i.name)+' ×'+i.qty).join('، ')}</div>
- <div class="tot"><span>الفاتورة</span><span>${fmt(o.gross)}</span></div><div class="tot"><span>من المحفظة</span><span>${fmt(o.wallet_used)}</span></div><div class="tot"><span>${o.status==='delivered'?'دفعت كاش':'تدفع كاش'}</span><span>${fmt(o.cash_due)}</span></div>
- ${o.status==='delivered'?`<div class="tot green"><span>كاش باك نزل في محفظتك</span><span>+${fmt(o.cashback)}</span></div>`:o.status==='placed'?`<div class="sub">هينزل ${fmt(o.cashback)} كاش باك بعد التسليم</div>`:''}</div>`).join('')||'<div class="card">لسه مفيش طلبات</div>')};
-R['/wallet']=async()=>{const w=await api('/wallet');const K={opening:'رصيد افتتاحي',wallet_hold:'استخدام في أوردر',wallet_release:'إرجاع (إلغاء)',cashback_issued:'كاش باك جديد'};
- return `<div class="hero"><small>رصيد المحفظة</small><b>${fmt(w.balance)}</b></div><h2>سجل الحركات</h2><div class="card"><table><tr><th>الحركة</th><th>أوردر</th><th>له/عليه</th><th>الرصيد</th></tr>
- ${w.entries.map(e=>`<tr><td>${K[e.kind]||e.kind}</td><td>${e.order_id?'#'+AR(e.order_id):''}</td><td class="${e.credit?'ok':'bad'}">${e.credit?'+'+fmt(e.credit):'−'+fmt(e.debit)}</td><td>${fmt(e.balance)}</td></tr>`).join('')||'<tr><td colspan=4>لا توجد حركات</td></tr>'}</table></div>`};
+ <div class="sub">${o.items.map(i=>esc(i.name)+' ×'+AR(i.qty)).join('، ')}</div>
+ <div class="tot"><span>الفاتورة</span><span>${fmt(o.gross)}</span></div><div class="tot"><span>من المحفظة</span><span>${fmt(o.wallet_used)}</span></div>
+ <div class="tot"><span>التوصيل</span><span>${o.pass_used?'مجاني (باقة)':fmt(o.delivery_fee)}</span></div>
+ <div class="tot"><span>${o.status==='delivered'?'دفعت كاش':'تدفع كاش'}</span><span>${fmt(o.cash_due+o.delivery_fee)}</span></div>
+ ${o.rx_required?`<div class="sub">📋 فيه أصناف بروشتة${o.rx_photos?' · الصورة مرفوعة':''}</div>`:''}
+ ${o.status==='delivered'?`<div class="tot green"><span>كاش باك نزل في محفظتك</span><span>+${fmt(o.cashback)}</span></div>`:o.status==='cancelled'?'':`<div class="sub">هينزل ${fmt(o.cashback)} كاش باك بعد التسليم</div>`}
+ ${o.status==='placed'?`<button class="btn sm alt" onclick="cancelO(${o.id})">إلغاء الطلب</button>`:''}</div>`).join('')||'<div class="card">لسه مفيش طلبات</div>')};
+window.cancelO=async id=>{try{await api(`/orders/${id}/cancel`,{method:'POST'});toast('تم الإلغاء');route()}catch(e){toast(e.message)}};
+R['/wallet']=async()=>{const w=await api('/wallet');await loadMe();
+ return `<div class="hero"><small>رصيد المحفظة المتاح</small><b>${fmt(w.available)}</b>${w.held?`<small>محجوز لأوردرات قيد التوصيل: ${fmt(w.held)}</small>`:''}</div><h2>سجل الحركات</h2>
+ <div class="card"><table><tr><th>الحركة</th><th>أوردر</th><th>المبلغ</th><th>الرصيد</th></tr>${w.entries.map(e=>`<tr><td>${e.type==='EARN'?'كاش باك':'استخدام رصيد'}</td><td>${e.order_id?'#'+AR(e.order_id):''}</td>
+ <td class="${e.type==='EARN'?'ok':'bad'}">${e.type==='EARN'?'+':'−'}${fmt(e.amount)}</td><td>${fmt(e.balance_after)}</td></tr>`).join('')||'<tr><td colspan=4>لا توجد حركات</td></tr>'}</table></div>`};
+let packMethod='instapay';
+const PM={instapay:'انستا باي',vodafone_cash:'فودافون كاش'};
+R['/pass']=async()=>{const [me,ps]=await Promise.all([loadMe(),api('/pack')]);
+ const dest=packMethod==='instapay'?SETTINGS.instapay_handle:SETTINGS.vodafone_cash_number;
+ const st=p=>p.status==='revoked'?['ملغية','bad']:(p.verified?['مطابقة ✓','ok']:['مستنية المطابقة','warn']);
+ return `<div class="hero"><small>باقة التوصيل</small><b>${AR(me.remaining_deliveries)} توصيلة متبقية</b><small>${fmt(SETTINGS.pack_price)} لـ ${AR(SETTINGS.pack_deliveries)} توصيلة مجانية. بعد ما تخلص: ${fmt(SETTINGS.fallback_delivery_fee)} للتوصيلة.</small></div>
+ <div class="card"><h3>اشتري باقة</h3>
+ <div class="tot"><span>تحوّل</span><span>${fmt(SETTINGS.pack_price)}</span></div>
+ <div class="chips" style="padding:6px 0">${Object.entries(PM).map(([k,t])=>`<button class="chip ${packMethod===k?'on':''}" onclick="packMethod='${k}';route()">${t}</button>`).join('')}</div>
+ <div class="tot"><span>على ${PM[packMethod]}</span><span class="b">${dest?esc(dest):'لسه متسجلش'}</span></div>
+ ${dest?`<div class="hint">حوّل المبلغ على الرقم/الحساب ده من تطبيق ${PM[packMethod]}، وبعدها ارجع هنا واكتب رقم العملية.</div>`
+  :`<div class="hint">الإدارة لسه مضافتش رقم ${PM[packMethod]}. تواصل معاهم قبل التحويل.</div>`}
+ <input id="pack_ref" placeholder="رقم العملية / رقم التحويل" inputmode="text" autocomplete="off">
+ <button class="btn" onclick="buyPack()">فعّل الباقة</button>
+ <div class="hint">الباقة بتتفعل فورًا بعد ما تبعت رقم العملية. لو التحويل مجاش، الإدارة بتلغيها وبترجع التوصيلات المتبقية. رقم العملية مينفعش يتكرر.</div></div>
+ <h2>باقاتك</h2>${ps.map(p=>{const [t,c]=st(p);return `<div class="card"><div class="row"><b>#${AR(p.id)} · ${AR(p.deliveries)} توصيلة</b><span class="${c}"><b>${t}</b></span></div>
+ <div class="sub">${PM[p.method]||p.method} · رقم العملية: ${esc(p.reference)}</div><div class="sub">${dt(p.created_at)}</div></div>`}).join('')||'<div class="card">مفيش باقات لسه</div>'}`};
+window.buyPack=async()=>{const ref=($('#pack_ref').value||'').trim();if(ref.length<4)return toast('اكتب رقم العملية');
+ try{const r=await api('/pack',{method:'POST',body:{method:packMethod,reference:ref}});toast(r.note);route()}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
+let rxImg=null;
+const PST={pending:'مستنية الصيدلية',quoted:'وصل عرض سعر',confirmed:'اتعمل طلب',rejected:'مرفوضة'};
+R['/rx']=async()=>{const [ps]=await Promise.all([api('/prescriptions'),loadMe()]);
+ return `<div class="hero"><small>روشتتك عند الصيدلي</small><b>ارفع روشتتك</b><small>صوّر الروشتة، الصيدلية تشوفها وتبعتلك الأصناف والسعر، وانت تأكد الطلب.</small></div>
+ <div class="card"><b>صورة الروشتة</b><input type="file" accept="image/*" capture="environment" onchange="pickRx(this)"><div id="rxprev" class="hint">اختار صورة واضحة للروشتة</div>
+ <button class="btn" onclick="sendRx()">ارفع الروشتة</button><div class="hint">الصيدلية بتشوف الصورة وتبعتلك عرض بالسعر. مفيش دفع دلوقتي.</div></div>
+ <h2>روشتاتك</h2>${ps.map(p=>`<div class="card"><div class="row"><b>روشتة #${AR(p.id)}</b><span class="${p.status==='quoted'?'ok':p.status==='rejected'?'bad':'warn'}"><b>${PST[p.status]||p.status}</b></span></div>
+ <div class="sub">${dt(p.created_at)}${p.order_id?' · طلب #'+AR(p.order_id):''}</div>
+ ${p.quote?`<div class="tot"><span>${esc(p.quote.merchant_name)} بعتلك عرض</span><span>${fmt(p.quote.total)}</span></div>
+  ${p.quote.items.map(i=>`<div class="tot"><span>${esc(i.name)} × ${AR(i.qty)}</span><span>${fmt(i.price*i.qty)}</span></div>`).join('')}
+  <button class="btn" onclick="confirmRx(${p.id})">أكد الطلب</button><div class="hint">هيتحسب زي أي طلب: كاش عند الاستلام أو من محفظتك.</div>`:''}
+ </div>`).join('')||'<div class="card">لسه مرفعتش روشتة</div>'}`};
+window.pickRx=inp=>{const f=inp.files[0];if(!f)return;if(f.size>1500000)return toast('الصورة كبيرة، صورها بجودة أقل');
+ const r=new FileReader();r.onload=()=>{rxImg=r.result;$('#rxprev').innerHTML=`<img src="${r.result}" style="width:100%;border-radius:12px;margin-top:6px" alt="">`};r.readAsDataURL(f)};
+window.sendRx=async()=>{if(!rxImg)return toast('اختار صورة الروشتة');try{await api('/prescriptions',{method:'POST',body:{image:rxImg}});rxImg=null;toast('وصلت للصيدلية');route()}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
+window.confirmRx=async id=>{if(!addr.trim())return toast('اكتب عنوان التوصيل من صفحة الطلبات الأول');
+ try{const r=await api(`/prescriptions/${id}/confirm`,{method:'POST',body:{address:addr,use_wallet:useWallet}});toast('اتعمل طلب #'+AR(r.order_id));location.hash='#/orders'}catch(e){toast(e.message)}};
 R['/login']=async()=>`<h2>تسجيل الدخول</h2><div class="card"><input id="nm" placeholder="الاسم"><input id="ph" type="tel" placeholder="رقم الموبايل"><button class="btn" onclick="login()">دخول</button>
- <div class="sub" style="margin-top:8px">نسخة تجريبية: مفيش كود تحقق لسه (محتاج رقم يبعت SMS). رقم تجريبي فيه طلبات: ‎01000000001</div></div>`;
+ <div class="sub" style="margin-top:8px">نسخة تجريبية: لسه مفيش كود تحقق بالرسائل. رقم تجريبي فيه طلبات: ‎01000000001</div></div>`;
 window.login=async()=>{try{const r=await api('/login',{method:'POST',body:{phone:$('#ph').value,name:$('#nm').value}});localStorage.token=r.token;location.hash='#/'}catch(e){toast(e.message)}};
-// ---- admin ----
-let atab='settlement';
-const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر'};
-const treas=t=>`<div class="card"><b>الخزنة: هل تغطي الالتزامات؟ <span class="${t.covered&&t.equation_ok&&t.books_balanced?'ok':'bad'}">${t.covered&&t.equation_ok&&t.books_balanced?'نعم ✓':'لا ✗'}</span></b>
- <div class="tot"><span>الكاش في الخزنة</span><span>${fmt(t.cash)}</span></div><div class="tot"><span>أرصدة محافظ العملاء</span><span>${fmt(t.wallets)}</span></div><div class="tot"><span>محفوظ لأوردرات قيد التوصيل</span><span>${fmt(t.hold)}</span></div>
- <div class="tot"><span>مستحق للتجار (لم يُدفع)</span><span>${fmt(t.payable)}</span></div><div class="tot"><span>صافي الأرباح المحتجزة</span><span>${fmt(t.profit)}</span></div>
- <div class="sub">القاعدة: الكاش ≥ أرصدة المحافظ + الأرباح (+ ما هو مستحق للتجار). الفرق: ${fmt(t.surplus)}</div></div>`;
-R['/admin']=async()=>{if(!sessionStorage.ak)return `<h2>الإدارة</h2><div class="card"><input id="ak" type="password" placeholder="مفتاح الإدارة"><button class="btn" onclick="sessionStorage.ak=$('#ak').value;route()">دخول</button></div>`;
- const tabs=`<div class="admin-tabs">${[['settlement','التسوية'],['ledger','دفتر القيد'],['orders','الأوردرات'],['examples','الأمثلة الخمسة']].map(([k,t])=>`<span class="chip ${atab===k?'on':''}" onclick="atab='${k}';route()">${t}</span>`).join('')}</div>`;
- try{
- if(atab==='settlement'){const d=await api('/admin/settlement');return tabs+treas(d.treasury)+`<h2>تسوية التجار (أوردرات مسلمة لم تُسوَّ)</h2>`+d.merchants.map(v=>`<div class="card"><div class="row"><b>${v.merchant.emoji} ${esc(v.merchant.name)}</b><span class="sub">${AR(v.n)} أوردر · عمولة ${pc(v.merchant.commission_bp)}</span></div>
-  <div class="tot"><span>إجمالي الفواتير</span><span class="mono">${fmt(v.gross)}</span></div><div class="tot"><span>العمولة</span><span>${fmt(v.commission)}</span></div><div class="tot"><span>كاش باك صادر</span><span>${fmt(v.cashback_issued)}</span></div><div class="tot"><span>كاش باك مستخدم (من المحفظة)</span><span>${fmt(v.cashback_redeemed)}</span></div>
-  <div class="tot"><span>صافي ربح كاش لوب</span><span>${fmt(v.net_profit)}</span></div><div class="tot b"><span>المستحق للدفع للتاجر</span><span>${fmt(v.payout)}</span></div>
-  <button class="btn sm" ${v.n?'':'disabled'} onclick="settle(${v.merchant.id})">ادفع وسوّي</button></div>`).join('')}
- if(atab==='ledger'){const d=await api('/admin/ledger');return tabs+treas(d.treasury)+`<h2>دفتر القيد المزدوج</h2>`+d.journal.map(j=>`<div class="card"><div class="row"><b>#${AR(j.id)} ${esc(j.kind)}</b><span class="sub">${esc(j.memo)}</span></div><table><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr>${j.lines.map(l=>`<tr><td>${ACC[l.account]}${l.customer_id?' (ع'+l.customer_id+')':''}${l.merchant_id?' (ت'+l.merchant_id+')':''}</td><td>${l.debit?fmt(l.debit):''}</td><td>${l.credit?fmt(l.credit):''}</td></tr>`).join('')}</table></div>`).join('')}
- if(atab==='orders'){const os=await api('/admin/orders');return tabs+`<h2>الأوردرات</h2>`+os.map(o=>`<div class="card"><div class="row"><b>#${AR(o.id)} ${esc(o.merchant_name)}</b><span class="st-${o.status}"><b>${o.status}</b></span></div><div class="sub">${esc(o.customer_name)} · ${esc(o.address)}</div>
-  <div class="tot"><span>فاتورة ${fmt(o.gross)}</span><span>محفظة ${fmt(o.wallet_used)} · كاش ${fmt(o.cash_due)}</span></div>
-  ${o.status==='placed'?`<button class="btn sm" onclick="act(${o.id},'deliver')">تم التسليم وتحصيل الكاش</button> <button class="btn sm alt" onclick="act(${o.id},'cancel')">إلغاء</button>`:''}</div>`).join('')}
- const ex=await api('/examples');return tabs+`<h2>الأمثلة الخمسة للتسوية</h2>`+ex.map(e=>`<div class="card"><div class="row"><b>${AR(e.n)}. ${esc(e.title)}</b><span class="${e.ok?'ok':'bad'}">${e.ok?'مطابق ✓':'غير مطابق ✗'}</span></div>
-  <table><tr><th>البند</th><th>المتوقع</th><th>الناتج</th></tr>${e.checks.map(c=>`<tr><td>${{cash_from_customer:'كاش من العميل',merchant_due:'مستحق التاجر',commission:'العمولة',new_cashback:'كاش باك جديد',net_profit:'صافي ربحك'}[c.k]}</td><td>${num(c.expected)}</td><td class="${c.ok?'ok':'bad'}">${num(c.actual)}</td></tr>`).join('')}</table>
-  <div class="sub">الخزنة بعد الدفع للتاجر: ${num(e.closing.cash)} ج = محفظة العميل ${num(e.closing.wallet)} + ربحك ${num(e.closing.profit)} <span class="${e.closing.ok?'ok':'bad'}">${e.closing.ok?'✓':'✗'}</span></div></div>`).join('')
- }catch(e){if(e.status===401){delete sessionStorage.ak;return R['/admin']()}throw e}};
-window.act=async(id,a)=>{try{await api(`/admin/orders/${id}/${a}`,{method:'POST'});toast('تم');route()}catch(e){toast(e.message)}};
-window.settle=async id=>{try{await api('/admin/settle/'+id,{method:'POST'});toast('تمت التسوية');route()}catch(e){toast(e.message)}};
-async function route(){nav();const [,a,b]=(location.hash||'#/').slice(1).split('/');const key='/'+(a||'');const f=R[key];
- try{$('#app').innerHTML=await (f?f(b):'<div class="card">الصفحة غير موجودة</div>');if(key!=='/'&&key!=='/cart')who()}catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
-addEventListener('hashchange',route);route();
+async function route(keep){nav();cartBar();const [,a,b]=(location.hash||'#/').slice(1).split('/');const f=R['/'+(a||'')];
+ try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):'<div class="card">الصفحة غير موجودة</div>');if(!['/'].includes('/'+(a||'')))loadMe()}
+ catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
+addEventListener('hashchange',()=>route());route();
 </script></body></html>
