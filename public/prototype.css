@@ -62,3 +62,14 @@ h3{font-size:17px;font-weight:700}
 .p-banner b{display:block;font-size:14px}.p-banner span{font-size:12px;color:var(--mut)}
 .p-hi{display:flex;align-items:center;gap:8px;padding-top:6px}
 .hlogo{display:flex;align-items:center;gap:9px}
+/* prototype: sector tiles are cream cards with dark text and a crimson rate */
+.p-cat{background:#e5e5e7;color:#2a0710;border:1px solid #d0d0d2;font-weight:600}
+.p-cat em{color:var(--red)}
+.p-cat.on{border-color:var(--red);box-shadow:0 0 0 2px #e0233f55}
+/* wallet card pills: solid and crisp, no inherited transparency */
+.p-pill{display:block;background:#290108;color:#ffd9de;text-decoration:none;opacity:1;font-weight:600;border:1px solid #ffd9de22}
+.p-pill.l{background:#ffffff;color:#6d1023;border-color:#ffffff}
+/* crisp pills: solid fills, no translucency over the card gradient */
+.p-row .p-pill{background:#1a0006 !important;color:#ffd9de !important;border:0;opacity:1;mix-blend-mode:normal}
+.p-row .p-pill.l{background:#ffffff !important;color:#6d1023 !important}
+.p-card>*{position:relative;z-index:1}
