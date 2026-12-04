@@ -22,10 +22,16 @@ function splitName(n){
   if(ARABIC.test(s)&&m){const i=s.indexOf(m[0]);return {ar:s.slice(0,i).trim().replace(/[\-–—,|]+$/,'').trim(),en:s.slice(i).trim()}}
   return ARABIC.test(s)?{ar:s,en:''}:{ar:'',en:s};
 }
+// The weight or pack size belongs on its own line: the Arabic name, then the size small and muted.
+// Inline, it made the name wrap mid-phrase with a stray dash at the start of the second line.
+const SIZE_TAIL=/\s*[-–—]?\s*([0-9\u0660-\u0669]+(?:\.[0-9]+)?\s*(?:جم|جرام|كجم|مجم|مل|لتر|سم|مم|قرص|اقراص|أقراص|كبسولة|كبسولات|كيس|اكياس|أكياس|شريط|فيال|امبول|أمبول|زجاجة|عبوة|علبة|قطعة|حبة|حبات))\s*$/;
+function splitSize(a){const m=String(a||'').match(SIZE_TAIL);if(!m)return {name:a,size:''};
+  return {name:String(a).slice(0,m.index).trim(),size:m[1].replace(/\s+/g,' ').trim()}}
 function nameHtml(n, ar, en){
   const f=splitName(n);
-  const A=(ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar;
+  const A0=(ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar;
   const E=(en!==undefined&&en!==null&&en!=='')?en:f.en;
-  if(!A) return `<b class="nm" dir="ltr">${esc(E||n||'')}</b>`;
-  return `<b class="nm">${esc(A)}</b>`+(E?`<span class="nm-en">${esc(E)}</span>`:'');
+  if(!A0) return `<b class="nm" dir="ltr">${esc(E||n||'')}</b>`;
+  const sp=splitSize(A0);
+  return `<b class="nm">${esc(sp.name)}</b>`+(sp.size?`<span class="nm-size">${esc(sp.size)}</span>`:'')+(E?`<span class="nm-en">${esc(E)}</span>`:'');
 }
