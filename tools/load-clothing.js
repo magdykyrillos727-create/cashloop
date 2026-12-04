@@ -16,6 +16,7 @@ const wantStore = flag('store', null);
 const limit = +flag('limit', 0) || 0;
 const stock = +flag('stock', 5) || 5;
 const withImages = !args.includes('--no-images');
+const forceCategory = flag('category', null);   // e.g. أحذية, so every shoe lands under the shoes tab
 const MAX_VARIANTS = 8;   // a listing keeps its first 8 colour/size combinations, as the catalogue agent capped them
 if (!file) { console.error('usage: node tools/load-clothing.js <csv> [--store NAME] [--limit N] [--no-images]'); process.exit(1); }
 
@@ -83,8 +84,8 @@ const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean)
     if (!sku || !(priceEg > 0)) { stat.skipped++; continue; }
     const price = Math.round(priceEg * 100);
     const nameAr = g('name_ar'), nameEn = g('name_en');
-    const cat = g('category') || 'ملابس', sub = g('subcategory') || '';
-    const emoji = /حذاء|كوتشي|جزمة/.test(sub) ? '👟' : /شنطة|حقيبة/.test(sub) ? '👜' : /جاكيت|بالطو/.test(sub) ? '🧥' : /بنطلون|جينز|شورت/.test(sub) ? '👖' : '👕';
+    const cat = forceCategory || g('category') || 'ملابس', sub = g('subcategory') || '';
+    const emoji = /حذاء|كوتشي|جزمة|بوت|صندل|شبشب|سنيكرز|كعب/.test(sub + cat) ? '👟' : /شنطة|حقيبة/.test(sub) ? '👜' : /جاكيت|بالطو/.test(sub) ? '🧥' : /بنطلون|جينز|شورت/.test(sub) ? '👖' : '👕';
     let p = findProd.get(sku), imagePath = null;
     if (withImages && g('image_url')) {
       const url = g('image_url');

@@ -75,17 +75,18 @@ function prodRow(p,sub){
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
  const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
  const sizes=vs.filter(v=>((v.colour||v.colour_ar||'—')===col));
- const v=sizes.find(x=>x.id===SV[p.id])||sizes.find(x=>x.stock>0)||sizes[0]; SV[p.id]=v?v.id:null;
+ // never land on a size with no stock: fall back to one the customer can actually buy
+ const v=sizes.find(x=>x.id===SV[p.id]&&x.stock>0)||sizes.find(x=>x.stock>0)||sizes[0]; SV[p.id]=v?v.id:null;
  const k=keyOf(p,v), q=qtyOf(p.merchant_id,k), soldout=!v||v.stock<1;
  return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
  <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${fmt(p.price)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
- ${colours.length>1?`<div class="chiprow">${colours.map(c=>`<button class="chip ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')">${esc(c)}</button>`).join('')}</div>`:''}
- <div class="chiprow sizes">${sizes.map(x=>`<button class="chip ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" onclick="pickSize(${p.id},${x.id})">${esc(x.size||'مقاس واحد')}</button>`).join('')}</div>
- <div class="row">${v?`<div class="sub">${esc(v.colour_ar||v.colour||'')}${v.size?' · '+esc(v.size):''} · متاح ${AR(v.stock)}</div>`:'<div class="sub">مفيش مقاسات</div>'}
+ ${colours.length>1?`<div class="chiprow"><span class="chiplabel">اللون</span>${colours.map(c=>`<button class="chip col ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')"><i class="swatch" data-c="${esc(c)}"></i>${esc(c)}</button>`).join('')}</div>`:''}
+ <div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}</button>`).join('')}</div></div>
+ <div class="row">${v?`<div class="sub">${esc(v.colour_ar||v.colour||'')}${v.size?' · '+esc(sizeLabel(v.size)):''} · ${v.stock<1?'خلص':v.stock<=2?'آخر قطعة':'متوفر'}</div>`:'<div class="sub">مفيش مقاسات</div>'}
  ${soldout?'':`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`}</div></div>`}
 function thumb(p){return `<img src="${esc(p.image_url||p.image_fallback||'/img/grocery.jpg')}" alt="" loading="lazy" onerror="if(this.dataset.fb){this.remove();}else{this.dataset.fb=1;this.src='${esc(p.image_fallback||'/img/grocery.jpg')}'}">`}
 window.pickColour=(pid,c)=>{SC[pid]=c;SV[pid]=null;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
-window.pickSize=(pid,vid)=>{SV[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.pickSize=(pid,vid)=>{if(!vid)return;SV[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 let storeQ='',storeCat='';
 R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}`);
  return `<h2>${m.emoji} ${esc(m.name)} ${m.show_cashback?`<span class="tag">كاش باك ${pc(m.cashback_bp)}</span>`:''}</h2>

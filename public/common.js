@@ -3,7 +3,7 @@ const AR=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
 // Money: whole pounds stay clean, and a real fraction keeps two digits with a visible separator.
 // The Arabic decimal separator (٫) renders as nothing in some fonts, which made 7.28 look like 728.
 const num=v=>{const s=(Math.round(v*100)/100).toFixed(2).replace(/\.?0+$/,'');const [i,f]=s.split('.');
-  return AR(i.replace(/\B(?=(\d{3})+$)/g,'٬'))+(f?'.'+AR(f):'')};
+  return AR(i.replace(/\B(?=(\d{3})+$)/g,','))+(f?'.'+AR(f):'')};
 const fmt=c=>'<bdi>'+num(c/100)+' ج</bdi>';
 const pc=bp=>'<bdi>'+num(bp/100)+'٪</bdi>';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -30,10 +30,31 @@ function splitName(n){
 const SIZE_TAIL=/\s*[-–—]?\s*([0-9\u0660-\u0669]+(?:\.[0-9]+)?\s*(?:جم|جرام|كجم|مجم|مل|لتر|سم|مم|قرص|اقراص|أقراص|كبسولة|كبسولات|كيس|اكياس|أكياس|شريط|فيال|امبول|أمبول|زجاجة|عبوة|علبة|قطعة|حبة|حبات))\s*$/;
 function splitSize(a){const m=String(a||'').match(SIZE_TAIL);if(!m)return {name:a,size:''};
   return {name:String(a).slice(0,m.index).trim(),size:m[1].replace(/\s+/g,' ').trim()}}
+// The catalogue repeats the colour in English ("Men's Trousers - Black") while the Arabic name already
+// says the colour, which made the second line truncate differently on every card.
+const COLOUR_EN_AR = { black: 'أسود', white: 'أبيض', grey: 'رمادي', gray: 'رمادي', beige: 'بيج', brown: 'بني',
+  navy: 'كحلي', blue: 'أزرق', red: 'أحمر', green: 'أخضر', pink: 'وردي', purple: 'بنفسجي', yellow: 'أصفر',
+  gold: 'ذهبي', silver: 'فضي', anthracite: 'انثراسايت', charcoal: 'فحمي', olive: 'زيتي', cream: 'كريمي' };
+function stripColourFromEn(en, ar) {
+  const e = String(en || '').trim(), a = String(ar || '');
+  const m = e.match(/\s*[-\u2013\u2014]\s*([A-Za-z' ]{3,20})$/);
+  if (!m || !a) return e;
+  const arWord = COLOUR_EN_AR[m[1].trim().toLowerCase()];
+  return arWord && a.includes(arWord) ? e.slice(0, m.index).trim() : e;
+}
+// size labels come straight from the supplier feed ('m', 'Large', 'one size', 'L (Pack of 2)')
+// and looked sloppy side by side on a card: short latin codes upper case, word labels title case.
+function sizeLabel(s){
+  let t=String(s==null?'':s).trim();
+  if(!t) return '';
+  if(/^[0-9a-z]{1,4}$/i.test(t)) return t.toUpperCase();
+  const small=/^(of|in|and|the|with|per)$/i;
+  return t.replace(/[A-Za-z]+/g, (w,i)=>small.test(w)&&i>0?w.toLowerCase():w.charAt(0).toUpperCase()+w.slice(1).toLowerCase());
+}
 function nameHtml(n, ar, en){
   const f=splitName(n);
   const A0=(ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar;
-  const E=(en!==undefined&&en!==null&&en!=='')?en:f.en;
+  const E=stripColourFromEn((en!==undefined&&en!==null&&en!=='')?en:f.en, (ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar);
   if(!A0) return `<b class="nm" dir="ltr">${esc(E||n||'')}</b>`;
   const sp=splitSize(A0);
   return `<b class="nm">${esc(sp.name)}</b>`+(sp.size?`<span class="nm-size">${esc(sp.size)}</span>`:'')+(E?`<span class="nm-en">${esc(E)}</span>`:'');
