@@ -22,7 +22,7 @@ const app = express();
 app.use(express.json({ limit: '6mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-const wrap = f => (req, res) => { try { const r = f(req, res); if (r !== undefined) res.json(r); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
+const wrap = f => (req, res) => { const fail = e => res.status(e.status || 400).json({ error: e.message }); try { const r = f(req, res); if (r && typeof r.then === 'function') { r.then(v => { if (v !== undefined) res.json(v); }).catch(fail); return; } if (r !== undefined) res.json(r); } catch (e) { fail(e); } };
 const fail = (m, status) => Object.assign(new Error(m), { status });
 const auth = (req, res, next) => {
   const c = db.prepare('SELECT * FROM customers WHERE token=?').get(req.get('x-token') || '');

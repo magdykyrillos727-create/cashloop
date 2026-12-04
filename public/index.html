@@ -50,8 +50,8 @@ window.openCart=async()=>{if(!cart.m)return;if(!await loadMe()){location.hash='#
  <div class="tot green"><span>كاش باك جديد (على الكاش المدفوع فقط)</span><span>+${fmt(qt.new_cashback)}</span></div>
  ${!qt.pass_active?`<div class="sub">اشترك في باقة التوصيل: ${fmt(SETTINGS.pack_price)} لـ ${AR(SETTINGS.pack_deliveries)} توصيلة مجانية</div>`:''}</div>
  <div class="card"><b>عنوان التوصيل</b><input id="addr" value="${esc(addr)}" placeholder="الشارع، العلامة المميزة" oninput="addr=this.value;localStorage.addr=addr"></div>
- ${(()=>{const rx=Object.keys(cart.i).map(pid=>m.products.find(x=>x.id==pid)).filter(p=>p&&p.rx);return rx.length?`<div class="card"><b>📋 أصناف بروشتة</b><div class="sub">لو معاك روشتة، ارفع صورتها (اختياري). الطلب بيمشي عادي من غيرها.</div>
- ${rx.map(p=>`<div class="row" style="margin-top:8px"><span class="grow">${esc(p.name)}</span><input type="file" accept="image/*" capture="environment" style="width:auto" onchange="setRx(${p.id},this)"></div>`).join('')}
+ ${(()=>{const rx=Object.keys(cart.i).map(pid=>m.products.find(x=>x.id==pid)).filter(p=>p&&p.rx);return rx.length?`<div class="card rxblock"><b>📋 أصناف بروشتة</b><div class="sub">لو معاك روشتة، ارفع صورتها (اختياري). الطلب بيمشي عادي من غيرها.</div>
+ ${rx.map(p=>`<div class="rxrow"><span class="grow">${esc(p.name)}</span><label class="filebtn">ارفع صورة<input type="file" accept="image/*" capture="environment" onchange="setRx(${p.id},this)"></label></div>`).join('')}
  <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?'✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة':'اختياري: مفيش صور مرفوعة'}</div></div>`:''})()}
  <div style="padding:0 12px"><button class="btn" onclick="place()">تأكيد الطلب</button><button class="btn ghost" style="margin-top:8px" onclick="closeCart()">كمّل تسوق</button></div></div>`};
 window.closeCart=()=>$('#drawer').innerHTML='';
@@ -99,7 +99,7 @@ let rxImg=null;
 const PST={pending:'مستنية الصيدلية',quoted:'وصل عرض سعر',confirmed:'اتعمل طلب',rejected:'مرفوضة'};
 R['/rx']=async()=>{const [ps]=await Promise.all([api('/prescriptions'),loadMe()]);
  return `<div class="hero"><small>روشتتك عند الصيدلي</small><b>ارفع روشتتك</b><small>صوّر الروشتة، الصيدلية تشوفها وتبعتلك الأصناف والسعر، وانت تأكد الطلب.</small></div>
- <div class="card"><b>صورة الروشتة</b><input type="file" accept="image/*" capture="environment" onchange="pickRx(this)"><div id="rxprev" class="hint">اختار صورة واضحة للروشتة</div>
+ <div class="card rxblock"><b>صورة الروشتة</b><div class="rxrow"><span class="grow">صوّر الروشتة أو اختار صورة من الجهاز</span><label class="filebtn">اختار صورة<input type="file" accept="image/*" capture="environment" onchange="pickRx(this)"></label></div><div id="rxprev" class="hint">اختار صورة واضحة للروشتة</div>
  <button class="btn" onclick="sendRx()">ارفع الروشتة</button><div class="hint">الصيدلية بتشوف الصورة وتبعتلك عرض بالسعر. مفيش دفع دلوقتي.</div></div>
  <h2>روشتاتك</h2>${ps.map(p=>`<div class="card"><div class="row"><b>روشتة #${AR(p.id)}</b><span class="${p.status==='quoted'?'ok':p.status==='rejected'?'bad':'warn'}"><b>${PST[p.status]||p.status}</b></span></div>
  <div class="sub">${dt(p.created_at)}${p.order_id?' · طلب #'+AR(p.order_id):''}</div>
