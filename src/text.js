@@ -3,7 +3,13 @@
 
 // Egyptian synonyms and spelling variants. The list is data (data/synonyms.json) and can be extended
 // from the admin dashboard, so a word a customer used that we missed is a one-line fix, not a release.
-const SYNONYM_GROUPS = (() => { try { return require('../data/synonyms.json'); } catch (e) { return []; } })();
+// Groups that ship with the code, so a fix to how Egyptians spell a staple does not depend on the
+// data folder travelling with a deploy (data/ is not in the repo).
+const BUILTIN_SYNONYMS = [
+  ['مرق', 'مرقة', 'مرقه', 'شوربة مرق'],
+  ['بهارات', 'توابل', 'بهار'],
+];
+const SYNONYM_GROUPS = (() => { try { return require('../data/synonyms.json').concat(BUILTIN_SYNONYMS); } catch (e) { return BUILTIN_SYNONYMS; } })();
 let SYN = null;
 function buildSyn(extra) {
   const m = new Map();
