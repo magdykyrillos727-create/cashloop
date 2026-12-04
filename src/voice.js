@@ -53,8 +53,10 @@ function handle(db, { customer_id, text, cart, confirm_token, address, use_walle
   const row = db.prepare('SELECT assistant_name FROM customers WHERE id=?').get(customer_id);
   const name = (row && row.assistant_name) || 'كاشلوب';
   const out = extra => { const inv = invoice(db, customer_id, ctx.cart);
-    return { tool_calls: calls, cart: ctx.cart, invoice: inv, confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name,
-      cashback_preview: cashbackFor(db, customer_id, inv, use_wallet), ...extra }; };
+    const cb = cashbackFor(db, customer_id, inv, use_wallet);
+    // the invoice the phone draws needs the cashback amount on it, not only a preview number
+    return { tool_calls: calls, cart: ctx.cart, invoice: { ...inv, cashback: cb }, confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name,
+      cashback_preview: cb, ...extra }; };
 
   if (!said) return out({ spoken: '' });
 

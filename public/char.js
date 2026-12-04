@@ -48,6 +48,19 @@
     });
   };
   window.charCompact = function (on) { compact = !!on; paintAll(); };
+  // the character gets its own strip instead of floating over the page: the invoice must never be
+  // covered by her, on any screen height
+  window.charDock = function (host) {
+    var el = document.querySelector('.char:not(.mini)');
+    if (!el) return;
+    var home = el.parentElement;
+    if (host) { if (el.parentElement !== host) host.appendChild(el); el.classList.add('docked'); }
+    else {
+      el.classList.remove('docked');
+      var wrap = document.querySelector('.orbwrap');
+      if (wrap && el.parentElement !== wrap) wrap.insertBefore(el, wrap.firstChild);
+    }
+  };
   window.cashback = function (on) {
     clearTimeout(cashTimer); cashOn = !!on; mount(); paintAll();
     if (cashOn) cashTimer = setTimeout(function () { cashOn = false; paintAll(); }, 4200);

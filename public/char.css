@@ -9,7 +9,11 @@
 .char.nod .artin{animation:nod .62s ease}
 @keyframes nod{0%,100%{transform:translateY(0)}35%{transform:translateY(6px) rotate(.7deg)}70%{transform:translateY(-2px)}}
 /* in the corner while the invoice is on screen */
-.char.compact{position:fixed;left:8px;top:92px;width:104px !important;z-index:40;filter:drop-shadow(0 10px 20px rgba(0,0,0,.55))}
+.char.compact{width:104px !important;margin:0 auto 18px}
+/* docked: a reserved strip above the invoice, never on top of it */
+.chardock{display:flex;justify-content:center;align-items:flex-end;padding:2px 0 6px;min-height:118px}
+.char.docked{position:relative;width:104px !important;filter:drop-shadow(0 8px 16px rgba(0,0,0,.45))}
+@media (max-height:640px){.chardock{min-height:92px}.char.docked{width:82px !important}}
   .char img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
   #v2,#v3{transition:opacity .45s ease}
   /* v3 carries its own navy background, so its edges are feathered into ours and it is scaled to

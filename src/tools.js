@@ -108,7 +108,9 @@ function invoice(db, customer_id, cart) {
     lines.push({ product_id: p.id, variant_id: it.variant_id, qty: it.qty, name: p.name_ar || p.name, name_en: p.name_en, price: p.price, line,
       variant: v ? C.variantLabel(v) : null, emoji: p.emoji, image_url: IMG.imageFor(p, m && m.sector) });
   }
-  return { merchant_id: c.merchant_id, merchant: m ? m.name : null, lines, total, show_cashback: m ? m.show_cashback : 1, cashback_bp: m ? m.cashback_bp : 0 };
+  // the cashback the customer sees on the invoice: on the amount actually paid in cash
+  const cb = (m && m.show_cashback && m.cashback_bp) ? C.pct(total, m.cashback_bp) : 0;
+  return { merchant_id: c.merchant_id, merchant: m ? m.name : null, lines, total, cashback: cb, show_cashback: m ? m.show_cashback : 1, cashback_bp: m ? m.cashback_bp : 0 };
 }
 
 // Runs one tool call. ctx: { db, customer_id, cart, confirm_token }

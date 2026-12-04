@@ -128,6 +128,7 @@ function ai2Render() {
   // lands, nods when it is confirmed, and comes back to full size when she speaks again
   if (inv && inv.lines && inv.lines.length) {
     if (window.charCompact) window.charCompact(true);
+
     requestAnimationFrame(() => {
       const ch = document.querySelector('.char:not(.mini)');
       el.querySelectorAll('.buildcard').forEach((c, i) => setTimeout(() => {
