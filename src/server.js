@@ -217,9 +217,11 @@ app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_
 app.get('/api/merchants/:id', wrap(req => {
   const m = db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,cashback_bp,emoji,open,show_cashback FROM merchants WHERE id=? AND active=1').get(req.params.id);
   if (!m) throw fail('المتجر غير موجود', 404);
-  let products = C.storeProducts(db, m.id);
+  // prescription medicine is off the public shelf and in a section of its own: the rule lives in core
+  const shelf = C.storeShelf(db, m.id, req.query.category || null);
+  const sensitiveCount = shelf.sensitive_count;
+  let products = shelf.products;
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
-  if (req.query.category) products = products.filter(p => p.category === req.query.category);
   if (req.query.q) products = searchRanked(products, req.query.q);
   // the count the customer reads is about the shelf in front of them, so it is counted after the
   // category and search filters: "120 من 352" for shoes, not the whole 594 item catalogue.
@@ -252,7 +254,8 @@ app.get('/api/merchants/:id', wrap(req => {
   const shared = new Map();
   for (const c of photoed) if (c.image_url === c.image_fallback) shared.set(c.image_url, (shared.get(c.image_url) || 0) + 1);
   const productsOut = photoed.map(c => (c.image_url === c.image_fallback && shared.get(c.image_url) > 1) ? { ...c, no_photo: 1 } : c);
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, offset, limit,
+  const sections = shelf.sections;
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections, sensitive_count: sensitiveCount, total, shown, offset, limit,
     has_more: offset + shown < total, products: productsOut };
 }));
 app.get('/api/search', wrap(req => {

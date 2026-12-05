@@ -868,6 +868,11 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         return out({ spoken: `عايز تاكل إيه؟ عندنا ${rs.map(m => m.name).join('، ')}.` });
       }
     }
+    // A request with no product in it ("عايز حاجة", "؟؟؟") must ask. Searching an empty query returns the
+    // first thing on the shelf, and handing that back is a guess dressed up as an answer.
+    const VAGUE = new Set(['حاجه', 'حاجة', 'حاجات', 'اي', 'أي', 'ايه', 'إيه', 'كل', 'حاجه كده', 'حاجة كده', 'مش', 'عارف', 'عايز', 'عاوز']);
+    const vague = !query || query.split(/\s+/).every(w => !w || VAGUE.has(w));
+    if (vague) return out({ spoken: 'عايز إيه بالظبط؟ اكتب اسم الحاجة أو نوعها وأنا أجيبهولك.' });
     const useSectors = wantsMeal ? ['restaurant'] : (sector ? [sector] : null);
     const s = run('search_products', { query, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
     const items = (s.result && s.result.items) || [];

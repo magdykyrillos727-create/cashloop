@@ -1,0 +1,89 @@
+// The AI audit. Two questions, both answered in numbers:
+//   1. Is every database call the assistant makes wired to the real schema? Every statement it prepares while
+//      answering is captured and checked by SQLite itself, so a wrong table name or a guessed column fails here.
+//   2. Does it ask instead of guessing? Every phrasing in the corpus and in src/phrasings.js is run for real,
+//      and a phrasing it does not understand must ask, and must not fill the cart.
+const C = require('./src/core');
+const { seed } = require('./src/seed');
+const A = require('./src/voice');
+const corpus = require('./src/corpus');
+const phrasings = require('./src/phrasings');
+
+const db = C.open(); seed(db);
+
+// ---- capture every statement the assistant prepares, and let SQLite judge it against the real schema ----
+const seen = new Map();          // sql -> { n, error }
+const realPrepare = db.prepare.bind(db);
+db.prepare = (sql) => {
+  const key = String(sql).replace(/\s+/g, ' ').trim();
+  if (!seen.has(key)) {
+    try { realPrepare(key); seen.set(key, { n: 0, error: null }); }
+    catch (e) { seen.set(key, { n: 0, error: e.message }); }
+  }
+  seen.get(key).n++;
+  return realPrepare(sql);
+};
+
+const newCustomer = phone => C.addCustomer(db, phone, 'عميل ' + phone).id;
+const pending = cid => db.prepare('SELECT kind FROM pending_questions WHERE customer_id=?').get(cid) || null;
+const asked = (spoken, p) => !!p || /[?؟]/.test(String(spoken || ''));
+// a cart line carries the product id, not its name, so the name is read back from the catalogue
+const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products WHERE id=?').get(it.product_id) || {}; return String(p.name_ar || p.name || ''); };
+
+(async () => {
+  let steps = 0, cases = 0, bad = [], askedOk = 0, cartMoved = 0;
+  let n = 0;
+  for (const c of corpus) {
+    cases++;
+    const cid = newCustomer('0130000' + String(3000 + n++));
+    let cart = { merchant_id: null, items: [] };
+    try {
+      for (const st of c.steps) {
+        steps++;
+        const before = (cart.items || []).length;
+        const r = await A.handle(db, { customer_id: cid, text: st.say, cart });
+        cart = r.cart || cart;
+        if (st.asks && !(pending(cid) && pending(cid).kind === st.asks)) bad.push(`${c.id}: "${st.say}" did not ask ${st.asks}`);
+        if (st.cart && (cart.items || []).length !== st.cart.length) bad.push(`${c.id}: "${st.say}" cart ${(cart.items || []).length} != ${st.cart.length}`);
+        if ((cart.items || []).length > before) cartMoved++;
+        if (!r || typeof r.spoken !== 'string' || !r.spoken.length) bad.push(`${c.id}: "${st.say}" answered nothing`);
+      }
+    } catch (e) { bad.push(`${c.id}: ${e.message}`); }
+  }
+
+  // ---- the phrasings: a phrasing it does not understand asks, and never fills the cart ----
+  for (const ph of phrasings) {
+    steps++;
+    const cid = newCustomer('0140000' + String(4000 + n++));
+    const cart = { merchant_id: null, items: [] };
+    try {
+      const r = await A.handle(db, { customer_id: cid, text: ph.say, cart });
+      const items = ((r.cart || cart).items || []).length;
+      if (ph.kind === 'ask') { if (!asked(r.spoken, pending(cid))) bad.push(`"${ph.say}": expected a question, said: ${r.spoken}`); else askedOk++; }
+      if (ph.kind === 'no-cart') {
+        if (items > 0 && !ph.known) bad.push(`"${ph.say}": filled the cart with ${items} item(s): ${r.spoken}`);
+        if (!r || typeof r.spoken !== 'string' || !r.spoken.length) bad.push(`"${ph.say}": answered nothing`);
+      }
+      if (ph.kind === 'cart') {
+        if (!items && !ph.known) bad.push(`"${ph.say}": expected the item in the cart, said: ${r.spoken}`);
+        if (!items && ph.known) { /* counted as a known open defect, not a pass */ }
+        else if (ph.has && !((r.cart || cart).items || []).some(i => nameOf(i).includes(ph.has))) bad.push(`"${ph.say}": cart holds ${((r.cart || cart).items || []).map(nameOf).join(' | ')}, wanted ${ph.has}`);
+      }
+    } catch (e) { bad.push(`"${ph.say}": ${e.message}`); }
+  }
+
+  const statements = seen.size;
+  const broken = [...seen.entries()].filter(([, v]) => v.error);
+  const report = {
+    corpus_cases: cases, steps_run: steps, phrasings: phrasings.length,
+    asked_instead_of_guessing: askedOk, cart_filled_from_corpus: cartMoved,
+    known_open_defects: phrasings.filter(p => p.known).length,
+    statements_checked_against_schema: statements,
+    statements_not_matching_schema: broken.length,
+    failures: bad.length,
+  };
+  console.log(JSON.stringify(report, null, 2));
+  if (broken.length) console.error('schema mismatches:\n - ' + broken.map(([sql, v]) => `${v.error} :: ${sql.slice(0, 160)}`).join('\n - '));
+  if (bad.length) console.error('behaviour failures:\n - ' + bad.join('\n - '));
+  if (bad.length || broken.length) process.exit(1);
+})().catch(e => { console.error(e); process.exit(1); });

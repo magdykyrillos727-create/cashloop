@@ -364,6 +364,20 @@ const A = require('./src/assistant');
   assert.equal(o3r.cash_due, o3r.gross - expectW, 'the rest is cash at the counter');
   assert.equal(C.walletBalance(d, cust2.id), wBefore - expectW, 'the balance drops by what it paid');
   assert.equal(d.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust2.id).r, passB, 'and the pass is untouched');
+  // ---- a prescription medicine is off the public shelf and in a section of its own ----
+  const phId = 3;   // صيدلية الشفاء
+  const phProd = d.prepare('SELECT product_id FROM store_products WHERE merchant_id=? LIMIT 1').get(phId).product_id;
+  d.prepare('UPDATE products SET rx=1 WHERE id=?').run(phProd);
+  const shelfAll = C.storeShelf(d, phId);
+  assert(!shelfAll.products.some(p => p.rx), 'no prescription item on the الكل shelf');
+  const rxSection = shelfAll.sections.find(x => x.category === '__rx');
+  assert(rxSection && rxSection.count === 1, 'the shelf offers a section of its own for prescription items');
+  const shelfRx = C.storeShelf(d, phId, '__rx');
+  assert(shelfRx.products.length === 1 && shelfRx.products[0].rx === 1, 'that section holds the prescription items and only them');
+  assert.equal(shelfRx.products[0].id, phProd, 'and it is the right product');
+  d.prepare('UPDATE products SET rx=0 WHERE id=?').run(phProd);
+  assert(!C.storeShelf(d, phId).sections.some(x => x.category === '__rx'), 'with nothing sensitive there is no empty section');
+
   // ---- pickup code: one use, this shop only, and handing it over is what delivers the order ----
   const pk = d.prepare('SELECT pickup_code, pickup_code_used_at FROM orders WHERE id=?').get(o3);
   assert(/^\d{6}$/.test(String(pk.pickup_code || '')), 'a pickup order gets a six-digit code');

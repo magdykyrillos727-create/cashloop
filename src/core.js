@@ -637,6 +637,20 @@ function storeProducts(db, merchant_id) {
     ORDER BY COALESCE(ss.position,1000), p.category, p.name`).all(merchant_id)
     .filter(p => !junkName(p.name_ar || p.name));
 }
+// The public shelf. His rule: a medicine that needs a prescription is never on it next to the groceries;
+// it sits in a section of its own, which the customer opens on purpose.
+const SENSITIVE = p => !!p.rx;
+function storeShelf(db, merchant_id, category = null) {
+  const all = storeProducts(db, merchant_id);
+  const sensitive_count = all.filter(SENSITIVE).length;
+  let products;
+  if (category === '__rx') products = all.filter(SENSITIVE);
+  else if (category) products = all.filter(p => p.category === category && !SENSITIVE(p));
+  else products = all.filter(p => !SENSITIVE(p));
+  const sections = storeSections(db, merchant_id);
+  if (sensitive_count) sections.push({ category: '__rx', label: 'أدوية بروشتة', count: sensitive_count, sensitive: 1 });
+  return { products, sections, sensitive_count };
+}
 function storeProduct(db, merchant_id, product_id) {
   return db.prepare(`${STORE_SELECT} WHERE sp.merchant_id=? AND p.id=? AND p.active=1 AND p.controlled=0`).get(merchant_id, product_id);
 }
@@ -1955,6 +1969,6 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, junkName, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
   logVoiceConfirm, voiceConfirmations,
-  newPickupCode, attachPickupCode, verifyPickupCode, pickupValidUntil, PICKUP_CODE_DAYS,
+  storeShelf, SENSITIVE, newPickupCode, attachPickupCode, verifyPickupCode, pickupValidUntil, PICKUP_CODE_DAYS,
   OFFER_STATUS_AR, offerDiscount, offerCommission, createOffer, getOffer, publishOffer, setOfferStatus, listOffers,
   offerCodes, issueOfferCode, redeemOfferCode, settleOfferCommission, offerAccount };
