@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_deliv
   // 1 = confirmation required (the default), 0 = straight handover. The owner switches it; the rules the
   // assistant follows do not change either way: every named medicine can be ordered, the scheduled list is
   // refused, and the confirmation is a step at handover, not a refusal at order time.
-  rx_pharmacist_confirm: 1 };   // 5% on an offer bill: one rate for every offer, changed from the admin panel, not in the code
+  rx_pharmacist_confirm: 0 };   // 5% on an offer bill: one rate for every offer, changed from the admin panel, not in the code
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
 // symptom_basket decides whether a symptom request may become a pharmacy basket at all.
 // 'off'      = never: the assistant answers with guidance and names no medicine (the safe default)
@@ -865,11 +865,11 @@ function setOrderStatus(db, orderId, status) { // non-financial progress: placed
 }
 
 // A prescription-only line waits for a pharmacist before it is handed over. This is the one place the rule
-// lives, so delivery, pickup and any future handover all obey it, and the setting decides whether the step
-// exists at all. It refuses the handover, never the order: the customer can always order what he asked for.
+// lives, so delivery, pickup and any future handover all obey it, and the setting (off by default, his decision:
+// pharmacies dispense normally) decides whether the step exists at all. It refuses the handover, never the order: the customer can always order what he asked for.
 function rxGate(db, o) {
   if (!o || !o.rx_required) return;
-  if (!(db.prepare("SELECT value FROM settings WHERE key='rx_pharmacist_confirm'").get() || { value: 1 }).value) return;
+  if (!(db.prepare("SELECT value FROM settings WHERE key='rx_pharmacist_confirm'").get() || { value: 0 }).value) return;
   if (o.rx_confirmed_at) return;
   throw new Error('الأوردر فيه دواء بروشتة: لازم الصيدلي يأكد الصرف قبل التسليم');
 }

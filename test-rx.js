@@ -3,7 +3,7 @@
 // What he decided: any medicine a customer names can be ordered, the way calling a pharmacy works, and only
 // the scheduled/narcotic list is refused outright. What this file pins down is the step AFTER the order: a
 // prescription-only line waits for a pharmacist to confirm it before it is handed over, and that step is a
-// setting (`rx_pharmacist_confirm`), on by default. Both settings are tested, so flipping the switch cannot
+// setting (`rx_pharmacist_confirm`), OFF by default (his decision: pharmacies dispense normally). Both settings are tested, so flipping the switch cannot
 // silently change what the suite checks, and neither the orderable rule nor the scheduled refusal moves.
 const assert = require('assert');
 const C = require('./src/core');
@@ -31,9 +31,19 @@ const order = (sku, qty = 1) => {
   return C.createOrder(db, customer('017000' + String(1000 + n++)), { merchant_id: ph.id, items: [{ product_id: p.id, qty }], address: 'شارع ١' });
 };
 
-// ---- 1. the setting exists and is on by default ----
+// ---- 1. the setting exists and is OFF by default ----
 const dflt = db.prepare("SELECT value FROM settings WHERE key='rx_pharmacist_confirm'").get();
-assert(dflt && dflt.value === 1, 'the pharmacist confirmation must default to required');
+assert(dflt && dflt.value === 0, 'the pharmacist confirmation must default to off');
+
+// ---- 1b. default: a prescription-only order is handed over straight, no pharmacist step ----
+const rxDefault = order(rxSku);
+assert(db.prepare('SELECT rx_required FROM orders WHERE id=?').get(rxDefault).rx_required === 1);
+C.completeOrderAndSettle(db, rxDefault);
+assert(db.prepare('SELECT status FROM orders WHERE id=?').get(rxDefault).status === 'delivered', 'by default the handover must not wait');
+C.rxGate(db, db.prepare('SELECT * FROM orders WHERE id=?').get(rxDefault)); // must not throw
+
+// the rest of the file switches the confirmation ON to test it
+setting(1);
 
 // ---- 2. a named medicine is orderable: the order is accepted, not refused ----
 const rxId = order(rxSku);   // createOrder returns the order id
@@ -66,11 +76,10 @@ C.completeOrderAndSettle(db, otcId);
 assert(db.prepare('SELECT status FROM orders WHERE id=?').get(otcId).status === 'delivered', 'an ordinary order must not wait for a pharmacist');
 
 // ---- 5. with the setting off, the same order goes straight through ----
-setting(0);
+setting(0);   // back to the default
 const rxId2 = order(rxSku);
 C.completeOrderAndSettle(db, rxId2);
 assert(db.prepare('SELECT status FROM orders WHERE id=?').get(rxId2).status === 'delivered', 'with the setting off the handover must not wait');
-setting(1);
 
 // ---- 6. the boundary itself did not move: the scheduled list is still refused, at the order ----
 const ctrl = db.prepare('SELECT * FROM products WHERE controlled=1 ORDER BY id LIMIT 1').get();

@@ -558,6 +558,7 @@ app.get('/api/staff/orders', both, wrap(req => {
   const where = req.staff.role === 'merchant' ? 'WHERE o.merchant_id=?' : 'WHERE (? IS NULL OR 1)'; const arg = req.staff.role === 'merchant' ? req.staff.merchant_id : null;
   return db.prepare(`SELECT o.*, m.name merchant_name, c.name customer_name, c.phone customer_phone FROM orders o JOIN merchants m ON m.id=o.merchant_id JOIN customers c ON c.id=o.customer_id ${where} ORDER BY o.id DESC LIMIT 150`).all(...(arg ? [arg] : [null]))
     .map(o => ({ ...o, items: db.prepare('SELECT id,name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
+      rx_confirm_on: !!(db.prepare("SELECT value FROM settings WHERE key='rx_pharmacist_confirm'").get() || { value: 0 }).value,
       rx_photos: db.prepare('SELECT id,product_id FROM prescriptions WHERE order_id=?').all(o.id) }));
 }));
 app.post('/api/staff/orders/:id/status', both, wrap(req => {
