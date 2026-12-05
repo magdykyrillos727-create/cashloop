@@ -278,7 +278,16 @@ async function handle(db, args) {
   // every card the phone draws gets the same photo rules as the shop shelf: a real file, or the sector photo
   if (out && Array.isArray(out.suggestions) && out.suggestions.length) {
     const IMGS = require('./images');
-    out.suggestions = out.suggestions.map(r => IMGS.withPhoto(r, r.sector));
+    // A card is drawn from the product row, so the row's own picture always wins: some answer paths
+    // return a light row without the image, and that must not fall back to the shop front.
+    const pic = db.prepare('SELECT image_url FROM products WHERE id=?');
+    out.suggestions = out.suggestions.map(r => {
+      // The product's own picture wins even when an earlier step already filled in a sector fallback:
+      // a card showing a shop front for a t-shirt is worse than a card with no photo at all.
+      let own = r.image_url;
+      if (r.product_id) { const p2 = pic.get(r.product_id); if (p2 && p2.image_url) own = p2.image_url; }
+      return IMGS.withPhoto({ ...r, image_url: own }, r.sector);
+    });
   }
   if (row && !row.intro_done) {
     out.spoken = `${introFor(db, args.customer_id)}${out.spoken ? ' ' + out.spoken : ''}`;
