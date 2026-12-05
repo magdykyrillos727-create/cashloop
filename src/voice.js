@@ -51,7 +51,7 @@ function itemText(r, cb) {
 }
 const cbOf = r => (r && r.show_cashback && r.cashback_bp ? Math.floor((r.price || 0) * r.cashback_bp / 10000) : 0);
 function answer({ lead, items = [], note, ask }) {
-  const rows = items.map(i => (typeof i === 'string' ? { text: i, voice: i } : i));
+  const rows = items.map(i => (typeof i === 'string' ? { name: lat(i), text: i, voice: i } : i));
   const text = [];
   if (lead) text.push(lat(lead).trim());
   if (rows.length) { if (lead) text.push(''); rows.forEach(r => text.push(lat(r.text))); }
@@ -59,7 +59,12 @@ function answer({ lead, items = [], note, ask }) {
   if (ask) { text.push(''); text.push(lat(ask).trim()); }
   const voice = [lead, ...rows.map(r => r.voice), note && String(note).replace(/\n+/g, ' '), ask].filter(Boolean)
     .map(x => { const t = String(x).trim(); if (/[.؟!:]$/.test(t)) return t.replace(/:$/, '.'); return t + '.'; }).join(' ');
-  return { spoken: text.join('\n'), voice };
+  // the same answer as data: the app draws a real list (name right, price and green cashback left)
+  // instead of a paragraph of dashes that wraps mid-line on a phone
+  const ui = { lead: lead ? lat(lead) : null,
+    items: rows.map(r => ({ name: lat(r.name || r.text), qty: r.qty || null, price: r.price || null, cb: r.cb || null })),
+    note: note ? lat(note) : null, ask: ask ? lat(ask) : null };
+  return { spoken: text.join('\n'), voice, ui };
 }
 // A long answer that arrives as one paragraph is re-laid-out: a sentence per line, and the closing
 // question on its own after a blank line. Short answers are left exactly as written.
@@ -875,7 +880,7 @@ function speakInvoice(inv, detail) {
     const qty = C.isWeighed(l.unit) ? C.qtyLabel(l.qty, l.unit)
       : (l.unit && /\d/.test(lat(l.unit)) ? `${l.qty} × ${lat(l.unit)}` : `${l.qty} ${lat(l.unit) || 'قطعة'}`.trim());
     const name = `${lat(l.name)}${l.variant ? ' ' + lat(l.variant) : ''}`;
-    return { text: `${AR(i + 1)}) ${name} — ${qty} — ${money(l.line)}`, voice: `${name}، ${qty}، بـ ${money(l.line)}` };
+    return { name, qty, price: money(l.line), text: `${i + 1}) ${name} — ${qty} — ${money(l.line)}`, voice: `${name}، ${qty}، بـ ${money(l.line)}` };
   });
   const note = [`الإجمالي ${money(inv.total)}.`];
   if (d.total > 0) {

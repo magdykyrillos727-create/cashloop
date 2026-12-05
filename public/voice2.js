@@ -104,7 +104,7 @@ async function ai2Say(text, pick) {
     AI2.newIds = AI2.sug.map(p => p.product_id).filter(id => !AI2.seen.has(id));
     AI2.sug.forEach(p => AI2.seen.add(p.product_id));
     if (before !== JSON.stringify(cart)) { AI2.history.push(before); if (AI2.history.length > 12) AI2.history.shift(); }
-    AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken });
+    AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken, ui: r.ui || null });
     AI2.lastVoice = r.voice || r.spoken;   // the ear gets the sentence form, the eye gets the lines
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
@@ -173,12 +173,23 @@ window.ai2Pick = (i, btn) => {
   AI2.awake = true;              // a tap is him talking: no wake word needed after it
   ai2Say(name, { product_id: p.product_id, merchant_id: p.merchant_id });
 };
+// An answer drawn as a list: the first line says what this is, each product is one row with its price on
+// the left and its cashback in green, and the question stands alone at the end.
+function v2Answer(u) {
+  const rows = (u.items || []).map(i => `<div class="cl-item">
+    <span class="cl-iname">${esc(i.name)}${i.qty ? `<i class="cl-iqty">${esc(i.qty)}</i>` : ''}</span>
+    <span class="cl-iside">${i.price ? `<b>${esc(i.price)}</b>` : ''}${i.cb ? `<span class="cl-icb">+${esc(i.cb)}</span>` : ''}</span></div>`).join('');
+  return `${u.lead ? `<div class="cl-lead">${esc(u.lead)}</div>` : ''}
+    ${rows ? `<div class="cl-items">${rows}</div>` : ''}
+    ${u.note ? `<div class="cl-note">${esc(u.note)}</div>` : ''}
+    ${u.ask ? `<div class="cl-ask">${esc(u.ask)}</div>` : ''}`;
+}
 function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
   el.innerHTML = `
    <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}</div>
-   <div class="v2-log">${AI2.log.map(m => `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
+   <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
      const cb = p.show_cashback && p.cashback_bp ? Math.floor(p.price * p.cashback_bp / 10000) : 0;
      const img = p.image_url || p.image_fallback || '';
@@ -226,6 +237,9 @@ function ai2Render() {
   toBottom();
   requestAnimationFrame(toBottom);
   if (lg) lg.querySelectorAll('img').forEach(im => { if (!im.complete) im.addEventListener('load', toBottom, { once: true }); });
+  // the card row opens at its first card: in RTL that is the right edge, offset zero
+  const row = el.querySelector('.sugrow');
+  if (row) { row.scrollLeft = 0; row.scrollTo({ left: 0, behavior: 'auto' }); }
   // nothing may hide behind the cart bar and the nav: the last block on screen is what we keep clear
   const tail = document.getElementById('ai2mic') || document.getElementById('ai2inv') || lg;
   if (tail) { const r = tail.getBoundingClientRect(), room = window.innerHeight - 168; if (r.bottom > room) window.scrollBy(0, r.bottom - room); }

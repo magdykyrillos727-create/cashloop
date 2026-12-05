@@ -114,7 +114,7 @@ h3{font-size:17px;font-weight:700}
 .wline{color:#7a5f66;font-size:12px;margin-inline-start:2px;white-space:nowrap}
 
 /* Product cards in the conversation: the shelf he picks from, not a list of words. */
-.sugrow{display:flex;flex:0 0 auto;gap:10px;overflow-x:auto;padding:8px 2px 12px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.sugrow{display:flex;flex:0 0 auto;gap:10px;overflow-x:auto;padding:8px 0 12px;scroll-padding-inline-start:0;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .sugrow::-webkit-scrollbar{height:0}
 .sugcard{flex:0 0 140px;scroll-snap-align:start;background:#fff;border:1px solid rgba(61,11,23,.10);border-radius:14px;
   padding:8px;display:flex;flex-direction:column;gap:6px;box-shadow:0 2px 8px rgba(61,11,23,.06)}
@@ -142,3 +142,23 @@ h3{font-size:17px;font-weight:700}
 /* An answer is read, not decoded: the lines the server lays out stay as lines. */
 .cl-msg{white-space:pre-line;word-break:break-word}
 .cl-msg.bot{line-height:1.65}
+
+/* A reply is a list, not a paragraph: the name holds the right edge, the money holds the left. */
+.cl-lead{font-weight:600;margin-bottom:8px}
+.cl-items{display:flex;flex-direction:column;gap:2px;margin:2px 0}
+.cl-item{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.cl-item:last-child{border-bottom:0}
+.cl-iname{flex:1 1 auto;min-width:0;line-height:1.4}
+.cl-iqty{font-style:normal;opacity:.6;font-size:11.5px;margin-inline-start:6px;white-space:nowrap}
+.cl-iside{flex:0 0 auto;display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.cl-iside b{font-weight:700}
+.cl-icb{color:#39d98a;background:rgba(57,217,138,.12);border-radius:8px;padding:1px 6px;font-size:11.5px;font-weight:700}
+.cl-note{white-space:pre-line;margin-top:8px;opacity:.92}
+.cl-ask{margin-top:12px;font-weight:600}
+
+/* the row starts at its own leading edge: the first card is whole on arrival, not half off the screen */
+.sugrow{scroll-snap-type:x proximity;scroll-behavior:auto}
+.sugcard{scroll-snap-align:start;scroll-margin-inline-start:0}
+.sugrow::after{content:'';flex:0 0 2px}
+
+.cl-iname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
