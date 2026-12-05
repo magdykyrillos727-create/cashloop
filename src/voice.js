@@ -758,13 +758,16 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   // him pick. Nothing is added on his behalf, and a product NAME that is not on the shelf never comes through here.
   const ingredientReply = (queryText, sectorList) => {
     let rows = [];
-    { // his words contain a stocked product's whole name ("شراب حديد للأطفال"): that is a product order, not an ingredient
-      const TXT = require('./text'), said = new Set(TXT.queryTokens(String(text || '')));
-      const named = db.prepare("SELECT p.name, p.name_ar FROM products p WHERE p.active=1").all()
-        .some(r => { const t = TXT.queryTokens(String(r.name_ar || r.name)); return t.length > 1 && t.every(w => said.has(w)); });
-      if (named) return null; }
     try { rows = require('./tools').ingredientProducts(db, queryText, sectorList).filter(r => Number(r.controlled) !== 1); } catch (e) { rows = []; }
     if (!rows.length) return null;
+    { // his words contain a stocked product's whole name ("شراب حديد للأطفال"): that is a product order, not an ingredient.
+      // The name counts only if it has a word of its own that is not part of the ingredient label or a form word.
+      const TXT = require('./text'), said = new Set(TXT.queryTokens(String(text || '')));
+      const FORMW = new Set(['اقراص', 'قرص', 'شراب', 'حقن', 'حقنه', 'كبسولات', 'كبسوله', 'لبوس', 'مرهم', 'كريم', 'قطره', 'نقط', 'بخاخ', 'فوار', 'امبول', 'امبولات', 'جل']);
+      const label = new Set(rows.flatMap(r => TXT.queryTokens(String(r.ingredient_ar || r.name_en || ''))));
+      const named = db.prepare("SELECT p.name, p.name_ar FROM products p WHERE p.active=1").all()
+        .some(r => { const t = TXT.queryTokens(String(r.name_ar || r.name)); return t.length > 1 && t.every(w => said.has(w)) && t.some(w => !FORMW.has(w) && !label.has(w)); });
+      if (named) return null; }
     const opts = rows.slice(0, 6);
     pendingSet(db, customer_id, { kind: 'product', query: queryText,
       options: opts.map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
