@@ -326,7 +326,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     if (picked) {
       const nm = picked.name_ar || picked.name;
       if (C.isWeighed(picked.unit)) {
-        pendingSet(db, customer_id, { kind: 'product', query: nm, options: [{ label: nm, product_id: picked.product_id, merchant_id: picked.merchant_id, unit: picked.unit, price: picked.price }] });
+        pendingSet(db, customer_id, { kind: 'weight', query: nm, options: [{ label: nm, product_id: picked.product_id, merchant_id: picked.merchant_id, unit: picked.unit, price: picked.price }] });
         const w = answer({ lead: `${nm} بيتوزن.`, note: `الكيلو ${money(picked.price)}`, ask: 'عايز كام كيلو؟' });
         return out({ ...w, suggestions: [picked] });
       }
@@ -390,6 +390,20 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   if (/(ادفع بالمحفظه|استخدم المحفظه|من المحفظه|اطلع من المحفظه|دفع بالمحفظة)/.test(T)) {
     const bal = C.walletBalance(db, customer_id);
     return out({ spoken: bal > 0 ? `في محفظتك ${money(bal)}. في صفحة الدفع فيه زرار «استخدم المحفظة»، وهو بيخصم المتاح من الحساب والباقي كاش.` : 'محفظتك فاضية دلوقتي، فالحساب كله كاش لحد ما يترجعلك كاش باك.', route: '#/wallet' });
+  }
+  {
+    const pend = pendingGet(db, customer_id);
+  if (pend && pend.kind === 'weight' && pend.options[0]) {
+    // "٢ كيلو" or "نص كيلو" answers the weight question for the product that asked it
+    const o = pend.options[0], q = weightIn(saidNoPrice) ? qtyFor(saidNoPrice, o.unit) : 0;
+    if (q) {
+      pendingClear(db, customer_id);
+      run('add_to_cart', { product_id: o.product_id, variant_id: null, qty: q, merchant_id: o.merchant_id });
+      const inv = invoice(db, customer_id, ctx.cart);
+      const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
+      return out({ ...answer({ lead: `ضفت ${o.label} بـ ${money(o.price)}.`, note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''), ask: 'أقرألك الفاتورة؟' }), invoice: inv });
+    }
+  }
   }
   // ---------- corrections: the customer fixes the invoice in one sentence, never starts over ----------
   const STOPW = new Set(['شيل', 'امسح', 'احذف', 'الغي', 'فرغ', 'مش', 'لا', 'عايز', 'عاوز', 'عايزه', 'عاوزه', 'بلاش', 'بدل', 'بدال',
@@ -754,7 +768,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   {
     const pend = pendingGet(db, customer_id);
     if (pend) {
-      const opt = pickOption(said, pend.options);
+      const opt = pend.kind === 'weight' ? null : pickOption(said, pend.options);
       const words = norm(said).split(/\s+/).filter(Boolean);
       if (opt && pend.kind === 'product') {
         pendingClear(db, customer_id);
@@ -859,6 +873,8 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       }
       // A kilo product needs a weight: "3 علب تونة" must not quietly become three kilos at 350 a kilo.
       if (C.isWeighed(best.unit) && !weightIn(saidNoPrice)) {
+        // the question has to be remembered, or "٢ كيلو" next turn has no product to belong to
+        pendingSet(db, customer_id, { kind: 'weight', query: cleanName(best.name_ar || best.name), options: [{ label: cleanName(best.name_ar || best.name), product_id: best.product_id, merchant_id: best.merchant_id, unit: best.unit, price: best.price }] });
         const w = answer({ lead: `${cleanName(best.name_ar || best.name)} بيتوزن.`, note: `الكيلو بـ ${money(best.price)}`, ask: 'عايز كام كيلو؟' });
         return out({ ...w, suggestions: items.slice(0, 4) });
       }
