@@ -205,3 +205,4 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 /* A long shelf paints only what is on screen: the cards below stay unrendered until they are scrolled
    into view, which keeps the first frame on a phone from stalling on a hundred cards at once. */
 .card.prodvar{content-visibility:auto;contain-intrinsic-size:auto 112px}
+.ltrgrp{display:inline-block;direction:ltr;unicode-bidi:isolate;white-space:nowrap}

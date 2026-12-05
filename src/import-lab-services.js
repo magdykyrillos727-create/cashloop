@@ -85,7 +85,8 @@ const write = db.transaction(() => {
     const cat = r.category || 'تحليل';
     if (!sections.has(cat)) sections.set(cat, sections.size);
     const price = /^\d+(\.\d+)?$/.test(r.price_egp || '') ? Math.round(parseFloat(r.price_egp) * 100) : null;
-    const nameAr = r.name_ar, nameEn = r.name_en || null;
+    // the lab list writes a package as "سكر - كبد - كلى"; the shop never shows a dash between words
+    const nameAr = String(r.name_ar || '').replace(/\s*[-–—]\s*(?=[\u0600-\u06FF])/g, ' و'), nameEn = r.name_en || null;
     const sku = 'LAB-' + slug(nameEn || nameAr);
     const unit = cat === 'أشعة' ? 'جلسة' : 'تحليل';
     const desc = PREP[nameEn] || null;

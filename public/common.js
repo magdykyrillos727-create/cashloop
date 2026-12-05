@@ -77,13 +77,19 @@ function colourAr(v){
 // Supplier sheets write "name - size" and "brand - colour". On a phone that dash reads like a minus
 // sign, so a name is joined with a space and the size keeps its own small line.
 function cleanNm(x){return String(x==null?'':x).replace(/\s+[-–—]\s+/g,' ').replace(/\s{2,}/g,' ').trim()}
+// A parenthetical Latin list inside an Arabic name ("بروفايل غدة درقية (TSH, FT3, FT4)") used to break at
+// the line end, leaving "(TSH, FT3,)" on one line and "(FT4)" on the next. The group is isolated as one
+// left-to-right run, so it either fits on the line or moves whole.
+function isoLat(escaped){
+  return String(escaped).replace(/\(([^()]*[A-Za-z][^()]*)\)/g, '<bdi class="ltrgrp" dir="ltr">($1)</bdi>');
+}
 function nameHtml(n, ar, en){
   const f=splitName(n);
   const A0=cleanNm((ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar);
   const E=stripColourFromEn((en!==undefined&&en!==null&&en!=='')?en:f.en, (ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar);
   if(!A0) return `<b class="nm" dir="ltr">${esc(E||n||'')}</b>`;
   const sp=splitSize(A0);
-  return `<b class="nm">${esc(sp.name)}</b>`+(sp.size?`<span class="nm-size">${esc(sp.size)}</span>`:'')+(E?`<span class="nm-en">${esc(E)}</span>`:'');
+  return `<b class="nm">${isoLat(esc(sp.name))}</b>`+(sp.size?`<span class="nm-size">${esc(sp.size)}</span>`:'')+(E?`<span class="nm-en">${esc(E)}</span>`:'');
 }
 
 // ---- language: the customer picks Arabic or English; Arabic is the default ----
