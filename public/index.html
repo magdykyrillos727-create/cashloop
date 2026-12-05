@@ -33,6 +33,7 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  <a class="p-consult" href="#/consult"><div>🩺</div><div><b>${t('استشارة دكتور متخصص','A specialist consultation')}</b><span>${t('ابعت الحالة، والدكتور يرد عليك في التطبيق · تتحاسب من المحفظة أو كاش','Send your case and a doctor answers in the app · pay from the wallet or cash')}</span></div></a>
  <div class="p-card"><small>${t('رصيد الكاش باك · يتصرف في المحلات الشريكة','Cashback balance · spend it at partner stores')}</small><div class="p-bal">${me?fmt(me.wallet):t('سجّل دخول','Log in')}</div>
   <div class="p-row"><a class="p-pill l" href="#/savings">${t('عداد التوفير','Savings meter')}</a><a class="p-pill" href="#/wallet">${t('ادفع بالرصيد','Pay with balance')}</a></div></div>
+ <a class="p-banner offers" href="#/offers"><div>🔥</div><div><b>${t('عروض النهاردة','Today\'s offers')}</b><span>${t('خصومات من المحلات حواليك، والكود معاك في التطبيق','Discounts from shops near you, with your code in the app')}</span></div></a>
  <div class="p-sec"><h3>${t('كاش باك على كل حاجة','Cashback on everything')}</h3></div>
  <div class="p-cats">${S4.map(([k,t,ic])=>`<button class="p-cat ${sector===k?'on':''}" onclick="sector='${sector===k?'all':k}';route()"><div>${ic}</div>${t}<em>${pc(rate(k))}</em></button>`).join('')}</div>
  <input class="search p-search" id="q" placeholder="${t('ابحث عن منتج في كل المتاجر...','Search a product in every store...')}" oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><div id="results"></div>
@@ -248,6 +249,47 @@ window.place=async from=>{
  const booking_at=LAB_NEEDED&&labSlot?`${labSlot.day}T${labSlot.hour}:00`:null;
  const o=await api('/orders',{method:'POST',body:{items,use_wallet:useWallet,address:addr,prescriptions,booking_at}});cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();toast('تم الطلب رقم '+AR(o.id));location.hash='#/orders'}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}finally{VOICE.placing=false}};
 const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في الطريق','Ready, on the way'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled')};
+// ---- offers: the customer takes a code, pays the discounted price at the counter ----
+// Code 39 as inline SVG: the shop scans it off the phone, or types the eight characters under it.
+const C39={'0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
+ 'A':'wnnnnwnnw','B':'nnwnnwnnw','C':'wnwnnwnnn','D':'nnnnwwnnw','E':'wnnnwwnnn','F':'nnwnwwnnn','G':'nnnnnwwnw','H':'wnnnnwwnn','I':'nnwnnwwnn','J':'nnnnwwwnw',
+ 'K':'wnnnnnnww','L':'nnwnnnnww','M':'wnwnnnnwn','N':'nnnnwnnww','O':'wnnnwnnwn','P':'nnwnwnnwn','Q':'nnnnnnwww','R':'wnnnnnwwn','S':'nnwnnnwwn','T':'nnnnwnwwn',
+ 'U':'wwnnnnnnw','V':'nwwnnnnnw','W':'wwwnnnnnn','X':'nwnnwnnnw','Y':'wwnnwnnnn','Z':'nwwnwnnnn','-':'nwnnnnwnw','.':'wwnnnnwnn',' ':'nwwnnnwnn','*':'nwnnwnwnn'};
+function barcode39(text){
+  const u=2, h=70, chars=('*'+String(text||'').toUpperCase()+'*').split('').filter(c=>C39[c]);
+  let x=0; const bars=[];
+  for(const c of chars){
+    const pat=C39[c];
+    for(let i=0;i<9;i++){ const w=(pat[i]==='w'?3:1)*u; if(i%2===0) bars.push(`<rect x="${x}" y="0" width="${w}" height="${h}" fill="#2a0d18"/>`); x+=w; }
+    x+=u; // gap between characters
+  }
+  return `<svg class="bc" viewBox="0 0 ${x} ${h}" width="100%" height="${h}" preserveAspectRatio="xMidYMid meet">${bars.join('')}</svg>`;
+}
+R['/offers']=async()=>{
+  const os=await api('/offers');
+  if(!os.length) return `<h2>${t('عروض النهاردة','Today\'s offers')}</h2><div class="card">${t('مفيش عروض شغالة دلوقتي. أول ما محل ينشر عرض، هتلاقيه هنا.','No live offers right now. As soon as a shop publishes one it shows up here.')}</div>`;
+  return `<h2>${t('عروض النهاردة','Today\'s offers')}</h2>
+  <div class="hint" style="margin:0 16px 8px">${t('الأقرب للانتهاء الأول. تختار العرض، تاخد كود، وتدفع السعر المخفض في المحل.','Ending soonest first. Take a code, then pay the discounted price at the shop.')}</div>
+  ${os.map(o=>{const left=o.cap?`${t('متبقي','left')} ${AR(o.left)}`:t('من غير حد','no cap');const pctTxt=o.discount_kind==='percent'?pc(o.discount_value):fmt(o.discount_value);
+   return `<div class="card off"><div class="offtop"><div class="grow"><b>${esc(o.title)}</b><div class="sub">${esc(o.merchant_name)}${o.branch?' · '+esc(o.branch):''}</div></div><div class="offdisc">${pctTxt}</div></div>
+   ${o.description?`<div class="sub">${esc(o.description)}</div>`:''}
+   <div class="sub">${t('ينتهي','Ends')} ${dt(o.ends_at)} · ${left}</div>
+   ${o.terms?`<div class="sub terms">${esc(o.terms)}</div>`:''}
+   <button class="btn" onclick="location.hash='#/offer/${o.id}'">${t('خد الكود','Get the code')}</button></div>`;}).join('')}`;
+};
+R['/offer']=async id=>{
+  const o=await api(`/offers/${id}/code`,{method:'POST',body:{}});
+  const list=await api('/offers');
+  const off=list.find(x=>x.id==+id)||{};
+  return `<h2>${t('كود العرض','Your offer code')}</h2>
+  <div class="card codecard"><b>${esc(off.title||'')}</b><div class="sub">${esc(off.merchant_name||'')}${off.branch?' · '+esc(off.branch):''}</div>
+   <div class="barcode">${barcode39(o.code)}</div><div class="codebig" dir="ltr">${esc(o.code)}</div>
+   <div class="sub">${t('قول الكود للكاشير أو خليه يمسحه. الكود لمرة واحدة، وبعد الاستخدام بيخلص.','Show this to the cashier. It works once, and stops working after that.')}</div>
+   ${off.discount_kind?`<div class="tot"><span>${t('الخصم','Discount')}</span><span>${off.discount_kind==='percent'?pc(off.discount_value):fmt(off.discount_value)}</span></div>`:''}
+   ${off.ends_at?`<div class="tot"><span>${t('صالح لحد','Valid until')}</span><span>${dt(off.ends_at)}</span></div>`:''}
+   ${off.terms?`<div class="sub terms">${esc(off.terms)}</div>`:''}</div>
+  <div style="padding:0 12px"><a class="btn ghost" href="#/offers">${t('رجوع للعروض','Back to offers')}</a></div>`;
+};
 R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  return `<h2>${t('طلباتي','My orders')}</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
  <div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' '+(isW(i.unit)?'<bdi>'+num(i.qty)+'</bdi> '+t('كجم','kg'):'×'+AR(i.qty))).join('، ')}</div>

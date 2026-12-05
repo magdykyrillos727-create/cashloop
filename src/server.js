@@ -393,6 +393,49 @@ app.get('/api/pack', auth, wrap(req => db.prepare('SELECT * FROM pack_purchases 
 app.post('/api/staff/login', wrap(req => C.userLogin(db, { identifier: String(req.body.username || ''), password: String(req.body.password || '') })));
 const both = staff(['merchant', 'admin']), adminOnly = staff(['admin']);
 
+// ---------- offers ----------
+// The customer sees the offers that are live right now, the one ending soonest first: an offer is only
+// worth scrolling to if it is about to go.
+app.get('/api/offers', wrap(() => {
+  const rows = C.listOffers(db, { live_only: true });
+  rows.sort((a, b) => String(a.ends_at).localeCompare(String(b.ends_at)));
+  return rows.map(o => ({ id: o.id, merchant_id: o.merchant_id, merchant_name: o.merchant_name, emoji: o.emoji,
+    sector: o.sector, title: o.title, description: o.description, discount_kind: o.discount_kind, discount_value: o.discount_value,
+    terms: o.terms, branch: o.branch || o.merchant_address, phone: o.merchant_phone, starts_at: o.starts_at, ends_at: o.ends_at,
+    cap: o.cap, used: o.used, left: o.cap ? Math.max(0, o.cap - o.used) : null }));
+}));
+app.get('/api/offers/mine', auth, wrap(req => C.offerCodes(db, { customer_id: req.customer.id })));
+app.post('/api/offers/:id/code', auth, wrap(req => C.issueOfferCode(db, +req.params.id, req.customer.id)));
+// the shop's own screen: its offers, live or not, and what it owes
+app.get('/api/staff/offers', both, wrap(req => {
+  const mid = scopeMerchant(req);
+  const offers = C.listOffers(db, { merchant_id: mid }).map(o => ({ ...o, left: o.cap ? Math.max(0, o.cap - o.used) : null }));
+  const account = C.offerAccount(db, mid)[0] || { redemptions: 0, commission: 0, settled: 0, outstanding: 0 };
+  return { offers, account, rates: { commission_bp: db.prepare('SELECT commission_bp FROM merchants WHERE id=?').get(mid).commission_bp } };
+}));
+app.post('/api/staff/offers', both, wrap(req => {
+  const mid = scopeMerchant(req);
+  const id = C.createOffer(db, mid, req.body || {});
+  if (req.body && req.body.publish) C.publishOffer(db, id, mid);
+  return C.getOffer(db, id);
+}));
+app.post('/api/staff/offers/:id/publish', both, wrap(req => C.publishOffer(db, +req.params.id, scopeMerchant(req))));
+app.post('/api/staff/offers/:id/status', both, wrap(req => C.setOfferStatus(db, +req.params.id, String(req.body.status || ''), scopeMerchant(req))));
+// the counter: the code plus the bill, and the screen answers with what the customer pays and what we earn
+app.post('/api/staff/offers/redeem', both, wrap(req => {
+  const mid = scopeMerchant(req);
+  const r = C.redeemOfferCode(db, req.body.code, { bill_full: req.body.bill_full, merchant_id: mid, redeemed_by: req.staff.id || null });
+  return { ...r, merchant_keeps: r.bill_paid - r.commission };
+}));
+// admin: what each shop has earned us and what it has paid
+app.get('/api/admin/offers', adminOnly, wrap(() => ({
+  offers: C.listOffers(db, {}), account: C.offerAccount(db),
+  settlements: db.prepare('SELECT s.*, m.name merchant_name FROM offer_settlements s JOIN merchants m ON m.id=s.merchant_id ORDER BY s.id DESC').all(),
+})));
+app.post('/api/admin/offers/settle', adminOnly, wrap(req =>
+  C.settleOfferCommission(db, +req.body.merchant_id, { method: req.body.method || 'cash_at_shop', reference: req.body.reference || null, note: req.body.note || null })));
+
+
 // The doctor's desk: the queue of open consultations, the thread, and the money states that need a human.
 app.get('/api/staff/consults', adminOnly, wrap(req => ({ open: C.openConsults(db),
   specialties: req.staff.role === 'admin' ? C.listSpecialties(db, { includeHidden: true }).map(effectiveFee(db)) : [],

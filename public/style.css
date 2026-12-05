@@ -206,3 +206,12 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
    into view, which keeps the first frame on a phone from stalling on a hundred cards at once. */
 .card.prodvar{content-visibility:auto;contain-intrinsic-size:auto 112px}
 .ltrgrp{display:inline-block;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+
+/* ---- offers ---- */
+.p-banner.offers{background:linear-gradient(135deg,#7a1226,#a5162f)}
+.card.off .offtop{display:flex;gap:10px;align-items:flex-start}
+.card.off .offdisc{background:#fdeaea;color:#a5162f;border-radius:12px;padding:6px 10px;font-weight:800;white-space:nowrap}
+.card.off .terms{font-size:12px;opacity:.75}
+.codecard{text-align:center}
+.codecard .barcode{margin:10px 0 4px;background:#fff;border-radius:12px;padding:10px}
+.codecard .codebig{font-size:30px;font-weight:800;letter-spacing:4px;direction:ltr;font-family:ui-monospace,Menlo,Consolas,monospace}

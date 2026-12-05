@@ -85,7 +85,7 @@ CREATE INDEX IF NOT EXISTS ix_prod_cat ON products(category);
 `;
 // Accounts: CASH(asset) WALLET_LIAB(liab, per customer) ORDER_HOLD(liab) MERCHANT_PAYABLE(liab, per merchant) COMMISSION_REVENUE(income)
 //           CASHBACK_EXPENSE(expense) SUBSCRIPTION_REVENUE(income) DELIVERY_FEE_REVENUE(income)
-const DEBIT_NORMAL = new Set(['CASH', 'CASHBACK_EXPENSE', 'DRIVER_FEE_EXPENSE', 'CONSULT_DOCTOR_EXPENSE']);
+const DEBIT_NORMAL = new Set(['CASH', 'CASHBACK_EXPENSE', 'DRIVER_FEE_EXPENSE', 'CONSULT_DOCTOR_EXPENSE', 'OFFER_RECEIVABLE']);
 
 // Old shape: products carried merchant_id (one row per store). New shape: one master catalog + store_products selection.
 function migrateCatalog(db) {
@@ -242,6 +242,23 @@ function open(file = ':memory:') {
     fee_bp INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT)`);
   db.exec(`CREATE TABLE IF NOT EXISTS doctor_settlements(id INTEGER PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES doctors(id),
     amount INTEGER NOT NULL, consultations INTEGER NOT NULL, created_at TEXT, note TEXT)`);
+  // Offers: a shop publishes its own discount, the customer gets a single-use code and pays at the counter.
+  // No money passes through Cashloop, so the only thing we are owed is the commission on the full price
+  // before the discount: it is recorded as a receivable the moment the code is redeemed, and cleared when
+  // the shop settles, in the app or in cash at the shop recorded by an admin.
+  db.exec(`CREATE TABLE IF NOT EXISTS offers(id INTEGER PRIMARY KEY, merchant_id INTEGER NOT NULL REFERENCES merchants(id),
+    title TEXT NOT NULL, description TEXT, discount_kind TEXT NOT NULL CHECK(discount_kind IN ('percent','fixed')),
+    discount_value INTEGER NOT NULL CHECK(discount_value>0), terms TEXT, branch TEXT, category TEXT,
+    starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, cap INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','live','paused','ended')),
+    commission_bp INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, published_at TEXT)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS offer_codes(id INTEGER PRIMARY KEY, offer_id INTEGER NOT NULL REFERENCES offers(id),
+    customer_id INTEGER NOT NULL REFERENCES customers(id), code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'issued' CHECK(status IN ('issued','redeemed','expired','cancelled')),
+    issued_at TEXT NOT NULL, redeemed_at TEXT, bill_full INTEGER, discount INTEGER, bill_paid INTEGER, commission INTEGER,
+    redeemed_by INTEGER, settled INTEGER NOT NULL DEFAULT 0, settlement_id INTEGER)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS offer_settlements(id INTEGER PRIMARY KEY, merchant_id INTEGER NOT NULL REFERENCES merchants(id),
+    amount INTEGER NOT NULL, redemptions INTEGER NOT NULL, method TEXT NOT NULL, reference TEXT, created_at TEXT NOT NULL, note TEXT)`);
   // users only allowed customer/merchant/driver/admin. A doctor needs a login, so the table is rebuilt once
   // with the wider list and a doctor_id beside merchant_id and driver_id. Nothing else about it changes.
   {
@@ -1117,22 +1134,169 @@ const openConsults = db => db.prepare(`SELECT c.*, cu.name customer_name, cu.pho
   FROM consultations c JOIN customers cu ON cu.id=c.customer_id
   WHERE c.status IN ('requested','accepted') ORDER BY CASE c.status WHEN 'requested' THEN 0 ELSE 1 END, c.id DESC`).all();
 
+// ---------- offers: a discount at the counter, and a commission we are owed for it ----------
+const OFFER_STATUS_AR = { draft: 'مسودة', live: 'شغال', paused: 'موقوف', ended: 'خلص' };
+const offerDiscount = (o, full) => o.discount_kind === 'percent'
+  ? Math.min(pct(full, o.discount_value), full)                 // percent is kept in basis points
+  : Math.min(o.discount_value, full);                           // fixed is kept in piasters
+// His rule: the commission is on the full price before the discount, because the customer's money never
+// passes through us. 500 with 20% off is still 75 at 15%, and the shop keeps 400 - 75 = 325.
+const offerCommission = (o, full) => pct(full, o.commission_bp);
+
+function createOffer(db, merchant_id, d = {}) {
+  return db.transaction(() => {
+    const m = db.prepare('SELECT * FROM merchants WHERE id=? AND active=1').get(+merchant_id);
+    if (!m) throw new Error('المتجر مش موجود');
+    const title = String(d.title || '').trim();
+    if (title.length < 3) throw new Error('اكتب عنوان العرض');
+    const kind = d.discount_kind === 'fixed' ? 'fixed' : 'percent';
+    const value = Math.round(+d.discount_value || 0);
+    if (!(value > 0)) throw new Error('الخصم لازم يكون أكبر من صفر');
+    if (kind === 'percent' && value > 10000) throw new Error('الخصم مش ممكن يزيد عن ١٠٠٪');
+    const starts = String(d.starts_at || now());
+    const ends = String(d.ends_at || starts);
+    if (!(Date.parse(ends) > Date.parse(starts))) throw new Error('نهاية العرض لازم تكون بعد بدايته');
+    const cap = Math.max(0, Math.round(+d.cap || 0));
+    // the offer's own rate, or the shop's rate as the default
+    const bp = d.commission_bp != null ? Math.round(+d.commission_bp) : (m.commission_bp || 0);
+    const id = db.prepare(`INSERT INTO offers(merchant_id,title,description,discount_kind,discount_value,terms,branch,category,
+        starts_at,ends_at,cap,commission_bp,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'draft',?)`)
+      .run(m.id, title, d.description || null, kind, value, d.terms || null, d.branch || m.address || null,
+        d.category || null, starts, ends, cap, bp, now()).lastInsertRowid;
+    return id;
+  })();
+}
+function getOffer(db, id) { return db.prepare('SELECT * FROM offers WHERE id=?').get(+id); }
+function publishOffer(db, id, merchant_id = null) {
+  const o = getOffer(db, id);
+  if (!o) throw new Error('العرض مش موجود');
+  if (merchant_id && o.merchant_id !== +merchant_id) throw new Error('العرض ده مش بتاعك');
+  if (o.status === 'live') return o.id;
+  db.prepare("UPDATE offers SET status='live', published_at=? WHERE id=?").run(now(), o.id);
+  return o.id;
+}
+function setOfferStatus(db, id, status, merchant_id = null) {
+  const o = getOffer(db, id); if (!o) throw new Error('العرض مش موجود');
+  if (merchant_id && o.merchant_id !== +merchant_id) throw new Error('العرض ده مش بتاعك');
+  if (!['draft', 'live', 'paused', 'ended'].includes(status)) throw new Error('حالة غير معروفة');
+  db.prepare('UPDATE offers SET status=? WHERE id=?').run(status, o.id); return o.id;
+}
+// what the customer sees: live, inside its window, and not used up
+function listOffers(db, { merchant_id = null, live_only = false, at = null } = {}) {
+  const t = at || now();
+  let rows = db.prepare(`SELECT o.*, m.name merchant_name, m.emoji, m.address merchant_address, m.phone merchant_phone, m.sector
+    FROM offers o JOIN merchants m ON m.id=o.merchant_id WHERE m.active=1`).all();
+  if (merchant_id) rows = rows.filter(r => r.merchant_id === +merchant_id);
+  if (live_only) rows = rows.filter(r => r.status === 'live' && r.starts_at <= t && r.ends_at >= t && (!r.cap || r.used < r.cap));
+  return rows;
+}
+function offerCodes(db, { offer_id = null, customer_id = null, status = null } = {}) {
+  let q = 'SELECT c.*, o.title, o.merchant_id, m.name merchant_name FROM offer_codes c JOIN offers o ON o.id=c.offer_id JOIN merchants m ON m.id=o.merchant_id WHERE 1=1';
+  const a = [];
+  if (offer_id) { q += ' AND c.offer_id=?'; a.push(+offer_id); }
+  if (customer_id) { q += ' AND c.customer_id=?'; a.push(+customer_id); }
+  if (status) { q += ' AND c.status=?'; a.push(status); }
+  return db.prepare(q + ' ORDER BY c.id DESC').all(...a);
+}
+const newCode = () => 'CL' + Array.from({ length: 8 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+// A customer asks for the code: one live code per customer per offer, so a second tap does not eat the cap.
+function issueOfferCode(db, offer_id, customer_id) {
+  return db.transaction(() => {
+    const o = getOffer(db, offer_id);
+    if (!o) throw new Error('العرض مش موجود');
+    if (o.status !== 'live') throw new Error('العرض مش شغال دلوقتي');
+    const t = now();
+    if (t < o.starts_at) throw new Error('العرض لسه مبدأش');
+    if (t > o.ends_at) throw new Error('العرض خلص');
+    if (o.cap && o.used >= o.cap) throw new Error('العرض خلصت كميته');
+    const have = db.prepare("SELECT * FROM offer_codes WHERE offer_id=? AND customer_id=? AND status='issued'").get(o.id, +customer_id);
+    if (have) return have;
+    const code = newCode();
+    const id = db.prepare("INSERT INTO offer_codes(offer_id,customer_id,code,status,issued_at) VALUES(?,?,?,'issued',?)")
+      .run(o.id, +customer_id, code, t).lastInsertRowid;
+    return db.prepare('SELECT * FROM offer_codes WHERE id=?').get(id);
+  })();
+}
+// The shop types the code and the bill. The discount comes from the offer, the customer pays the rest, and
+// the commission is booked on the full price. A second use, an expired code or a used-up offer is refused.
+function redeemOfferCode(db, code, { bill_full, merchant_id = null, redeemed_by = null } = {}) {
+  return db.transaction(() => {
+    const c = db.prepare('SELECT * FROM offer_codes WHERE code=?').get(String(code || '').trim().toUpperCase());
+    if (!c) throw new Error('الكود مش موجود');
+    if (c.status === 'redeemed') throw new Error('الكود ده اتستخدم قبل كده');
+    if (c.status !== 'issued') throw new Error('الكود ده مش صالح');
+    const o = getOffer(db, c.offer_id);
+    if (!o || o.status !== 'live') throw new Error('العرض مش شغال');
+    if (merchant_id && o.merchant_id !== +merchant_id) throw new Error('العرض ده مش بتاعك');
+    const t = now();
+    if (t > o.ends_at) throw new Error('العرض خلص');
+    if (t < o.starts_at) throw new Error('العرض لسه مبدأش');
+    const full = Math.round(+bill_full || 0);
+    if (!(full > 0)) throw new Error('اكتب قيمة الفاتورة');
+    const discount = offerDiscount(o, full);
+    const paid = full - discount;
+    const commission = offerCommission(o, full);
+    db.prepare(`UPDATE offer_codes SET status='redeemed', redeemed_at=?, bill_full=?, discount=?, bill_paid=?, commission=?, redeemed_by=? WHERE id=?`)
+      .run(t, full, discount, paid, commission, redeemed_by, c.id);
+    db.prepare('UPDATE offers SET used=used+1 WHERE id=?').run(o.id);
+    const after = getOffer(db, o.id);
+    if (after.cap && after.used >= after.cap) db.prepare("UPDATE offers SET status='ended' WHERE id=?").run(o.id);
+    if (commission > 0) post(db, 'offer_redeemed', null, `offer #${o.id} (${o.title}) redeemed: ${full / 100} bill, ${discount / 100} off, commission ${commission / 100}`, [
+      { account: 'OFFER_RECEIVABLE', merchant_id: o.merchant_id, debit: commission },
+      { account: 'OFFER_COMMISSION_REVENUE', merchant_id: o.merchant_id, credit: commission }]);
+    return db.prepare('SELECT * FROM offer_codes WHERE id=?').get(c.id);
+  })();
+}
+// The shop settles what it owes: in the app, or in cash at the shop recorded by an admin.
+function settleOfferCommission(db, merchant_id, { method = 'cash_at_shop', reference = null, note = null } = {}) {
+  return db.transaction(() => {
+    const rows = db.prepare('SELECT * FROM offer_codes WHERE status=? AND settled=0 AND commission>0 AND offer_id IN (SELECT id FROM offers WHERE merchant_id=?)')
+      .all('redeemed', +merchant_id);
+    const amount = rows.reduce((a, r) => a + r.commission, 0);
+    if (!amount) throw new Error('مفيش مستحقات عروض على المتجر ده');
+    if (!['instapay', 'vodafone_cash', 'cash_at_shop', 'wallet'].includes(method)) throw new Error('طريقة دفع غير معروفة');
+    const sid = db.prepare('INSERT INTO offer_settlements(merchant_id,amount,redemptions,method,reference,created_at,note) VALUES(?,?,?,?,?,?,?)')
+      .run(+merchant_id, amount, rows.length, method, reference, now(), note).lastInsertRowid;
+    post(db, 'offer_settled', null, `offer commission settled by merchant #${merchant_id}: ${amount / 100} via ${method}`, [
+      { account: 'CASH', debit: amount }, { account: 'OFFER_RECEIVABLE', merchant_id: +merchant_id, credit: amount }]);
+    const mark = db.prepare('UPDATE offer_codes SET settled=1, settlement_id=? WHERE id=?');
+    for (const r of rows) mark.run(sid, r.id);
+    return { id: sid, amount, redemptions: rows.length };
+  })();
+}
+// What one shop owes us and what it has already paid: the admin screen reads this.
+function offerAccount(db, merchant_id = null) {
+  const where = merchant_id ? 'WHERE o.merchant_id=?' : '';
+  const a = merchant_id ? [+merchant_id] : [];
+  const rows = db.prepare(`SELECT o.merchant_id, m.name merchant_name, COUNT(c.id) redemptions,
+      COALESCE(SUM(c.bill_full),0) bills, COALESCE(SUM(c.discount),0) discounts, COALESCE(SUM(c.commission),0) commission,
+      COALESCE(SUM(CASE WHEN c.settled=1 THEN c.commission ELSE 0 END),0) settled,
+      COALESCE(SUM(CASE WHEN c.settled=0 THEN c.commission ELSE 0 END),0) outstanding
+    FROM offers o JOIN merchants m ON m.id=o.merchant_id LEFT JOIN offer_codes c ON c.offer_id=o.id AND c.status='redeemed'
+    ${where} GROUP BY o.merchant_id ORDER BY outstanding DESC`).all(...a);
+  return rows;
+}
+
 function treasury(db) {
   const cash = balance(db, 'CASH'), wallets = balance(db, 'WALLET_LIAB'), hold = balance(db, 'ORDER_HOLD'), payable = balance(db, 'MERCHANT_PAYABLE');
   const commission = balance(db, 'COMMISSION_REVENUE'), cashback = balance(db, 'CASHBACK_EXPENSE');
   const sub = balance(db, 'SUBSCRIPTION_REVENUE'), fees = balance(db, 'DELIVERY_FEE_REVENUE');
   const consult = balance(db, 'CONSULT_REVENUE'), consultCost = balance(db, 'CONSULT_DOCTOR_EXPENSE'), doctorPayable = balance(db, 'DOCTOR_PAYABLE');
+  const offerRevenue = balance(db, 'OFFER_COMMISSION_REVENUE'), receivable = balance(db, 'OFFER_RECEIVABLE');
   const driverExpense = balance(db, 'DRIVER_FEE_EXPENSE'), driverPayable = balance(db, 'DRIVER_PAYABLE');
-  const profit = commission - cashback;              // platform profit from merchant commissions (his "platform_net_profit")
+  const profit = commission + offerRevenue - cashback;   // merchant commissions, offer commissions, less cashback
   const retained = profit + sub + fees + consult - consultCost - driverExpense;   // retained incl. delivery and consultation revenue, net of driver fees
   const unverified = db.prepare("SELECT COALESCE(SUM(price),0) p FROM pack_purchases WHERE status='active' AND verified=0").get().p; // claimed transfers not yet confirmed
   const dr = db.prepare('SELECT COALESCE(SUM(debit),0) d, COALESCE(SUM(credit),0) c FROM lines').get();
   const owed = wallets + hold + payable + driverPayable + doctorPayable + retained;
+  // an unpaid offer commission is money owed to us, not money we have: it covers part of what we owe,
+  // and it disappears from here the moment the shop settles.
   return { cash, wallets, hold, payable, profit, commission, cashback_issued: cashback, subscription_revenue: sub, delivery_fee_revenue: fees, retained,
+    offer_revenue: offerRevenue, offer_receivable: receivable, assets: cash + receivable,
     driver_payable: driverPayable, driver_expense: driverExpense, consult_revenue: consult,
     consult_doctor_expense: consultCost, doctor_payable: doctorPayable,
-    required: owed, unverified_pack_cash: unverified, covered: cash >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
-    surplus: cash - owed, equation_ok: cash === owed, books_balanced: dr.d === dr.c };
+    required: owed, unverified_pack_cash: unverified, covered: cash + receivable >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
+    surplus: cash + receivable - owed, equation_ok: cash + receivable === owed, books_balanced: dr.d === dr.c };
 }
 // Cross-check: wallet_transactions (+ held) must equal ledger wallet liabilities, per customer.
 function walletConsistency(db) {
@@ -1149,4 +1313,6 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
-  logVoiceConfirm, voiceConfirmations };
+  logVoiceConfirm, voiceConfirmations,
+  OFFER_STATUS_AR, offerDiscount, offerCommission, createOffer, getOffer, publishOffer, setOfferStatus, listOffers,
+  offerCodes, issueOfferCode, redeemOfferCode, settleOfferCommission, offerAccount };

@@ -84,14 +84,48 @@ function runMixed(ex) {
   const closing = { cash: t.cash / 100, wallet: C.walletBalance(db, cust.id) / 100, profit: t.profit / 100, ok: t.cash === t.wallets + t.profit && t.covered && t.books_balanced };
   return { n: ex.n, title: ex.title, invoice: ex.gross, wallet_used: sum('wallet_used') / 100, per_store: rows.map(r => ({ sector: r.commission_bp + '/' + r.cashback_bp, gross: r.gross / 100, wallet: r.wallet_used / 100, commission: r.commission / 100, cashback: r.cashback / 100, due: r.merchant_due / 100 })), checks, closing, ok: checks.every(c => c.ok) && closing.ok };
 }
-const runAll = () => EXAMPLES.map(runExample).concat(MIXED.map(runMixed));
-module.exports = { runAll, EXAMPLES, MIXED };
+// ---- offers: the customer pays the shop, we never touch the money, and the commission is on the full
+// price before the discount. His own worked example: 500 with 20% off, 15% commission -> 75 to us, 325
+// stays with the shop, and the 75 sits as a receivable until the shop settles it.
+const OFFERS = [
+  { n: 12, title: 'عرض ٥٠٠ ج بخصم ٢٠٪ (عمولة ١٥٪ على السعر قبل الخصم)', commission_bp: 1500, kind: 'percent', value: 2000, bill: 500,
+    expect: { discount: 100, paid: 400, commission: 75, merchant_keeps: 325 } },
+  { n: 13, title: 'عرض ٤٠٠ ج بخصم ٥٠ ج (عمولة ١٢٪ على السعر قبل الخصم)', commission_bp: 1200, kind: 'fixed', value: 5000, bill: 400,
+    expect: { discount: 50, paid: 350, commission: 48, merchant_keeps: 302 } },
+];
+function runOffer(ex) {
+  const db = C.open(':memory:');
+  const cust = C.addCustomer(db, '01000000000', 'عميل');
+  const m = C.addMerchant(db, { name: 'تاجر', sector: 'clothes', commission_bp: ex.commission_bp, cashback_bp: 0 });
+  const at = new Date().toISOString();
+  const id = C.createOffer(db, m, { title: 'عرض', discount_kind: ex.kind, discount_value: ex.value, starts_at: at, ends_at: new Date(Date.now() + 864e5).toISOString(), cap: 5 });
+  C.publishOffer(db, id);
+  const code = C.issueOfferCode(db, id, cust.id);
+  const r = C.redeemOfferCode(db, code.code, { bill_full: q(ex.bill), merchant_id: m });
+  const actual = { discount: r.discount / 100, paid: r.bill_paid / 100, commission: r.commission / 100, merchant_keeps: (r.bill_paid - r.commission) / 100 };
+  const checks = Object.keys(ex.expect).map(k => ({ k, expected: ex.expect[k], actual: actual[k], ok: Math.abs(actual[k] - ex.expect[k]) < 1e-9 }));
+  // a second use, an expired offer and a used-up cap must all be refused
+  const refused = (fn) => { try { fn(); return false; } catch (e) { return true; } };
+  const secondUse = refused(() => C.redeemOfferCode(db, code.code, { bill_full: q(ex.bill) }));
+  const afterRedeem = C.treasury(db);
+  const receivableOk = afterRedeem.offer_receivable === q(actual.commission) && afterRedeem.covered && afterRedeem.equation_ok;
+  C.settleOfferCommission(db, m, { method: 'instapay', reference: 'IP-TEST' });
+  const afterSettle = C.treasury(db);
+  const settledOk = afterSettle.offer_receivable === 0 && afterSettle.cash === q(actual.commission) && afterSettle.equation_ok;
+  return { n: ex.n, title: ex.title, invoice: ex.bill, checks, extra: { secondUse, receivableOk, settledOk },
+    closing: { cash: afterSettle.cash / 100, wallet: afterSettle.wallets / 100, profit: afterSettle.profit / 100,
+      receivable: afterSettle.offer_receivable / 100, ok: afterSettle.cash === afterSettle.wallets + afterSettle.profit && afterSettle.covered && afterSettle.books_balanced },
+    ok: checks.every(c => c.ok) && secondUse && receivableOk && settledOk };
+}
+const runAll = () => EXAMPLES.map(runExample).concat(MIXED.map(runMixed)).concat(OFFERS.map(runOffer));
+module.exports = { runAll, EXAMPLES, MIXED, OFFERS };
 if (require.main === module) {
   const r = runAll();
   for (const e of r) {
     console.log(`\n#${e.n} ${e.title}  ${e.ok ? 'OK' : 'FAIL'}`);
     for (const c of e.checks) console.log(`  ${c.ok ? '✓' : '✗'} ${c.k}: expected ${c.expected}, got ${c.actual}`);
     if (e.per_store) for (const s2 of e.per_store) console.log(`  store ${s2.sector}: gross ${s2.gross}, wallet ${s2.wallet}, commission ${s2.commission}, cashback ${s2.cashback}, due ${s2.due}`);
+    if (e.extra) console.log(`  second use refused ${e.extra.secondUse ? '✓' : '✗'}, receivable held ${e.extra.receivableOk ? '✓' : '✗'}, settlement clears it ${e.extra.settledOk ? '✓' : '✗'}`);
     console.log(`  treasury: cash ${e.closing.cash} = wallet ${e.closing.wallet} + profit ${e.closing.profit}  ${e.closing.ok ? '✓' : '✗'}`);
   }
   process.exit(r.every(e => e.ok) ? 0 : 1);
