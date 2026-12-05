@@ -34,7 +34,7 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  <div class="p-cats">${S4.map(([k,t,ic])=>`<button class="p-cat ${sector===k?'on':''}" onclick="sector='${sector===k?'all':k}';route()"><div>${ic}</div>${t}<em>${pc(rate(k))}</em></button>`).join('')}</div>
  <input class="search p-search" id="q" placeholder="${t('ابحث عن منتج في كل المتاجر...','Search a product in every store...')}" oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><div id="results"></div>
  <div id="stores"><div class="p-sec"><h3>${sector==='all'?t('المتاجر','Stores'):esc((S4.find(x=>x[0]===sector)||['',t('المتاجر','Stores')])[1])}</h3>${sector==='all'?'':'<button class="p-clear" onclick="sector=\'all\';route()">'+t('الكل','All')+'</button>'}</div>
- ${shown.map(m=>`<a href="#/s/${m.id}" class="p-store"><div class="p-ic">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b>${String(m.name).includes(m.sector_ar)?'':`<span>${(S4.find(x=>x[0]===m.sector)||[])[1]||m.sector_ar}</span>`}</div>${m.show_cashback?`<div class="p-tag">${pc(m.cashback_bp)} ${t('كاش باك','cashback')}</div>`:''}</a>`).join('')}</div>
+ ${shown.map(m=>`<a href="#/s/${m.id}" class="p-store"><div class="p-ic">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b>${String(m.name).includes(m.sector_ar)?'':`<span>${(S4.find(x=>x[0]===m.sector)||[])[1]||m.sector_ar}</span>`}</div>${m.cashback_bp?`<div class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${pc(m.cashback_bp)} ${t('كاش باك','cashback')}`:t('بدون كاش باك','no cashback')}</div>`:''}</a>`).join('')}</div>
  ${me&&me.remaining_deliveries>0?`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>${t('باقة التوصيل شغالة','Delivery pass active')}</b><span>${AR(me.remaining_deliveries)} ${t('توصيلة مجانية متبقية','free deliveries left')}</span></div></a>`:`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>${t('باقة التوصيل','Delivery pass')}</b><span>${AR(SETTINGS?SETTINGS.pack_deliveries:15)} ${t('توصيلة','deliveries')} · ${fmt(SETTINGS?SETTINGS.pack_price:3000)}</span></div></a>`}`};
 // Deep link: #/ai/<query> opens the home screen with the assistant already answering.
 R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=me.assistant_name;
@@ -61,9 +61,10 @@ const keyOf=(p,v)=>`${p.merchant_id}:${p.id}${v?':'+v.id:''}`;
 const parseKey=k=>{const [m,a,b]=String(k).split(':');return {merchant_id:+m,product_id:+a,variant_id:b?+b:null}};
 const SC={},SV={};   // chosen colour and variant per product, kept while browsing
 function prodRow(p,sub){
+ const cbTag=p.cashback_bp?`<span class="cb">${pc(p.cashback_bp)}</span>`:'';
  const vs=p.variants||[];
  if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
- <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
+ <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))} ${cbTag}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
  ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`:''}</div>`}
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
@@ -104,8 +105,8 @@ window.shelfWatch = () => {
   IO.observe(t2);
 };
 R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}`);
- SP = m.products || []; SPi = Math.min(SHELF_STEP, SP.length);
- return `<h2>${m.emoji} ${esc(m.name)} ${m.show_cashback?`<span class="tag">كاش باك ${pc(m.cashback_bp)}</span>`:''}</h2>
+ SP = (m.products || []).map(p => ({ ...p, cashback_bp: m.show_cashback ? m.cashback_bp : 0 })); SPi = Math.min(SHELF_STEP, SP.length);
+ return `<h2>${m.emoji} ${esc(m.name)} ${m.cashback_bp?`<span class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${t('كاش باك','cashback')} ${pc(m.cashback_bp)}`:t('بدون كاش باك','no cashback')}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
  <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">${t('الكل','All')}</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
@@ -124,7 +125,7 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  // guess which shop a line belongs to. Underneath it is still one order and one cash payment.
  const lineRow=l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`;
  const itemsHtml=storeCount>1
-  ? qt.stores.map(st=>`<div class="storegroup"><div class="storehead"><span>${st.emoji||'🛒'} ${esc(st.name)}</span><span class="sub">${fmt(st.gross)}${st.cashback?` · ${t('كاش باك','cashback')} ${fmt(st.cashback)}`:''}</span></div>${st.lines.map(lineRow).join('')}</div>`).join('')
+  ? qt.stores.map(st=>`<div class="storegroup"><div class="storehead"><span>${st.emoji||'🛒'} ${esc(st.name)} ${st.cashback?`<span class="cb amount">+${fmt(st.cashback)}</span>`:''}</span><span class="sub">${fmt(st.gross)}</span></div>${st.lines.map(lineRow).join('')}</div>`).join('')
   : qt.stores.flatMap(st=>st.lines.map(lineRow)).join('');
  const orderTotal=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
  // the read-back says the same numbers the invoice shows, piasters included, never a rounded 109.9

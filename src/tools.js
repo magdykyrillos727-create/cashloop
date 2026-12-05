@@ -40,8 +40,15 @@ const genderOf = t => { for (const [ar, g] of Object.entries(GENDER)) if (norm(t
 const sizeOf = t => { const m = norm(t).match(/\b(xs|s|m|l|xl|xxl|2xl|3xl)\b/); if (m) return m[1]; const n = norm(t).match(/\b(3[5-9]|4[0-6])\b/); return n ? n[1] : null; };
 
 // --- cart helpers ----------------------------------------------------------------------------
-const normCart = cart => ({ merchant_id: cart && cart.merchant_id ? +cart.merchant_id : null,
-  items: ((cart && cart.items) || []).map(i => ({ product_id: +i.product_id, variant_id: i.variant_id ? +i.variant_id : null, qty: Math.max(1, Math.floor(+i.qty || 1)) })).filter(i => i.product_id) });
+// A basket can hold lines from more than one store, so every line carries its own store and the cart's
+// merchant_id is only the first line's store, kept for older clients. Nothing here ever empties the
+// basket because a new line came from somewhere else.
+const normCart = cart => {
+  const fallback = cart && cart.merchant_id ? +cart.merchant_id : null;
+  const items = ((cart && cart.items) || []).map(i => ({ merchant_id: i.merchant_id ? +i.merchant_id : fallback,
+    product_id: +i.product_id, variant_id: i.variant_id ? +i.variant_id : null, qty: Math.max(1, Math.floor(+i.qty || 1)) })).filter(i => i.product_id);
+  return { merchant_id: items.length ? items[0].merchant_id : fallback, items };
+};
 
 function secret(db) {
   const row = db.prepare("SELECT value FROM settings WHERE key='confirm_secret'").get();
@@ -52,14 +59,14 @@ function secret(db) {
 }
 function cartToken(db, customer_id, cart) {
   const c = normCart(cart);
-  const payload = [customer_id, c.merchant_id || 0, c.items.map(i => `${i.product_id}:${i.variant_id || 0}:${i.qty}`).sort().join(',')].join('|');
+  const payload = [customer_id, c.items.map(i => `${i.merchant_id || 0}:${i.product_id}:${i.variant_id || 0}:${i.qty}`).sort().join(',')].join('|');
   return crypto.createHmac('sha256', secret(db)).update(payload).digest('hex').slice(0, 32);
 }
 // A spoken confirmation is only accepted against this token: it is issued after the assistant has read the
 // total and the store back, so "تأكيد" said to a sentence nobody has read out cannot spend money.
 function armedToken(db, customer_id, cart) {
   const c = normCart(cart);
-  const payload = ['readback', customer_id, c.merchant_id || 0, c.items.map(i => `${i.product_id}:${i.variant_id || 0}:${i.qty}`).sort().join(',')].join('|');
+  const payload = ['readback', customer_id, c.items.map(i => `${i.merchant_id || 0}:${i.product_id}:${i.variant_id || 0}:${i.qty}`).sort().join(',')].join('|');
   return crypto.createHmac('sha256', secret(db)).update(payload).digest('hex').slice(0, 32);
 }
 
@@ -127,28 +134,60 @@ function searchProducts(db, args) {
   return { count: list.length, items: list.slice(0, 12).map(r => ({ ...r, image_url: IMG.imageFor(r, r.sector) })) };
 }
 
+// The invoice for the basket. A basket can hold more than one store now, so the lines are priced from
+// each line's own store, every store keeps its own cashback rate, and the invoice is still one total,
+// one delivery charge and one cash payment. `merchant` is set only when there is a single store.
 function invoice(db, customer_id, cart) {
   const c = normCart(cart);
-  if (!c.merchant_id || !c.items.length) return { lines: [], total: 0, merchant_id: null };
-  const m = db.prepare('SELECT id,name,emoji,sector,show_cashback,cashback_bp FROM merchants WHERE id=?').get(c.merchant_id);
-  const lines = []; let total = 0;
+  if (!c.items.length) return { lines: [], stores: [], total: 0, cashback: 0, merchant_id: null, merchant: null, merchant_count: 0 };
+  const byStore = new Map();
+  const lines = [];
   for (const it of c.items) {
     const p = db.prepare(`SELECT p.id, p.name, p.name_ar, p.name_en, p.emoji, p.image_url, p.unit, COALESCE(p.price_on_request,0) price_on_request,
         COALESCE(sp.price,p.price) price
-      FROM products p JOIN store_products sp ON sp.product_id=p.id WHERE sp.merchant_id=? AND p.id=?`).get(c.merchant_id, it.product_id);
+      FROM products p JOIN store_products sp ON sp.product_id=p.id WHERE sp.merchant_id=? AND p.id=?`).get(it.merchant_id, it.product_id);
     if (!p) continue;
     const v = it.variant_id ? C.variantsFor(db, it.product_id).find(x => x.id === it.variant_id) : null;
     // a price-on-request item is not free: it never enters the total and the card says the pharmacist confirms it
     const por = p.price_on_request ? 1 : 0;
-    const line = por ? 0 : p.price * it.qty; total += line;
-    lines.push({ product_id: p.id, variant_id: it.variant_id, qty: it.qty, name: p.name_ar || p.name, name_en: p.name_en, price: por ? 0 : p.price, line,
-      price_on_request: por, unit: p.unit || null,
-      variant: v ? C.variantLabel(v) : null, emoji: p.emoji, image_url: IMG.imageFor(p, m && m.sector) });
+    const line = por ? 0 : p.price * it.qty;
+    if (!byStore.has(it.merchant_id)) {
+      const m = db.prepare('SELECT id,name,emoji,sector,show_cashback,cashback_bp FROM merchants WHERE id=?').get(it.merchant_id) || {};
+      byStore.set(it.merchant_id, { merchant_id: it.merchant_id, name: m.name, emoji: m.emoji, sector: m.sector,
+        show_cashback: m.show_cashback == null ? 1 : m.show_cashback, cashback_bp: m.cashback_bp || 0, lines: [], gross: 0, cashback: 0 });
+    }
+    const st = byStore.get(it.merchant_id);
+    const row = { product_id: p.id, variant_id: it.variant_id, qty: it.qty, name: p.name_ar || p.name, name_en: p.name_en, price: por ? 0 : p.price, line,
+      price_on_request: por, unit: p.unit || null, merchant_id: it.merchant_id, merchant: st.name,
+      variant: v ? C.variantLabel(v) : null, emoji: p.emoji, image_url: IMG.imageFor(p, st.sector) };
+    lines.push(row); st.lines.push(row); st.gross += line;
   }
-  // the cashback the customer sees on the invoice: on the amount actually paid in cash
-  const cb = (m && m.show_cashback && m.cashback_bp) ? C.pct(total, m.cashback_bp) : 0;
-  const inv = { merchant_id: c.merchant_id, merchant: m ? m.name : null, lines, total, cashback: cb, show_cashback: m ? m.show_cashback : 1, cashback_bp: m ? m.cashback_bp : 0 };
-  splitCashback(inv, cb);
+  const stores = [...byStore.values()].filter(st => st.lines.length);
+  // What will actually be credited, store by store. A store can credit cashback without advertising it
+  // (the pharmacy does), so the invoice must still show the amount the wallet will receive, or the
+  // spoken total and the ledger would disagree.
+  for (const st of stores) st.cashback = st.cashback_bp ? C.pct(st.gross, st.cashback_bp) : 0;
+  const total = stores.reduce((a, st) => a + st.gross, 0);
+  const cb = stores.reduce((a, st) => a + st.cashback, 0);
+  const one = stores.length === 1 ? stores[0] : null;
+  const inv = { merchant_id: one ? one.merchant_id : null, merchant: one ? one.name : null, merchant_count: stores.length,
+    stores: stores.map(st => ({ merchant_id: st.merchant_id, name: st.name, emoji: st.emoji, sector: st.sector, gross: st.gross, cashback: st.cashback,
+      cashback_bp: st.cashback_bp, show_cashback: st.show_cashback, lines: st.lines.map(l => ({ product_id: l.product_id, name: l.name, qty: l.qty, line: l.line })) })),
+    lines, total, cashback: cb, show_cashback: stores.some(st => st.show_cashback) ? 1 : 0,
+    cashback_bp: one ? one.cashback_bp : 0 };
+  // a line shows its share only where the store advertises cashback; elsewhere it is one amount on the invoice
+  const shown = inv.lines.filter(l => {
+    const st = stores.find(x => x.merchant_id === l.merchant_id);
+    return st && st.show_cashback;
+  });
+  const shownCb = stores.filter(st => st.show_cashback).reduce((a, st) => a + st.cashback, 0);
+  const shownTotal = shown.reduce((a, l) => a + (l.price_on_request ? 0 : l.line), 0);
+  inv.lines.forEach(l => { l.cb = 0; });
+  if (shownTotal && shownCb) {
+    shown.forEach(l => { l.cb = Math.floor(shownCb * l.line / shownTotal); });
+    const paid = shown.reduce((a, l) => a + l.cb, 0);
+    if (shownCb > paid) { const big = shown.reduce((a, b) => (b.line >= a.line ? b : a), shown[0]); if (big) big.cb += shownCb - paid; }
+  }
   return inv;
 }
 
@@ -185,13 +224,12 @@ function runTool(name, args, ctx) {
       const p = (args.merchant_id && db.prepare('SELECT merchant_id FROM store_products WHERE product_id=? AND merchant_id=?').get(pid, +args.merchant_id))
         || db.prepare('SELECT merchant_id FROM store_products WHERE product_id=? LIMIT 1').get(pid);
       if (!p) return { name, error: 'المنتج مش موجود' };
-      if (cart.merchant_id && cart.merchant_id !== p.merchant_id) cart = { merchant_id: p.merchant_id, items: [] };
-      cart.merchant_id = p.merchant_id;
       const vs = C.variantsFor(db, pid);
       let vid = args.variant_id ? +args.variant_id : null;
       if (vs.length && !vid) { const pick = vs.find(v => v.stock > 0); if (!pick) return { name, error: 'مفيش مقاس متاح' }; vid = pick.id; }
-      const line = cart.items.find(i => i.product_id === pid && (i.variant_id || null) === (vid || null));
-      if (line) line.qty += qty; else cart.items.push({ product_id: pid, variant_id: vid, qty });
+      const line = cart.items.find(i => i.product_id === pid && (i.variant_id || null) === (vid || null) && i.merchant_id === p.merchant_id);
+      if (line) line.qty += qty; else cart.items.push({ merchant_id: p.merchant_id, product_id: pid, variant_id: vid, qty });
+      cart.merchant_id = cart.items[0].merchant_id;
       return { name, cart, result: { added: pid, qty } };
     }
     case 'set_quantity': {
@@ -217,9 +255,18 @@ function runTool(name, args, ctx) {
       if (!cart.merchant_id || !cart.items.length) return { name, error: 'السلة فاضية' };
       const addr = String(args.address || ctx.address || '').trim();
       if (!addr) return { name, error: 'محتاج عنوان التوصيل الأول' };
-      const id = C.createOrder(db, customer_id, { merchant_id: cart.merchant_id, items: cart.items.map(i => ({ product_id: i.product_id, variant_id: i.variant_id, qty: i.qty })), use_wallet: !!args.use_wallet, address: addr });
-      const o = db.prepare('SELECT o.id,o.gross,o.cash_due,o.cashback,m.show_cashback FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.id=?').get(id);
-      return { name, result: { order_id: o.id, gross: o.gross, cash_due: o.cash_due, cashback: o.cashback, show_cashback: o.show_cashback }, cart: { merchant_id: null, items: [] } };
+      // one order for one store, a group of sub-orders when the basket spans stores: same money either way
+      const lines = cart.items.map(i => ({ merchant_id: i.merchant_id, product_id: i.product_id, variant_id: i.variant_id, qty: i.qty }));
+      const stores = [...new Set(lines.map(l => l.merchant_id))];
+      let id, gid = null;
+      if (stores.length > 1) { const g = C.createGroupOrder(db, customer_id, { lines, use_wallet: !!args.use_wallet, address: addr }); gid = g.group_id; id = g.order_ids[0]; }
+      else id = C.createOrder(db, customer_id, { merchant_id: stores[0], items: lines.map(l => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty })), use_wallet: !!args.use_wallet, address: addr });
+      const rows = db.prepare(`SELECT o.id,o.gross,o.cash_due,o.cashback,m.show_cashback FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.id=?`).get(id);
+      // the whole basket's figures, summed across the sub-orders that were just created
+      const all = gid ? db.prepare(`SELECT SUM(o.gross) gross, SUM(o.cash_due) cash_due, SUM(o.cashback) cashback, MAX(m.show_cashback) show_cashback
+        FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.group_id=?`).get(gid) : null;
+      const o = all || rows;
+      return { name, result: { order_id: id, gross: o.gross, cash_due: o.cash_due, cashback: o.cashback, show_cashback: o.show_cashback }, cart: { merchant_id: null, items: [] } };
     }
     default: return { error: 'أداة غير معروفة: ' + name };
   }

@@ -30,26 +30,27 @@ const vary = (arr, seed = '') => { let h = 7; for (const ch of String(seed || ''
 const STATUS_AR = { placed: 'اتسجل ووصل للمتجر', preparing: 'بيتجهز', ready: 'جاهز للخروج', delivered: 'اتسلم', cancelled: 'اتلغى' };
 // Cashback the customer will actually earn: on the cash they hand over, never on redeemed wallet
 // credit, and only for stores that advertise it. Regulated stores (the pharmacy) stay silent.
+// Cashback comes from the invoice, store by store: each store has its own rate, and it is earned on the
+// part actually paid in cash, never on the part paid from the wallet.
 function cashbackFor(db, customer_id, inv, use_wallet) {
-  if (!inv || !inv.show_cashback || !inv.cashback_bp || !inv.total) return 0;
-  let wallet_used = 0;
-  if (use_wallet) wallet_used = Math.min(C.walletBalance(db, customer_id), inv.total);
-  return C.pct(inv.total - wallet_used, inv.cashback_bp);
+  if (!inv || !inv.cashback || !inv.total) return 0;
+  const wallet_used = use_wallet ? Math.min(C.walletBalance(db, customer_id), inv.total) : 0;
+  return Math.round(inv.cashback * (inv.total - wallet_used) / inv.total);
 }
 const cbLine = cb => cb > 0 ? ` وهيرجعلك ${moneyS(cb)} على المحفظة.` : '';
 // Cashback detail for the spoken answer: per item where the store shows it, one transaction-level
 // sentence where it does not (the pharmacy). The item amounts add back to the store total exactly.
 function cbDetail(db, customer_id, inv, use_wallet) {
   const total = cashbackFor(db, customer_id, inv, use_wallet);
-  if (!total) return { total: 0, lines: [] };
+  if (!total) return { total: 0, lines: [], hidden: 0 };
   const cash = inv.total - (use_wallet ? Math.min(C.walletBalance(db, customer_id), inv.total) : 0);
   const ratio = inv.total ? cash / inv.total : 0;
-  const lines = (inv.lines || []).map(l => ({ name: l.name, cb: inv.show_cashback ? C.pct(Math.floor(l.line * ratio), inv.cashback_bp) : 0 }));
-  if (inv.show_cashback && lines.length) {
-    const d = total - lines.reduce((a, l) => a + l.cb, 0);
-    if (d) { let bi = 0; lines.forEach((l, i) => { if ((inv.lines[i] || {}).line >= (inv.lines[bi] || {}).line) bi = i; }); lines[bi].cb += d; }
-  }
-  return { total, lines };
+  // Each line carries the share its own store credits. A store that credits without advertising it (the
+  // pharmacy) keeps its share off the lines, so a bottle of water never looks like it earned a medicine's
+  // cashback; that share is said once, as an amount, at the end.
+  const lines = (inv.lines || []).map(l => ({ name: l.name, cb: Math.round((l.cb || 0) * ratio) })).filter(l => l.cb > 0);
+  const shown = lines.reduce((a, l) => a + l.cb, 0);
+  return { total, lines, hidden: Math.max(0, total - shown) };
 }
 
 const cleanSaid = t => norm(t).replace(/[.،,!؟?"']/g, ' ').replace(/\s+/g, ' ').trim();
@@ -133,9 +134,11 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   const name = (row && row.assistant_name) || 'كاشلوب';
   const out = extra => { const inv = invoice(db, customer_id, ctx.cart);
     const cb = cashbackFor(db, customer_id, inv, use_wallet);
-    // the invoice the phone draws needs the cashback amount on it, not only a preview number, and the
-    // per-item share of it so each card in the conversation can show what comes back on that item
-    const shown = splitCashback({ ...inv, lines: inv.lines.map(l => ({ ...l })) }, cb);
+    // The invoice the phone draws needs the cashback amount on it, not only a preview number, and each
+    // card needs its own share. The split comes from the invoice, store by store; when part of the order
+    // is paid from the wallet, every share shrinks by the same ratio, so the cards still add up to cb.
+    const ratio = inv.cashback ? cb / inv.cashback : 0;
+    const shown = { ...inv, lines: inv.lines.map(l => ({ ...l, cb: Math.round((l.cb || 0) * ratio) })) };
     return { tool_calls: calls, cart: ctx.cart, invoice: { ...shown, cashback: cb }, confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name,
       cashback_preview: cb, ...extra }; };
 
@@ -149,7 +152,8 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     const armed = run('place_order', { confirm_token, address, use_wallet: !!use_wallet, voice: true });
     if (armed && armed.needs_readback) {
       const n = inv.lines.reduce((a, l) => a + (l.qty || 1), 0);
-      return out({ spoken: `الطلب ${money(inv.total)} من ${inv.merchant}، ${AR(n)} صنف. قول "تأكيد" تاني لو ده صح.`,
+      const from = inv.merchant || `${AR(inv.merchant_count)} متاجر`;
+      return out({ spoken: `الطلب ${money(inv.total)} من ${from}، ${AR(n)} صنف. قول "تأكيد" تاني لو ده صح.`,
         invoice: inv, confirm_token: armedToken(db, customer_id, ctx.cart), voice_armed: true });
     }
     const r = armed;
@@ -501,6 +505,7 @@ function speakInvoice(inv, detail) {
     } else {
       cb = ` وإجمالي الكاش باك على المعاملة ${money(d.total)} على المحفظة.`;   // pharmacy: never a discount on a medicine
     }
+    if (d.hidden > 0 && d.lines.length) cb += ` وفيه كمان ${money(d.hidden)} كاش باك على المعاملة.`;
   }
   return `الفاتورة فيها ${parts}. الإجمالي ${money(inv.total)}.${cb} أبعتها؟`;
 }

@@ -57,15 +57,18 @@ async function ai2Speak(text, onend) {
 }
 function ai2BargeIn() { if (AI2.speaking) { try { AI2.audio && AI2.audio.pause(); } catch (e) {} try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }
 
+// Every line goes up with its own store, so the assistant sees the same basket the screens show, even
+// when it holds items from more than one store.
 function ai2CartPayload() {
-  return { merchant_id: cart.m || null, items: Object.entries(cart.i).map(([k, qty]) => { const p = parseKey(k); return { product_id: p.product_id, variant_id: p.variant_id, qty }; }) };
+  return { merchant_id: cart.m || null, items: Object.entries(cart.i).map(([k, qty]) => { const p = parseKey(k); return { merchant_id: p.merchant_id, product_id: p.product_id, variant_id: p.variant_id, qty }; }) };
 }
 function ai2SetCart(c) {
   if (!c) return;
   cart = { m: c.merchant_id || null, i: {} };
   // the whole app keys a cart line as merchant:product[:variant]; the voice cart has to use the
   // same key or the next turn reads it back as an empty line and the basket looks reset
-  for (const it of (c.items || [])) cart.i[`${c.merchant_id || 0}:${it.product_id}${it.variant_id ? ':' + it.variant_id : ''}`] = it.qty;
+  for (const it of (c.items || [])) cart.i[`${it.merchant_id || c.merchant_id || 0}:${it.product_id}${it.variant_id ? ':' + it.variant_id : ''}`] = it.qty;
+  cart.m = (c.items && c.items.length && (c.items[0].merchant_id || c.merchant_id)) || c.merchant_id || null;
   saveCart();
   if (typeof cartBar === 'function') cartBar();   // the cart bar must follow the voice cart too
 }
