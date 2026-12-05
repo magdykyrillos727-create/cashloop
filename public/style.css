@@ -11,7 +11,7 @@
 @font-face{font-family:"Plex Arabic";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/plex-ar-latin-700.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{--bg:#0f0003;--s1:#2a0710;--s2:#3a0c18;--s3:#5a1626;--div:#651a2c;--red:#e0233f;--pink:#ff5a72;--deep:#8d1530;--cream:#e5e5e7;--creamb:#d0d0d2;--ink:#2a0710;--ink2:#5b3b41;--body:#f1e4e6;--mut:#d6b8bd;--dim:#bd9aa0;--tint:#ffd9de}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:#fff;font-family:"Plex Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;font-weight:400;letter-spacing:normal;max-width:520px;margin-inline:auto;min-height:100vh;padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
+body{margin:0;background:var(--bg);color:#fff;font-family:"Plex Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-weight:400;letter-spacing:normal;max-width:520px;margin-inline:auto;min-height:100vh;padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
 /* with the cart bar on screen the page must clear the nav AND the bar */
 body.has-cart{padding-bottom:calc(168px + env(safe-area-inset-bottom,0px))}
 body.wide{max-width:980px}
@@ -98,7 +98,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
    two collapse into the same shape. Every amount is set in a font that keeps them apart, one size up,
    and tabular so a column of prices lines up. */
 .iprice,.tot>span:last-child,.tot b,.p-bal,.hero b,.cbline{
-  font-family:"Plex Arabic",system-ui,"Segoe UI",Tahoma,sans-serif;
+  font-family:"Plex Arabic",system-ui,"Segoe UI",Tahoma,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
   font-variant-numeric:tabular-nums;font-feature-settings:"tnum";
 }
 .iprice{font-size:15px}
