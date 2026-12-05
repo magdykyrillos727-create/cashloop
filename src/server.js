@@ -19,7 +19,9 @@ const GEMINI_KEY = (() => {
   if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
   try { return require('fs').readFileSync(KEY_FILE, 'utf8').trim(); } catch { return ''; }
 })();
-const GEMINI_MODELS = (process.env.GEMINI_MODELS || process.env.GEMINI_MODEL || 'gemini-3.8-flash,gemini-3.7-flash,gemini-flash-lite-latest')
+// Real model IDs, checked against the key's own model list: 3.8-flash and 3.7-flash do not exist and every
+// call was falling back to the rule-based answers without saying so.
+const GEMINI_MODELS = (process.env.GEMINI_MODELS || process.env.GEMINI_MODEL || 'gemini-3.5-flash,gemini-3.5-flash-lite,gemini-flash-latest')
   .split(',').map(m => m.trim()).filter(Boolean);
 require('fs').mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const db = C.open(DB_FILE);

@@ -205,6 +205,34 @@ function open(file = ':memory:') {
     created_at TEXT NOT NULL, accepted_at TEXT, closed_at TEXT)`);
   db.exec(`CREATE TABLE IF NOT EXISTS consult_messages(id INTEGER PRIMARY KEY, consultation_id INTEGER NOT NULL REFERENCES consultations(id),
     role TEXT NOT NULL, text TEXT NOT NULL, ts TEXT NOT NULL)`);
+  // Doctors: their own table, their own login, and a settlement of their own. The consultation points at one.
+  db.exec(`CREATE TABLE IF NOT EXISTS doctors(id INTEGER PRIMARY KEY, name TEXT NOT NULL, specialty TEXT, phone TEXT,
+    fee_bp INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS doctor_settlements(id INTEGER PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES doctors(id),
+    amount INTEGER NOT NULL, consultations INTEGER NOT NULL, created_at TEXT, note TEXT)`);
+  // users only allowed customer/merchant/driver/admin. A doctor needs a login, so the table is rebuilt once
+  // with the wider list and a doctor_id beside merchant_id and driver_id. Nothing else about it changes.
+  {
+    const def = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").get();
+    const needsRole = def && !/doctor/.test(def.sql);
+    const cols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+    if (needsRole || !cols.includes('doctor_id')) {
+      const keepFK = db.pragma('foreign_keys', { simple: true });
+      db.pragma('foreign_keys = OFF');
+      db.transaction(() => {
+        db.exec(`CREATE TABLE users_new(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('customer','merchant','driver','doctor','admin')),
+          name TEXT, phone TEXT, username TEXT, pass_hash TEXT, token TEXT UNIQUE,
+          customer_id INTEGER REFERENCES customers(id), merchant_id INTEGER REFERENCES merchants(id), driver_id INTEGER REFERENCES drivers(id),
+          doctor_id INTEGER REFERENCES doctors(id), active INTEGER NOT NULL DEFAULT 1, created_at TEXT)`);
+        db.exec(`INSERT INTO users_new(id,role,name,phone,username,pass_hash,token,customer_id,merchant_id,driver_id,doctor_id,active,created_at)
+          SELECT id,role,name,phone,username,pass_hash,token,customer_id,merchant_id,driver_id,
+            ${cols.includes('doctor_id') ? 'doctor_id' : 'NULL'},active,created_at FROM users`);
+        db.exec('DROP TABLE users');
+        db.exec('ALTER TABLE users_new RENAME TO users');
+      })();
+      db.pragma(`foreign_keys = ${keepFK ? 'ON' : 'OFF'}`);
+    }
+  }
   // the doctor's share arrived after the first consultations existed: add it to an older database
   const ccols = db.prepare('PRAGMA table_info(consultations)').all().map(c => c.name);
   if (!ccols.includes('doctor_due')) db.exec('ALTER TABLE consultations ADD COLUMN doctor_due INTEGER NOT NULL DEFAULT 0');
@@ -710,6 +738,54 @@ function migrateUsers(db) {
   return db.prepare('SELECT COUNT(*) n FROM users').get().n - count;
 }
 
+// ---------- doctors ----------
+function addDoctor(db, { name, specialty = null, phone = null, active = 1 }) {
+  if (!String(name || '').trim()) throw new Error('اسم الدكتور مطلوب');
+  return db.prepare('INSERT INTO doctors(name,specialty,phone,active,created_at) VALUES(?,?,?,?,?)')
+    .run(String(name).trim(), specialty, phone, active ? 1 : 0, now()).lastInsertRowid;
+}
+function setDoctor(db, id, { name, specialty, phone, active }) {
+  const d = db.prepare('SELECT * FROM doctors WHERE id=?').get(+id);
+  if (!d) throw new Error('الدكتور مش موجود');
+  db.prepare('UPDATE doctors SET name=?, specialty=?, phone=?, active=? WHERE id=?')
+    .run(String(name || d.name).trim(), specialty === undefined ? d.specialty : specialty, phone === undefined ? d.phone : phone,
+      active === undefined ? d.active : (active ? 1 : 0), d.id);
+}
+const listDoctors = db => db.prepare(`SELECT d.*, u.username, u.active login_active,
+  (SELECT COUNT(*) FROM consultations c WHERE c.doctor_id=d.id) consultations,
+  (SELECT COALESCE(SUM(c.doctor_due),0) FROM consultations c WHERE c.doctor_id=d.id AND c.status IN ('accepted','closed') AND c.doctor_paid=0) owed
+  FROM doctors d LEFT JOIN users u ON u.doctor_id=d.id ORDER BY d.active DESC, d.id`).all();
+// What a doctor is owed: consultations the platform has recognised money for, accepted or closed, not yet paid out.
+const doctorOwed = (db, id) => db.prepare(`SELECT COALESCE(SUM(doctor_due),0) v, COUNT(*) n FROM consultations
+  WHERE doctor_id=? AND doctor_paid=0 AND status IN ('accepted','closed')`).get(+id);
+function doctorConsultations(db, id) {
+  return db.prepare(`SELECT c.id,c.specialty,c.status,c.method,c.fee,c.doctor_due,c.doctor_paid,c.created_at,c.complaint,c.customer_id,
+      cu.name customer_name,
+      (SELECT COUNT(*) FROM consult_messages m WHERE m.consultation_id=c.id) messages
+    FROM consultations c JOIN customers cu ON cu.id=c.customer_id
+    WHERE c.doctor_id=? ORDER BY CASE c.status WHEN 'accepted' THEN 0 WHEN 'requested' THEN 1 ELSE 2 END, c.id DESC`).all(+id);
+}
+// Admin pays a doctor: the payable leaves the books as cash, and the consultations it covered are marked paid.
+function settleDoctor(db, doctor_id, { from = null, to = null } = {}) {
+  return db.transaction(() => {
+    const d = db.prepare('SELECT * FROM doctors WHERE id=?').get(+doctor_id);
+    if (!d) throw new Error('الدكتور مش موجود');
+    const rows = db.prepare(`SELECT id, doctor_due FROM consultations WHERE doctor_id=? AND doctor_paid=0
+      AND status IN ('accepted','closed') AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < ?)`)
+      .all(d.id, from || null, from || null, to || null, to || null);
+    const amount = rows.reduce((a, r) => a + r.doctor_due, 0);
+    if (!amount) throw new Error('مفيش مستحقات للدكتور في الفترة دي');
+    post(db, 'doctor_settled', null, `doctor #${d.id} (${d.name}) settled: ${rows.length} consultation(s)`, [
+      { account: 'DOCTOR_PAYABLE', debit: amount }, { account: 'CASH', credit: amount }]);
+    const mark = db.prepare('UPDATE consultations SET doctor_paid=1 WHERE id=?');
+    for (const r of rows) mark.run(r.id);
+    return db.prepare('INSERT INTO doctor_settlements(doctor_id,amount,consultations,created_at) VALUES(?,?,?,?)')
+      .run(d.id, amount, rows.length, now()).lastInsertRowid;
+  })();
+}
+const doctorSettlements = (db, id = null) => db.prepare(`SELECT s.*, d.name doctor_name FROM doctor_settlements s JOIN doctors d ON d.id=s.doctor_id
+  ${id ? 'WHERE s.doctor_id=?' : ''} ORDER BY s.id DESC LIMIT 50`).all(...(id ? [+id] : []));
+
 // ---------- drivers ----------
 function addDriver(db, { name, phone = null, vehicle = null, fee_per_order = 1000, active = 1 }) {
   if (!String(name || '').trim()) throw new Error('اسم السائق مطلوب');
@@ -865,12 +941,13 @@ function consultMessage(db, id, role, text, { customer_id = null } = {}) {
     return c.id;
   })();
 }
-function acceptConsultation(db, id, doctor) {
+function acceptConsultation(db, id, doctor, doctor_id = null) {
   const c = consultRow(db, id);
   if (!c) throw new Error('الاستشارة مش موجودة');
   if (c.status !== 'requested') throw new Error('الاستشارة اتقبلت قبل كده');
-  const name = String(doctor || '').trim() || 'دكتور متخصص';
-  db.prepare("UPDATE consultations SET status='accepted', accepted_at=?, doctor=? WHERE id=?").run(now(), name, c.id);
+  const d = doctor_id ? db.prepare('SELECT * FROM doctors WHERE id=?').get(+doctor_id) : null;
+  const name = d ? d.name : (String(doctor || '').trim() || 'دكتور متخصص');
+  db.prepare("UPDATE consultations SET status='accepted', accepted_at=?, doctor=?, doctor_id=? WHERE id=?").run(now(), name, d ? d.id : null, c.id);
   db.prepare('INSERT INTO consult_messages(consultation_id,role,text,ts) VALUES(?,?,?,?)')
     .run(c.id, 'system', `قبل الاستشارة ${name}`, now());
 }
@@ -946,4 +1023,5 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   settlementView, settleMerchant, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
-  acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, SPECIALTY_FEE };
+  acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, SPECIALTY_FEE,
+  addDoctor, setDoctor, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements };
