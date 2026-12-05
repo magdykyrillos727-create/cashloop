@@ -874,6 +874,27 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     const vague = !query || query.split(/\s+/).every(w => !w || VAGUE.has(w));
     if (vague) return out({ spoken: 'عايز إيه بالظبط؟ اكتب اسم الحاجة أو نوعها وأنا أجيبهولك.' });
     const useSectors = wantsMeal ? ['restaurant'] : (sector ? [sector] : null);
+    // "عايز لبن وشاي" is two items, not one product called "لبن وشاي": split on the conjunction and add each.
+    // A weighed item is left to the single path below, because it needs its own "how many kilos" question.
+    const parts = addMode ? query.split(/\s+و\s*|\s*و\s+/).map(x => x.trim()).filter(x => x && !VAGUE.has(x)) : [];
+    if (parts.length >= 2) {
+      const picked = [];
+      for (const part of parts) {
+        const s1 = run('search_products', { query: part, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
+        const b = ((s1.result && s1.result.items) || [])[0];
+        if (b && !C.isWeighed(b.unit)) picked.push(b);
+      }
+      if (picked.length >= 2) {
+        for (const b of picked) run('add_to_cart', { product_id: b.product_id, variant_id: null, qty: qtyFor(saidNoPrice, b.unit), merchant_id: b.merchant_id });
+        const inv2 = invoice(db, customer_id, ctx.cart);
+        const cb2 = cashbackFor(db, customer_id, inv2, use_wallet);
+        const names = picked.map(b => cleanName(b.name_ar || b.name));
+        const conf2 = answer({ lead: `ضفت ${names.slice(0, -1).join('، ')} و${names[names.length - 1]}.`,
+          note: `الفاتورة بقت ${money(inv2.total)}.` + (cb2 > 0 ? `\nهيرجعلك ${moneyS(cb2)} كاش باك على المحفظة.` : ''),
+          ask: 'أقرألك الفاتورة؟' });
+        return out({ ...conf2, invoice: inv2 });
+      }
+    }
     const s = run('search_products', { query, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
     const items = (s.result && s.result.items) || [];
     if (!items.length) return out({ spoken: `مفيش عندنا ${query || 'الحاجة دي'} دلوقتي. تحب أدور على حاجة تانية؟` });

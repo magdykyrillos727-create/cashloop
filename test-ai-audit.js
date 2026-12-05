@@ -74,7 +74,12 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
 
   const statements = seen.size;
   const broken = [...seen.entries()].filter(([, v]) => v.error);
+  // coverage per capability: a capability with one phrasing is thin cover, and the report says so
+  const caps = {};
+  for (const ph of phrasings) { caps[ph.cap] = caps[ph.cap] || { phrasings: 0, ask: 0, no_cart: 0, cart: 0 };
+    caps[ph.cap].phrasings++; caps[ph.cap][ph.kind.replace('-', '_')]++; }
   const report = {
+    capabilities: caps,
     corpus_cases: cases, steps_run: steps, phrasings: phrasings.length,
     asked_instead_of_guessing: askedOk, cart_filled_from_corpus: cartMoved,
     known_open_defects: phrasings.filter(p => p.known).length,
