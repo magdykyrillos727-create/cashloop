@@ -439,13 +439,51 @@ window.docLogin=async id=>{try{await api('/admin/doctors/'+id+'/login',{method:'
 window.docToggle=async(id,a)=>{try{await api('/admin/doctors/'+id,{method:'POST',body:{active:a}});toast('اتحفظ');route()}catch(e){toast(e.message)}};
 window.docSettle=async(id,name)=>{if(!confirm('تحويل مستحقات '+name+' بالكامل؟ المبلغ بيتسجل خارج الخزنة كمصروف.'))return;try{await api('/admin/doctors/'+id+'/settle',{method:'POST',body:{}});toast('اتحول');route()}catch(e){toast(e.message)}};
 
-T.merchants=async()=>{const ms=await api('/admin/merchants');
- return `<h2>التجار والنسب</h2><div class="hint">النسب بالنقاط الأساسية بالنسبة المئوية. الكاش باك لا يزيد عن العمولة. التعديل يسري على الأوردرات الجديدة فقط.</div>`+ms.map(m=>`<div class="card"><div class="row"><b>${m.emoji} ${esc(m.name)}</b><span class="sub">${esc(m.sector)}</span></div>
+const SECTAR={hyper:'هايبر',pharmacy:'صيدلية',clothes:'ملابس وأحذية',restaurant:'مطاعم',lab:'معمل تحاليل'};
+const KINDS={local:'محلي (محل)',online:'أونلاين (من غير محل)'};
+const FULF={DELIVERED:'بنوصله إحنا',COLLECTION_ONLY:'استلام من المحل بس'};
+let NEWSHOP=null;
+T.merchants=async()=>{const [ms,dm]=await Promise.all([api('/admin/merchants'),api('/admin/demo')]);
+ MERCHANTS=ms;
+ const row=m=>`<div class="card"><div class="row"><b>${m.emoji||''} ${esc(m.name)}</b><span class="sub">${esc(SECTAR[m.sector]||m.sector)} · ${KINDS[m.kind]||'محلي'} · ${m.sector==='lab'?'زيارة معمل':(FULF[m.fulfilment]||FULF.DELIVERED)}${m.is_demo?' · تجريبي':''}${m.archived_at?' · مؤرشف':''}</span></div>
  <div class="admin-bar"><div><label>عمولة %</label><input id="c${m.id}" value="${m.commission_bp/100}" style="width:90px"></div><div><label>كاش باك %</label><input id="b${m.id}" value="${m.cashback_bp/100}" style="width:90px"></div>
- <div><label>نشط</label><select id="a${m.id}"><option value="1" ${m.active?'selected':''}>نعم</option><option value="0" ${m.active?'':'selected'}>لا</option></select></div><button class="btn sm" onclick="saveM(${m.id})">حفظ</button></div></div>`).join('')+
- `<div class="card"><h3>إضافة تاجر</h3><div class="grid2"><input id="nm_n" placeholder="اسم المتجر"><select id="nm_s"><option value="hyper">هايبر</option><option value="pharmacy">صيدلية</option><option value="clothes">ملابس وأحذية</option><option value="restaurant">مطاعم</option></select></div><button class="btn sm" onclick="addM()">إضافة (بنسب القطاع الافتراضية)</button></div>`};
-window.saveM=async id=>{try{await api('/admin/merchants/'+id,{method:'POST',body:{commission_bp:Math.round($('#c'+id).value*100),cashback_bp:Math.round($('#b'+id).value*100),active:+$('#a'+id).value}});toast('تم الحفظ');route()}catch(e){toast(e.message)}};
-window.addM=async()=>{try{await api('/admin/merchants',{method:'POST',body:{name:$('#nm_n').value,sector:$('#nm_s').value}});toast('تمت الإضافة');MERCHANTS=await api('/admin/merchants');route()}catch(e){toast(e.message)}};
+ <div><label>النوع</label><select id="k${m.id}">${Object.entries(KINDS).map(([v,l])=>`<option value="${v}" ${(m.kind||'local')===v?'selected':''}>${l}</option>`).join('')}</select></div>
+ <div><label>الاستلام</label><select id="f${m.id}">${Object.entries(FULF).map(([v,l])=>`<option value="${v}" ${(m.fulfilment||'DELIVERED')===v?'selected':''}>${l}</option>`).join('')}</select></div>
+ <div><label>نشط</label><select id="a${m.id}"><option value="1" ${m.active?'selected':''}>نعم</option><option value="0" ${m.active?'':'selected'}>لا</option></select></div>
+ <button class="btn sm" onclick="saveM(${m.id})">حفظ</button>
+ <button class="btn sm alt" onclick="goProducts(${m.id})">منتجاته</button>
+ <button class="btn sm alt" onclick="resetLogin(${m.id})">باسورد جديد</button></div></div>`;
+ const login=NEWSHOP&&NEWSHOP.login?`<div class="card" style="border:2px solid #b3122e"><h3>حساب المحل (بيظهر مرة واحدة)</h3>
+  <div class="sub">${esc(NEWSHOP.name)} · خد البيانات دي دلوقتي وسلّمها للمحل. مش هتظهر تاني، ولو ضاعت دوس "باسورد جديد".</div>
+  <div class="tot b"><span>اسم الدخول</span><span><bdi>${esc(NEWSHOP.login.username)}</bdi></span></div>
+  <div class="tot b"><span>الباسورد</span><span><bdi style="font-size:19px">${esc(NEWSHOP.login.password)}</bdi></span></div>
+  <div class="admin-bar"><button class="btn sm" onclick="goProducts(${NEWSHOP.id})">ضيف منتجاته</button><button class="btn sm ghost" onclick="NEWSHOP=null;route()">قفلتها</button></div></div>`:'';
+ return `<h2>التجار والنسب</h2>${login}
+ <div class="card"><h3>البيانات التجريبية</h3><div class="sub">${AR(dm.demo_shops)} محل تجريبي (منهم ${AR(dm.archived)} مؤرشف) · ${AR(dm.real_shops)} محل حقيقي</div>
+ <div class="admin-bar"><button class="btn sm alt" ${dm.demo_shops-dm.archived?'':'disabled'} onclick="demoAct('archive')">أرشفة المحلات التجريبية</button><button class="btn sm alt" ${dm.archived?'':'disabled'} onclick="demoAct('restore')">رجّعهم</button></div>
+ <div class="hint" style="margin:6px 0 0">الأرشفة بتخفي المحلات التجريبية عن العميل وتقفل حساباتهم، وبترجع بزرار. مفيش حاجة بتتمسح: الأوردرات والفلوس والقيود بتفضل زي ما هي. المحلات الحقيقية اللي انت ضفتها مش بتتأثر.</div></div>
+ <h2>المحلات (${AR(ms.length)})</h2>`+ms.map(row).join('')+
+ `<div class="card"><h3>إضافة محل حقيقي</h3>
+ <div class="grid2"><div><label>اسم المحل</label><input id="nm_n" placeholder="مثال: سوبر ماركت النور"></div>
+ <div><label>القسم</label><select id="nm_s">${Object.entries(SECTAR).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+ <div><label>النوع</label><select id="nm_k">${Object.entries(KINDS).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+ <div><label>الاستلام</label><select id="nm_f">${Object.entries(FULF).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+ <div><label>العمولة %</label><input id="nm_c" placeholder="من القسم" style="width:110px"></div>
+ <div><label>الكاش باك %</label><input id="nm_b" placeholder="من القسم" style="width:110px"></div>
+ <div><label>العنوان</label><input id="nm_a" placeholder="الشارع، المنطقة"></div>
+ <div><label>تليفون المحل</label><input id="nm_p" placeholder="01xxxxxxxxx"></div></div>
+ <div class="hint" style="margin:8px 0 0">الكاش باك لا يزيد عن العمولة. الأونلاين بنوصله إحنا، فمينفعش يبقى استلام من المحل. لو سيبت النسب فاضية بتاخد نسب القسم. الحساب بيتعمل مع المحل، والباسورد يظهر مرة واحدة هنا.</div>
+ <button class="btn sm" onclick="addM()">إضافة المحل</button></div>`};
+window.goProducts=id=>{MID=id;NEWSHOP=null;tab='products';route()};
+window.demoAct=async what=>{const d=await api('/admin/demo');const n=what==='archive'?d.demo_shops-d.archived:d.archived;
+ if(!n)return toast('مفيش حاجة');if(!confirm(what==='archive'?`أرشفة ${n} محل تجريبي؟ مفيش حاجة بتتمسح.`:`رجّع ${n} محل تجريبي؟`))return;
+ try{await api('/admin/demo/'+what,{method:'POST',body:{}});toast(what==='archive'?'اتأرشفوا':'رجعتوا');MERCHANTS=await api('/admin/merchants');route()}catch(e){toast(e.message)}};
+window.resetLogin=async id=>{if(!confirm('باسورد جديد للمحل ده؟ الباسورد القديم بيقف.'))return;
+ try{const r=await api('/admin/merchants/'+id+'/reset-login',{method:'POST',body:{}});NEWSHOP={id,name:((MERCHANTS.find(m=>m.id===id)||{}).name||''),login:r.login};route()}catch(e){toast(e.message)}};
+window.saveM=async id=>{try{await api('/admin/merchants/'+id,{method:'POST',body:{commission_bp:Math.round($('#c'+id).value*100),cashback_bp:Math.round($('#b'+id).value*100),active:+$('#a'+id).value,kind:$('#k'+id).value,fulfilment:$('#f'+id).value}});toast('تم الحفظ');route()}catch(e){toast(e.message)}};
+window.addM=async()=>{const n=$('#nm_n').value.trim();if(!n)return toast('اكتب اسم المحل');
+ try{const r=await api('/admin/merchants',{method:'POST',body:{name:n,sector:$('#nm_s').value,kind:$('#nm_k').value,fulfilment:$('#nm_f').value,commission_pct:$('#nm_c').value||undefined,cashback_pct:$('#nm_b').value||undefined,address:$('#nm_a').value,phone:$('#nm_p').value}});
+ NEWSHOP={id:r.id,name:n,login:r.login};MERCHANTS=await api('/admin/merchants');route()}catch(e){toast(e.message)}};
 const PM={instapay:'انستا باي',vodafone_cash:'فودافون كاش'};
 T.packs=async()=>{const ps=await api('/admin/packs');const cfg=await apiCall('/settings');
  const unv=ps.filter(p=>p.status==='active'&&!p.verified),unvSum=unv.reduce((a,p)=>a+p.price,0);

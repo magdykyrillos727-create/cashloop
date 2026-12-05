@@ -243,3 +243,76 @@ const A = require('./src/assistant');
   assert.equal(s4.items.length, 0); assert(!s4.answer.includes('جنيه'));
   console.log('assistant tests passed');
 })().catch(e => { console.error(e); process.exit(1); });
+
+// ---- admin add-a-shop: real shop, own login, rate rules, archive-not-delete ----
+{
+  const d = C.open(); seed(d);
+  const before = d.prepare('SELECT COUNT(*) n FROM merchants').get().n;
+  const demoCount = d.prepare('SELECT COUNT(*) n FROM merchants WHERE is_demo=1').get().n;
+  assert(demoCount >= 5, 'the seed shops are marked demo');
+  const id = C.addMerchant(d, { name: 'سوبر ماركت النور', sector: 'hyper', kind: 'local', fulfilment: 'DELIVERED', address: 'شارع الجمهورية', phone: '01099998888' });
+  assert.equal(d.prepare('SELECT COUNT(*) n FROM merchants').get().n, before + 1, 'shop added');
+  const m = d.prepare('SELECT * FROM merchants WHERE id=?').get(id);
+  assert.equal(m.is_demo, 0, 'a real shop is never marked demo');
+  assert.equal(m.kind, 'local'); assert.equal(m.fulfilment, 'DELIVERED');
+  assert.equal(m.commission_bp, 500, 'rates default from the sector'); assert.equal(m.cashback_bp, 300);
+
+  // the shop gets its own login, handed over once, and it works
+  const login = C.resetShopLogin(d, id);
+  assert(/^shop\d+x*$/.test(login.username), 'username derived from the shop id');
+  assert(login.password.length >= 10, 'generated password');
+  const s = C.userLogin(d, { identifier: login.username, password: login.password, role: 'merchant' });
+  assert.equal(s.merchant_id, id, 'the shop login is bound to this shop only');
+  assert.throws(() => C.userLogin(d, { identifier: login.username, password: 'wrong-password', role: 'merchant' }), /صحيحة/);
+  const again = C.resetShopLogin(d, id);
+  assert.equal(again.username, login.username, 'reset reuses the same account');
+  assert.notEqual(again.password, login.password, 'reset makes a new password');
+  assert.throws(() => C.userLogin(d, { identifier: login.username, password: login.password, role: 'merchant' }), /صحيحة/, 'the old password stops');
+
+  // rates and kind are checked before anything is written
+  assert.throws(() => C.addMerchant(d, { name: 'غلط', sector: 'hyper', commission_bp: 10001 }), /العمولة/);
+  assert.throws(() => C.addMerchant(d, { name: 'غلط', sector: 'hyper', commission_bp: 500, cashback_bp: 800 }), /الكاش باك لا يزيد/);
+  assert.throws(() => C.addMerchant(d, { name: 'غلط', sector: 'hyper', kind: 'online', fulfilment: 'COLLECTION_ONLY' }), /أونلاين/);
+  assert.throws(() => C.addMerchant(d, { name: '  ', sector: 'hyper' }), /الاسم|مطلوب/);
+  assert.throws(() => C.addMerchant(d, { name: 'غلط', sector: 'hyper', commission_bp: 500.5 }), /العمولة/);
+
+  // a collection-only shop: no delivery line, no pass, no delivery money at all
+  const co = C.addMerchant(d, { name: 'بقالة الحتة', sector: 'hyper', kind: 'local', fulfilment: 'COLLECTION_ONLY' });
+  const pid = C.addProduct(d, co, 'زيت ١ لتر', 6500, '🫙', { category: 'زيوت' });
+  const cust2 = C.addCustomer(d, '01033334444', 'عميل استلام');
+  const pass0 = d.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust2.id).r;
+  const o2 = C.createOrder(d, cust2.id, { merchant_id: co, items: [{ product_id: pid, qty: 2 }] });
+  const o2row = d.prepare('SELECT * FROM orders WHERE id=?').get(o2);
+  assert.equal(o2row.delivery_fee, 0, 'collection-only: no delivery fee');
+  assert.equal(d.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust2.id).r, pass0, 'collection-only: no pass used');
+  assert.equal(o2row.gross, 13000, 'the customer pays the goods only'); assert.equal(o2row.cash_due, 13000, 'nothing added on top');
+  const t0 = C.treasury(d); C.completeOrderAndSettle(d, o2); const t1 = C.treasury(d);
+  assert.equal(t1.delivery_fee_revenue - t0.delivery_fee_revenue, 0, 'no delivery revenue');
+  ok(t1);
+
+  // archive touches only demo shops; a real shop keeps trading and keeps its login
+  const realActive = () => d.prepare('SELECT active FROM merchants WHERE id=?').get(id).active;
+  const a = C.archiveDemo(d);
+  assert.equal(a.archived, demoCount, 'every seed shop is archived');
+  assert.equal(realActive(), 1, 'the real shop stays active');
+  assert.equal(d.prepare('SELECT active FROM merchants WHERE id=?').get(co).active, 1, 'the second real shop too');
+  assert.equal(d.prepare("SELECT COUNT(*) n FROM merchants WHERE active=1 AND is_demo=1").get().n, 0, 'no demo shop left visible');
+  assert.equal(d.prepare('SELECT COUNT(*) n FROM orders').get().n > 0, true, 'orders are kept, not deleted');
+  assert(C.userLogin(d, { identifier: login.username, password: again.password, role: 'merchant' }).merchant_id === id, 'the real shop can still sign in');
+  const ds = C.demoStatus(d);
+  assert.equal(ds.real_shops, 2, 'demoStatus counts real shops separately'); assert.equal(ds.archived, a.archived);
+  const r = C.restoreDemo(d);
+  assert.equal(r.restored, a.archived, 'restore brings them all back');
+  assert.equal(d.prepare("SELECT COUNT(*) n FROM merchants WHERE is_demo=1 AND active=1").get().n, a.archived);
+  // archiving is a toggle the admin can flip back and forth; it never reaches a real shop
+  assert.equal(C.archiveDemo(d).archived, demoCount, 'archive works again after a restore');
+  assert.equal(realActive(), 1, 'the real shop is still active after a second archive');
+  assert.equal(d.prepare('SELECT COUNT(*) n FROM orders WHERE merchant_id=?').get(id).n, 0, 'a real shop has no demo orders');
+
+  // the seed switch: demo off means an empty platform with only the admin
+  const e = C.open(); seed(e, { demo: false });
+  assert.equal(e.prepare('SELECT COUNT(*) n FROM merchants').get().n, 0, 'no shops when demo is off');
+  assert.equal(e.prepare('SELECT COUNT(*) n FROM orders').get().n, 0, 'no orders when demo is off');
+  assert.equal(e.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").get().n, 1, 'the admin still exists');
+  console.log('shop tests passed');
+}

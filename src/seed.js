@@ -17,10 +17,12 @@ const STORES = [
   { name: 'بيتزا بني مزار', sector: 'restaurant', emoji: '🍕', products: [
     ['بيتزا مارجريتا', 110, '🍕', 'بيتزا', 'كلاسيك', 'حجم وسط'], ['بيتزا مشكل جبن', 150, '🍕', 'بيتزا', 'جبن', 'حجم وسط'], ['بطاطس', 35, '🍟', 'جانبية', 'بطاطس', 'طبق'] ] },
 ];
-function seed(db, { demoHistory = true } = {}) {
+function seed(db, { demoHistory = true, demo = true } = {}) {
+  // demo=false (CASHLOOP_SEED=0): a clean start with only the owner's admin login, no shops, no test customer
+  if (!demo) { if (!db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").get().n) C.addUser(db, { role: 'admin', name: 'المالك', username: 'admin', password: process.env.ADMIN_PASSWORD || 'admin123' }); return; }
   if (db.prepare('SELECT COUNT(*) n FROM merchants').get().n) return;
   const ids = STORES.map((s, si) => {
-    const m = C.addMerchant(db, s);
+    const m = C.addMerchant(db, { ...s, is_demo: 1 });
     s.products.forEach(([n, p, e, cat, sub, unit], i) => C.addProduct(db, m, n, q(p), e, { sku: `M${m}-${String(i + 1).padStart(3, '0')}`, category: cat, subcategory: sub, unit }));
     return m;
   });
@@ -32,6 +34,8 @@ function seed(db, { demoHistory = true } = {}) {
   const driverId = C.addDriver(db, { name: 'محمد السائق (تجريبي)', phone: '01000000002', vehicle: 'موتوسكيل', fee_per_order: 1000 });
   C.addUser(db, { role: 'driver', name: 'محمد السائق (تجريبي)', phone: '01000000002', username: 'driver1', password: merchPw, driver_id: driverId });
   const cust = C.addCustomer(db, '01000000001', 'كيرلس (تجريبي)');
+  // a customer row needs its sign-in row, or a fresh database has a customer nobody can log in as
+  C.migrateUsers(db);
   if (!demoHistory) return;
   const pk = C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'DEMO-0001' }); C.verifyPack(db, pk);
   const prod = (m, i) => db.prepare('SELECT product_id id FROM store_products WHERE merchant_id=? ORDER BY product_id LIMIT 1 OFFSET ?').get(m, i).id;

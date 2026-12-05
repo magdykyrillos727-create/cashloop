@@ -174,6 +174,15 @@ function open(file = ':memory:') {
     }
   }
   if (!has('merchants', 'collection_mode')) db.exec("ALTER TABLE merchants ADD COLUMN collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED'");
+  // Shop kind and fulfilment live on the merchant row, so a shop is configured, never hardcoded.
+  // kind: local (a physical shop) or online (products listed in the app, delivered by us).
+  // fulfilment: DELIVERED, or COLLECTION_ONLY (the customer collects; no delivery line at all).
+  if (!has('merchants', 'kind')) db.exec("ALTER TABLE merchants ADD COLUMN kind TEXT NOT NULL DEFAULT 'local'");
+  if (!has('merchants', 'fulfilment')) db.exec("ALTER TABLE merchants ADD COLUMN fulfilment TEXT NOT NULL DEFAULT 'DELIVERED'");
+  if (!has('merchants', 'archived_at')) db.exec('ALTER TABLE merchants ADD COLUMN archived_at TEXT');
+  // is_demo marks the seed shops so they can be archived as a group. Every shop that exists when the column
+  // is first created is a seed shop; a shop added afterwards is real (default 0).
+  if (!has('merchants', 'is_demo')) { db.exec('ALTER TABLE merchants ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0'); db.exec('UPDATE merchants SET is_demo=1'); }
   if (!has('customers', 'assistant_name')) db.exec('ALTER TABLE customers ADD COLUMN assistant_name TEXT');
   if (!has('order_items', 'variant_id')) db.exec('ALTER TABLE order_items ADD COLUMN variant_id INTEGER');
   if (!has('order_items', 'variant_label')) db.exec('ALTER TABLE order_items ADD COLUMN variant_label TEXT');
@@ -429,20 +438,36 @@ function staffLogin(db, username, password) {
   db.prepare('UPDATE staff SET token=? WHERE id=?').run(token, s.id);
   return { token, role: s.role, merchant_id: s.merchant_id, username: s.username };
 }
-function addMerchant(db, { show_cashback, name, sector, emoji = '🏪', commission_bp, cashback_bp, name_en = null, address = null, phone = null, phone2 = null, note = null, collection_mode = null }) {
+const KINDS = ['local', 'online'], FULFILMENTS = ['DELIVERED', 'COLLECTION_ONLY'];
+// One rule for "this shop's customers are not delivered to": a lab visit, or a shop set to collection-only.
+const noDelivery = m => !!m && (m.sector === 'lab' || m.fulfilment === 'COLLECTION_ONLY');
+function checkShopRules({ kind, fulfilment, commission_bp, cashback_bp }) {
+  if (!KINDS.includes(kind)) throw new Error('نوع المتجر لازم يكون محلي أو أونلاين');
+  if (!FULFILMENTS.includes(fulfilment)) throw new Error('طريقة الاستلام غير معروفة');
+  if (kind === 'online' && fulfilment === 'COLLECTION_ONLY') throw new Error('المتجر الأونلاين بنوصله إحنا، مفيش استلام من محل');
+  for (const [k, v] of [['العمولة', commission_bp], ['الكاش باك', cashback_bp]])
+    if (!Number.isInteger(v) || v < 0 || v > 10000) throw new Error(k + ' لازم تبقى بين 0 و100%');
+  if (cashback_bp > commission_bp) throw new Error('الكاش باك لا يزيد عن العمولة');
+}
+function addMerchant(db, { show_cashback, name, sector, emoji = '🏪', commission_bp, cashback_bp, name_en = null, address = null, phone = null, phone2 = null, note = null, collection_mode = null, kind = 'local', fulfilment = 'DELIVERED', is_demo = 0 }) {
   const s = SECTORS[sector]; if (!s) throw new Error('قطاع غير معروف');
+  if (!String(name || '').trim()) throw new Error('اسم المتجر مطلوب');
+  commission_bp = commission_bp ?? s.commission_bp; cashback_bp = cashback_bp ?? s.cashback_bp;
+  checkShopRules({ kind, fulfilment, commission_bp, cashback_bp });
   // Regulated sectors start with cashback unadvertised; an admin can turn it on per store.
   const show = show_cashback ?? (sector === 'pharmacy' ? 0 : 1);
-  return db.prepare('INSERT INTO merchants(name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,emoji,show_cashback,collection_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
-    .run(name, name_en, address, phone, phone2, note, sector, commission_bp ?? s.commission_bp, cashback_bp ?? s.cashback_bp, emoji, show,
-      collection_mode ? orderMode(collection_mode) : 'PLATFORM_COLLECTED').lastInsertRowid;
+  return db.prepare('INSERT INTO merchants(name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,emoji,show_cashback,collection_mode,kind,fulfilment,is_demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(String(name).trim(), name_en, address, phone, phone2, note, sector, commission_bp, cashback_bp, emoji, show,
+      collection_mode ? orderMode(collection_mode) : 'PLATFORM_COLLECTED', kind, fulfilment, is_demo ? 1 : 0).lastInsertRowid;
 }
-function updateMerchant(db, id, { commission_bp, cashback_bp, show_cashback, active, name, name_en, address, phone, phone2, note, collection_mode }) {
+function updateMerchant(db, id, { commission_bp, cashback_bp, show_cashback, active, name, name_en, address, phone, phone2, note, collection_mode, kind, fulfilment }) {
   const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(id); if (!m) throw new Error('المتجر غير موجود');
+  // a rate or kind change applies to orders from now on: every order keeps the rates it was placed with
+  checkShopRules({ kind: kind ?? m.kind, fulfilment: fulfilment ?? m.fulfilment, commission_bp: commission_bp ?? m.commission_bp, cashback_bp: cashback_bp ?? m.cashback_bp });
   const cmode = collection_mode ? orderMode(collection_mode) : (m.collection_mode || 'PLATFORM_COLLECTED');
-  db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, show_cashback=?, active=?, name=?, name_en=?, address=?, phone=?, phone2=?, note=?, collection_mode=? WHERE id=?')
+  db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, show_cashback=?, active=?, name=?, name_en=?, address=?, phone=?, phone2=?, note=?, collection_mode=?, kind=?, fulfilment=? WHERE id=?')
     .run(commission_bp ?? m.commission_bp, cashback_bp ?? m.cashback_bp, show_cashback ?? m.show_cashback, active ?? m.active, name ?? m.name,
-      name_en ?? m.name_en, address ?? m.address, phone ?? m.phone, phone2 ?? m.phone2, note ?? m.note, cmode, id);
+      name_en ?? m.name_en, address ?? m.address, phone ?? m.phone, phone2 ?? m.phone2, note ?? m.note, cmode, kind ?? m.kind, fulfilment ?? m.fulfilment, id);
 }
 // Adds to the master catalog (by SKU) and, when merchant_id is given, selects it for that store.
 // A different price for an existing catalog SKU is kept as a per-store price override.
@@ -672,7 +697,7 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     const commission = pct(gross, m.commission_bp);                                           // on the gross invoice
     const cashback = pct(cash_due, m.cashback_bp);                                            // only on cash actually paid
     const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
-    const labOnly = m.sector === 'lab';
+    const labOnly = noDelivery(m);
     let delivery_fee = 0, pass_used = 0;
     if (labOnly) { delivery_fee = 0; pass_used = 0; }
     else if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
@@ -795,7 +820,7 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
     if (left > 0) alloc[shares.indexOf(Math.max(...shares))] += left;
     const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
     // Nothing is delivered to a lab: the customer goes there. No fee, and the pass is not spent.
-    const allLab = stores.every(st => st.m.sector === 'lab');
+    const allLab = stores.every(st => noDelivery(st.m));
     let delivery_fee = 0, pass_used = 0;
     if (allLab) { delivery_fee = 0; pass_used = 0; }
     else if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
@@ -1626,6 +1651,45 @@ function treasury(db) {
     required: owed, unverified_pack_cash: unverified, covered: cash + receivable + merchantReceivable >= owed, spec_covered: cash + merchantDue.total >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
     surplus: cash + receivable + merchantReceivable - owed, equation_ok: cash + receivable + merchantReceivable === owed, books_balanced: dr.d === dr.c };
 }
+// ---- shop onboarding: a login per shop, and the seed shops as an archivable group ----
+// The password is generated here and handed back once; only its hash is stored.
+const PW_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const genPassword = (n = 12) => Array.from(crypto.randomBytes(n), b => PW_ALPHABET[b % PW_ALPHABET.length]).join('');
+function resetShopLogin(db, merchant_id) {
+  const m = db.prepare('SELECT id,name FROM merchants WHERE id=?').get(merchant_id); if (!m) throw new Error('المتجر غير موجود');
+  const password = genPassword();
+  const u = db.prepare("SELECT id,username FROM users WHERE role='merchant' AND merchant_id=? ORDER BY id LIMIT 1").get(merchant_id);
+  if (u) { db.prepare('UPDATE users SET pass_hash=?, token=NULL, active=1 WHERE id=?').run(hashPw(password), u.id); return { username: u.username, password }; }
+  let username = 'shop' + merchant_id;
+  while (db.prepare('SELECT 1 FROM users WHERE username=?').get(username)) username += 'x';
+  addUser(db, { role: 'merchant', name: m.name, username, password, merchant_id });
+  return { username, password };
+}
+// Archive, never delete: the seed shops go inactive (hidden from customers, logins off) and come back with one
+// call. Only is_demo shops are ever touched, so a real shop cannot be hit by this.
+function archiveDemo(db) {
+  return db.transaction(() => {
+    const ids = db.prepare('SELECT id FROM merchants WHERE is_demo=1 AND archived_at IS NULL').all().map(r => r.id), ts = now();
+    for (const id of ids) {
+      db.prepare('UPDATE merchants SET active=0, archived_at=? WHERE id=? AND is_demo=1').run(ts, id);
+      db.prepare("UPDATE users SET active=0, token=NULL WHERE role='merchant' AND merchant_id=?").run(id);
+    }
+    return { archived: ids.length };
+  })();
+}
+function restoreDemo(db) {
+  return db.transaction(() => {
+    const ids = db.prepare('SELECT id FROM merchants WHERE is_demo=1 AND archived_at IS NOT NULL').all().map(r => r.id);
+    for (const id of ids) {
+      db.prepare('UPDATE merchants SET active=1, archived_at=NULL WHERE id=? AND is_demo=1').run(id);
+      db.prepare("UPDATE users SET active=1 WHERE role='merchant' AND merchant_id=?").run(id);
+    }
+    return { restored: ids.length };
+  })();
+}
+const demoStatus = db => ({ demo_shops: db.prepare('SELECT COUNT(*) n FROM merchants WHERE is_demo=1').get().n,
+  archived: db.prepare('SELECT COUNT(*) n FROM merchants WHERE is_demo=1 AND archived_at IS NOT NULL').get().n,
+  real_shops: db.prepare('SELECT COUNT(*) n FROM merchants WHERE is_demo=0').get().n });
 // Cross-check: wallet_transactions (+ held) must equal ledger wallet liabilities, per customer.
 function walletConsistency(db) {
   return db.prepare('SELECT id FROM customers').all().every(c => {
@@ -1637,7 +1701,7 @@ function walletConsistency(db) {
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
-  settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
+  noDelivery, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
