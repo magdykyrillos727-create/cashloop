@@ -202,3 +202,6 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .card.srv .btn.book.on{background:var(--s3);color:var(--ink)}
 .appr{font-size:11.5px;color:var(--ink2);border:1px solid var(--s3);border-radius:8px;padding:1px 6px;margin-inline-start:4px}
 .card.labbook .chiprow{margin-top:6px}
+/* A long shelf paints only what is on screen: the cards below stay unrendered until they are scrolled
+   into view, which keeps the first frame on a phone from stalling on a hundred cards at once. */
+.card.prodvar{content-visibility:auto;contain-intrinsic-size:auto 112px}

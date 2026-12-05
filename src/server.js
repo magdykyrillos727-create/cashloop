@@ -83,16 +83,45 @@ app.use(express.json({ limit: '6mb' }));
 // The pharmacy shelf is 24,897 products, about 9.5 MB of JSON raw. Nothing is truncated, so the
 // response is gzipped when the client accepts it: the same payload lands at roughly a tenth of that,
 // which is the difference between a usable and an unusable first paint on mobile data.
+// The compressed shelf is kept: a 24k item store is about a megabyte gzipped, and compressing it again
+// on every request would hold the event loop for half a second while other customers wait. The cache is
+// keyed by the URL and a counter that moves whenever an admin or a shop changes anything, so a price
+// edit is visible on the next request rather than a minute later.
+const gzCache = new Map();
+let dataVersion = 0;
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && /^\/api\/(admin|staff)/.test(req.path)) {
+    res.on('finish', () => { if (res.statusCode < 400) dataVersion++; });
+  }
+  next();
+});
 app.use((req, res, next) => {
   if (!/gzip/.test(String(req.headers['accept-encoding'] || ''))) return next();
   const sendJson = res.json.bind(res);
   res.json = body => {
+    const key = req.originalUrl + '|' + dataVersion;
+    const cached = gzCache.get(key);
+    if (cached) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.end(cached);
+      return res;
+    }
     const raw = Buffer.from(JSON.stringify(body));
     if (raw.length < 2048) return sendJson(body);
+    let gz = null;
+    if (!gz) {
+      gz = zlib.gzipSync(raw, { level: 6 });
+      if (raw.length > 256 * 1024) {
+        gzCache.set(key, gz);
+        if (gzCache.size > 24) gzCache.delete(gzCache.keys().next().value);
+      }
+    }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Encoding', 'gzip');
     res.setHeader('Vary', 'Accept-Encoding');
-    res.end(zlib.gzipSync(raw, { level: 6 }));
+    res.end(gz);
     return res;
   };
   next();
