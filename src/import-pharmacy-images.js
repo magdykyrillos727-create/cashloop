@@ -73,6 +73,9 @@ async function fetchImage(url, dest) {
   const setImg = db.prepare('UPDATE products SET image_url=?, image_source=?, image_kind=? WHERE id=?');
   const setAr = db.prepare('UPDATE products SET name_ar=? WHERE id=?');
 
+  // a few downloads at a time: 1,748 images one by one is a coffee break, and the host is fine with six
+  const CONC = +(arg('concurrency', 6)) || 6;
+  const jobs = [];
   let n = 0;
   for (const [sku, f] of bySku) {
     if (LIMIT && n >= LIMIT) break;
@@ -89,7 +92,9 @@ async function fetchImage(url, dest) {
     if (f.status === 'real_photo' && realUrl && !hasOwn) {
       const dest = path.join(IMG_DIR, sku.replace(/[^A-Za-z0-9._-]/g, '_') + path.extname(new URL(realUrl).pathname || '.jpg').slice(0, 5));
       const local = '/img/pharmacy/' + path.basename(dest);
-      if (!APPLY || !DOWNLOAD) { st.real_photo++; }
+      // without --download the row keeps the remote URL for now: the fetch pass turns it into a local file
+      if (!APPLY) { st.real_photo++; }
+      else if (!DOWNLOAD) { setImg.run(realUrl, realUrl, 'real', p.id); st.real_photo++; }
       else {
         try { await fetchImage(realUrl, dest); setImg.run(local, realUrl, 'real', p.id); st.real_photo++; }
         catch (e) { st.image_failed++; problems.push(`${sku}: ${e.message} ${realUrl}`); setImg.run(realUrl, realUrl, 'real', p.id); }
