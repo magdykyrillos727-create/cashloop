@@ -47,11 +47,16 @@ function imageFor(p, sector) {
 const fs = require('fs');
 const path = require('path');
 const IMG_DIR = path.join(__dirname, '..', 'public', 'img');
-let here = null;
+// A path counts only if the file is really there, subdirectories included: /img/pharmacy/… is as real as
+// /img/drinks.jpg, and a card must never point at an image that 404s.
+const seen = new Map();
 const exists = u => {
   if (!u.startsWith('/img/')) return true;
-  if (!here) { try { here = new Set(fs.readdirSync(IMG_DIR)); } catch (e) { here = new Set(); } }
-  return here.has(u.slice(5));
+  if (seen.has(u)) return seen.get(u);
+  let ok = false;
+  try { ok = fs.statSync(path.join(__dirname, '..', 'public', u)).isFile(); } catch (e) { ok = false; }
+  seen.set(u, ok);
+  return ok;
 };
 // Keep the source photo when it is a usable URL, otherwise give the category photo.
 function withPhoto(p, sector) {

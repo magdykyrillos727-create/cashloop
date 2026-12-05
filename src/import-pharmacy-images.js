@@ -101,8 +101,10 @@ async function fetchImage(url, dest) {
       }
     } else if (hasOwn) st.already_had_photo++;
     else {
-      const fallback = '/img/pharmacy/form-' + (f.form || 'unknown') + '.jpg';
-      if (APPLY) setImg.run(fallback, 'form:' + f.form, 'form_fallback', p.id);
+      // three colour variants per form, picked by the sku: a shelf of tubes should not be twelve identical tubes
+      const v = 1 + ([...sku].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7) % 3);
+      const fallback = '/img/pharmacy/form-' + (f.form || 'unknown') + '-' + v + '.jpg';
+      if (APPLY) setImg.run(fallback, 'form:' + f.form + ' v' + v, 'form_fallback', p.id);
       st.fallback_set++;
     }
     if (c && c.name_ar && !String(p.name_ar || '').trim() && APPLY) { setAr.run(c.name_ar, p.id); st.arabic_name_filled++; }
