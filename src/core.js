@@ -462,14 +462,15 @@ function setCustomerStatus(db, customer_id, status) {
     return { id: customer_id, status };
   })();
 }
-// Set (or reset) a customer's password. The demo customer gets one so the app is never password-less in a demo.
-function setCustomerPassword(db, customer_id, password) {
-  const pw = String(password || '');
+// The owner sets a customer's password and hands it over once, exactly like a shop login. No password, no entry.
+function setCustomerPassword(db, customer_id, password = null) {
+  const pw = password ? String(password) : genPassword(12);
   if (pw.length < 6) throw new Error('الباسورد ٦ حروف أو أرقام على الأقل');
   const u = db.prepare("SELECT id FROM users WHERE role='customer' AND customer_id=?").get(customer_id);
   if (!u) throw new Error('مفيش حساب للعميل ده');
-  db.prepare('UPDATE users SET pass_hash=?, token=NULL WHERE id=?').run(hashPw(pw), u.id);
-  return { ok: true };
+  db.prepare('UPDATE users SET pass_hash=?, token=NULL, active=1 WHERE id=?').run(hashPw(pw), u.id);
+  const c = db.prepare('SELECT phone, name FROM customers WHERE id=?').get(customer_id);
+  return { customer_id, phone: c && c.phone, name: c && c.name, password: pw };
 }
 const pendingCustomers = db => db.prepare("SELECT c.id, c.phone, c.name, c.status, c.created_at, (SELECT COUNT(*) FROM orders o WHERE o.customer_id=c.id) orders FROM customers c WHERE c.status='pending' ORDER BY c.id").all();
 const hashPw = (pw, salt = crypto.randomBytes(8).toString('hex')) => salt + ':' + crypto.scryptSync(pw, salt, 32).toString('hex');
@@ -1230,6 +1231,9 @@ function userLogin(db, { identifier, password = '', role = null }) {
   if (role && u.role !== role) throw new Error('الدور مش مطابق للحساب ده');
   if (u.pass_hash && !checkPw(String(password), u.pass_hash)) throw new Error('بيانات الدخول غير صحيحة');
   if (!u.pass_hash && u.role !== 'customer') throw new Error('بيانات الدخول غير صحيحة');
+  // A phone number alone never opens an account. An account with no password waits until the owner sets one
+  // from the Users screen and hands it over, the same way a shop login is handed over.
+  if (u.role === 'customer' && !u.pass_hash) throw new Error('الحساب ده لسه من غير باسورد، الإدارة بتحددلك واحد وتسلمه لك');
   if (u.role === 'customer' && u.customer_id) {
     const c = db.prepare('SELECT status FROM customers WHERE id=?').get(u.customer_id);
     if (c && c.status === 'pending') throw new Error('حسابك مستني موافقة الإدارة، وهنبلغك أول ما يتفعّل');

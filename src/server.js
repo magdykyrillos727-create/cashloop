@@ -128,7 +128,7 @@ app.use((req, res, next) => {
 });
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-const wrap = f => (req, res) => { const fail = e => res.status(e.status || 400).json({ error: e.message }); try { const r = f(req, res); if (r && typeof r.then === 'function') { r.then(v => { if (v !== undefined) res.json(v); }).catch(fail); return; } if (r !== undefined) res.json(r); } catch (e) { fail(e); } };
+const wrap = f => (req, res) => { const fail = e => res.status(e.status || 400).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }); try { const r = f(req, res); if (r && typeof r.then === 'function') { r.then(v => { if (v !== undefined) res.json(v); }).catch(fail); return; } if (r !== undefined) res.json(r); } catch (e) { fail(e); } };
 const fail = (m, status) => Object.assign(new Error(m), { status });
 // Every request resolves its token to one users row, and the role on that row decides what it may call.
 const tokenUser = req => C.userByToken(db, req.get('x-staff-token') || req.get('x-token') || req.get('x-driver-token') || '');
@@ -762,6 +762,8 @@ app.post('/api/admin/drivers', adminOnly, wrap(req => {
   return { id };
 }));
 app.post('/api/admin/drivers/:id/active', adminOnly, wrap(req => { C.setDriverActive(db, +req.params.id, !!req.body.active); return { ok: true }; }));
+// the owner sets a customer password and hands it over once; there is no self-service claim path
+app.post('/api/admin/customers/:id/password', adminOnly, wrap(req => ({ login: C.setCustomerPassword(db, +req.params.id) })));
 app.get('/api/admin/customers/pending', adminOnly, wrap(() => C.pendingCustomers(db)));
 app.post('/api/admin/customers/:id/status', adminOnly, wrap(req => C.setCustomerStatus(db, +req.params.id, String(req.body.status || ''))));
 app.get('/api/admin/users', adminOnly, wrap(req => C.listUsers(db, req.query.role || null)));

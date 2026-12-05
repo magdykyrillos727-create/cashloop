@@ -270,6 +270,17 @@ const A = require('./src/assistant');
   assert.equal(again.customer_id, r2.customer_id, 'a refused account can try again');
   C.setCustomerStatus(d, again.customer_id, 'approved');
   assert.equal(C.userLogin(d, { identifier: '01098765432', password: 'pass5678' }).role, 'customer', 'and its new password works');
+  // an account with no password cannot sign in, and the owner sets one and hands it over
+  const c2 = C.addCustomer(d, '01077778888', 'من غير باسورد'); C.migrateUsers(d);
+  assert.throws(() => C.userLogin(d, { identifier: '01077778888', password: '' }), /من غير باسورد/, 'a phone alone never opens an account');
+  assert.throws(() => C.userLogin(d, { identifier: '01077778888', password: 'anything' }), /من غير باسورد/);
+  const handed = C.setCustomerPassword(d, c2.id);
+  assert(handed.password.length >= 10, 'the owner gets a generated password to hand over');
+  assert.equal(C.userLogin(d, { identifier: '01077778888', password: handed.password }).role, 'customer');
+  assert.throws(() => C.userLogin(d, { identifier: '01077778888', password: '' }), /صحيحة/, 'after that, the password is the only way in');
+  const handed2 = C.setCustomerPassword(d, c2.id);
+  assert.notEqual(handed2.password, handed.password, 'a new password replaces the old one');
+  assert.throws(() => C.userLogin(d, { identifier: '01077778888', password: handed.password }), /صحيحة/, 'the old password stops');
   // the seeded demo customer has a password, so no demo account is password-less
   assert.equal(C.userLogin(d, { identifier: '01000000001', password: 'demo123' }).role, 'customer');
   assert.throws(() => C.userLogin(d, { identifier: '01000000001', password: 'nope' }), /صحيحة/);

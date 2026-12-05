@@ -14,7 +14,7 @@ const dday=s=>s?new Date(s).toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'}
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)}
 async function apiCall(p,o={},hdr={}){const h={'content-type':'application/json',...hdr};
  const r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined});
- const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status});return j}
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code});return j}
 async function download(p,hdr,name){const r=await fetch('/api'+p,{headers:hdr});if(!r.ok)return toast('تعذر التنزيل');const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 

@@ -69,6 +69,14 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
     const mine = await must('/api/orders', { token: cust2 });
     assert(mine.every(o => o.customer_id === reg.customer_id), 'a customer sees only their own orders');
 
+    // the owner sets a password for a customer and it works; the old phone-only route is gone
+    const adminPw = await must('/api/admin/customers/' + reg.customer_id + '/password', { token: admin, body: {} });
+    assert(adminPw.login.password.length >= 10, 'the owner gets a password to hand over');
+    const cust3 = (await must('/api/auth/login', { body: { identifier: '01055512345', password: adminPw.login.password, role: 'customer' } })).token;
+    assert(cust3, 'the handed-over password signs in');
+    const gone = await call('/api/login', { body: { phone: '01055512345' } });
+    assert(!gone.ok, 'the old phone-only sign-in route is gone');
+
     // ---- one shop cannot reach another shop ----
     const other = await must('/api/merchants/' + Y.id);
     await refused('/api/staff/product/' + pY.id + '/edit', { token: X.token, body: { name: 'اسم تاني', price: 1 } });
