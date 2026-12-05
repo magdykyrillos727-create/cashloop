@@ -265,6 +265,11 @@ async function handle(db, args) {
   const row = db.prepare('SELECT intro_done FROM customers WHERE id=?').get(args.customer_id);
   const out = await handleInner(db, args);
   if (out && out.spoken && !out.spoken.includes('\n') && out.spoken.length > 120) out.spoken = reflow(out.spoken);
+  // every card the phone draws gets the same photo rules as the shop shelf: a real file, or the sector photo
+  if (out && Array.isArray(out.suggestions) && out.suggestions.length) {
+    const IMGS = require('./images');
+    out.suggestions = out.suggestions.map(r => IMGS.withPhoto(r, r.sector));
+  }
   if (row && !row.intro_done) {
     out.spoken = `${introFor(db, args.customer_id)}${out.spoken ? ' ' + out.spoken : ''}`;
     out.intro = true;

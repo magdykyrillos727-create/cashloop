@@ -220,7 +220,12 @@ function ai2Render() {
    <div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`;
   // the newest reply is the one being read: the panel scrolls itself to the bottom on every render
   const lg = el.querySelector('.v2-log');
-  if (lg) lg.scrollTop = lg.scrollHeight;
+  // the newest reply is the one being read: the log goes to the bottom now, and again once the card
+  // photos have taken their space, or the cards would land half outside the visible area
+  const toBottom = () => { if (lg) lg.scrollTop = lg.scrollHeight; };
+  toBottom();
+  requestAnimationFrame(toBottom);
+  if (lg) lg.querySelectorAll('img').forEach(im => { if (!im.complete) im.addEventListener('load', toBottom, { once: true }); });
   // nothing may hide behind the cart bar and the nav: the last block on screen is what we keep clear
   const tail = document.getElementById('ai2mic') || document.getElementById('ai2inv') || lg;
   if (tail) { const r = tail.getBoundingClientRect(), room = window.innerHeight - 168; if (r.bottom > room) window.scrollBy(0, r.bottom - room); }

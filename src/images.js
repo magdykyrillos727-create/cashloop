@@ -42,11 +42,23 @@ function imageFor(p, sector) {
   const slug = photoSlug(p) || SECTOR_DEFAULT[sector] || 'grocery';
   return '/img/' + slug + '.jpg';
 }
+// A path is only a photo if the file is really there: a card must never point at an image that 404s and
+// leave an empty box where the product should be.
+const fs = require('fs');
+const path = require('path');
+const IMG_DIR = path.join(__dirname, '..', 'public', 'img');
+let here = null;
+const exists = u => {
+  if (!u.startsWith('/img/')) return true;
+  if (!here) { try { here = new Set(fs.readdirSync(IMG_DIR)); } catch (e) { here = new Set(); } }
+  return here.has(u.slice(5));
+};
 // Keep the source photo when it is a usable URL, otherwise give the category photo.
 function withPhoto(p, sector) {
   const own = String((p && p.image_url) || '');
   const fallback = imageFor(p, sector);
-  return { ...p, image_url: /^https?:\/\//i.test(own) || /^\/img\//.test(own) ? own : fallback, image_fallback: fallback };
+  const usable = (/^https?:\/\//i.test(own) || /^\/img\//.test(own)) && exists(own);
+  return { ...p, image_url: usable ? own : fallback, image_fallback: fallback };
 }
 const withPhotos = (rows, sector) => rows.map(r => withPhoto(r, sector));
 
