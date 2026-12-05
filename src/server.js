@@ -336,28 +336,29 @@ app.post('/api/quote', auth, wrap(req => {
   }
   const stores = [...byStore.values()].map(st => {
     const m = db.prepare('SELECT id,name,emoji,sector,cashback_bp,show_cashback,fulfilment FROM merchants WHERE id=?').get(st.merchant_id) || {};
-    return { ...st, name: m.name, emoji: m.emoji, sector: m.sector, pickup: C.noDelivery(m), cashback_bp: m.cashback_bp || 0, show_cashback: m.show_cashback == null ? 1 : m.show_cashback,
+    return { ...st, name: m.name, emoji: m.emoji, sector: m.sector, pickup: C.noDelivery(m), wallet_ok: C.shopCollects(m) ? 0 : 1,
+      cashback_bp: m.cashback_bp || 0, show_cashback: m.show_cashback == null ? 1 : m.show_cashback,
       gross: st.rows.reduce((a, r) => a + C.lineTotal(r.price, r.qty), 0) };
   });
   const gross = stores.reduce((a, s) => a + s.gross, 0);
   const bal = C.walletBalance(db, req.customer.id);
-  const wallet_used = req.body.use_wallet ? Math.min(bal, gross) : 0;
-  const alloc = stores.map(s => wallet_used ? Math.floor(wallet_used * s.gross / gross) : 0);
+  // the wallet pays for the delivered goods only: a pickup shop is paid in cash at its counter
+  const cap = stores.filter(s => s.wallet_ok).reduce((a, s) => a + s.gross, 0);
+  const wallet_used = req.body.use_wallet ? Math.min(bal, cap) : 0;
+  const alloc = stores.map(s => !s.wallet_ok || !cap ? 0 : wallet_used ? Math.floor(wallet_used * s.gross / cap) : 0);
   const left = wallet_used - alloc.reduce((a, b) => a + b, 0);
-  if (left > 0 && stores.length) alloc[stores.indexOf(stores.reduce((a, b) => a.gross >= b.gross ? a : b))] += left;
+  const payStores = stores.filter(s => s.wallet_ok);
+  if (left > 0 && payStores.length) alloc[stores.indexOf(payStores.reduce((a, b) => a.gross >= b.gross ? a : b))] += left;
   let cashback = 0;
   stores.forEach((s, i) => { s.wallet_used = alloc[i]; s.cash = s.gross - alloc[i]; s.cashback = C.pct(s.cash, s.cashback_bp); cashback += s.cashback; });
   const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r;
-  // A lab visit is not delivered: no fee, and the delivery pass is not spent on it.
-  const allLab = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup);
-  const fee = allLab ? 0 : rem > 0 ? 0 : C.setting(db, 'fallback_delivery_fee');
-  const cash = gross - wallet_used;
-  // What the customer saved on delivery: the subscriber figure while the pass is live, the normal one otherwise.
-  const delivery_saving = allLab ? 0 : rem > 0 ? C.setting(db, 'delivery_saving_pass') : C.setting(db, 'delivery_saving');
+  // one rule for the fee, the pass and the saving, the same one the order itself uses
+  const del = C.deliveryFor(db, { delivers: stores.some(s => !s.pickup), pass_remaining: rem });
+  const fee = del.fee, cash = gross - wallet_used, delivery_saving = del.saving;
   const has_por = stores.some(s => s.rows.some(r => r.price_on_request));
-  return { has_price_on_request: has_por ? 1 : 0, delivery_saving, subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: !allLab && rem > 0, remaining_deliveries: rem,
+  return { has_price_on_request: has_por ? 1 : 0, delivery_saving, subtotal: gross, wallet_used, wallet_balance: bal, wallet_allowed: cap > 0 ? 1 : 0, delivery_fee: fee, pass_active: del.pass_active, remaining_deliveries: rem,
     cash_to_pay: cash + fee, new_cashback: cashback, show_cashback: stores.some(s => s.show_cashback) ? 1 : 0,
-    stores: stores.map(s => ({ merchant_id: s.merchant_id, name: s.name, emoji: s.emoji, sector: s.sector, pickup: s.pickup, gross: s.gross, wallet_used: s.wallet_used, cash: s.cash,
+    stores: stores.map(s => ({ merchant_id: s.merchant_id, name: s.name, emoji: s.emoji, sector: s.sector, pickup: s.pickup, wallet_ok: s.wallet_ok, gross: s.gross, wallet_used: s.wallet_used, cash: s.cash,
       cashback: s.cashback, cashback_bp: s.cashback_bp, show_cashback: s.show_cashback, lines: perLine(s) })) };
 }));
 // One invoice across stores: one payment, one delivery charge, and a sub-order per store underneath.
@@ -687,10 +688,15 @@ app.get('/api/staff/sales{/:mid}', both, wrap(req => {
   return { today: day, month, pending };
 }));
 
-// prescription inbox: photos waiting for this pharmacy
+// prescription inbox: photos waiting for this pharmacy. A prescription is a customer's medical paper, so only a
+// pharmacy sees the unassigned ones; any other shop is refused instead of being shown someone's photo.
 const scopeMid = req => {
   const m = req.staff.role === 'merchant' ? req.staff.merchant_id : +(req.params.mid || req.query.mid || 0);
   if (!m) throw fail('اختار المتجر', 400);
+  if (req.staff.role === 'merchant') {
+    const sec = db.prepare('SELECT sector FROM merchants WHERE id=?').get(m);
+    if (!sec || sec.sector !== 'pharmacy') throw fail('الروشتات للصيدليات بس', 403);
+  }
   return m;
 };
 app.get('/api/staff/prescriptions{/:mid}', both, wrap(req => {

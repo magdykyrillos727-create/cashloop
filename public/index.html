@@ -159,7 +159,7 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  // they are paying. One basket, one answer about where the money goes.
  const labOnlyQ=q=>!!(q.stores&&q.stores.length&&q.stores.every(st=>st.sector==='lab'));
  const hasLabQ=q=>!!(q.stores||[]).some(st=>st.sector==='lab');
- if(hasLabQ(qt)&&useWallet){useWallet=false;qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});}
+ if((hasLabQ(qt)||qt.wallet_allowed===0)&&useWallet){useWallet=false;qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});}
  LAB_NEEDED=hasLabQ(qt);
  const LAB_ONLY=labOnlyQ(qt);
  PICKUP=!LAB_ONLY&&!!(qt.stores&&qt.stores.length&&qt.stores.every(st=>st.sector==='lab'||st.pickup));   // collection-only shops: no delivery line, no address
@@ -189,8 +189,8 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  <div class="card">${itemsHtml}
  <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}</span><span>${fmt(qt.subtotal)}</span></div>
  ${(LAB_ONLY||PICKUP)?'':`<div class="tot"><span>${t('التوصيل','Delivery')} ${qt.pass_active?`<span class="tag">${t('باقة: متبقي','pass: left')} ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?t('مجاني','free'):fmt(qt.delivery_fee)}</span></div>`}
- ${LAB_NEEDED?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
- ${useWallet&&!LAB_NEEDED?`<div class="tot"><span>${t('خصم من المحفظة','Paid from your balance')}</span><span>−${fmt(qt.wallet_used)}</span></div>`:''}
+ ${(LAB_NEEDED||qt.wallet_allowed===0)?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
+ ${useWallet&&!LAB_NEEDED&&qt.wallet_allowed!==0?`<div class="tot"><span>${t('خصم من المحفظة','Paid from your balance')}</span><span>−${fmt(qt.wallet_used)}</span></div>`:''}
  ${LAB_ONLY?`<div class="tot b"><span>${t('تدفع في المعمل يوم السحب','Pay at the lab on the day')}</span><span>${fmt(qt.subtotal)}</span></div>`
    :`${LAB_NEEDED?`<div class="tot b"><span>${t('تدفع في المعمل يوم السحب','Pay at the lab on the day')}</span><span>${fmt(labCash)}</span></div>`:''}
      <div class="tot b"><span>${(PICKUP?t('تدفع كاش لما تستلم من المحل','Pay cash when you collect'):t('تدفع كاش عند الاستلام','Cash on delivery'))}</span><span>${fmt(qt.cash_to_pay-(LAB_NEEDED?labCash:0))}</span></div>`}

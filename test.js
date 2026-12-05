@@ -290,6 +290,16 @@ const A = require('./src/assistant');
   assert.equal(t1.delivery_fee_revenue - t0.delivery_fee_revenue, 0, 'no delivery revenue');
   ok(t1);
 
+  // a shop that collects the cash itself takes no wallet money: we never hold a balance against its goods
+  const wBefore = C.walletBalance(d, cust2.id);
+  d.prepare('UPDATE customers SET remaining_deliveries=5 WHERE id=?').run(cust2.id);
+  const passB = d.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust2.id).r;
+  const o3 = C.createOrder(d, cust2.id, { merchant_id: co, items: [{ product_id: pid, qty: 1 }], use_wallet: true });
+  const o3r = d.prepare('SELECT * FROM orders WHERE id=?').get(o3);
+  assert.equal(o3r.wallet_used, 0, 'collection-only: the wallet pays nothing');
+  assert.equal(o3r.cash_due, o3r.gross, 'the customer pays the whole invoice at the counter');
+  assert.equal(C.walletBalance(d, cust2.id), wBefore, 'the balance is untouched');
+  assert.equal(d.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust2.id).r, passB, 'and the pass is untouched');
   // archive touches only demo shops; a real shop keeps trading and keeps its login
   const realActive = () => d.prepare('SELECT active FROM merchants WHERE id=?').get(id).active;
   const a = C.archiveDemo(d);

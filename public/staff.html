@@ -18,13 +18,13 @@ const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delive
 function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
- :[['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']]):[];
+ :[['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
  $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':S.role==='doctor'?'بوابة الدكتور':'بوابة التاجر'):''}
 window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
 const T={};
 T.login=()=>`<div class="card" style="max-width:380px;margin:30px auto"><h3>دخول الإدارة / التاجر</h3><input id="u" placeholder="اسم المستخدم"><input id="p" type="password" placeholder="كلمة المرور"><button class="btn" onclick="login()">دخول</button></div>`;
 window.login=async()=>{const u=$('#u').value,p=$('#p').value;
- try{S=await apiCall('/staff/login',{method:'POST',body:{username:u,password:p}});sessionStorage.staff=JSON.stringify(S);tab=S.role==='admin'?'settlement':'orders';route();return}catch(e){}
+ try{S=await apiCall('/staff/login',{method:'POST',body:{username:u,password:p}});try{const me=await apiCall('/staff/me');S.sector=me.merchant&&me.merchant.sector}catch(e){}sessionStorage.staff=JSON.stringify(S);tab=S.role==='admin'?'settlement':'orders';route();return}catch(e){}
  try{const r=await apiCall('/auth/login',{method:'POST',body:{identifier:u,password:p}});
   if(r.role==='driver'){S={role:'driver',name:r.name||u,token:r.token,driver_id:r.driver_id};sessionStorage.staff=JSON.stringify(S);tab='board';route();return}
   if(r.role==='doctor'){S={role:'doctor',name:r.name||u,token:r.token,doctor_id:r.doctor_id};sessionStorage.staff=JSON.stringify(S);tab='desk';route();return}

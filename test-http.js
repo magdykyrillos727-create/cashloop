@@ -1,0 +1,89 @@
+// The HTTP contract: one shop cannot reach another shop's data, and the quote and the order agree on money.
+const assert = require('assert');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const DB = '/tmp/cashloop-http-' + process.pid + '.db';
+const PORT = 4100 + (process.pid % 500);
+const base = 'http://127.0.0.1:' + PORT;
+const srv = spawn('node', ['src/server.js'], { cwd: __dirname, env: { ...process.env, DB_FILE: DB, PORT: String(PORT) }, stdio: ['ignore', 'ignore', 'inherit'] });
+const call = async (path, { token, body, method } = {}) => {
+  const r = await fetch(base + path, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', ...(token ? { 'x-token': token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  return { status: r.status, ok: r.ok, body: j };
+};
+const must = async (path, o) => { const r = await call(path, o); assert(r.ok, `${path} ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok && r.status >= 400, `${path} should have been refused, got ${r.status}`); return r.body; };
+
+(async () => {
+  for (let i = 0; i < 80; i++) { try { await fetch(base + '/api/health'); break; } catch { await new Promise(r => setTimeout(r, 200)); } }
+  try {
+    const admin = (await must('/api/staff/login', { body: { username: 'admin', password: 'admin123' } })).token;
+    const mk = async (name, fulfilment) => {
+      const s = await must('/api/admin/merchants', { token: admin, body: { name, sector: 'hyper', kind: 'local', fulfilment } });
+      await must('/api/staff/products/' + s.id, { token: admin, body: { name: 'منتج ' + name, price: 35, category: 'بقالة' } });
+      const t = (await must('/api/staff/login', { body: { username: s.login.username, password: s.login.password } })).token;
+      return { id: s.id, token: t };
+    };
+    const X = await mk('بقالة الحتة', 'COLLECTION_ONLY');
+    const Y = await mk('سوبر ماركت النور', 'DELIVERED');
+    const prodOf = async m => (await must('/api/merchants/' + m.id)).products[0];
+    const pX = await prodOf(X), pY = await prodOf(Y);
+    const cust = (await must('/api/auth/login', { body: { identifier: '01000000001', role: 'customer' } })).token;
+
+    // ---- quote and order agree on the delivery fee and the pass ----
+    for (const [shop, prod] of [[X, pX], [Y, pY]]) {
+      const q = await must('/api/quote', { token: cust, body: { use_wallet: false, items: [{ merchant_id: shop.id, product_id: prod.id, qty: 2 }] } });
+      const o = await must('/api/orders', { token: cust, body: { items: [{ merchant_id: shop.id, product_id: prod.id, qty: 2 }], use_wallet: false, address: 'شارع الجمهورية' } });
+      const row = o.orders[0];
+      assert.equal(row.delivery_fee, q.delivery_fee, `shop ${shop.id}: the quote fee equals the order fee`);
+      assert.equal(row.pass_used, q.pass_active ? 1 : 0, `shop ${shop.id}: the quote and the order agree on the pass`);
+      assert.equal(q.cash_to_pay, row.cash_due + row.delivery_fee, `shop ${shop.id}: the customer pays what the quote said`);
+    }
+    // ---- a shop that collects the cash takes no wallet money ----
+    const qx = await must('/api/quote', { token: cust, body: { use_wallet: true, items: [{ merchant_id: X.id, product_id: pX.id, qty: 2 }] } });
+    assert.equal(qx.wallet_allowed, 0, 'collection-only: the basket offers no wallet line');
+    assert.equal(qx.wallet_used, 0, 'collection-only: the wallet pays nothing');
+    assert.equal(qx.delivery_fee, 0, 'collection-only: no delivery fee');
+    const ox = await must('/api/orders', { token: cust, body: { items: [{ merchant_id: X.id, product_id: pX.id, qty: 2 }], use_wallet: true, address: '' } });
+    const oxRow = ox.orders[0];
+    assert.equal(oxRow.wallet_used, 0, 'collection-only order: wallet ignored even when asked');
+    assert.equal(oxRow.cash_due, oxRow.gross, 'collection-only order: the whole invoice is cash');
+    // a delivered shop still takes the wallet
+    const qy = await must('/api/quote', { token: cust, body: { use_wallet: true, items: [{ merchant_id: Y.id, product_id: pY.id, qty: 2 }] } });
+    assert.equal(qy.wallet_allowed, 1, 'a delivered shop offers the wallet');
+    assert(qy.wallet_used > 0, 'and uses it');
+
+    // ---- one shop cannot reach another shop ----
+    const other = await must('/api/merchants/' + Y.id);
+    await refused('/api/staff/product/' + pY.id + '/edit', { token: X.token, body: { name: 'اسم تاني', price: 1 } });
+    await refused('/api/staff/product/' + pY.id + '/stock', { token: X.token, body: { in_stock: 0 } });
+    await refused('/api/staff/product/' + pY.id + '/variants', { token: X.token, body: { variants: [] } });
+    await refused('/api/staff/product/' + pY.id + '/rx', { token: X.token, body: { rx: true } });
+    const yOrders = (await must('/api/staff/orders', { token: Y.token }));
+    const anOrderOfY = yOrders.find(o => o.merchant_id === Y.id);
+    if (anOrderOfY) {
+      await refused('/api/staff/orders/' + anOrderOfY.id + '/status', { token: X.token, body: { status: 'cancelled' } });
+      await refused('/api/staff/orders/' + anOrderOfY.id + '/return', { token: X.token, body: { amount: 100 } });
+    }
+    const xOrders = await must('/api/staff/orders', { token: X.token });
+    assert(xOrders.every(o => o.merchant_id === X.id), 'a shop sees its own orders only');
+    const xStatement = await must('/api/staff/statement?mid=' + Y.id, { token: X.token });
+    assert.equal(xStatement.merchant.id, X.id, 'a shop cannot read another shop statement by asking for its id');
+    const xDash = await must('/api/staff/dashboard?mid=' + Y.id, { token: X.token });
+    assert.equal(xDash.merchant_id || (xDash.merchant && xDash.merchant.id), X.id, 'nor another shop dashboard');
+    const yOffer = await must('/api/staff/offers', { token: Y.token, body: { title: 'عرض النور', discount_kind: 'percent', discount_value: 10, starts_at: '2026-12-01', ends_at: '2026-12-31' } });
+    await refused('/api/staff/offers/' + yOffer.id + '/publish', { token: X.token, body: {} });
+    await refused('/api/staff/offers/' + yOffer.id + '/status', { token: X.token, body: { status: 'ended' } });
+    // prescriptions are a customer's medical paper: only a pharmacy sees them
+    await refused('/api/staff/prescriptions', { token: X.token });
+    await refused('/api/staff/prescriptions?mid=' + X.id, { token: X.token });
+    const pharmacy = (await must('/api/staff/login', { body: { username: 'merchant3', password: 'demo123' } })).token;
+    await must('/api/staff/prescriptions', { token: pharmacy });
+    // the admin still reaches everything
+    await must('/api/staff/products/' + Y.id, { token: admin });
+    await must('/api/staff/statement/' + Y.id, { token: admin });
+    console.log('http isolation and money tests passed');
+  } catch (e) { console.error(e); process.exitCode = 1; }
+  srv.kill(); try { fs.unlinkSync(DB); } catch {}
+  setTimeout(() => process.exit(), 300);
+})();

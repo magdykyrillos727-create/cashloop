@@ -441,6 +441,21 @@ function staffLogin(db, username, password) {
 const KINDS = ['local', 'online'], FULFILMENTS = ['DELIVERED', 'COLLECTION_ONLY'];
 // One rule for "this shop's customers are not delivered to": a lab visit, or a shop set to collection-only.
 const noDelivery = m => !!m && (m.sector === 'lab' || m.fulfilment === 'COLLECTION_ONLY');
+
+// Delivery and the wallet, decided once. A basket is delivered when at least one shop in it delivers: then the
+// pass pays for it while it lasts, otherwise the fallback fee does. A basket that is not delivered (a lab visit,
+// or a shop that collects the cash itself) has no fee, never spends the pass, and takes no wallet money: the
+// customer pays that shop in cash, so we must not hold their balance against goods the shop collected for itself.
+function deliveryFor(db, { delivers, pass_remaining }) {
+  if (!delivers) return { fee: 0, pass_used: 0, pass_active: false, saving: 0 };
+  if (pass_remaining > 0) return { fee: 0, pass_used: 1, pass_active: true, saving: setting(db, 'delivery_saving_pass') };
+  return { fee: setting(db, 'fallback_delivery_fee'), pass_used: 0, pass_active: false, saving: setting(db, 'delivery_saving') };
+}
+// A shop that collects the cash at its own counter takes the whole invoice: we must not hold a customer's balance
+// against goods the shop collected for itself. A lab is different - the examples pin that a lab invoice can be paid
+// from the balance - so only a collection-only shop blocks the wallet.
+const shopCollects = m => !!m && m.fulfilment === 'COLLECTION_ONLY';
+const walletCap = stores => stores.filter(st => !shopCollects(st.m || st)).reduce((a, st) => a + (st.gross || 0), 0);
 function checkShopRules({ kind, fulfilment, commission_bp, cashback_bp }) {
   if (!KINDS.includes(kind)) throw new Error('نوع المتجر لازم يكون محلي أو أونلاين');
   if (!FULFILMENTS.includes(fulfilment)) throw new Error('طريقة الاستلام غير معروفة');
@@ -692,16 +707,16 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
         }
       }
     }
-    const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), gross) : 0;     // never negative: capped at available balance
+    const delivers = !noDelivery(m);
+    // a shop that collects its own cash takes the whole invoice: the wallet cannot pay part of it
+    const wallet_used = use_wallet && !shopCollects(m) ? Math.min(walletBalance(db, customer_id), gross) : 0;   // never negative
     const cash_due = gross - wallet_used;
     const commission = pct(gross, m.commission_bp);                                           // on the gross invoice
     const cashback = pct(cash_due, m.cashback_bp);                                            // only on cash actually paid
     const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
-    const labOnly = noDelivery(m);
-    let delivery_fee = 0, pass_used = 0;
-    if (labOnly) { delivery_fee = 0; pass_used = 0; }
-    else if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
-    else delivery_fee = setting(db, 'fallback_delivery_fee');
+    const del = deliveryFor(db, { delivers, pass_remaining: cust.r });
+    const delivery_fee = del.fee, pass_used = del.pass_used;
+    if (pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id);
     const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,payment_method,payment_ref,payment_verified,booking_at,collection_mode)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required, pay.method, pay.ref, pay.verified, booking_at, cmode).lastInsertRowid;
     const insPr = db.prepare("INSERT INTO prescriptions(customer_id,order_id,merchant_id,product_id,data,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)");
@@ -814,17 +829,19 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
     if (cmode === 'MERCHANT_COLLECTED' && stores.length > 1) throw new Error('الدفع عند المحل لفاتورة من متجر واحد بس');
     const shares = stores.map(st => st.rows.reduce((a, r) => a + lineTotal(unitPrice(r.p, r.v), r.qty), 0));
     const gross = shares.reduce((a, b) => a + b, 0);
-    const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), gross) : 0;
-    const alloc = shares.map(g => wallet_used ? Math.floor(wallet_used * g / gross) : 0);
+    // the wallet is split across the shops that do not collect their own cash
+    const payShares = stores.map((st, i) => shopCollects(st.m) ? 0 : shares[i]);
+    const cap = payShares.reduce((a, b) => a + b, 0);
+    const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), cap) : 0;
+    const alloc = payShares.map(g => wallet_used && cap ? Math.floor(wallet_used * g / cap) : 0);
     const left = wallet_used - alloc.reduce((a, b) => a + b, 0);
-    if (left > 0) alloc[shares.indexOf(Math.max(...shares))] += left;
+    if (left > 0) alloc[payShares.indexOf(Math.max(...payShares))] += left;
     const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
-    // Nothing is delivered to a lab: the customer goes there. No fee, and the pass is not spent.
-    const allLab = stores.every(st => noDelivery(st.m));
-    let delivery_fee = 0, pass_used = 0;
-    if (allLab) { delivery_fee = 0; pass_used = 0; }
-    else if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
-    else delivery_fee = setting(db, 'fallback_delivery_fee');
+    const delivers = stores.some(st => !noDelivery(st.m));
+    const del = deliveryFor(db, { delivers, pass_remaining: cust.r });
+    const delivery_fee = del.fee, pass_used = del.pass_used;
+    if (pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id);
+    const feeIndex = Math.max(0, stores.findIndex(st => !noDelivery(st.m)));   // -1 when nothing is delivered
     const ts = now();
     const gid = db.prepare(`INSERT INTO order_groups(customer_id,gross,wallet_used,cash_due,delivery_fee,pass_used,address,status,created_at)
       VALUES(?,?,?,?,?,?,?,'placed',?)`).run(customer_id, gross, wallet_used, gross - wallet_used, delivery_fee, pass_used, address, ts).lastInsertRowid;
@@ -835,13 +852,13 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
       const storeGross = shares[i], storeWallet = alloc[i], storeCash = storeGross - storeWallet;
       const commission = pct(storeGross, st.m.commission_bp);
       const cashback = pct(storeCash, st.m.cashback_bp);
-      const fee = i === 0 ? delivery_fee : 0;
+      const fee = i === feeIndex ? delivery_fee : 0;   // the delivery charge sits on the shop that delivers
       const rx_required = st.rows.some(r => r.p.rx) ? 1 : 0;
       const storeMode = cmode || st.m.collection_mode || 'PLATFORM_COLLECTED';
       const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,group_id,payment_method,payment_ref,payment_verified,booking_at,collection_mode)
         VALUES(?,?,'placed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(customer_id, st.m.id, storeGross, storeWallet, storeCash, commission, cashback, storeGross - commission,
-          st.m.commission_bp, st.m.cashback_bp, fee, i === 0 ? pass_used : 0, address, ts, rx_required, gid, pay.method, pay.ref, pay.verified, booking_at, storeMode).lastInsertRowid;
+          st.m.commission_bp, st.m.cashback_bp, fee, i === feeIndex ? pass_used : 0, address, ts, rx_required, gid, pay.method, pay.ref, pay.verified, booking_at, storeMode).lastInsertRowid;
       for (const { p: prod, qty, v } of st.rows) {
         insItem.run(id, prod.id, prod.name, qty, unitPrice(prod, v), v ? v.id : null, v ? variantLabel(v) : null);
         if (v) dec.run(qty, v.id, qty);
@@ -1701,7 +1718,7 @@ function walletConsistency(db) {
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
-  noDelivery, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
+  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
