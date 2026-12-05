@@ -318,14 +318,16 @@ app.post('/api/quote', auth, wrap(req => {
   let cashback = 0;
   stores.forEach((s, i) => { s.wallet_used = alloc[i]; s.cash = s.gross - alloc[i]; s.cashback = C.pct(s.cash, s.cashback_bp); cashback += s.cashback; });
   const rem = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r;
-  const fee = rem > 0 ? 0 : C.setting(db, 'fallback_delivery_fee');
+  // A lab visit is not delivered: no fee, and the delivery pass is not spent on it.
+  const allLab = stores.length > 0 && stores.every(s => s.sector === 'lab');
+  const fee = allLab ? 0 : rem > 0 ? 0 : C.setting(db, 'fallback_delivery_fee');
   const cash = gross - wallet_used;
   // What the customer saved on delivery: the subscriber figure while the pass is live, the normal one otherwise.
-  const delivery_saving = rem > 0 ? C.setting(db, 'delivery_saving_pass') : C.setting(db, 'delivery_saving');
+  const delivery_saving = allLab ? 0 : rem > 0 ? C.setting(db, 'delivery_saving_pass') : C.setting(db, 'delivery_saving');
   const has_por = stores.some(s => s.rows.some(r => r.price_on_request));
-  return { has_price_on_request: has_por ? 1 : 0, delivery_saving, subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem,
+  return { has_price_on_request: has_por ? 1 : 0, delivery_saving, subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: !allLab && rem > 0, remaining_deliveries: rem,
     cash_to_pay: cash + fee, new_cashback: cashback, show_cashback: stores.some(s => s.show_cashback) ? 1 : 0,
-    stores: stores.map(s => ({ merchant_id: s.merchant_id, name: s.name, emoji: s.emoji, gross: s.gross, wallet_used: s.wallet_used, cash: s.cash,
+    stores: stores.map(s => ({ merchant_id: s.merchant_id, name: s.name, emoji: s.emoji, sector: s.sector, gross: s.gross, wallet_used: s.wallet_used, cash: s.cash,
       cashback: s.cashback, cashback_bp: s.cashback_bp, show_cashback: s.show_cashback, lines: perLine(s) })) };
 }));
 // One invoice across stores: one payment, one delivery charge, and a sub-order per store underneath.
@@ -333,7 +335,9 @@ app.post('/api/orders', auth, wrap(req => {
   const lines = (req.body.items || []).map(it => ({ merchant_id: +(it.merchant_id || req.body.merchant_id || 0), product_id: +it.product_id,
     variant_id: it.variant_id ? +it.variant_id : null, qty: it.qty }));
   const r = C.createGroupOrder(db, req.customer.id, { lines, use_wallet: !!req.body.use_wallet, address: req.body.address,
-    prescriptions: req.body.prescriptions || [], prescription_id: req.body.prescription_id ? +req.body.prescription_id : null });
+    prescriptions: req.body.prescriptions || [], prescription_id: req.body.prescription_id ? +req.body.prescription_id : null,
+    method: req.body.method || 'cash', reference: req.body.reference || null,
+    booking_at: req.body.booking_at ? String(req.body.booking_at) : null });
   return { id: r.group_id, group_id: r.group_id, order_ids: r.order_ids,
     orders: r.order_ids.map(id => db.prepare('SELECT o.*, m.name merchant_name FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.id=?').get(id)) };
 }));

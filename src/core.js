@@ -194,6 +194,8 @@ function open(file = ':memory:') {
   if (!has('orders', 'payment_method')) db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
   if (!has('orders', 'payment_ref')) db.exec('ALTER TABLE orders ADD COLUMN payment_ref TEXT');
   if (!has('orders', 'payment_verified')) db.exec('ALTER TABLE orders ADD COLUMN payment_verified INTEGER NOT NULL DEFAULT 1');
+  // A lab sells a visit, not a delivery: the day and window the customer is coming in.
+  if (!has('orders', 'booking_at')) db.exec('ALTER TABLE orders ADD COLUMN booking_at TEXT');
   // Labs arrived after the first stores, and the sector list lives in a CHECK, so the table is rebuilt once.
   const mSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='merchants'").get() || {}).sql || '';
   if (mSql && !mSql.includes("'lab'")) {
@@ -522,7 +524,7 @@ function payMethod({ method = 'cash', reference = null } = {}) {
   if (ref.length < 4) throw new Error('اكتب رقم عملية التحويل عشان نتأكد منه');
   return { method, ref, verified: 0 };      // money claimed, not yet seen
 }
-function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null }) {
+function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null, booking_at = null }) {
   const pay = payMethod({ method, reference });
   return db.transaction(() => {
     const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(merchant_id);
@@ -566,11 +568,13 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     const commission = pct(gross, m.commission_bp);                                           // on the gross invoice
     const cashback = pct(cash_due, m.cashback_bp);                                            // only on cash actually paid
     const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
+    const labOnly = m.sector === 'lab';
     let delivery_fee = 0, pass_used = 0;
-    if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
+    if (labOnly) { delivery_fee = 0; pass_used = 0; }
+    else if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
     else delivery_fee = setting(db, 'fallback_delivery_fee');
-    const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,payment_method,payment_ref,payment_verified)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required, pay.method, pay.ref, pay.verified).lastInsertRowid;
+    const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,payment_method,payment_ref,payment_verified,booking_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required, pay.method, pay.ref, pay.verified, booking_at).lastInsertRowid;
     const insPr = db.prepare("INSERT INTO prescriptions(customer_id,order_id,merchant_id,product_id,data,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)");
     for (const r of rxData) insPr.run(customer_id, id, merchant_id, r.product_id, r.data, now());
     if (prescription_id && rx_required) db.prepare("UPDATE prescriptions SET order_id=?, merchant_id=?, status='confirmed' WHERE id=?").run(id, merchant_id, prescription_id);
@@ -623,7 +627,7 @@ function completeOrderAndSettle(db, orderId) {
 // Wallet spend is split in proportion to each store's share of the invoice (remainder to the largest store),
 // because cashback is earned on the cash a store actually received. The delivery pass or fee is charged once,
 // on the first store's sub-order, so the invoice never pays two delivery fees.
-function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null }) {
+function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null, booking_at = null }) {
   const pay = payMethod({ method, reference });
   const raw = (lines && lines.length ? lines : items) || [];
   if (!raw.length) throw new Error('السلة فاضية');
@@ -659,8 +663,11 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
     const left = wallet_used - alloc.reduce((a, b) => a + b, 0);
     if (left > 0) alloc[shares.indexOf(Math.max(...shares))] += left;
     const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
+    // Nothing is delivered to a lab: the customer goes there. No fee, and the pass is not spent.
+    const allLab = stores.every(st => st.m.sector === 'lab');
     let delivery_fee = 0, pass_used = 0;
-    if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
+    if (allLab) { delivery_fee = 0; pass_used = 0; }
+    else if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
     else delivery_fee = setting(db, 'fallback_delivery_fee');
     const ts = now();
     const gid = db.prepare(`INSERT INTO order_groups(customer_id,gross,wallet_used,cash_due,delivery_fee,pass_used,address,status,created_at)
@@ -674,10 +681,10 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
       const cashback = pct(storeCash, st.m.cashback_bp);
       const fee = i === 0 ? delivery_fee : 0;
       const rx_required = st.rows.some(r => r.p.rx) ? 1 : 0;
-      const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,group_id,payment_method,payment_ref,payment_verified)
-        VALUES(?,?,'placed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,group_id,payment_method,payment_ref,payment_verified,booking_at)
+        VALUES(?,?,'placed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(customer_id, st.m.id, storeGross, storeWallet, storeCash, commission, cashback, storeGross - commission,
-          st.m.commission_bp, st.m.cashback_bp, fee, i === 0 ? pass_used : 0, address, ts, rx_required, gid, pay.method, pay.ref, pay.verified).lastInsertRowid;
+          st.m.commission_bp, st.m.cashback_bp, fee, i === 0 ? pass_used : 0, address, ts, rx_required, gid, pay.method, pay.ref, pay.verified, booking_at).lastInsertRowid;
       for (const { p: prod, qty, v } of st.rows) {
         insItem.run(id, prod.id, prod.name, qty, unitPrice(prod, v), v ? v.id : null, v ? variantLabel(v) : null);
         if (v) dec.run(qty, v.id, qty);
