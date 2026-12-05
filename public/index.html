@@ -318,7 +318,7 @@ R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  <div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' '+(isW(i.unit)?'<bdi>'+num(i.qty)+'</bdi> '+t('كجم','kg'):'×'+AR(i.qty))).join('، ')}</div>
  ${o.booking_at?`<div class="sub bookwhen">🗓️ ${t('ميعاد السحب','Visit')} ${esc(bookingLabel(o.booking_at))}</div>`:''}
  <div class="tot"><span>${t('الفاتورة','Invoice')}</span><span>${fmt(o.gross)}</span></div><div class="tot"><span>${t('من المحفظة','From wallet')}</span><span>${fmt(o.wallet_used)}</span></div>
- <div class="tot"><span>${t('التوصيل','Delivery')}</span><span>${o.pass_used?t('مجاني (باقة)','free (pass)'):fmt(o.delivery_fee)}</span></div>
+ ${o.fulfilment==='COLLECTION_ONLY'?`<div class="tot"><span>${t('الاستلام','Pickup')}</span><span>${t('من المحل','at the shop')}</span></div>`:`<div class="tot"><span>${t('التوصيل','Delivery')}</span><span>${o.pass_used?t('مجاني (باقة)','free (pass)'):fmt(o.delivery_fee)}</span></div>`}
  <div class="tot"><span>${o.status==='delivered'?t('دفعت كاش','Cash paid'):t('تدفع كاش','Cash due')}</span><span>${fmt(o.cash_due+o.delivery_fee)}</span></div>
  ${o.rx_required?`<div class="sub">${t('📋 فيه أصناف بروشتة','📋 Contains prescription items')}${o.rx_photos?' · '+t('الصورة مرفوعة','photo uploaded'):''}</div>`:''}
  ${o.cashback?`<div class="tot green"><span>${t('كاش باك على المعاملة','Cashback on this order')}</span><span class="green">${fmt(o.cashback)}</span></div>`:''}

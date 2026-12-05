@@ -391,7 +391,7 @@ app.get('/api/orders', auth, wrap(req => {
   const ret = new Map(db.prepare(`SELECT r.order_id, SUM(r.amount) amount, SUM(r.wallet_credit) wallet_credit, SUM(r.clawback) clawback
     FROM returns r JOIN orders o ON o.id=r.order_id WHERE o.customer_id=? GROUP BY r.order_id`).all(req.customer.id)
     .map(r => [r.order_id, r]));
-  return db.prepare('SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
+  return db.prepare('SELECT o.*, m.name merchant_name, m.emoji, m.fulfilment FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
     .map(o => ({ ...o, items: db.prepare('SELECT id,name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
       returned: ret.get(o.id) || null,
       rx_photos: db.prepare('SELECT COUNT(*) n FROM prescriptions WHERE order_id=?').get(o.id).n }));

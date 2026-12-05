@@ -49,6 +49,9 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
     const oxRow = ox.orders[0];
     assert.equal(oxRow.wallet_used, 0, 'collection-only order: wallet ignored even when asked');
     assert.equal(oxRow.cash_due, oxRow.gross, 'collection-only order: the whole invoice is cash');
+    assert.equal(oxRow.delivery_fee, 0, 'collection-only order: no delivery fee is stored');
+    const oxSeen = (await must('/api/orders', { token: cust })).find(x => x.id === oxRow.id);
+    assert.equal(oxSeen.fulfilment, 'COLLECTION_ONLY', 'the order says it is picked up, so the customer card shows no delivery line');
     // a delivered shop still takes the wallet
     const qy = await must('/api/quote', { token: cust, body: { use_wallet: true, items: [{ merchant_id: Y.id, product_id: pY.id, qty: 2 }] } });
     assert.equal(qy.wallet_allowed, 1, 'a delivered shop offers the wallet');
