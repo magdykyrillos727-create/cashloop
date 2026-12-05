@@ -160,6 +160,7 @@ const driverOnly = (req, res, next) => {
 };
 // a merchant user can only touch their own merchant; admin picks :mid
 const scopeMerchant = (req) => { const mid = req.staff.role === 'merchant' ? req.staff.merchant_id : +req.params.mid; if (!mid) throw fail('المتجر مطلوب', 400); return mid; };
+const midOf = (req) => req.staff.role === 'merchant' ? req.staff.merchant_id : (+(req.params.mid || req.body.merchant_id) || (() => { throw fail('المتجر مطلوب', 400); })());
 const ownsOrder = (req, o) => { if (!o) throw fail('الأوردر غير موجود', 404); if (req.staff.role === 'merchant' && o.merchant_id !== req.staff.merchant_id) throw fail('غير مصرح', 403); };
 
 // Arabic-aware search lives in src/text.js so the assistant and the store search agree.
@@ -533,7 +534,31 @@ app.post('/api/staff/orders/:id/status', both, wrap(req => {
   else C.setOrderStatus(db, o.id, s);
   return { ok: true };
 }));
-app.get('/api/staff/me', both, wrap(req => ({ role: req.staff.role, username: req.staff.username, merchant: req.staff.merchant_id ? db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,COALESCE(open,1) open FROM merchants WHERE id=?').get(req.staff.merchant_id) : null })));
+// ---- returns after delivery ----
+// The merchant records the return at the counter; the customer is credited at once and the shop's debt
+// (the cash it collected for the returned items) is carried until it remits or the settlement nets it off.
+app.post('/api/staff/orders/:id/return', both, wrap(req => {
+  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(+req.params.id); ownsOrder(req, o);
+  return C.returnOrder(db, o.id, { amount: req.body.amount == null ? null : Math.round(+req.body.amount), items: req.body.items || null, reason: req.body.reason });
+}));
+app.get('/api/staff/returns{/:mid}', both, wrap(req => {
+  const mid = scopeMerchant(req);
+  return db.prepare(`SELECT r.*, m.name merchant_name, c.name customer_name, c.phone FROM returns r JOIN merchants m ON m.id=r.merchant_id
+    JOIN customers c ON c.id=r.customer_id WHERE (? IS NULL OR r.merchant_id=?) ORDER BY r.id DESC LIMIT 150`).all(mid, mid);
+}));
+app.post('/api/staff/returns/clear', both, wrap(req => C.clearReturnCash(db, midOf(req), { amount: req.body.amount == null ? null : Math.round(+req.body.amount) })));
+// who collects the cash from the customer: Cashloop, or the shop itself
+app.post('/api/staff/collection-mode', both, wrap(req => {
+  const mid = midOf(req);
+  C.updateMerchant(db, mid, { collection_mode: req.body.collection_mode });
+  return { ok: true, collection_mode: C.orderMode(req.body.collection_mode) };
+}));
+app.get('/api/admin/returns', adminOnly, wrap(() => ({ returns: db.prepare(`SELECT r.*, m.name merchant_name, c.name customer_name, c.phone FROM returns r
+    JOIN merchants m ON m.id=r.merchant_id JOIN customers c ON c.id=r.customer_id ORDER BY r.id DESC LIMIT 200`).all(),
+  due: db.prepare(`SELECT merchant_id, SUM(merchant_cash_refund_due) d FROM returns WHERE cleared_at IS NULL GROUP BY merchant_id`).all() })));
+app.post('/api/admin/returns/:mid/clear', adminOnly, wrap(req => C.clearReturnCash(db, +req.params.mid, { amount: req.body.amount == null ? null : Math.round(+req.body.amount) })));
+
+app.get('/api/staff/me', both, wrap(req => ({ role: req.staff.role, username: req.staff.username, merchant: req.staff.merchant_id ? db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,COALESCE(open,1) open,COALESCE(collection_mode,\'PLATFORM_COLLECTED\') collection_mode FROM merchants WHERE id=?').get(req.staff.merchant_id) : null })));
 
 // statements (JSON or ?format=csv), default period = current week
 app.get('/api/staff/statement{/:mid}', both, wrap((req, res) => {

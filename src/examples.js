@@ -117,8 +117,56 @@ function runOffer(ex) {
       receivable: afterSettle.offer_receivable / 100, ok: afterSettle.cash === afterSettle.wallets + afterSettle.profit && afterSettle.covered && afterSettle.books_balanced },
     ok: checks.every(c => c.ok) && secondUse && receivableOk && settledOk };
 }
-const runAll = () => EXAMPLES.map(runExample).concat(MIXED.map(runMixed)).concat(OFFERS.map(runOffer));
-module.exports = { runAll, EXAMPLES, MIXED, OFFERS };
+
+// ---- collection mode and returns: his two shoe cases, then a full and a partial return ----
+// Clothes: commission 15% of the gross invoice, cashback 10% of the cash actually paid.
+// The delivery pass is active, so there is no delivery fee, exactly like his worked example.
+const SHOES = [
+  { n: 14, title: 'جزمة ٦٠٠ ج، محفظة ٢٠٠ ج، الكاش مع المحل (عمولة ١٥٪)', mode: 'MERCHANT_COLLECTED', wallet: 200,
+    expect: { commission: 90, cashback: 40, merchant_due: 510, cash_collected_by_merchant: 400, settlement_delta: 110, direction: 'TO_MERCHANT' } },
+  { n: 15, title: 'جزمة ٦٠٠ ج، محفظة ٥٠ ج، الكاش مع المحل (عمولة ١٥٪)', mode: 'MERCHANT_COLLECTED', wallet: 50,
+    expect: { commission: 90, cashback: 55, merchant_due: 510, cash_collected_by_merchant: 550, settlement_delta: -40, direction: 'FROM_MERCHANT' } },
+  { n: 16, title: 'استرجاع كامل للجزمة (٦٠٠ من ٦٠٠) على الحالة اللي محفظتها ٢٠٠', mode: 'MERCHANT_COLLECTED', wallet: 200, ret: 600,
+    expect: { refund: 600, clawback: 40, wallet_credit: 560, wallet_after: 600, commission_reversed: 90, merchant_share: 510,
+      cash_refund_due: 400, wallet_share: 200, net_settlement_balance: -400, direction: 'FROM_MERCHANT', cash_refund_due_open: 400 } },
+  { n: 17, title: 'استرجاع جزئي ٢٤٠ من ٦٠٠ على الحالة اللي محفظتها ٥٠', mode: 'MERCHANT_COLLECTED', wallet: 50, ret: 240,
+    expect: { refund: 240, clawback: 22, wallet_credit: 218, wallet_after: 273, commission_reversed: 36, merchant_share: 204,
+      cash_refund_due: 220, wallet_share: 20, net_settlement_balance: -244, direction: 'FROM_MERCHANT', cash_refund_due_open: 220 } },
+  { n: 18, title: 'استرجاع كامل لفاتورة تحصّلها Cashloop (٦٠٠، محفظة ٢٠٠)', mode: 'PLATFORM_COLLECTED', wallet: 200, ret: 600,
+    expect: { refund: 600, clawback: 40, wallet_credit: 560, wallet_after: 600, commission_reversed: 90, merchant_share: 510,
+      cash_refund_due: 0, wallet_share: 200, net_settlement_balance: 0, direction: 'NOTHING', cash_refund_due_open: 0 } },
+];
+function runShoes(ex) {
+  const db = C.open(':memory:');
+  const cust = C.addCustomer(db, '01000000000', 'عميل');
+  const m = C.addMerchant(db, { name: 'محل جزمة', sector: 'clothes', commission_bp: 1500, cashback_bp: 1000, collection_mode: ex.mode });
+  const p = C.addProduct(db, m, 'جزمة جلد', q(600));
+  const v = C.setVariants(db, p, [{ colour: 'أسود', size: '42', stock: 20 }])[0];
+  db.prepare('UPDATE customers SET remaining_deliveries=5 WHERE id=?').run(cust.id);
+  if (ex.wallet) C.openingWallet(db, cust.id, q(ex.wallet));
+  const id = C.createOrder(db, cust.id, { merchant_id: m, items: [{ product_id: p, qty: 1, variant_id: v.id }], use_wallet: !!ex.wallet });
+  C.completeOrderAndSettle(db, id);
+  const before = C.settlementView(db).find(x => x.merchant.id === m);
+  let actual = { commission: before.commission / 100, cashback: before.cashback_issued / 100, merchant_due: before.merchant_net_after_returns / 100,
+    cash_collected_by_merchant: before.cash_by_merchant / 100, settlement_delta: before.settlement_delta / 100, direction: before.settlement_direction };
+  if (ex.ret) {
+    const r = C.returnOrder(db, id, { amount: q(ex.ret), reason: 'اختبار' });
+    const after = C.settlementView(db).find(x => x.merchant.id === m);
+    actual = { refund: r.amount / 100, clawback: r.clawback / 100, wallet_credit: r.wallet_credit / 100, wallet_after: r.wallet_after / 100,
+      commission_reversed: r.commission / 100, merchant_share: r.merchant_share / 100, cash_refund_due: r.merchant_cash_refund_due / 100,
+      wallet_share: r.wallet_share / 100, net_settlement_balance: after.net_settlement_balance / 100, direction: after.settlement_direction,
+      cash_refund_due_open: after.cash_refund_due_open / 100 };
+  }
+  const checks = Object.keys(ex.expect).map(k => ({ k, expected: ex.expect[k], actual: actual[k], ok: actual[k] === ex.expect[k] }));
+  const t = C.treasury(db);
+  const walletOk = C.walletBalance(db, cust.id) >= 0 && C.walletConsistency(db);
+  return { n: ex.n, title: ex.title, checks, walletOk,
+    closing: { cash: t.cash / 100, wallet: t.wallets / 100, profit: t.profit / 100, ok: t.covered && t.equation_ok && t.books_balanced },
+    ok: checks.every(c => c.ok) && walletOk && t.covered && t.equation_ok && t.books_balanced };
+}
+
+const runAll = () => EXAMPLES.map(runExample).concat(MIXED.map(runMixed)).concat(OFFERS.map(runOffer)).concat(SHOES.map(runShoes));
+module.exports = { runAll, EXAMPLES, MIXED, OFFERS, SHOES };
 if (require.main === module) {
   const r = runAll();
   for (const e of r) {
@@ -126,6 +174,7 @@ if (require.main === module) {
     for (const c of e.checks) console.log(`  ${c.ok ? '✓' : '✗'} ${c.k}: expected ${c.expected}, got ${c.actual}`);
     if (e.per_store) for (const s2 of e.per_store) console.log(`  store ${s2.sector}: gross ${s2.gross}, wallet ${s2.wallet}, commission ${s2.commission}, cashback ${s2.cashback}, due ${s2.due}`);
     if (e.extra) console.log(`  second use refused ${e.extra.secondUse ? '✓' : '✗'}, receivable held ${e.extra.receivableOk ? '✓' : '✗'}, settlement clears it ${e.extra.settledOk ? '✓' : '✗'}`);
+    if (e.walletOk !== undefined) console.log(`  wallet never negative and matches the ledger ${e.walletOk ? '✓' : '✗'}`);
     console.log(`  treasury: cash ${e.closing.cash} = wallet ${e.closing.wallet} + profit ${e.closing.profit}  ${e.closing.ok ? '✓' : '✗'}`);
   }
   process.exit(r.every(e => e.ok) ? 0 : 1);

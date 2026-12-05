@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, phone TEXT UNIQUE N
 CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, address TEXT, phone TEXT, phone2 TEXT, note TEXT, sector TEXT NOT NULL CHECK(sector IN ('hyper','pharmacy','clothes','restaurant','lab')),
   commission_bp INTEGER NOT NULL CHECK(commission_bp BETWEEN 0 AND 10000), cashback_bp INTEGER NOT NULL CHECK(cashback_bp>=0), emoji TEXT, active INTEGER NOT NULL DEFAULT 1,
   show_cashback INTEGER NOT NULL DEFAULT 1,
+  collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
   CHECK(cashback_bp<=commission_bp));
 CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','merchant')), username TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL,
   token TEXT UNIQUE, merchant_id INTEGER REFERENCES merchants(id), CHECK((role='merchant' AND merchant_id IS NOT NULL) OR (role='admin' AND merchant_id IS NULL)));
@@ -60,7 +61,9 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHEC
   customer_id INTEGER REFERENCES customers(id), merchant_id INTEGER REFERENCES merchants(id), driver_id INTEGER REFERENCES drivers(id),
   active INTEGER NOT NULL DEFAULT 1, created_at TEXT);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
-  status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','delivered','cancelled')),
+  status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','delivered','cancelled','returned')),
+  collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
+  returned_amount INTEGER NOT NULL DEFAULT 0, cashback_offset INTEGER NOT NULL DEFAULT 0,
   gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
   commission INTEGER NOT NULL, cashback INTEGER NOT NULL CHECK(cashback>=0), merchant_due INTEGER NOT NULL, commission_bp INTEGER NOT NULL, cashback_bp INTEGER NOT NULL,
   delivery_fee INTEGER NOT NULL DEFAULT 0 CHECK(delivery_fee>=0), pass_used INTEGER NOT NULL DEFAULT 0,
@@ -69,7 +72,7 @@ CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER 
 CREATE TABLE IF NOT EXISTS product_variants(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), colour TEXT, colour_ar TEXT, size TEXT,
   stock INTEGER NOT NULL DEFAULT 0 CHECK(stock>=0), UNIQUE(product_id,colour,size));
 CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), order_id INTEGER REFERENCES orders(id),
-  type TEXT NOT NULL CHECK(type IN ('EARN','REDEEM')), amount INTEGER NOT NULL CHECK(amount>0), ts TEXT NOT NULL, memo TEXT);
+  type TEXT NOT NULL CHECK(type IN ('EARN','REDEEM','REFUND','CLAWBACK')), amount INTEGER NOT NULL CHECK(amount>0), ts TEXT NOT NULL, memo TEXT);
 CREATE TABLE IF NOT EXISTS pack_purchases(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), price INTEGER NOT NULL, deliveries INTEGER NOT NULL,
   method TEXT NOT NULL CHECK(method IN ('instapay','vodafone_cash')), reference TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL CHECK(status IN ('active','revoked')), verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, verified_at TEXT, revoked_at TEXT);
@@ -85,7 +88,7 @@ CREATE INDEX IF NOT EXISTS ix_prod_cat ON products(category);
 `;
 // Accounts: CASH(asset) WALLET_LIAB(liab, per customer) ORDER_HOLD(liab) MERCHANT_PAYABLE(liab, per merchant) COMMISSION_REVENUE(income)
 //           CASHBACK_EXPENSE(expense) SUBSCRIPTION_REVENUE(income) DELIVERY_FEE_REVENUE(income)
-const DEBIT_NORMAL = new Set(['CASH', 'CASHBACK_EXPENSE', 'DRIVER_FEE_EXPENSE', 'CONSULT_DOCTOR_EXPENSE', 'OFFER_RECEIVABLE']);
+const DEBIT_NORMAL = new Set(['CASH', 'CASHBACK_EXPENSE', 'DRIVER_FEE_EXPENSE', 'CONSULT_DOCTOR_EXPENSE', 'OFFER_RECEIVABLE', 'MERCHANT_RECEIVABLE']);
 
 // Old shape: products carried merchant_id (one row per store). New shape: one master catalog + store_products selection.
 function migrateCatalog(db) {
@@ -158,6 +161,19 @@ function open(file = ':memory:') {
   if (!has('merchants', 'phone2')) db.exec('ALTER TABLE merchants ADD COLUMN phone2 TEXT');
   if (!has('merchants', 'note')) db.exec('ALTER TABLE merchants ADD COLUMN note TEXT');
   if (!has('merchants', 'open')) db.exec('ALTER TABLE merchants ADD COLUMN open INTEGER NOT NULL DEFAULT 1');
+  if (db.prepare('PRAGMA table_info(returns)').all().length && !db.prepare('PRAGMA table_info(returns)').all().some(c => c.name === 'cleared_at')) db.exec('ALTER TABLE returns ADD COLUMN cleared_at TEXT');
+  {
+    const wt = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='wallet_transactions'").get();
+    if (wt && !/REFUND/.test(wt.sql)) {
+      db.pragma('foreign_keys = OFF');
+      db.exec(`CREATE TABLE wallet_transactions_new(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), order_id INTEGER REFERENCES orders(id),
+        type TEXT NOT NULL CHECK(type IN ('EARN','REDEEM','REFUND','CLAWBACK')), amount INTEGER NOT NULL CHECK(amount>0), ts TEXT NOT NULL, memo TEXT)`);
+      db.exec('INSERT INTO wallet_transactions_new SELECT id,customer_id,order_id,type,amount,ts,memo FROM wallet_transactions');
+      db.exec('DROP TABLE wallet_transactions'); db.exec('ALTER TABLE wallet_transactions_new RENAME TO wallet_transactions');
+      db.pragma('foreign_keys = ON');
+    }
+  }
+  if (!has('merchants', 'collection_mode')) db.exec("ALTER TABLE merchants ADD COLUMN collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED'");
   if (!has('customers', 'assistant_name')) db.exec('ALTER TABLE customers ADD COLUMN assistant_name TEXT');
   if (!has('order_items', 'variant_id')) db.exec('ALTER TABLE order_items ADD COLUMN variant_id INTEGER');
   if (!has('order_items', 'variant_label')) db.exec('ALTER TABLE order_items ADD COLUMN variant_label TEXT');
@@ -242,6 +258,46 @@ function open(file = ':memory:') {
     fee_bp INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT)`);
   db.exec(`CREATE TABLE IF NOT EXISTS doctor_settlements(id INTEGER PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES doctors(id),
     amount INTEGER NOT NULL, consultations INTEGER NOT NULL, created_at TEXT, note TEXT)`);
+  // How the money reached the shop, and what came back afterwards.
+  // PLATFORM_COLLECTED: we take the cash and we owe the shop its net.
+  // MERCHANT_COLLECTED: the customer pays the shop at the counter, so the shop already holds the cash and
+  // the weekly settlement is the difference between their net and what they took (wallet_used - commission).
+  // A return credits the cashback wallet only, never cash out, and the cashback already earned on the
+  // returned part is clawed back first.
+  {
+    const cols = db.prepare('PRAGMA table_info(orders)').all().map(c => c.name);
+    const def = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='orders'").get();
+    if (!cols.includes('collection_mode') || !/returned/.test((def && def.sql) || '')) {
+      db.exec('DROP TABLE IF EXISTS orders_new');
+      db.pragma('foreign_keys = OFF');
+      db.exec(`CREATE TABLE orders_new(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
+        status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','delivered','cancelled','returned')),
+        gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
+        commission INTEGER NOT NULL, cashback INTEGER NOT NULL CHECK(cashback>=0), merchant_due INTEGER NOT NULL, commission_bp INTEGER NOT NULL, cashback_bp INTEGER NOT NULL,
+        delivery_fee INTEGER NOT NULL DEFAULT 0 CHECK(delivery_fee>=0), pass_used INTEGER NOT NULL DEFAULT 0,
+        address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, rx_required INTEGER NOT NULL DEFAULT 0, driver_id INTEGER REFERENCES drivers(id), driver_fee INTEGER NOT NULL DEFAULT 0, delivery_status TEXT, group_id INTEGER REFERENCES order_groups(id), payment_method TEXT NOT NULL DEFAULT 'cash', payment_ref TEXT, payment_verified INTEGER NOT NULL DEFAULT 1, booking_at TEXT,
+        collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
+        returned_amount INTEGER NOT NULL DEFAULT 0, CHECK(cash_due=gross-wallet_used))`);
+      const keep = ['id','customer_id','merchant_id','status','gross','wallet_used','cash_due','commission','cashback','merchant_due','commission_bp','cashback_bp','delivery_fee','pass_used','address','settlement_id','created_at','delivered_at','rx_required','driver_id','driver_fee','delivery_status','group_id','payment_method','payment_ref','payment_verified','booking_at'];
+      const have = keep.filter(k => cols.includes(k));
+      db.exec(`INSERT INTO orders_new(${have.join(',')}) SELECT ${have.join(',')} FROM orders`);
+      db.exec('DROP TABLE orders'); db.exec('ALTER TABLE orders_new RENAME TO orders');
+      db.exec('CREATE INDEX IF NOT EXISTS ix_orders_m ON orders(merchant_id,status,delivered_at)');
+      db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
+      db.pragma('foreign_keys = ON');
+    }
+  }
+  {
+    const cols = db.prepare('PRAGMA table_info(customers)').all().map(c => c.name);
+    if (!cols.includes('pending_clawback_due')) db.exec('ALTER TABLE customers ADD COLUMN pending_clawback_due INTEGER NOT NULL DEFAULT 0');
+  }
+  const rcols = db.prepare('PRAGMA table_info(returns)').all().map(c => c.name);
+  if (rcols.length && !rcols.includes('merchant_cash_refund_due')) db.exec('DROP TABLE returns');   // created empty by an earlier build
+  db.exec(`CREATE TABLE IF NOT EXISTS returns(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
+    customer_id INTEGER NOT NULL, merchant_id INTEGER NOT NULL, amount INTEGER NOT NULL, commission INTEGER NOT NULL,
+    merchant_share INTEGER NOT NULL, wallet_share INTEGER NOT NULL, merchant_cash_refund_due INTEGER NOT NULL,
+    clawback INTEGER NOT NULL, wallet_credit INTEGER NOT NULL, clawback_taken INTEGER NOT NULL DEFAULT 0, clawback_pending INTEGER NOT NULL DEFAULT 0,
+    collection_mode TEXT NOT NULL, items TEXT, reason TEXT, status TEXT NOT NULL DEFAULT 'returned', cleared_at TEXT, created_at TEXT NOT NULL)`);
   // Offers: a shop publishes its own discount, the customer gets a single-use code and pays at the counter.
   // No money passes through Cashloop, so the only thing we are owed is the commission on the full price
   // before the discount: it is recorded as a receivable the moment the code is redeemed, and cleared when
@@ -358,18 +414,20 @@ function staffLogin(db, username, password) {
   db.prepare('UPDATE staff SET token=? WHERE id=?').run(token, s.id);
   return { token, role: s.role, merchant_id: s.merchant_id, username: s.username };
 }
-function addMerchant(db, { show_cashback, name, sector, emoji = '🏪', commission_bp, cashback_bp, name_en = null, address = null, phone = null, phone2 = null, note = null }) {
+function addMerchant(db, { show_cashback, name, sector, emoji = '🏪', commission_bp, cashback_bp, name_en = null, address = null, phone = null, phone2 = null, note = null, collection_mode = null }) {
   const s = SECTORS[sector]; if (!s) throw new Error('قطاع غير معروف');
   // Regulated sectors start with cashback unadvertised; an admin can turn it on per store.
   const show = show_cashback ?? (sector === 'pharmacy' ? 0 : 1);
-  return db.prepare('INSERT INTO merchants(name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,emoji,show_cashback) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-    .run(name, name_en, address, phone, phone2, note, sector, commission_bp ?? s.commission_bp, cashback_bp ?? s.cashback_bp, emoji, show).lastInsertRowid;
+  return db.prepare('INSERT INTO merchants(name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,emoji,show_cashback,collection_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(name, name_en, address, phone, phone2, note, sector, commission_bp ?? s.commission_bp, cashback_bp ?? s.cashback_bp, emoji, show,
+      collection_mode ? orderMode(collection_mode) : 'PLATFORM_COLLECTED').lastInsertRowid;
 }
-function updateMerchant(db, id, { commission_bp, cashback_bp, show_cashback, active, name, name_en, address, phone, phone2, note }) {
+function updateMerchant(db, id, { commission_bp, cashback_bp, show_cashback, active, name, name_en, address, phone, phone2, note, collection_mode }) {
   const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(id); if (!m) throw new Error('المتجر غير موجود');
-  db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, show_cashback=?, active=?, name=?, name_en=?, address=?, phone=?, phone2=?, note=? WHERE id=?')
+  const cmode = collection_mode ? orderMode(collection_mode) : (m.collection_mode || 'PLATFORM_COLLECTED');
+  db.prepare('UPDATE merchants SET commission_bp=?, cashback_bp=?, show_cashback=?, active=?, name=?, name_en=?, address=?, phone=?, phone2=?, note=?, collection_mode=? WHERE id=?')
     .run(commission_bp ?? m.commission_bp, cashback_bp ?? m.cashback_bp, show_cashback ?? m.show_cashback, active ?? m.active, name ?? m.name,
-      name_en ?? m.name_en, address ?? m.address, phone ?? m.phone, phone2 ?? m.phone2, note ?? m.note, id);
+      name_en ?? m.name_en, address ?? m.address, phone ?? m.phone, phone2 ?? m.phone2, note ?? m.note, cmode, id);
 }
 // Adds to the master catalog (by SKU) and, when merchant_id is given, selects it for that store.
 // A different price for an existing catalog SKU is kept as a per-store price override.
@@ -541,12 +599,26 @@ function payMethod({ method = 'cash', reference = null } = {}) {
   if (ref.length < 4) throw new Error('اكتب رقم عملية التحويل عشان نتأكد منه');
   return { method, ref, verified: 0 };      // money claimed, not yet seen
 }
-function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null, booking_at = null }) {
+// Who holds the cash while the order is open. PLATFORM_COLLECTED: we take the customer's cash and we owe the
+// shop its net. MERCHANT_COLLECTED: the customer pays the shop, so the shop already holds the money and the
+// settlement is the difference between what we owe them and what they took.
+const ORDER_MODES = ['PLATFORM_COLLECTED', 'MERCHANT_COLLECTED'];
+function orderMode(v) {
+  const m = String(v || '').toUpperCase();
+  if (!ORDER_MODES.includes(m)) throw new Error('طريقة التحصيل غير معروفة');
+  return m;
+}
+// merchant_net - cash_the_shop_collected. Positive: we pay the shop from the wallet escrow we hold.
+// Negative: the shop owes us and the weekly settlement takes it off.
+const settlementDelta = o => o.merchant_due - (o.collection_mode === 'MERCHANT_COLLECTED' ? o.cash_due + o.delivery_fee : 0);
+
+function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null, booking_at = null, collection_mode = null }) {
   const pay = payMethod({ method, reference });
   return db.transaction(() => {
     const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(merchant_id);
     if (!m || !m.active) throw new Error('المتجر غير متاح');
     if (!items || !items.length) throw new Error('السلة فاضية');
+    const cmode = collection_mode ? orderMode(collection_mode) : (m.collection_mode || 'PLATFORM_COLLECTED');
     let gross = 0; const rows = []; const rxRows = [];
     for (const it of items) {
       const p = storeProduct(db, merchant_id, it.product_id);
@@ -590,8 +662,8 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     if (labOnly) { delivery_fee = 0; pass_used = 0; }
     else if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
     else delivery_fee = setting(db, 'fallback_delivery_fee');
-    const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,payment_method,payment_ref,payment_verified,booking_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required, pay.method, pay.ref, pay.verified, booking_at).lastInsertRowid;
+    const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,payment_method,payment_ref,payment_verified,booking_at,collection_mode)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required, pay.method, pay.ref, pay.verified, booking_at, cmode).lastInsertRowid;
     const insPr = db.prepare("INSERT INTO prescriptions(customer_id,order_id,merchant_id,product_id,data,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)");
     for (const r of rxData) insPr.run(customer_id, id, merchant_id, r.product_id, r.data, now());
     if (prescription_id && rx_required) db.prepare("UPDATE prescriptions SET order_id=?, merchant_id=?, status='confirmed' WHERE id=?").run(id, merchant_id, prescription_id);
@@ -620,18 +692,38 @@ function completeOrderAndSettle(db, orderId) {
     if (!o || !['placed', 'preparing', 'ready'].includes(o.status)) throw new Error('الأوردر لا يمكن تسليمه');
     // A transfer that no one has confirmed yet is not money: no cashback on it, no payout to the store.
     if (o.payment_method !== 'cash' && !o.payment_verified) throw new Error('التحويل لسه مش متأكد: أكّد رقم العملية الأول');
-    post(db, 'order_delivered', o.id, `order #${o.id}: delivered`, [
-      { account: 'CASH', debit: o.cash_due + o.delivery_fee },
-      { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used },
-      { account: 'MERCHANT_PAYABLE', merchant_id: o.merchant_id, credit: o.merchant_due },
-      { account: 'COMMISSION_REVENUE', merchant_id: o.merchant_id, credit: o.commission },
-      { account: 'DELIVERY_FEE_REVENUE', credit: o.delivery_fee }]);
+    const delta = settlementDelta(o);
+    if (o.collection_mode === 'MERCHANT_COLLECTED') {
+      // The shop took the cash, so nothing arrives in our vault. We only release the wallet escrow we held:
+      // the shop's commission and our delivery fee come out of it, and the rest is what we still owe them.
+      post(db, 'order_delivered', o.id, `order #${o.id}: delivered, cash collected by the shop`, [
+        { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used },
+        { account: 'COMMISSION_REVENUE', merchant_id: o.merchant_id, credit: o.commission },
+        { account: 'DELIVERY_FEE_REVENUE', credit: o.delivery_fee },
+        delta >= 0 ? { account: 'MERCHANT_PAYABLE', merchant_id: o.merchant_id, credit: delta }
+                   : { account: 'MERCHANT_RECEIVABLE', merchant_id: o.merchant_id, debit: -delta }]);
+    } else {
+      post(db, 'order_delivered', o.id, `order #${o.id}: delivered`, [
+        { account: 'CASH', debit: o.cash_due + o.delivery_fee },
+        { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used },
+        { account: 'MERCHANT_PAYABLE', merchant_id: o.merchant_id, credit: o.merchant_due },
+        { account: 'COMMISSION_REVENUE', merchant_id: o.merchant_id, credit: o.commission },
+        { account: 'DELIVERY_FEE_REVENUE', credit: o.delivery_fee }]);
+    }
     const ts = now();
     if (o.wallet_used) db.prepare("INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)").run(o.customer_id, o.id, 'REDEEM', o.wallet_used, ts);
-    if (o.cashback) {
-      post(db, 'cashback_issued', o.id, `order #${o.id}: cashback on cash paid`, [
-        { account: 'CASHBACK_EXPENSE', merchant_id: o.merchant_id, debit: o.cashback }, { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: o.cashback }]);
-      db.prepare("INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)").run(o.customer_id, o.id, 'EARN', o.cashback, ts);
+    // A clawback the wallet could not cover last time comes off this cashback before anything new is credited.
+    const pend = db.prepare('SELECT pending_clawback_due p FROM customers WHERE id=?').get(o.customer_id).p;
+    const absorbed = Math.min(pend, o.cashback);
+    const earned = o.cashback - absorbed;
+    if (absorbed) {
+      db.prepare('UPDATE customers SET pending_clawback_due=pending_clawback_due-? WHERE id=?').run(absorbed, o.customer_id);
+      db.prepare('UPDATE orders SET cashback_offset=? WHERE id=?').run(absorbed, o.id);
+    }
+    if (earned) {
+      post(db, 'cashback_issued', o.id, `order #${o.id}: cashback on cash paid` + (absorbed ? `, ${absorbed} off an old return clawback` : ''), [
+        { account: 'CASHBACK_EXPENSE', merchant_id: o.merchant_id, debit: earned }, { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: earned }]);
+      db.prepare("INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)").run(o.customer_id, o.id, 'EARN', earned, ts);
     }
     if (o.driver_id && o.driver_fee > 0) post(db, 'driver_fee', o.id, `order #${o.id}: driver fee`, [
       { account: 'DRIVER_FEE_EXPENSE', debit: o.driver_fee }, { account: 'DRIVER_PAYABLE', credit: o.driver_fee }]);
@@ -644,7 +736,7 @@ function completeOrderAndSettle(db, orderId) {
 // Wallet spend is split in proportion to each store's share of the invoice (remainder to the largest store),
 // because cashback is earned on the cash a store actually received. The delivery pass or fee is charged once,
 // on the first store's sub-order, so the invoice never pays two delivery fees.
-function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null, booking_at = null }) {
+function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null, booking_at = null, collection_mode = null }) {
   const pay = payMethod({ method, reference });
   const raw = (lines && lines.length ? lines : items) || [];
   if (!raw.length) throw new Error('السلة فاضية');
@@ -673,6 +765,9 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
       byStore.get(mid).rows.push({ p, qty, v });
     }
     const stores = [...byStore.values()];
+    // One invoice, one collector: a customer pays a single counter, so a shop-collected invoice is one store.
+    const cmode = collection_mode ? orderMode(collection_mode) : null;
+    if (cmode === 'MERCHANT_COLLECTED' && stores.length > 1) throw new Error('الدفع عند المحل لفاتورة من متجر واحد بس');
     const shares = stores.map(st => st.rows.reduce((a, r) => a + lineTotal(unitPrice(r.p, r.v), r.qty), 0));
     const gross = shares.reduce((a, b) => a + b, 0);
     const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), gross) : 0;
@@ -698,10 +793,11 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
       const cashback = pct(storeCash, st.m.cashback_bp);
       const fee = i === 0 ? delivery_fee : 0;
       const rx_required = st.rows.some(r => r.p.rx) ? 1 : 0;
-      const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,group_id,payment_method,payment_ref,payment_verified,booking_at)
-        VALUES(?,?,'placed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      const storeMode = cmode || st.m.collection_mode || 'PLATFORM_COLLECTED';
+      const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,group_id,payment_method,payment_ref,payment_verified,booking_at,collection_mode)
+        VALUES(?,?,'placed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(customer_id, st.m.id, storeGross, storeWallet, storeCash, commission, cashback, storeGross - commission,
-          st.m.commission_bp, st.m.cashback_bp, fee, i === 0 ? pass_used : 0, address, ts, rx_required, gid, pay.method, pay.ref, pay.verified, booking_at).lastInsertRowid;
+          st.m.commission_bp, st.m.cashback_bp, fee, i === 0 ? pass_used : 0, address, ts, rx_required, gid, pay.method, pay.ref, pay.verified, booking_at, storeMode).lastInsertRowid;
       for (const { p: prod, qty, v } of st.rows) {
         insItem.run(id, prod.id, prod.name, qty, unitPrice(prod, v), v ? v.id : null, v ? variantLabel(v) : null);
         if (v) dec.run(qty, v.id, qty);
@@ -726,6 +822,82 @@ function verifyOrderPayment(db, orderId, { by = 'admin' } = {}) {
     try { db.prepare('INSERT INTO audit_log(ts,actor_id,actor_role,actor_name,action,target,target_id,detail) VALUES(?,?,?,?,?,?,?,?)')
       .run(now(), null, 'admin', String(by), 'payment_verified', 'order', orderId, `${o.payment_method} ${o.payment_ref || ''}`); } catch (e) { /* never break the confirmation */ }
     return { verified: true };
+  })();
+}
+
+// ---- returns, after delivery ----
+// The customer is credited in the wallet at once, out of our own liquidity: a return never waits for the shop.
+// The shop's side is one debt with two ways to settle: the cash it collected for the returned items
+// (merchant_cash_refund_due) comes back to us either as a remittance or netted off the weekly settlement.
+// The cashback already earned on the returned part is clawed back first; the wallet never goes negative,
+// and whatever the wallet cannot cover becomes pending_clawback_due, taken off the next delivered order.
+function returnOrder(db, orderId, { amount = null, items = null, reason = '' } = {}) {
+  return db.transaction(() => {
+    const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    if (!o) throw new Error('الأوردر غير موجود');
+    if (o.status !== 'delivered') throw new Error('الاسترجاع بعد التسليم بس');
+    let amt = Math.round(+amount || 0), lines = null;
+    if (items && items.length) {
+      const rows = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(o.id);
+      amt = 0; lines = [];
+      for (const it of items) {
+        const row = rows.find(r => r.id === +it.order_item_id);
+        if (!row) throw new Error('الصنف مش في الأوردر');
+        const q = Math.round(+it.qty || 0);
+        if (!(q > 0) || q > row.qty) throw new Error('كمية الاسترجاع غير صحيحة');
+        amt += row.unit_price * q; lines.push({ order_item_id: row.id, name: row.name, qty: q, unit_price: row.unit_price });
+      }
+    }
+    const left = o.gross - o.returned_amount;
+    if (!(amt > 0)) throw new Error('مبلغ الاسترجاع لازم يكون أكبر من صفر');
+    if (amt > left) throw new Error(`أقصى مبلغ للاسترجاع ${left}`);
+    const p = amt / o.gross;
+    const wallet_share = Math.round(o.wallet_used * p);
+    const cash_share = amt - wallet_share;                                   // what the shop actually collected for it
+    const commission = pct(amt, o.commission_bp);                            // proportional commission on the returned part
+    const merchant_share = amt - commission;                                 // the shop's net for the returned part
+    const prior = db.prepare('SELECT COALESCE(SUM(amount),0) a, COALESCE(SUM(clawback),0) c FROM returns WHERE order_id=?').get(o.id);
+    const clawback = Math.max(0, Math.min(o.cashback - prior.c, Math.round(o.cashback * amt / o.gross)));
+    const offset = Math.min(clawback, amt);                                  // clawed inside the refund
+    const wallet_credit = amt - offset;
+    const extra = clawback - offset;                                         // beyond the refund: off the balance, then pending
+    const avail = walletBalance(db, o.customer_id);
+    const taken = Math.min(extra, avail);
+    const pending = extra - taken;
+    const ts = now();
+    const cash_refund_due = o.collection_mode === 'MERCHANT_COLLECTED' ? cash_share : 0;
+    if (o.collection_mode === 'MERCHANT_COLLECTED') {
+      // We hold none of the shop's cash: the refund is ours to fund, so the shop owes us the cash it took,
+      // and the wallet money it never took comes off what we owe it. Commission reverses proportionally.
+      const goods = wallet_share - commission;                               // >0: we owe them less; <0: they owe us more
+      post(db, 'order_returned', o.id, `order #${o.id}: returned ${amt}, shop collected the cash`, [
+        { account: 'COMMISSION_REVENUE', merchant_id: o.merchant_id, debit: commission },
+        goods >= 0 ? { account: 'MERCHANT_PAYABLE', merchant_id: o.merchant_id, debit: goods }
+                   : { account: 'MERCHANT_RECEIVABLE', merchant_id: o.merchant_id, credit: -goods },
+        { account: 'MERCHANT_RECEIVABLE', merchant_id: o.merchant_id, debit: cash_share },
+        { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: wallet_credit },
+        { account: 'CASHBACK_EXPENSE', merchant_id: o.merchant_id, credit: offset }]);
+    } else {
+      post(db, 'order_returned', o.id, `order #${o.id}: returned ${amt}`, [
+        { account: 'COMMISSION_REVENUE', merchant_id: o.merchant_id, debit: commission },
+        { account: 'MERCHANT_PAYABLE', merchant_id: o.merchant_id, debit: merchant_share },
+        { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: wallet_credit },
+        { account: 'CASHBACK_EXPENSE', merchant_id: o.merchant_id, credit: offset }]);
+    }
+    if (taken) post(db, 'return_clawback', o.id, `order #${o.id}: clawback ${taken} off the wallet balance`, [
+      { account: 'WALLET_LIAB', customer_id: o.customer_id, debit: taken }, { account: 'CASHBACK_EXPENSE', merchant_id: o.merchant_id, credit: taken }]);
+    if (pending) db.prepare('UPDATE customers SET pending_clawback_due=pending_clawback_due+? WHERE id=?').run(pending, o.customer_id);
+    const tx = (type, amount) => { if (amount) db.prepare('INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)').run(o.customer_id, o.id, type, amount, ts); };
+    tx('REFUND', wallet_credit); tx('CLAWBACK', taken);
+    const total_returned = o.returned_amount + amt;
+    db.prepare('UPDATE orders SET returned_amount=?, status=? WHERE id=?').run(total_returned, total_returned >= o.gross ? 'returned' : 'delivered', o.id);
+    const rid = db.prepare(`INSERT INTO returns(order_id,customer_id,merchant_id,amount,commission,merchant_share,wallet_share,merchant_cash_refund_due,
+      clawback,wallet_credit,clawback_taken,clawback_pending,collection_mode,items,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(o.id, o.customer_id, o.merchant_id, amt, commission, merchant_share, wallet_share, cash_refund_due, clawback, wallet_credit, taken, pending,
+        o.collection_mode, lines ? JSON.stringify(lines) : null, String(reason || '').slice(0, 200), 'returned', ts).lastInsertRowid;
+    return { return_id: rid, amount: amt, commission, merchant_share, wallet_share, merchant_cash_refund_due: cash_refund_due,
+      clawback, wallet_credit, clawback_taken: taken, clawback_pending: pending, wallet_after: walletBalance(db, o.customer_id),
+      fully_returned: total_returned >= o.gross };
   })();
 }
 
@@ -777,22 +949,65 @@ const inRange = (from, to) => ({ clause: ' AND (? IS NULL OR delivered_at >= ?) 
 function settlementView(db, { from = null, to = null } = {}) {
   const r = inRange(from, to);
   return db.prepare('SELECT * FROM merchants ORDER BY id').all().map(m => {
-    const t = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(gross),0) gross, COALESCE(SUM(commission),0) commission, COALESCE(SUM(cashback),0) cashback_issued,
-      COALESCE(SUM(wallet_used),0) cashback_redeemed, COALESCE(SUM(merchant_due),0) payout FROM orders WHERE merchant_id=? AND status='delivered' AND settlement_id IS NULL${r.clause}`).get(m.id, ...r.args);
+    const t = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(gross),0) gross, COALESCE(SUM(commission),0) commission,
+      COALESCE(SUM(cashback - cashback_offset),0) cashback_issued, COALESCE(SUM(wallet_used),0) cashback_redeemed,
+      COALESCE(SUM(CASE WHEN collection_mode='PLATFORM_COLLECTED' THEN 1 ELSE 0 END),0) n_platform,
+      COALESCE(SUM(CASE WHEN collection_mode='MERCHANT_COLLECTED' THEN 1 ELSE 0 END),0) n_merchant,
+      COALESCE(SUM(CASE WHEN collection_mode='MERCHANT_COLLECTED' THEN cash_due + delivery_fee ELSE 0 END),0) cash_by_merchant,
+      COALESCE(SUM(CASE WHEN collection_mode='PLATFORM_COLLECTED' THEN cash_due + delivery_fee ELSE 0 END),0) cash_by_cashloop,
+      COALESCE(SUM(CASE WHEN collection_mode='MERCHANT_COLLECTED' THEN settlement_delta_calc ELSE 0 END),0) settlement_delta,
+      COALESCE(SUM(CASE WHEN collection_mode='MERCHANT_COLLECTED' THEN wallet_used ELSE 0 END),0) wallet_in_shop_orders
+      FROM (SELECT o.*, (merchant_due - CASE WHEN collection_mode='MERCHANT_COLLECTED' THEN cash_due + delivery_fee ELSE 0 END) settlement_delta_calc
+            FROM orders o WHERE o.merchant_id=? AND o.status='delivered' AND o.settlement_id IS NULL${r.clause.replace(/delivered_at/g, 'o.delivered_at')})`).get(m.id, ...r.args);
+    const rt = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) amount, COALESCE(SUM(commission),0) commission,
+      COALESCE(SUM(wallet_credit),0) wallet_credit, COALESCE(SUM(merchant_cash_refund_due),0) cash_refund_due, COALESCE(SUM(clawback),0) clawback
+      FROM returns WHERE merchant_id=? AND status='returned'`).get(m.id);
+    const cash_refund_due_open = db.prepare(`SELECT COALESCE(SUM(merchant_cash_refund_due),0) d FROM returns WHERE merchant_id=? AND status='returned' AND cleared_at IS NULL`).get(m.id).d;
+    const payable = balance(db, 'MERCHANT_PAYABLE', { merchant_id: m.id });
+    const receivable = balance(db, 'MERCHANT_RECEIVABLE', { merchant_id: m.id });
+    const net = payable - receivable;      // + : we pay the shop. - : the shop pays us.
     const paid = db.prepare('SELECT COALESCE(SUM(payout),0) p FROM settlements WHERE merchant_id=?').get(m.id).p;
-    return { merchant: m, ...t, net_profit: t.commission - t.cashback_issued, paid_out_to_date: paid };
+    return { merchant: m, ...t, returns_count: rt.n, returns_amount: rt.amount, returns_commission: rt.commission,
+      returns_wallet_credit: rt.wallet_credit, returns_cash_refund_due: rt.cash_refund_due, returns_clawback: rt.clawback,
+      cash_refund_due_open,
+      commission_after_returns: t.commission - rt.commission, merchant_net_after_returns: t.gross - rt.amount - (t.commission - rt.commission),
+      net_profit: t.commission - t.cashback_issued, merchant_payable: payable, merchant_receivable: receivable,
+      net_settlement_balance: net, settlement_direction: net > 0 ? 'TO_MERCHANT' : net < 0 ? 'FROM_MERCHANT' : 'NOTHING',
+      payout: net, paid_out_to_date: paid };
   });
 }
 function settleMerchant(db, merchant_id, { from = null, to = null } = {}) {
   return db.transaction(() => {
     const v = settlementView(db, { from, to }).find(x => x.merchant.id === merchant_id);
-    if (!v || !v.n) throw new Error('لا توجد أوردرات للتسوية');
+    if (!v) throw new Error('المتجر غير موجود');
+    if (!v.n && !v.net_settlement_balance) throw new Error('لا توجد أوردرات للتسوية');
     const sid = db.prepare('INSERT INTO settlements(merchant_id,period_from,period_to,orders_count,gross,commission,cashback_issued,cashback_redeemed,payout,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .run(merchant_id, from, to, v.n, v.gross, v.commission, v.cashback_issued, v.cashback_redeemed, v.payout, now()).lastInsertRowid;
+      .run(merchant_id, from, to, v.n, v.gross, v.commission, v.cashback_issued, v.cashback_redeemed, v.net_settlement_balance, now()).lastInsertRowid;
     const r = inRange(from, to);
     db.prepare(`UPDATE orders SET settlement_id=? WHERE merchant_id=? AND status='delivered' AND settlement_id IS NULL${r.clause}`).run(sid, merchant_id, ...r.args);
-    post(db, 'merchant_payout', null, `payout to merchant #${merchant_id}`, [{ account: 'MERCHANT_PAYABLE', merchant_id, debit: v.payout }, { account: 'CASH', credit: v.payout }]);
+    // Both ways of clearing the shop's debt land on the same balance: a remittance arrives in the vault, a
+    // settlement nets it off. Either way the receivable from the return is what closes.
+    if (v.net_settlement_balance > 0)
+      post(db, 'merchant_payout', null, `payout to merchant #${merchant_id}`, [{ account: 'MERCHANT_PAYABLE', merchant_id, debit: v.net_settlement_balance }, { account: 'CASH', credit: v.net_settlement_balance }]);
+    else if (v.net_settlement_balance < 0)
+      post(db, 'merchant_settles', null, `merchant #${merchant_id} settles what it owes`, [{ account: 'CASH', debit: -v.net_settlement_balance }, { account: 'MERCHANT_RECEIVABLE', merchant_id, credit: -v.net_settlement_balance }]);
+    db.prepare("UPDATE returns SET cleared_at=? WHERE merchant_id=? AND status='returned' AND cleared_at IS NULL").run(now(), merchant_id);
     return sid;
+  })();
+}
+// The shop remits the return cash on its own, outside a settlement.
+function clearReturnCash(db, merchant_id, { amount = null } = {}) {
+  return db.transaction(() => {
+    const open = db.prepare("SELECT COALESCE(SUM(merchant_cash_refund_due),0) d FROM returns WHERE merchant_id=? AND status='returned' AND cleared_at IS NULL").get(merchant_id).d;
+    if (!open) throw new Error('لا يوجد كاش مرتجع مستحق على المحل');
+    const amt = amount == null ? open : Math.round(+amount);
+    if (!(amt > 0) || amt > open) throw new Error(`المستحق على المحل ${open}`);
+    post(db, 'return_cash_received', null, `merchant #${merchant_id} remitted return cash`, [{ account: 'CASH', debit: amt }, { account: 'MERCHANT_RECEIVABLE', merchant_id, credit: amt }]);
+    let left = amt;
+    for (const row of db.prepare("SELECT id,merchant_cash_refund_due d FROM returns WHERE merchant_id=? AND status='returned' AND cleared_at IS NULL ORDER BY id").all(merchant_id)) {
+      if (left >= row.d) { db.prepare('UPDATE returns SET cleared_at=? WHERE id=?').run(now(), row.id); left -= row.d; }
+    }
+    return { received: amt, remaining: open - amt };
   })();
 }
 
@@ -1283,6 +1498,7 @@ function treasury(db) {
   const sub = balance(db, 'SUBSCRIPTION_REVENUE'), fees = balance(db, 'DELIVERY_FEE_REVENUE');
   const consult = balance(db, 'CONSULT_REVENUE'), consultCost = balance(db, 'CONSULT_DOCTOR_EXPENSE'), doctorPayable = balance(db, 'DOCTOR_PAYABLE');
   const offerRevenue = balance(db, 'OFFER_COMMISSION_REVENUE'), receivable = balance(db, 'OFFER_RECEIVABLE');
+  const merchantReceivable = balance(db, 'MERCHANT_RECEIVABLE');   // return cash a shop collected and owes back
   const driverExpense = balance(db, 'DRIVER_FEE_EXPENSE'), driverPayable = balance(db, 'DRIVER_PAYABLE');
   const profit = commission + offerRevenue - cashback;   // merchant commissions, offer commissions, less cashback
   const retained = profit + sub + fees + consult - consultCost - driverExpense;   // retained incl. delivery and consultation revenue, net of driver fees
@@ -1292,16 +1508,17 @@ function treasury(db) {
   // an unpaid offer commission is money owed to us, not money we have: it covers part of what we owe,
   // and it disappears from here the moment the shop settles.
   return { cash, wallets, hold, payable, profit, commission, cashback_issued: cashback, subscription_revenue: sub, delivery_fee_revenue: fees, retained,
-    offer_revenue: offerRevenue, offer_receivable: receivable, assets: cash + receivable,
+    offer_revenue: offerRevenue, offer_receivable: receivable, merchant_receivable: merchantReceivable,
+    assets: cash + receivable + merchantReceivable,
     driver_payable: driverPayable, driver_expense: driverExpense, consult_revenue: consult,
     consult_doctor_expense: consultCost, doctor_payable: doctorPayable,
-    required: owed, unverified_pack_cash: unverified, covered: cash + receivable >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
-    surplus: cash + receivable - owed, equation_ok: cash + receivable === owed, books_balanced: dr.d === dr.c };
+    required: owed, unverified_pack_cash: unverified, covered: cash + receivable + merchantReceivable >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
+    surplus: cash + receivable + merchantReceivable - owed, equation_ok: cash + receivable + merchantReceivable === owed, books_balanced: dr.d === dr.c };
 }
 // Cross-check: wallet_transactions (+ held) must equal ledger wallet liabilities, per customer.
 function walletConsistency(db) {
   return db.prepare('SELECT id FROM customers').all().every(c => {
-    const t = db.prepare("SELECT COALESCE(SUM(CASE type WHEN 'EARN' THEN amount ELSE -amount END),0) b FROM wallet_transactions WHERE customer_id=?").get(c.id).b;
+    const t = db.prepare("SELECT COALESCE(SUM(CASE type WHEN 'EARN' THEN amount WHEN 'REFUND' THEN amount ELSE -amount END),0) b FROM wallet_transactions WHERE customer_id=?").get(c.id).b;
     return t === walletBalance(db, c.id) + balance(db, 'ORDER_HOLD', { customer_id: c.id });
   });
 }
@@ -1309,7 +1526,7 @@ function walletConsistency(db) {
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
-  settlementView, settleMerchant, treasury, walletConsistency,
+  settlementView, settleMerchant, clearReturnCash, returnOrder, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,

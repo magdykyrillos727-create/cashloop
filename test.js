@@ -110,6 +110,69 @@ assert.equal(C.markControlled(db), 1, 'a slipped-in schedule item is flagged');
 assert.equal(db.prepare('SELECT controlled FROM products WHERE id=?').get(slip).controlled, 1);
 assert.equal(C.selectProducts(db, ph.id, [slip]), 0, 'a controlled item cannot be selected into a store');
 assert.throws(() => C.createOrder(db, cust.id, { merchant_id: ph.id, items: [{ product_id: slip, qty: 1 }] }), /منتج غير صالح/, 'controlled item cannot be ordered');
+
+// ---- returns: the customer is paid at once, the shop's debt is written down, the wallet never goes negative ----
+{
+  const tdb = C.open(':memory:');
+  const c2 = C.addCustomer(tdb, '01000000099', 'عميل مرتجع');
+  const shop = C.addMerchant(tdb, { name: 'محل جزمة', sector: 'clothes', commission_bp: 1500, cashback_bp: 1000, collection_mode: 'MERCHANT_COLLECTED' });
+  const shoe = C.addProduct(tdb, shop, 'جزمة جلد', 60000);
+  const vv = C.setVariants(tdb, shoe, [{ colour: 'أسود', size: '42', stock: 10 }])[0];
+  tdb.prepare('UPDATE customers SET remaining_deliveries=5 WHERE id=?').run(c2.id);
+  C.openingWallet(tdb, c2.id, 20000);
+  const oid = C.createOrder(tdb, c2.id, { merchant_id: shop, items: [{ product_id: shoe, qty: 1, variant_id: vv.id }], use_wallet: true });
+  assert.equal(tdb.prepare('SELECT collection_mode m FROM orders WHERE id=?').get(oid).m, 'MERCHANT_COLLECTED', 'the shop collects the cash');
+  assert.throws(() => C.returnOrder(tdb, oid, { amount: 60000 }), 'no return before delivery');
+  C.completeOrderAndSettle(tdb, oid);
+  const before = C.settlementView(tdb).find(x => x.merchant.id === shop);
+  assert.equal(before.settlement_delta, 11000, 'his case: 600 with 200 in the wallet leaves 110 for the shop');
+  const r = C.returnOrder(tdb, oid, { amount: 60000 });
+  assert.equal(r.wallet_credit, 56000, 'refund 600 less the 40 cashback');
+  assert.equal(r.merchant_cash_refund_due, 40000, 'the shop owes the cash it collected');
+  const after = C.settlementView(tdb).find(x => x.merchant.id === shop);
+  assert.equal(after.net_settlement_balance, -40000, 'and the balance points from the shop to us');
+  assert.equal(C.walletBalance(tdb, c2.id), 60000, 'the customer is whole, in the wallet');
+  assert.throws(() => C.returnOrder(tdb, oid, { amount: 100 }), 'a fully returned order takes no more');
+  // both ways of clearing land on the same balance
+  C.clearReturnCash(tdb, shop);
+  const cleared = C.settlementView(tdb).find(x => x.merchant.id === shop);
+  assert.equal(cleared.net_settlement_balance, 0, 'remittance clears it');
+  assert.equal(cleared.cash_refund_due_open, 0, 'and the return trail is closed');
+  assert(C.treasury(tdb).equation_ok && C.walletConsistency(tdb), 'books hold after a return');
+  // partial return on a second order paid mostly in cash, then the shop nets it off at settlement
+  const c4 = C.addCustomer(tdb, '01000000088', 'عميل جزئي');
+  C.openingWallet(tdb, c4.id, 5000);
+  const oid2 = C.createOrder(tdb, c4.id, { merchant_id: shop, items: [{ product_id: shoe, qty: 1, variant_id: vv.id }], use_wallet: true });
+  C.completeOrderAndSettle(tdb, oid2);
+  const r2 = C.returnOrder(tdb, oid2, { amount: 24000 });
+  assert.equal(r2.wallet_credit, 21800, 'partial refund');
+  assert.equal(r2.clawback, 2200, 'cashback on the returned part is clawed back');
+  assert.equal(r2.merchant_cash_refund_due, 22000, 'the shop owes the cash it took for the returned item');
+  const mid = C.settlementView(tdb).find(x => x.merchant.id === shop);
+  assert(mid.net_settlement_balance < 0, 'the shop still owes us after a partial return');
+  C.settleMerchant(tdb, shop);
+  const done = C.settlementView(tdb).find(x => x.merchant.id === shop);
+  assert.equal(done.net_settlement_balance, 0, 'netting at settlement clears it too');
+  assert.equal(done.cash_refund_due_open, 0, 'and closes the return line');
+  assert(C.treasury(tdb).equation_ok, 'books hold after netting');
+  // a clawback the wallet cannot cover waits for the next cashback instead of going negative
+  const c3 = C.addCustomer(tdb, '01000000077', 'عميل تاني');
+  tdb.prepare('UPDATE customers SET pending_clawback_due=? WHERE id=?').run(1500, c3.id);
+  C.openingWallet(tdb, c3.id, 5000);
+  const o3 = C.createOrder(tdb, c3.id, { merchant_id: shop, items: [{ product_id: shoe, qty: 1, variant_id: vv.id }] });
+  C.completeOrderAndSettle(tdb, o3);
+  assert.equal(tdb.prepare('SELECT pending_clawback_due p FROM customers WHERE id=?').get(c3.id).p, 0, 'the old clawback is taken off the new cashback');
+  assert.equal(tdb.prepare('SELECT cashback_offset o FROM orders WHERE id=?').get(o3).o, 1500, 'and it is written on the order');
+  assert.equal(C.walletBalance(tdb, c3.id), 9500, 'the 6000 cashback arrives as 4500 after the old debt');
+  // one invoice cannot be paid at two different counters
+  const shop2 = C.addMerchant(tdb, { name: 'محل تاني', sector: 'clothes', commission_bp: 1500, cashback_bp: 1000 });
+  const shoe2 = C.addProduct(tdb, shop2, 'جزمة تانية', 50000);
+  const v2 = C.setVariants(tdb, shoe2, [{ colour: 'بني', size: '41', stock: 5 }])[0];
+  assert.throws(() => C.createGroupOrder(tdb, c3.id, { collection_mode: 'MERCHANT_COLLECTED',
+    lines: [{ merchant_id: shop, product_id: shoe, qty: 1, variant_id: vv.id }, { merchant_id: shop2, product_id: shoe2, qty: 1, variant_id: v2.id }] }),
+    'a shop-collected invoice is one shop');
+}
+
 console.log('all tests passed');
 
 // ---- assistant: meals become a priced basket from one store ----
