@@ -46,7 +46,8 @@ const lat = x => String(x == null ? '' : x).replace(/[\u0660-\u0669]/g, d => Str
 function itemText(r, cb) {
   const name = lat(r.name_ar || r.name);
   const price = money(r.price);
-  return { text: `${name} — ${price}${cb ? ` — +${money(cb)} كاش باك` : ''}`,
+  return { name, price, cb: cb ? money(cb) : null,
+    text: `${name} — ${price}${cb ? ` — +${money(cb)} كاش باك` : ''}`,
     voice: `${name} بـ ${price}${cb ? ` وكاش باك ${money(cb)}` : ''}` };
 }
 const cbOf = r => (r && r.show_cashback && r.cashback_bp ? Math.floor((r.price || 0) * r.cashback_bp / 10000) : 0);
@@ -645,7 +646,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي.` });
     const best = items[0];
     const a = answer({ lead: `أرخص ${pq} عندنا:`,
-      items: [{ text: itemText(best, cbOf(best)).text, voice: `${itemText(best, cbOf(best)).voice} من ${best.merchant_name}` }],
+      items: [{ ...itemText(best, cbOf(best)), voice: `${itemText(best, cbOf(best)).voice} من ${best.merchant_name}` }],
       ask: 'تحبه؟' });
     return out({ ...a, suggestions: items.slice(0, 6) });
   }
@@ -710,7 +711,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         : recs.some(r => /اشتريته/.test(r.reason)) ? 'فيها حاجات اشتريتها قبل كده:'
         : recs.some(r => /كاش باك/.test(r.reason)) ? 'أحسن كاش باك في القسم:' : 'دي أحسن اللي عندنا:';
       const lead = daypart && q === daypart ? `${dayLabel} عندنا، ${why}` : q ? `عشان ${q}، ${why}` : `عندنا ${why}`;
-      const a = answer({ lead, items: recs.map(r => ({ text: itemText(r, cbOf(r)).text, voice: `${itemText(r, cbOf(r)).voice}، ${r.reason}` })),
+      const a = answer({ lead, items: recs.map(r => ({ ...itemText(r, cbOf(r)), voice: `${itemText(r, cbOf(r)).voice}، ${r.reason}` })),
         ask: 'تحب أضيف أنهي واحد؟' });
       return out({ ...a, suggestions: recs });
     }
