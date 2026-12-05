@@ -122,11 +122,25 @@ console.log('prescription boundary tests passed: order accepted, handover waits 
     assert.strictEqual(((hit.cart || {}).items || []).length, 1, `"${say}": with the product on the shelf it must be added`);
     assert(String(hit.spoken || '').includes(control), `"${say}": must add exactly ${control}, said: ${hit.spoken}`);
   }
-  // an ingredient is not a product name: it is not substituted by a brand that contains it
-  for (const say of ['عايز أموكسيسيلين كلافولانيك', 'عايز بيسوبرولول', 'عايز أقراص أملوديبين']) {
+  // an ingredient lists the stocked medicines that contain it, adds nothing, and waits for his pick
+  for (const [say, names] of [['عايز أموكسيسيلين كلافولانيك', ['أوجمنتين']], ['عايز بيسوبرولول', ['كونكور']], ['عايز أقراص أملوديبين', ['نورفاسك']]]) {
     const r = await run(say, []);
-    assert.strictEqual(((r.cart || {}).items || []).length, 0, `"${say}": an ingredient must not be swapped for a brand`);
-    assert(/مفيش/.test(String(r.spoken || '')), `"${say}": must say it is not available, said: ${r.spoken}`);
+    assert.strictEqual(((r.cart || {}).items || []).length, 0, `"${say}": an ingredient must not add anything on its own`);
+    assert(!/مفيش/.test(String(r.spoken || '')), `"${say}": we stock it, must not answer not available, said: ${r.spoken}`);
+    for (const n of names) assert(String(r.spoken || '').includes(n), `"${say}": the list must show ${n}, said: ${r.spoken}`);
+    assert(/جنيه/.test(String(r.spoken || '')), `"${say}": the list must show prices`);
   }
-  console.log('strict shelf tests passed: four near-miss pairs and the ingredient swap all answer "not available" with an empty cart');
+  // the pick: a second turn naming a listed product adds exactly that product
+  {
+    const d = C.open(); seed(d); ensureMedicines(d);
+    const cid = C.addCustomer(d, '0173' + String(Math.floor(Math.random() * 1e7)).padStart(7, '0'), 'عميل').id;
+    const r1 = await A.handle(d, { customer_id: cid, text: 'عايز بيسوبرولول', cart: { merchant_id: null, items: [] } });
+    assert.strictEqual(((r1.cart || {}).items || []).length, 0, 'the list leaves the cart empty');
+    const r2 = await A.handle(d, { customer_id: cid, text: 'كونكور', cart: r1.cart || { merchant_id: null, items: [] } });
+    const items = (r2.cart || {}).items || [];
+    assert.strictEqual(items.length, 1, `picking one listed product adds exactly one, said: ${r2.spoken}`);
+    assert.strictEqual(nameIn(d, items[0]).startsWith('كونكور'), true, `must add the picked product, got ${nameIn(d, items[0])}`);
+  }
+  // a product NAME that is not on the shelf still answers "not available" with an empty cart (covered by the pairs above)
+  console.log('strict shelf tests passed: near-miss pairs answer "not available"; an ingredient lists the shelf and waits for the pick');
 })().catch(e => { console.error(e.stack || e.message); process.exit(1); });

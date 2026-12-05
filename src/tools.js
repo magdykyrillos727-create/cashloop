@@ -146,6 +146,32 @@ function searchProducts(db, args) {
   return { count: list.length, items: list.slice(0, 12).map(r => ({ ...r, image_url: IMG.imageFor(r, r.sector) })) };
 }
 
+// A customer who names an active ingredient ("بيسوبرولول") is shown what the shelf stocks that contains it and
+// picks one; nothing is added on his behalf. Only the product's ingredient label (name_en) is read here, and every
+// word he said must be a whole word of it. A product NAME is never matched this way: a named product that is
+// not on the shelf stays "not available".
+function ingredientProducts(db, q, sectors) {
+  const TXT = require('./text');
+  const FORM = new Set(['اقراص', 'قرص', 'شراب', 'حقن', 'حقنه', 'كبسولات', 'كبسوله', 'لبوس', 'مرهم', 'كريم', 'قطره', 'نقط', 'بخاخ', 'فوار', 'امبول', 'امبولات', 'جل']);
+  const toks = TXT.queryTokens(q).filter(t => !FORM.has(t));
+  if (!toks.length) return [];
+  const rows = db.prepare(`SELECT p.id product_id, p.name, p.name_ar, p.name_en, p.description, p.unit, COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.cashback_bp, m.show_cashback, p.rx, p.controlled
+    FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
+    WHERE m.active=1 AND p.active=1 AND COALESCE(sp.in_stock,1)=1 AND m.sector='pharmacy' AND p.name_en IS NOT NULL AND p.name_en <> ''`).all();
+  const wantForm = TXT.queryTokens(q).find(t => FORM.has(t));
+  // a product whose own name is exactly what he said is a named product, ordered as such, not an ingredient list
+  const said = TXT.queryTokens(q).join(' ');
+  if (db.prepare("SELECT p.name, p.name_ar FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id WHERE p.active=1 AND m.sector='pharmacy'").all().some(r => TXT.queryTokens(r.name_ar || r.name).join(' ') === said)) return [];
+  return rows.filter(r => {
+    if (/[a-z]/i.test(r.name_en)) return false;                       // only Arabic ingredient labels are ingredients
+    const words = norm(r.name_en).split(' ');
+    // the query IS the ingredient label, nothing more: "أموكسيسيلين شراب 125" is a product name, not the ingredient
+    const asked = toks.map(t => (t.startsWith('ال') && !words.includes(t) && words.includes(t.slice(2))) ? t.slice(2) : t);
+    return words.length === asked.length && words.every(w => asked.includes(w));
+  }).filter(r => !wantForm || norm(String(r.unit || '')) === wantForm || (wantForm === 'اقراص' && norm(String(r.unit || '')) === 'اقراص'))
+    .sort((a, b) => a.price - b.price).slice(0, 8);
+}
+
 // The invoice for the basket. A basket can hold more than one store now, so the lines are priced from
 // each line's own store, every store keeps its own cashback rate, and the invoice is still one total,
 // one delivery charge and one cash payment. `merchant` is set only when there is a single store.
@@ -297,4 +323,4 @@ function runTool(name, args, ctx) {
   }
 }
 
-module.exports = { TOOL_SPECS, runTool, cartToken, armedToken, invoice, splitCashback, normCart, searchProducts, colourOf, typesOf, genderOf, sizeOf };
+module.exports = { TOOL_SPECS, runTool, cartToken, armedToken, invoice, splitCashback, normCart, searchProducts, ingredientProducts, colourOf, typesOf, genderOf, sizeOf };

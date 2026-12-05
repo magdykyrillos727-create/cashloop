@@ -95,12 +95,12 @@ function ensureMedicines(db) {
   if (!mid) throw new Error('the test database has no pharmacy');
   const have = db.prepare('SELECT COUNT(*) n FROM products WHERE sku LIKE ?').get('TESTMED-%').n;
   if (have >= ROWS.length) return mid.id;
-  const ins = db.prepare("INSERT INTO products(sku,name,name_ar,name_en,unit,price,active,rx,controlled,category) VALUES(?,?,?,?,?,?,1,?,?,'دواء')");
+  const ins = db.prepare("INSERT INTO products(sku,name,name_ar,name_en,unit,price,active,rx,controlled,category,description) VALUES(?,?,?,?,?,?,1,?,?,'دواء',?)");
   const stock = db.prepare('INSERT INTO store_products(merchant_id,product_id,price,in_stock) VALUES(?,?,?,1)');
   ROWS.forEach(([trade, generic, form, strength, rx, price, controlled = 0], i) => {
     const sku = 'TESTMED-' + String(i + 1).padStart(3, '0');
     if (db.prepare('SELECT 1 FROM products WHERE sku=?').get(sku)) return;
-    const pid = ins.run(sku, trade, trade, generic, form, price, rx, controlled).lastInsertRowid;
+    const pid = ins.run(sku, trade, trade, generic, form, price, rx, controlled, strength).lastInsertRowid;
     stock.run(mid.id, pid, price);
   });
   return mid.id;

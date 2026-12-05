@@ -71,6 +71,11 @@ function runSlice(shard, shards) {
         } else if (c.kind === 'no-cart') {
           if (items > 0) fail(`filled the cart with ${items} item(s): ${spoken}`);
           else passIt();
+        } else if (c.kind === 'ingredient') {
+          if (items > 0) fail(`an ingredient must not add anything on its own, but the cart has ${items} item(s)`);
+          else if (/مفيش عندنا/.test(spoken) || !spoken.includes(c.has)) fail(`should list the medicines that contain it (including ${c.has}), said: ${spoken}`);
+          else if (!pending(cid)) fail('the list must wait for his pick');
+          else passIt();
         } else if (c.kind === 'unavailable') {
           if (items > 0) fail(`filled the cart with ${items} item(s) for a product that is not on the shelf: ${spoken}`);
           else if (!/مفيش/.test(spoken)) fail(`should say it is not available, said: ${spoken}`);

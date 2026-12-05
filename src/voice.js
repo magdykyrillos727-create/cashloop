@@ -726,9 +726,30 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     return out({ ...a, suggestions: items.slice(0, 6) });
   }
 
+  // He named an active ingredient: show what the shelf stocks that contains it, with strength and price, and let
+  // him pick. Nothing is added on his behalf, and a product NAME that is not on the shelf never comes through here.
+  const ingredientReply = (queryText, sectorList) => {
+    let rows = [];
+    { // his words contain a stocked product's whole name ("شراب حديد للأطفال"): that is a product order, not an ingredient
+      const TXT = require('./text'), said = new Set(TXT.queryTokens(String(text || '')));
+      const named = db.prepare("SELECT p.name, p.name_ar FROM products p WHERE p.active=1").all()
+        .some(r => { const t = TXT.queryTokens(String(r.name_ar || r.name)); return t.length > 1 && t.every(w => said.has(w)); });
+      if (named) return null; }
+    try { rows = require('./tools').ingredientProducts(db, queryText, sectorList).filter(r => Number(r.controlled) !== 1); } catch (e) { rows = []; }
+    if (!rows.length) return null;
+    const opts = rows.slice(0, 6);
+    pendingSet(db, customer_id, { kind: 'product', query: queryText,
+      options: opts.map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
+    const label = r => cleanName(r.name_ar || r.name) + (r.description ? ' ' + r.description : '');
+    const a = answer({ lead: `عندنا ${opts.length > 1 ? 'الأدوية دي' : 'الدوا ده'} فيها ${queryText}:`,
+      items: opts.map(r => { const t = itemText(r, cbOf(r)), nm = lat(label(r)); return { ...t, name: nm, text: t.text.replace(t.name, nm), voice: t.voice.replace(t.name, nm) }; }),
+      ask: 'تحب أنهي واحد؟ قولي اسمه وأنا أضيفه.' });
+    return out({ ...a, suggestions: opts });
+  };
   // "فيه مسكن للألم؟" is a stock question about a named product, and it must answer, not order: the symptom
   // gate used to push it into the ordering path, which added the drug to the basket.
   if (/(فيه|عندكم|موجود|متوفر)/.test(T) && pq && !wantsAdd(said) && !isConfirm(said)) {
+    { const ing = ingredientReply(pq, sector ? [sector] : null); if (ing) return ing; }
     const s = run('search_products', { query: pq, sectors: sector ? [sector] : null });
     const items = (s.result && s.result.items) || [];
     const total = (s.result && s.result.count) || 0;
@@ -986,6 +1007,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     if (addMode && /(^|\s)(احجز|حجز|أحجز)/.test(norm(said)) && /^(تحليل|تحاليل)( دم)?$/.test(norm(query).replace(/(^|\s)(احجز|حجز|أحجز)(?=\s|$)/g, ' ').trim())) {
       return out({ spoken: 'تحب أحجزلك أنهي تحليل؟ قولي اسمه، زي تحليل دم شامل أو صورة دم كاملة، وأقولك السعر.' });
     }
+    if (addMode) { const ing = ingredientReply(query, useSectors); if (ing) return ing; }
     let s = run('search_products', { query, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
     // A form word ("شراب", "أقراص") is also part of other products' names, so it can outrank the drug the
     // customer actually said. The drug word decides: if the top hit does not carry it, the search is retried

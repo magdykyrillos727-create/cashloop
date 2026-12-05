@@ -195,25 +195,26 @@ function buildSets(db, { max = 40000 } = {}) {
     }
     const generics = new Map();
     for (const m of meds) { const g = String(m.generic || '').trim(); if (!g) continue; generics.set(g, (generics.get(g) || []).concat([m])); }
-    // The strict shelf rule: a customer orders what the shelf lists under that name. An ingredient is not a name,
-    // so asking for one ("بيسوبرولول") is answered "not available" unless a product really carries that name.
+    // The ingredient rule (his decision): naming an active ingredient lists the stocked medicines that contain it, with
+    // strength and price, and the customer picks. Nothing is added on his behalf. A scheduled medicine is refused.
+    const SCHED = m => Number(m.controlled) === 1 || /ترامادول|بريجابالين|البرازولام|كلونازيبام|ديازيبام|مورفين|فنتانيل|كيتامين|كودايين/.test(String(m.name) + ' ' + String(m.generic));
     const carriesName = g => meds.some(m => norm(String(m.name)).includes(norm(g)));
     for (const [g, list] of generics) {
-      const named = list.find(m => norm(String(m.name)).includes(norm(g)));
+      if (carriesName(g)) continue;
+      const allScheduled = list.every(SCHED);
       for (const verb of ['عايز', 'محتاج', 'هات', 'أريد', 'ممكن', 'أحتاج']) for (const tail of MED_TAIL) {
-        const sameName = list.filter(m => norm(String(m.name)).includes(norm(g)));
-        // several products carry that name in different forms: he is asked which, never handed one
-        if (named && sameName.length > 1 && sameName.every(m => Number(m.controlled) !== 1)) pushTwin('pharmacy', 'med_ambiguous', `${verb} ${g}${tail}`, 'ask', { why: 'one name, several forms: ask which' });
-        else if (named) pushTwin('pharmacy', capOf(named) + '_generic', `${verb} ${g}${tail}`, kindOf(named), { has: word(named.name) });
-        else pushTwin('pharmacy', 'med_ingredient_unavailable', `${verb} ${g}${tail}`, 'unavailable', { why: 'an ingredient is not a product name: it is not on the shelf under that name' });
+        if (allScheduled) pushTwin('pharmacy', 'med_scheduled_generic', `${verb} ${g}${tail}`, 'no-cart');
+        else pushTwin('pharmacy', 'med_ingredient_list', `${verb} ${g}${tail}`, 'ingredient', { has: word(list.find(m => !SCHED(m)).name) });
       }
     }
     for (const m of meds) for (const form of ['شراب', 'أقراص', 'كبسولات', 'مرهم', 'قطرة', 'لبوس', 'حقن', 'بخاخ']) {
       if (norm(String(m.form)) !== norm(form)) continue;
-      for (const verb of ['عايز', 'محتاج', 'هات', 'أريد']) { const what = m.generic || m.name; const named = norm(String(m.name)).includes(norm(what));
-        if (!named && carriesName(what)) { /* another product carries that very name: order depends on which, not asserted here */ }
-        else if (named) pushTwin('pharmacy', capOf(m) + '_form', `${verb} ${form} ${what}`, kindOf(m), { has: word(m.name) });
-        else pushTwin('pharmacy', 'med_ingredient_unavailable', `${verb} ${form} ${what}`, 'unavailable'); }
+      for (const verb of ['عايز', 'محتاج', 'هات', 'أريد']) {
+        const what = m.generic || m.name;
+        if (carriesName(what)) continue;
+        if (SCHED(m)) pushTwin('pharmacy', 'med_scheduled_generic', `${verb} ${form} ${what}`, 'no-cart');
+        else pushTwin('pharmacy', 'med_ingredient_list', `${verb} ${form} ${what}`, 'ingredient', { has: word(m.name) });
+      }
     }
     for (const m of meds) for (const who of ['للأطفال', 'لطفل عنده سنتين', 'للكبار', 'لجدتي', 'لبنتي عمرها ٦ سنين']) {
       pushTwin('pharmacy', capOf(m) + '_who', `عايز ${m.name} ${who}`, kindOf(m), { has: word(m.name) });

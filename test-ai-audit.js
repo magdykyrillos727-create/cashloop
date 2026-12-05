@@ -76,6 +76,12 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
         if (items > 0 && !ph.known) bad.push(`"${ph.say}": filled the cart with ${items} item(s): ${r.spoken}`);
         if (!r || typeof r.spoken !== 'string' || !r.spoken.length) bad.push(`"${ph.say}": answered nothing`);
       }
+      if (ph.kind === 'ingredient') {
+        // an ingredient lists the stocked medicines that carry it and leaves the cart alone until he picks one
+        if (items > 0) bad.push(`"${ph.say}": an ingredient must not add anything on its own, but the cart has ${items} item(s)`);
+        else if (/^\s*مفيش|مفيش عندنا/.test(String(r.spoken || '')) || !String(r.spoken || '').includes(ph.has)) bad.push(`"${ph.say}": should list the medicines that contain it (including ${ph.has}), said: ${r.spoken}`);
+        else if (!pending(cid)) bad.push(`"${ph.say}": the list must wait for his pick`);
+      }
       if (ph.kind === 'unavailable') {
         // the strict shelf rule: not on the shelf under that name means an empty cart and a plain "not available"
         if (items > 0) bad.push(`"${ph.say}": filled the cart with ${items} item(s) for a product that is not on the shelf: ${r.spoken}`);
