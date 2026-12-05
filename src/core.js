@@ -971,7 +971,15 @@ function savingsTotal(db, customer_id, { as_of = null } = {}) {
   const cashback = g('CASHBACK'), delivery = g('DELIVERY');
   return { total: cashback + delivery, cashback, delivery,
     orders_counted: rows.reduce((a, r) => a + r.n, 0), as_of: as_of || now(),
-    first_at: (db.prepare('SELECT MIN(ts) t FROM savings_ledger WHERE customer_id=?').get(customer_id) || {}).t || null };
+    first_at: (db.prepare('SELECT MIN(ts) t FROM savings_ledger WHERE customer_id=?').get(customer_id) || {}).t || null,
+    // slices of the same total, never separate counters: month and year start in Cairo time
+    ...(() => {
+      const ref = as_of ? new Date(as_of) : new Date();
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(ref).map(x => [x.type, x.value]));
+      const cairoMidnight = (y, m) => { const guess = Date.UTC(y, m - 1, 1); const off = new Date(guess).toLocaleString('en-US', { timeZone: 'Africa/Cairo', hour12: false, hour: '2-digit' }); return new Date(guess - (+off % 24) * 3600e3).toISOString(); };
+      const sum = from => db.prepare('SELECT COALESCE(SUM(amount),0) s FROM savings_ledger WHERE customer_id=? AND ts>=? AND ts<=?').get(customer_id, from, as_of || '9999').s;
+      return { this_month: sum(cairoMidnight(+parts.year, +parts.month)), this_year: sum(cairoMidnight(+parts.year, 1)) };
+    })() };
 }
 
 // "مستحق على المحلات": cash a shop collected that belongs to us. Two components: the cash it took for
