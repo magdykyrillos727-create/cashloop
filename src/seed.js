@@ -26,6 +26,13 @@ function seed(db, { demoHistory = true, demo = true } = {}) {
     s.products.forEach(([n, p, e, cat, sub, unit], i) => C.addProduct(db, m, n, q(p), e, { sku: `M${m}-${String(i + 1).padStart(3, '0')}`, category: cat, subcategory: sub, unit }));
     return m;
   });
+  // the demo pharmacy sells the painkiller by the strip or by the box, each unit with its own price:
+  // the customer picks a unit and the invoice charges that unit's price, never one derived from the other
+  const painkiller = db.prepare("SELECT id FROM products WHERE name='مسكن للألم'").get();
+  if (painkiller) C.setUnits(db, painkiller.id, [
+    { kind: 'strip', per_count: 12, price: q(22) },
+    { kind: 'box', per_count: 24, price: q(42) },
+  ]);
   const devPw = process.env.ADMIN_PASSWORD || 'admin123';
   const merchPw = process.env.MERCHANT_DEMO_PASSWORD || 'demo123';
   // one users table, four roles: admin, one login per merchant, one demo driver
