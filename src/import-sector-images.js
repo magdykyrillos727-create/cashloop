@@ -26,7 +26,7 @@ if (!has('image_prev')) db.exec('ALTER TABLE products ADD COLUMN image_prev TEXT
 const stores = db.prepare('SELECT id FROM merchants WHERE sector=?').all(SECTOR).map(m => m.id);
 if (!stores.length) { console.log(`no ${SECTOR} store`); process.exit(0); }
 
-const rows = db.prepare(`SELECT sp.merchant_id, p.id,p.name,p.name_ar,p.name_en,p.image_url,p.image_kind
+const rows = db.prepare(`SELECT sp.merchant_id, p.id,p.name,p.name_ar,p.name_en,p.category,p.image_url,p.image_kind
   FROM store_products sp JOIN products p ON p.id=sp.product_id
   WHERE sp.merchant_id IN (${stores.map(() => '?').join(',')})
   ORDER BY sp.merchant_id, p.id`).all(...stores);
@@ -35,7 +35,9 @@ fs.mkdirSync(OUT, { recursive: true });
 // A shop that sells one thing sells it under many names: a pizza place lists "مارجريتا" and "سوبريم",
 // a burger place lists "تشيز" and "ميكس لحوم". So the store's own majority dish decides what an
 // unrecognised name on its menu is, instead of one grey plate for every one of them.
-const nameOf = p => [p.name_ar, p.name, p.name_en].filter(Boolean).join(' ');
+// The shop's own section is the second half of the name: a "تشيكن تاور" sitting under سندوتشات is a
+// sandwich, and the same words under بيتزا are a pizza. The dish word still wins when the name has one.
+const nameOf = p => [p.name_ar, p.name, p.name_en].filter(Boolean).join(' ') + ' ' + (p.category || '');
 const tally = new Map();
 for (const p of rows) {
   const t = ART.typeOf(nameOf(p));
@@ -61,7 +63,9 @@ for (const p of rows) {
   const type = raw === 'plate' ? houseOf(p.merchant_id) : raw;
   const k = p.merchant_id + ':' + type;
   const n = seq.get(k) || 0; seq.set(k, n + 1);
-  const art = ART.render(p, p.id, n);
+  // render reads the product's own name, so the section goes in with it — otherwise the section
+  // decides the count but the drawing is picked from the bare name.
+  const art = ART.render({ ...p, name_ar: nameOf(p) }, p.id, n);
   const jpg = path.join(__dirname, '..', 'public', art.path.replace(/^\//, ''));
   if (!made.has(jpg) && !fs.existsSync(jpg)) {
     const svg = jpg.replace(/\.jpg$/, '.svg');

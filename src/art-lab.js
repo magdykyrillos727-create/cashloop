@@ -64,7 +64,7 @@ const SHAPES = {
     <circle cx="300" cy="220" r="24" fill="${a}" opacity=".15"/>`,
 };
 
-const BGS = [['#fbf7f0', '#f0e8dc'], ['#fdf3f4', '#f4e3e6'], ['#f7f8f9', '#e9ecef']];
+const BGS = [['#f5efe6', '#e7ddcd'], ['#f9ecef', '#eed9de'], ['#f0f2f3', '#dfe4e6']];
 const bg = v => {
   const [a, b] = BGS[v % 3];
   return `<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>
@@ -75,7 +75,7 @@ const bg = v => {
 const VARIANTS = 36;
 const svgFor = (type, variant) => {
   const tilt = [-4, 3][Math.floor(variant / 9) % 2];
-  const scale = [1, 0.95][Math.floor(variant / 18) % 2];
+  const scale = [1.44, 1.36][Math.floor(variant / 18) % 2];
   const accent = ACCENT[variant % 3];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 600 600">
    ${bg(variant)}

@@ -13,21 +13,28 @@ const OUT = path.join(__dirname, '..', 'public', 'img', 'art');
 const PLATE = '#f6f1e8', PLATE_EDGE = '#e3d9c9', TABLE = '#f0e6d8';
 
 const TYPES = [
-  ['pizza', /(بيتزا|pizza)/i],
+  ['koshary', /(كشري|koshary|koshari|أرز|ارز|rice|معكرونة|مكرونة|pasta|نودلز|بولونيز|لزانيا|لازانيا|اربياتا|أربياتا|بشاميل|ريزو|ريزوتو|noodles|باستا|بستة)/i],
+  ['pizza', /(بيتزا|pizza|مارجريتا|مارجريتا|بيبروني|بيبرونى|سوبريم|سوير|هالبينو|فيجيتريان|ميكس جبن|مكس جبن|تشيزر|صيامي|نجرسكو|مالو|ميلانو|مكس تشيز|مكس لحوم|ميكس لحوم|مكس اتشيز|اسبيشيال|مفروم|فاهيتا)/i],
   ['burger', /(برجر|برج|burger|همبرجر|hamburger)/i],
   ['crepe', /(كريب|crepe|فطير|فطيرة|بان كيك|pancake)/i],
-  ['sandwich', /(ساندويتش|سندوتش|sandwich|شاورما|shawarma|توست|toast|تونة|تونه|tuna)/i],
+  ['sandwich', /(ساندويتش|سندوتش|sandwich|شاورما|shawarma|توست|toast|تونة|تونه|tuna|حواوشي|هوت دوج|hot dog)/i],
+  ['mosticks', /(موتزاريلا|موزريلا|mozzarella|أصابع جبن|اصابع جبن|فرايد تشيز|fried cheese|كوردن بلو|cordon bleu|استكس|sticks)/i],
+  ['nuggets', /(نجتس|ناجتس|nuggets)/i],
+  ['strips', /(سترتس|ستربس|سترب|strips|تشيكن فيليه|فيليه)/i],
+  ['tenders', /(صوابع|أصابع|اصابع|tenders|تشيكن تندر)/i],
   ['fries', /(بطاطس|بطاطا|fries|فرايز|حلقات بصل|onion rings)/i],
-  ['tenders', /(نجتس|ناجتس|nuggets|سترتس|strips|صوابع|أصابع|اصابع|موتزاريلا|mozzarella sticks|تشيكن فيليه|فيليه|فيليه)/i],
   ['kebab', /(كباب|كفتة|كفته|مشوي|مشوى|شيش|grill|kebab|kofta|ريش|ستيك|steak|سجق|سوسيس|sausage)/i],
-  ['chicken', /(فراخ|فرخة|دجاج|chicken|تشكن|تشيكن|شيش طاووق|طاووق|كرسبي|crispy|زنجر|zinger|جريل|grill|مشوي)/i],
+  ['chicken', /(فراخ|فرخة|دجاج|chicken|شيش طاووق|طاووق|كرسبي|crispy|زنجر|zinger|جريل|grill|مشوي|شواية)/i],
   ['fish', /(سمك|fish|جمبري|جمبرى|shrimp|سي فود|seafood)/i],
-  ['koshary', /(كشري|koshary|koshari|أرز|ارز|rice|معكرونة|مكرونة|pasta|نودلز)/i],
   ['soup', /(شوربة|شوربه|soup|عدس|lentil)/i],
-  ['salad', /(سلطة|سلطه|salad|تبولة|فتوش|كولسلو|coleslaw)/i],
+  ['coleslaw', /(كولسلو|كلوسلو|coleslaw)/i],
+  ['salad', /(سلطة|سلطه|salad|تبولة|فتوش)/i],
+  ['mushrooms', /(مشروم|مشرومة|mushroom)/i],
   ['breakfast', /(فطار|فطور|breakfast|فول|طعمية|طعميه|فلافل|falafel|beans)/i],
   ['dessert', /(حلو|حلوى|كيك|cake|بسكوت|dessert|أم علي|ام علي|كنافة|بسبوسة|آيس|ايس|ice)/i],
-  ['drink', /(عصير|juice|مشروب|drink|بيبسي|كولا|cola|شاي|tea|قهوة|coffee|مياه|water|سموذي|smoothie)/i],
+  ['drink', /(عصير|juice|مشروب|drink|بيبسي|كولا|cola|شاي|tea|قهوة|coffee|مياه|water|سموذي|smoothie|soda|غازي|ديتروكس|detox)/i],
+  ['box', /(بوكس|box|كومبو|combo|ديلز|deals|ميكس بوكس)/i],
+  ['sauce', /(صوص|sauce|dip|مايونيز|mayo|كاتشب|ketchup|طحينة|tahini)/i],
 ];
 const typeOf = name => { const hit = TYPES.find(([, re]) => re.test(String(name || ''))); return hit ? hit[0] : 'plate'; };
 
@@ -35,6 +42,46 @@ const plate = () => `<ellipse cx="300" cy="360" rx="196" ry="150" fill="${PLATE}
   <ellipse cx="300" cy="352" rx="150" ry="112" fill="#fffdf8"/>`;
 
 const DISHES = {
+  box: () => `<path d="M188 286 l224 0 l-26 190 q-2 14 -18 14 l-136 0 q-16 0 -18 -14 z" fill="#e8dcc6"/>
+    <path d="M188 286 l224 0 l-8 44 l-208 0 z" fill="#d8c8ab"/>
+    ${[[248, 300, -8], [300, 292, 4], [352, 300, 12]].map(([x, y, r]) =>
+      `<g transform="rotate(${r} ${x} ${y})"><path d="M${x - 30} ${y} q8 -24 30 -24 q22 0 30 24 q-8 20 -30 20 q-22 0 -30 -20 z" fill="#d9a45f"/></g>`).join('')}
+    <rect x="230" y="356" width="140" height="34" rx="8" fill="#a8341f"/>
+    <rect x="252" y="366" width="96" height="14" rx="6" fill="#f3e3c4"/>`,
+  strips: () => `${plate()}
+    ${[[252, 322, -18], [300, 340, -6], [348, 328, 14], [276, 386, 6]].map(([x, y, r]) =>
+      `<g transform="rotate(${r} ${x} ${y})"><rect x="${x - 48}" y="${y - 15}" width="96" height="30" rx="14" fill="#d8a45c"/>
+       <rect x="${x - 40}" y="${y - 9}" width="80" height="10" rx="5" fill="#e8c184"/></g>`).join('')}
+    <path d="M222 410 q78 20 156 -4" stroke="#4e7a3a" stroke-width="8" fill="none"/>`,
+  nuggets: () => `${plate()}
+    ${[[248, 318, -12], [306, 310, 8], [356, 330, 20], [268, 372, -6], [330, 376, 12], [300, 344, -2]].map(([x, y, r]) =>
+      `<g transform="rotate(${r} ${x} ${y})"><path d="M${x - 32} ${y} q8 -26 32 -26 q24 0 32 26 q-8 22 -32 22 q-24 0 -32 -22 z" fill="#d9a45f"/>
+       <path d="M${x - 22} ${y - 8} q8 -12 24 -12" stroke="#ecc78d" stroke-width="6" fill="none"/></g>`).join('')}
+    <path d="M230 412 q70 22 144 -2" stroke="#4e7a3a" stroke-width="8" fill="none"/>`,
+  mosticks: () => `${plate()}
+    ${[[250, 320, -16], [300, 336, -4], [350, 322, 12], [286, 384, 4]].map(([x, y, r]) =>
+      `<g transform="rotate(${r} ${x} ${y})"><rect x="${x - 54}" y="${y - 12}" width="108" height="24" rx="12" fill="#c99250"/>
+       <rect x="${x - 46}" y="${y - 6}" width="92" height="8" rx="4" fill="#e6bd83"/>
+       <path d="M${x + 40} ${y + 6} q10 14 2 22" stroke="#f2d79a" stroke-width="7" fill="none"/></g>`).join('')}
+    <path d="M224 408 q76 22 152 -4" stroke="#4e7a3a" stroke-width="8" fill="none"/>`,
+  mushrooms: () => `<ellipse cx="300" cy="366" rx="176" ry="126" fill="#4a3a35"/>
+    <ellipse cx="300" cy="356" rx="156" ry="108" fill="#5b4741"/>
+    ${[[236, 330], [300, 312], [364, 332], [270, 380], [338, 384]].map(([x, y]) =>
+      `<g><rect x="${x - 11}" y="${y + 4}" width="22" height="30" rx="8" fill="#efe3d2"/>
+       <path d="M${x - 34} ${y + 8} q4 -34 34 -34 q30 0 34 34 z" fill="#b98a6a"/>
+       <path d="M${x - 22} ${y - 4} q10 -14 24 -12" stroke="#d3a888" stroke-width="5" fill="none"/></g>`).join('')}
+    <path d="M396 226 q26 -10 44 12" stroke="#8a7a72" stroke-width="10" fill="none" stroke-linecap="round"/>`,
+  sauce: () => `${plate()}
+    <g><path d="M212 306 l86 0 l-10 84 q-2 12 -32 12 q-30 0 -32 -12 z" fill="#f6f1e6" stroke="#e0d6c4" stroke-width="5"/>
+      <ellipse cx="255" cy="306" rx="43" ry="12" fill="#b5301c"/><ellipse cx="255" cy="304" rx="34" ry="9" fill="#d24a2e"/></g>
+    <g><path d="M318 322 l86 0 l-10 78 q-2 12 -32 12 q-30 0 -32 -12 z" fill="#f6f1e6" stroke="#e0d6c4" stroke-width="5"/>
+      <ellipse cx="361" cy="322" rx="43" ry="12" fill="#f2e4bd"/><ellipse cx="361" cy="320" rx="34" ry="9" fill="#fbf3dc"/></g>
+    <path d="M300 400 q30 -12 56 4" stroke="#4e7a3a" stroke-width="8" fill="none"/>`,
+  coleslaw: () => `<ellipse cx="300" cy="300" rx="146" ry="54" fill="#f4ece0" stroke="${PLATE_EDGE}" stroke-width="5"/>
+    <path d="M154 300 q0 124 146 124 q146 0 146 -124 z" fill="#f8f2e7" stroke="${PLATE_EDGE}" stroke-width="5"/>
+    <ellipse cx="300" cy="302" rx="136" ry="46" fill="#fdfaf3"/>
+    ${Array.from({ length: 22 }, (_, i) => { const x = 200 + (i % 11) * 20, y = 292 + Math.floor(i / 11) * 20; return `<path d="M${x} ${y} q10 -8 22 -2" stroke="${i % 4 === 0 ? '#e08a2f' : i % 3 === 0 ? '#8fae6a' : '#fffdf7'}" stroke-width="7" fill="none" stroke-linecap="round"/>`; }).join('')}
+    <path d="M232 336 q68 20 136 0" stroke="#8fae6a" stroke-width="7" fill="none"/>`,
   tenders: () => `${plate()}
     ${[[248, 318, -14], [300, 336, 6], [356, 330, 18], [276, 372, -6], [334, 380, 12]].map(([x, y, r]) =>
       `<g transform="rotate(${r} ${x} ${y})"><path d="M${x - 34} ${y} q10 -22 34 -22 q24 0 34 22 q-10 20 -34 20 q-24 0 -34 -20 z" fill="#d8a45c"/>
@@ -120,7 +167,7 @@ const DISHES = {
     <ellipse cx="300" cy="250" rx="64" ry="14" fill="#f6efdc"/>`,
 };
 
-const BGS = [['#fbf7f0', '#f0e8dc'], ['#fdf3f4', '#f4e3e6'], ['#f7f8f9', '#e9ecef']];
+const BGS = [['#f8ecd8', '#eed9b9'], ['#fae6dd', '#f0d0c0'], ['#f6eeda', '#e7d3b2']];
 const bg = v => {
   const [a, b] = BGS[v % 3];
   return `<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>
@@ -131,11 +178,15 @@ const bg = v => {
 const VARIANTS = 36;
 const svgFor = (type, variant) => {
   const tilt = [-4, 3][Math.floor(variant / 9) % 2];
-  const scale = [1, 0.95][Math.floor(variant / 18) % 2];
+  const scale = [1.52, 1.44][Math.floor(variant / 18) % 2];
   const shift = [-8, 0, 8][Math.floor(variant / 3) % 3];
+  // the same dish shot from another side: mirrored and turned, so a list of one kind never shows the
+  // same picture twice even when the dish is the same dish
+  const flip = variant % 2 ? -1 : 1;
+  const spin = [-7, -2, 3, 8][Math.floor(variant / 6) % 4];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 600 600">
    ${bg(variant)}
-   <g transform="rotate(${tilt} 300 340) translate(${300 + shift} 340) scale(${scale}) translate(-300 -340)">${(DISHES[type] || DISHES.plate)()}</g>
+   <g transform="rotate(${tilt + spin} 300 340) translate(${300 + shift} 340) scale(${scale * flip} ${scale}) translate(-300 -340)">${(DISHES[type] || DISHES.plate)()}</g>
   </svg>`;
 };
 
