@@ -8,6 +8,9 @@ const SECTORS = {
   pharmacy:   { ar: 'صيدلية',       commission_bp: 1200, cashback_bp: 800 },
   clothes:    { ar: 'ملابس وأحذية', commission_bp: 1500, cashback_bp: 1000 },
   restaurant: { ar: 'مطاعم',        commission_bp: 1000, cashback_bp: 600 },
+  // A lab sells a test, not a product: the customer books a visit, there is no cart quantity, no weight and
+  // no delivery slot. The rate below is the default for a new lab and the owner edits it per lab.
+  lab:        { ar: 'معمل تحاليل',  commission_bp: 2000, cashback_bp: 1500 },
 };
 const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 2000, default_assistant_name: 'كاشلوب',
   consult_fee: 5000, consult_cashback_payout: 2000,
@@ -32,7 +35,7 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL
 CREATE TABLE IF NOT EXISTS text_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL, name TEXT NOT NULL, token TEXT UNIQUE,
   remaining_deliveries INTEGER NOT NULL DEFAULT 0 CHECK(remaining_deliveries>=0), created_at TEXT);
-CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, address TEXT, phone TEXT, phone2 TEXT, note TEXT, sector TEXT NOT NULL CHECK(sector IN ('hyper','pharmacy','clothes','restaurant')),
+CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, address TEXT, phone TEXT, phone2 TEXT, note TEXT, sector TEXT NOT NULL CHECK(sector IN ('hyper','pharmacy','clothes','restaurant','lab')),
   commission_bp INTEGER NOT NULL CHECK(commission_bp BETWEEN 0 AND 10000), cashback_bp INTEGER NOT NULL CHECK(cashback_bp>=0), emoji TEXT, active INTEGER NOT NULL DEFAULT 1,
   show_cashback INTEGER NOT NULL DEFAULT 1,
   CHECK(cashback_bp<=commission_bp));
@@ -184,6 +187,23 @@ function open(file = ':memory:') {
     // Regulated stores: the customer still earns cashback, but it is never advertised on the
     // storefront, the cards or the cart - only as an invoice line after the order is confirmed.
     db.prepare("UPDATE merchants SET show_cashback=0 WHERE sector='pharmacy'").run();
+  }
+  // Labs arrived after the first stores, and the sector list lives in a CHECK, so the table is rebuilt once.
+  const mSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='merchants'").get() || {}).sql || '';
+  if (mSql && !mSql.includes("'lab'")) {
+    const keepFK = db.pragma('foreign_keys', { simple: true });
+    db.pragma('foreign_keys = OFF');
+    db.transaction(() => {
+      db.exec(`CREATE TABLE merchants_new(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, address TEXT, phone TEXT, phone2 TEXT, note TEXT,
+        sector TEXT NOT NULL CHECK(sector IN ('hyper','pharmacy','clothes','restaurant','lab')),
+        commission_bp INTEGER NOT NULL CHECK(commission_bp BETWEEN 0 AND 10000), cashback_bp INTEGER NOT NULL CHECK(cashback_bp>=0), emoji TEXT,
+        active INTEGER NOT NULL DEFAULT 1, show_cashback INTEGER NOT NULL DEFAULT 1, CHECK(cashback_bp<=commission_bp))`);
+      db.exec(`INSERT INTO merchants_new(id,name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,emoji,active,show_cashback)
+        SELECT id,name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,emoji,active,show_cashback FROM merchants`);
+      db.exec('DROP TABLE merchants');
+      db.exec('ALTER TABLE merchants_new RENAME TO merchants');
+    })();
+    db.pragma(`foreign_keys = ${keepFK ? 'ON' : 'OFF'}`);
   }
   if (!has('orders', 'driver_id')) db.exec('ALTER TABLE orders ADD COLUMN driver_id INTEGER REFERENCES drivers(id)');
   if (!has('orders', 'driver_fee')) db.exec('ALTER TABLE orders ADD COLUMN driver_fee INTEGER NOT NULL DEFAULT 0');

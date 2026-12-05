@@ -143,10 +143,10 @@ function ai2Stop() { AI2.armed = false; AI2.awake = false; try { AI2.rec && AI2.
 function v2Line(l) {
   const por = !!l.price_on_request;
   const price = por ? t('السعر عند الطلب', 'Price on request') : fmt(l.line);
-  const cb = (!por && l.cb > 0) ? `<span class="v2cb">+${fmt(l.cb)} ${t('كاش باك', 'cashback')}</span>` : '';
+  const cb = (!por && l.cb > 0) ? `<span class="v2cb">${fmt(l.cb)} ${t('كاش باك', 'cashback')}</span>` : '';
   const photo = esc(l.image_url || '/img/grocery.jpg');
   // the unit only when the name does not already carry it: "لبن كامل الدسم · لتر", never "1 كيلو · 1 كيلو"
-  const nm = String(l.name || '');
+  const nm = cleanNm(l.name || '');
   const unitWord = (!por && l.unit && !nm.includes(String(l.unit).trim())) ? l.unit : null;
   const unit = [l.variant, unitWord].filter(Boolean).join(' · ');
   return `<div class="v2line">
@@ -178,7 +178,7 @@ window.ai2Pick = (i, btn) => {
 function v2Answer(u) {
   const rows = (u.items || []).map(i => `<div class="cl-item">
     <span class="cl-iname">${esc(i.name)}${i.qty ? `<i class="cl-iqty">${esc(i.qty)}</i>` : ''}</span>
-    <span class="cl-iside">${i.price ? `<b>${esc(i.price)}</b>` : ''}${i.cb ? `<span class="cl-icb">+${esc(i.cb)}</span>` : ''}</span></div>`).join('');
+    <span class="cl-iside">${i.price ? `<b>${esc(i.price)}</b>` : ''}${i.cb ? `<span class="cl-icb">${esc(i.cb)}</span>` : ''}</span></div>`).join('');
   return `${u.lead ? `<div class="cl-lead">${esc(u.lead)}</div>` : ''}
     ${rows ? `<div class="cl-items">${rows}</div>` : ''}
     ${u.note ? `<div class="cl-note">${esc(u.note)}</div>` : ''}
@@ -197,8 +197,8 @@ function ai2Render() {
      const fresh = (AI2.newIds || []).includes(p.product_id);
      return `<div class="sugcard${fresh ? ' in' : ''}"${fresh ? ` style="animation-delay:${Math.min(i, 6) * 45}ms"` : ''}>
        <div class="sugimg">${img ? `<img src="${esc(img)}" alt="" onerror="this.parentNode.classList.add('noimg');this.remove()">` : `<span class="sugph">🛍️</span>`}</div>
-       <div class="sugname">${esc(splitName(p.name_ar || p.name).ar || p.name)}</div>
-       <div class="sugfoot"><b>${fmt(p.price)}</b>${cb ? `<span class="cb amount">+${fmt(cb)}</span>` : ''}</div>
+       <div class="sugname">${esc(cleanNm(splitName(p.name_ar || p.name).ar || p.name))}</div>
+       <div class="sugfoot"><b>${fmt(p.price)}</b>${cb ? `<span class="cb amount">${fmt(cb)}</span>` : ''}</div>
        <button class="sugadd" onclick="ai2Pick(${i},this)">${t('أضف','Add')}</button>
      </div>`; }).join('')}</div>` : ''}</div>
    ${inv && inv.lines && inv.lines.length ? (() => {

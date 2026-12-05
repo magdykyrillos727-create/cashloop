@@ -43,11 +43,15 @@ const cbLine = cb => cb > 0 ? ` وهيرجعلك ${moneyS(cb)} على المحف
 // line per item with nothing else on it, a blank line, then a single question. The same answer goes to the
 // ear as whole sentences, because a bullet list read aloud is noise.
 const lat = x => String(x == null ? '' : x).replace(/[\u0660-\u0669]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+// A product name that came out of a supplier sheet often carries " - " between the name and the size.
+// On screen that dash reads like a minus sign, so the name is joined with a space and the row carries
+// nothing else: name on one side, price on the other, cashback in green. No dashes, no plus signs.
+const cleanName = s => String(s == null ? '' : s).replace(/\s+[-–—]\s+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 function itemText(r, cb) {
-  const name = lat(r.name_ar || r.name);
+  const name = lat(cleanName(r.name_ar || r.name));
   const price = money(r.price);
   return { name, price, cb: cb ? money(cb) : null,
-    text: `${name} — ${price}${cb ? ` — +${money(cb)} كاش باك` : ''}`,
+    text: `${name} بـ ${price}${cb ? ` وكاش باك ${money(cb)}` : ''}`,
     voice: `${name} بـ ${price}${cb ? ` وكاش باك ${money(cb)}` : ''}` };
 }
 const cbOf = r => (r && r.show_cashback && r.cashback_bp ? Math.floor((r.price || 0) * r.cashback_bp / 10000) : 0);
@@ -658,7 +662,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     const sorted = items.slice().sort((a, b) => a.price - b.price);
     const lo = sorted[0], hi = sorted[sorted.length - 1];
     const a = lo.price === hi.price
-      ? answer({ lead: `${lo.name_ar || lo.name} سعره:`, items: [`${money(lo.price)} — من ${lo.merchant_name}`], ask: 'تحبه؟' })
+      ? answer({ lead: `${lo.name_ar || lo.name} سعره:`, items: [{ ...itemText(lo, cbOf(lo)), name: lat(cleanName(lo.name_ar || lo.name)) }], note: `من ${lo.merchant_name}`, ask: 'تحبه؟' })
       : answer({ lead: `أسعار ${pq} من ${money(lo.price)} لـ ${money(hi.price)} في ${lo.merchant_name}:`,
         items: sorted.slice(0, 3).map(i => itemText(i, cbOf(i))),
         ask: 'أرخصهم الأول. تحب أضيفه؟' });
@@ -846,7 +850,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       }
       // A kilo product needs a weight: "3 علب تونة" must not quietly become three kilos at 350 a kilo.
       if (C.isWeighed(best.unit) && !weightIn(saidNoPrice)) {
-        const w = answer({ lead: `${best.name_ar || best.name} بيتوزن.`, note: `${itemText(best, cbOf(best)).text} — الكيلو ${money(best.price)}`, ask: 'عايز كام كيلو؟' });
+        const w = answer({ lead: `${cleanName(best.name_ar || best.name)} بيتوزن.`, note: `الكيلو بـ ${money(best.price)}`, ask: 'عايز كام كيلو؟' });
         return out({ ...w, suggestions: items.slice(0, 4) });
       }
       const variant = (best.matching_variants || [])[0];
@@ -881,7 +885,7 @@ function speakInvoice(inv, detail) {
     const qty = C.isWeighed(l.unit) ? C.qtyLabel(l.qty, l.unit)
       : (l.unit && /\d/.test(lat(l.unit)) ? `${l.qty} × ${lat(l.unit)}` : `${l.qty} ${lat(l.unit) || 'قطعة'}`.trim());
     const name = `${lat(l.name)}${l.variant ? ' ' + lat(l.variant) : ''}`;
-    return { name, qty, price: money(l.line), text: `${i + 1}) ${name} — ${qty} — ${money(l.line)}`, voice: `${name}، ${qty}، بـ ${money(l.line)}` };
+    return { name, qty, price: money(l.line), text: `${name} ${qty} بـ ${money(l.line)}`, voice: `${name}، ${qty}، بـ ${money(l.line)}` };
   });
   const note = [`الإجمالي ${money(inv.total)}.`];
   if (d.total > 0) {

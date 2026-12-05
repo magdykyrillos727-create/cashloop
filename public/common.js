@@ -74,9 +74,12 @@ function colourAr(v){
   const c=String(v.colour||'').trim();
   return COLOUR_EN_AR[c.toLowerCase()]||c;
 }
+// Supplier sheets write "name - size" and "brand - colour". On a phone that dash reads like a minus
+// sign, so a name is joined with a space and the size keeps its own small line.
+function cleanNm(x){return String(x==null?'':x).replace(/\s+[-–—]\s+/g,' ').replace(/\s{2,}/g,' ').trim()}
 function nameHtml(n, ar, en){
   const f=splitName(n);
-  const A0=(ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar;
+  const A0=cleanNm((ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar);
   const E=stripColourFromEn((en!==undefined&&en!==null&&en!=='')?en:f.en, (ar!==undefined&&ar!==null&&ar!=='')?ar:f.ar);
   if(!A0) return `<b class="nm" dir="ltr">${esc(E||n||'')}</b>`;
   const sp=splitSize(A0);
