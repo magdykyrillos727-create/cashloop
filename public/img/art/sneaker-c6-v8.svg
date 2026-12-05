@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+   <defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf3f4"/><stop offset="1" stop-color="#f4e3e6"/></linearGradient>
+  <radialGradient id="sh"><stop offset="0" stop-color="#3d0b17" stop-opacity=".18"/><stop offset="1" stop-color="#3d0b17" stop-opacity="0"/></radialGradient>
+ </defs><rect x="0" y="0" width="600" height="600" fill="url(#bg)"/>
+ <ellipse cx="300" cy="505" rx="146" ry="22" fill="url(#sh)"/>
+   <g transform="rotate(-5 300 320) translate(300 320) scale(0.95) translate(-300 -320)"
+      stroke="#131c2f" stroke-width="2.6" stroke-opacity=".55">
+    <path d="M150 400 q0 -60 54 -78 l70 -26 q34 -12 54 12 l58 74 q52 10 60 46 l0 22 l-296 0 z" fill="#1f2b46"/>
+    <path d="M150 430 l296 0 l0 26 q0 14 -16 14 l-264 0 q-16 0 -16 -14 z" fill="#131c2f"/>
+    <path d="M232 322 l70 44 M250 300 l70 44 M270 282 l66 42" stroke="#33456b" stroke-width="9" stroke-linecap="round"/>
+    <path d="M356 356 q40 8 48 34" stroke="#33456b" stroke-width="7" fill="none"/></g>
+  </svg>

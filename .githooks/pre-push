@@ -1,0 +1,4 @@
+#!/bin/sh
+# The gate: nothing goes to the remote unless the whole suite is green.
+# Install once with: npm run hooks
+npm test || { echo "tests failed, push refused"; exit 1; }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<rect width="512" height="512" fill="#150004"/>
+<circle cx="450.56" cy="61.44" r="174.08" fill="#8d1530" opacity="0.6"/>
+<circle cx="40.96" cy="486.4" r="153.6" fill="#e0233f" opacity="0.16"/>
+<g font-family="DejaVu Sans, Noto Sans, sans-serif" font-weight="800" text-anchor="middle" direction="ltr">
+  <text x="256.0" y="289.28" font-size="73.0112" letter-spacing="-1.095168"><tspan fill="#ffffff">cash</tspan><tspan fill="#e0233f">loop</tspan></text>
+</g>
+</svg>

@@ -1,0 +1,58 @@
+name: Corpus
+# The corpus runs on every push to main (a code change is what can break it) and once a week on a fresh
+# instance, which catches drift in the data or the platform. A case listed in known-open.json is counted and
+# reported but does not fail the run; any other failing case does, so red means a new regression.
+# Each run leaves a dated report (reports/corpus-<date>.md and .json) as an artifact, and the job is red
+# when a sentence fails, so a regression is visible the same day it lands.
+#
+# At deploy time this same workflow points at the live app: set the repository variable CORPUS_BASE_URL to
+# the deployed URL. Until that mode is wired, the runner refuses to start with that variable set rather than
+# test the local copy and claim it tested the deployment (see docs/post-launch-corpus.md).
+on:
+  push:
+    branches: [main]
+  schedule:
+    # weekly, Monday 02:17 UTC = 04:17 Cairo: a fresh instance, the full corpus, a dated report by morning
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: How many sentences to run (blank = the corpus default)
+        required: false
+        default: ''
+      base_url:
+        description: Deployed app URL, once live mode is wired
+        required: false
+        default: ''
+
+concurrency:
+  group: corpus-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install
+      - name: Run the corpus and write the dated report
+        env:
+          CASES: ${{ github.event.inputs.cases }}
+          SHARDS: 8
+          REPORT_DIR: reports
+          CORPUS_BASE_URL: ${{ github.event.inputs.base_url || vars.CORPUS_BASE_URL }}
+        run: |
+          mkdir -p reports
+          node test-phrasings.js
+      - name: Keep the report even when the run is red
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-report
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 90
