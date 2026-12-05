@@ -19,6 +19,13 @@ const NEGATIONS = ['مش', 'بلاش', 'لا ', 'مات', 'استنى', 'لأ'];
 // prices are piasters: a price that is not a whole pound keeps its piasters (4.50 must never read as 5)
 // A cart line or an order row sometimes carries the whole variant row: the tool takes the id, so read it here
 // rather than handing over an object (which used to become NaN and pick the first size in stock).
+// which unit the customer's words ask for: strip or box, and how many in the strip ("شريط 5")
+function unitWant(words) {
+  const t = String(words || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const wantKind = /شريط|شرايط|اشرطة|أشرطة|الشريط/.test(t) ? 'strip' : /علبة|علبه|علب|العلبة|بوكس|كرتونة|باكو/.test(t) ? 'box' : null;
+  const cm = t.match(/(?:شريط|شرايط|الشريط)\D{0,8}(\d+)/) || t.match(/(\d+)\s*(?:اقراص|أقراص|قرص|كبسولات|كبسولة)/);
+  return { wantKind, wantCount: cm ? +cm[1] : null };
+}
 const vidOf = x => { const v = x && x.variant_id; return v && typeof v === 'object' ? (v.id != null ? v.id : null) : (v == null ? null : v); };
 const money = p => `${T.moneyNum(p)} جنيه`;
 // Latin digits everywhere in the spoken text, same rule as the money: he chose them and Arabic-Indic ones
@@ -726,6 +733,27 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     return out({ ...a, suggestions: items.slice(0, 6) });
   }
 
+
+  // ---- strip / box units ----
+  // A medicine sold in units has one price per unit. The customer's words pick the unit; nothing is derived from another unit.
+  const unitGate = (product_id, merchant_id, words, name) => {
+    const units = C.variantsFor(db, product_id).filter(C.isUnitVariant);
+    if (!units.length) return { variant: null };
+    const { wantKind, wantCount } = unitWant(words);
+    let cands = units.filter(u => (!wantKind || u.kind === wantKind) && (!wantCount || u.per_count === wantCount));
+    if (cands.length === 1) return { variant: cands[0] };
+    if (!wantKind && !wantCount && units.length === 1) return { variant: units[0] };
+    const listing = (cands.length ? cands : units);
+    pendingSet(db, customer_id, { kind: 'product', query: name, options: listing.map(u => ({ label: `${name} ${u.unit_label}`, product_id, merchant_id, variant_id: u.id, unit: null, price: u.price })) });
+    const lines = listing.map(u => `${u.unit_label} بـ ${money(u.price)}`);
+    const missing = cands.length === 0;
+    const a = answer({ lead: missing
+        ? `${name} مش متاح ${wantKind === 'strip' ? 'شريط' : wantKind === 'box' ? 'علبة' : 'بالشكل ده'}${wantCount ? ' ' + wantCount : ''} لوحده. المتاح:`
+        : `${name} متاح بأكتر من وحدة:`,
+      note: lines.join('\n'), ask: 'تحب أنهي واحدة؟' });
+    return { reply: out({ ...a }) };
+  };
+
   // He named an active ingredient: show what the shelf stocks that contains it, with strength and price, and let
   // him pick. Nothing is added on his behalf, and a product NAME that is not on the shelf never comes through here.
   const ingredientReply = (queryText, sectorList) => {
@@ -825,11 +853,18 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   {
     const pend = pendingGet(db, customer_id);
     if (pend) {
-      const opt = pend.kind === 'weight' ? null : pickOption(said, pend.options);
+      let opt = pend.kind === 'weight' ? null : pickOption(said, pend.options);
+      if (!opt && pend.kind === 'product' && (pend.options || []).length && pend.options.every(o => o.variant_id != null)) {
+        const w = unitWant(saidNoPrice);
+        const hit = pend.options.filter(o => { const v = C.variantsFor(db, o.product_id).find(x => x.id === o.variant_id) || {}; return (!w.wantKind || v.kind === w.wantKind) && (!w.wantCount || v.per_count === w.wantCount) && (w.wantKind || w.wantCount); });
+        if (hit.length === 1) opt = hit[0];
+      }
       const words = norm(said).split(/\s+/).filter(Boolean);
       if (opt && pend.kind === 'product') {
         pendingClear(db, customer_id);
-        run('add_to_cart', { product_id: opt.product_id, variant_id: vidOf(opt), qty: qtyFor(saidNoPrice, opt.unit) || 1, merchant_id: opt.merchant_id });
+        let pickVid = vidOf(opt);
+        if (pickVid == null) { const ug = unitGate(opt.product_id, opt.merchant_id, saidNoPrice, cleanName(opt.label)); if (ug.reply) return ug.reply; if (ug.variant) { pickVid = ug.variant.id; opt.price = ug.variant.price; opt.label = cleanName(opt.label) + ' ' + ug.variant.unit_label; } }
+        run('add_to_cart', { product_id: opt.product_id, variant_id: pickVid, qty: qtyFor(saidNoPrice, opt.unit) || 1, merchant_id: opt.merchant_id });
         const inv = readInv();
         const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
         const conf = answer({ lead: `تمام، ضفت ${opt.label} بـ ${money(opt.price)}.`,
@@ -1067,15 +1102,18 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         const w = answer({ lead: `${cleanName(best.name_ar || best.name)} بيتوزن.`, note: `الكيلو بـ ${money(best.price)}`, ask: 'عايز كام كيلو؟' });
         return out({ ...w, suggestions: items.slice(0, 4) });
       }
-      const variant = (best.matching_variants || [])[0];
+      let variant = (best.matching_variants || [])[0];
+      const ug = unitGate(best.product_id, best.merchant_id, saidNoPrice, cleanName(best.name_ar || best.name));
+      if (ug.reply) return ug.reply;
+      if (ug.variant) variant = ug.variant;
       // "بيض - 10 بيضات" is a pack of ten, not ten packs: a number that is already in the name is not a quantity
       const asked = qtyFor(saidNoPrice, best.unit);
       const inName = new RegExp(`(^|\\D)${asked}(\\D|$)`).test(norm(best.name_ar || best.name || ''));
       run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: inName ? 1 : asked, merchant_id: best.merchant_id });
       const inv = readInv();
-      const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
+      const vtxt = variant && variant.kind ? ' ' + variant.unit_label : variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
       const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
-      const conf = answer({ lead: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}.`,
+      const conf = answer({ lead: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(variant && variant.kind ? variant.price : best.price)}.`,
         note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''),
         ask: 'أقرألك الفاتورة؟' });
       return out({ ...conf, invoice: inv, suggestions: items.slice(0, 6) });

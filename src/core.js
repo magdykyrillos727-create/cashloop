@@ -156,6 +156,11 @@ function open(file = ':memory:') {
   // columns added after the first release
   const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c);
   if (!has('product_variants', 'price')) db.exec('ALTER TABLE product_variants ADD COLUMN price INTEGER');
+  if (!has('products', 'ingredient_ar')) db.exec('ALTER TABLE products ADD COLUMN ingredient_ar TEXT');
+  // sellable units of a medicine (strip / box): a unit is a variant with a kind, a count per pack and its own price
+  if (!has('product_variants', 'kind')) db.exec('ALTER TABLE product_variants ADD COLUMN kind TEXT');
+  if (!has('product_variants', 'per_count')) db.exec('ALTER TABLE product_variants ADD COLUMN per_count INTEGER');
+  if (!has('product_variants', 'unit_label')) db.exec('ALTER TABLE product_variants ADD COLUMN unit_label TEXT');
   if (!has('products', 'rx')) db.exec('ALTER TABLE products ADD COLUMN rx INTEGER NOT NULL DEFAULT 0');
   if (!has('store_products', 'rx')) db.exec('ALTER TABLE store_products ADD COLUMN rx INTEGER');
   if (!has('orders', 'rx_required')) db.exec('ALTER TABLE orders ADD COLUMN rx_required INTEGER NOT NULL DEFAULT 0');
@@ -610,7 +615,7 @@ function saveSections(db, merchant_id, sections) {
 }
 // Colour/size variants for clothing and shoes: stock lives per variant, price stays on the product.
 function variantsFor(db, product_id) {
-  return db.prepare('SELECT id,product_id,colour,colour_ar,size,stock,price FROM product_variants WHERE product_id=? ORDER BY colour, size').all(product_id);
+  return db.prepare('SELECT id,product_id,colour,colour_ar,size,stock,price,kind,per_count,unit_label FROM product_variants WHERE product_id=? ORDER BY kind, per_count, colour, size').all(product_id);
 }
 function withVariants(db, rows) {
   const one = db.prepare('SELECT id,colour,colour_ar,size,stock,price FROM product_variants WHERE product_id=? ORDER BY colour,size');
@@ -625,8 +630,28 @@ function setVariants(db, product_id, list) {
   })();
   return variantsFor(db, product_id);
 }
-function variantLabel(v) { return [v.colour_ar || v.colour, v.size].filter(Boolean).join(' · '); }
+function variantLabel(v) { if (v.unit_label) return v.unit_label; return [v.colour_ar || v.colour, v.size].filter(Boolean).join(' · '); }
 // What a line actually costs: the size's own price when it has one, otherwise the product price.
+// Sellable units for a pharmacy product. units: [{kind:'strip'|'box', per_count, price}]. Each unit has its OWN price in
+// piastres: nothing is ever derived from another unit. The label says the unit and how many it holds.
+const UNIT_WORD = { strip: 'شريط', box: 'علبة' };
+const countNoun = form => { const f = String(form || ''); return /كبسول/.test(f) ? 'كبسولات' : /قرص|اقراص|أقراص/.test(f) ? 'أقراص' : 'وحدات'; };
+function setUnits(db, product_id, units) {
+  const p = db.prepare('SELECT unit FROM products WHERE id=?').get(product_id) || {};
+  db.transaction(() => {
+    db.prepare('DELETE FROM product_variants WHERE product_id=?').run(product_id);
+    const ins = db.prepare('INSERT INTO product_variants(product_id,colour,colour_ar,size,stock,price,kind,per_count,unit_label) VALUES(?,?,?,?,?,?,?,?,?)');
+    for (const u of units || []) {
+      if (!UNIT_WORD[u.kind]) throw new Error('نوع الوحدة غير معروف: ' + u.kind);
+      if (!(+u.price > 0)) throw new Error('كل وحدة لازم يكون ليها سعر خاص بيها');
+      const n = Math.floor(+u.per_count || 0) || null;
+      const label = UNIT_WORD[u.kind] + (n ? ` ${n} ${countNoun(p.unit)}` : '');
+      ins.run(product_id, u.kind, UNIT_WORD[u.kind], String(n || ''), 1000000, Math.round(+u.price), u.kind, n, label);
+    }
+  })();
+  return variantsFor(db, product_id);
+}
+const isUnitVariant = v => !!(v && v.kind);
 function unitPrice(p, v) { return (v && v.price > 0) ? v.price : p.price; }
 // A scraped name that is only digits, punctuation, or the same letter over and over is not a product: it is
 // noise from a second-hand feed, and it makes his shop window look broken. The rule lives here so the shelf,
@@ -1512,7 +1537,7 @@ function invoiceRows(db, where, args = []) {
     g.order_ids.push(r.id); g.stores.push(r.merchant_name);
     g.cash_due += r.cash_due; g.delivery_fee += r.delivery_fee; g.gross += r.gross; g.driver_fee += r.driver_fee || 0;
     if (!g.delivery_status && r.delivery_status) g.delivery_status = r.delivery_status;
-    for (const it of db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(r.id)) g.items.push({ ...it, store: r.merchant_name });
+    for (const it of db.prepare('SELECT name,qty,unit_price,variant_label FROM order_items WHERE order_id=?').all(r.id)) g.items.push({ ...it, store: r.merchant_name });
     if (r.status !== 'ready') g.status = r.status;      // one store not ready means the invoice is not ready
   }
   return [...map.values()].map(g => ({ ...g, merchant_name: [...new Set(g.stores)].join(' · '), cash_to_collect: g.cash_due + g.delivery_fee }));
@@ -1994,7 +2019,7 @@ function walletConsistency(db) {
 }
 
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
-  splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
+  setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,

@@ -155,16 +155,16 @@ function ingredientProducts(db, q, sectors) {
   const FORM = new Set(['اقراص', 'قرص', 'شراب', 'حقن', 'حقنه', 'كبسولات', 'كبسوله', 'لبوس', 'مرهم', 'كريم', 'قطره', 'نقط', 'بخاخ', 'فوار', 'امبول', 'امبولات', 'جل']);
   const toks = TXT.queryTokens(q).filter(t => !FORM.has(t));
   if (!toks.length) return [];
-  const rows = db.prepare(`SELECT p.id product_id, p.name, p.name_ar, p.name_en, p.description, p.unit, COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.cashback_bp, m.show_cashback, p.rx, p.controlled
+  const rows = db.prepare(`SELECT p.id product_id, p.name, p.name_ar, p.name_en, p.description, p.unit, p.ingredient_ar, COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.cashback_bp, m.show_cashback, p.rx, p.controlled
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
-    WHERE m.active=1 AND p.active=1 AND COALESCE(sp.in_stock,1)=1 AND m.sector='pharmacy' AND p.name_en IS NOT NULL AND p.name_en <> ''`).all();
+    WHERE m.active=1 AND p.active=1 AND COALESCE(sp.in_stock,1)=1 AND m.sector='pharmacy' AND ((p.name_en IS NOT NULL AND p.name_en <> '') OR (p.ingredient_ar IS NOT NULL AND p.ingredient_ar <> ''))`).all();
   const wantForm = TXT.queryTokens(q).find(t => FORM.has(t));
   // a product whose own name is exactly what he said is a named product, ordered as such, not an ingredient list
   const said = TXT.queryTokens(q).join(' ');
   if (db.prepare("SELECT p.name, p.name_ar FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id WHERE p.active=1 AND m.sector='pharmacy'").all().some(r => TXT.queryTokens(r.name_ar || r.name).join(' ') === said)) return [];
   return rows.filter(r => {
-    if (/[a-z]/i.test(r.name_en)) return false;                       // only Arabic ingredient labels are ingredients
-    const words = norm(r.name_en).split(' ');
+    if (/[a-z]/i.test(r.ingredient_ar || r.name_en)) return false;                       // only Arabic ingredient labels are ingredients
+    const words = norm(r.ingredient_ar || r.name_en).split(' ');
     // the query IS the ingredient label, nothing more: "أموكسيسيلين شراب 125" is a product name, not the ingredient
     const asked = toks.map(t => (t.startsWith('ال') && !words.includes(t) && words.includes(t.slice(2))) ? t.slice(2) : t);
     return words.length === asked.length && words.every(w => asked.includes(w));
@@ -188,14 +188,15 @@ function invoice(db, customer_id, cart) {
     const v = it.variant_id ? C.variantsFor(db, it.product_id).find(x => x.id === it.variant_id) : null;
     // a price-on-request item is not free: it never enters the total and the card says the pharmacist confirms it
     const por = p.price_on_request ? 1 : 0;
-    const line = por ? 0 : C.lineTotal(p.price, it.qty);
+    const unitP = C.unitPrice(p, v);
+    const line = por ? 0 : C.lineTotal(unitP, it.qty);
     if (!byStore.has(it.merchant_id)) {
       const m = db.prepare('SELECT id,name,emoji,sector,show_cashback,cashback_bp FROM merchants WHERE id=?').get(it.merchant_id) || {};
       byStore.set(it.merchant_id, { merchant_id: it.merchant_id, name: m.name, emoji: m.emoji, sector: m.sector,
         show_cashback: m.show_cashback == null ? 1 : m.show_cashback, cashback_bp: m.cashback_bp || 0, lines: [], gross: 0, cashback: 0 });
     }
     const st = byStore.get(it.merchant_id);
-    const row = { product_id: p.id, variant_id: it.variant_id, qty: it.qty, name: p.name_ar || p.name, name_en: p.name_en, price: por ? 0 : p.price, line,
+    const row = { product_id: p.id, variant_id: it.variant_id, qty: it.qty, name: p.name_ar || p.name, name_en: p.name_en, price: por ? 0 : unitP, line,
       price_on_request: por, unit: p.unit || null, merchant_id: it.merchant_id, merchant: st.name,
       variant: v ? C.variantLabel(v) : null, emoji: p.emoji, image_url: IMG.imageFor(p, st.sector) };
     lines.push(row); st.lines.push(row); st.gross += line;
@@ -274,6 +275,12 @@ function runTool(name, args, ctx) {
       // line silently falls back to the first size in stock, which is the wrong shoe. Read the id, or none.
       const rawVid = args.variant_id && typeof args.variant_id === 'object' ? (args.variant_id.id != null ? args.variant_id.id : args.variant_id.variant_id) : args.variant_id;
       let vid = rawVid != null && Number.isFinite(+rawVid) ? +rawVid : null;
+      // a medicine sold in units (strip / box): one priced unit is that unit; more than one needs the customer's choice, never a guess
+      if (vs.some(C.isUnitVariant)) {
+        if (!vid && vs.length === 1) vid = vs[0].id;
+        if (!vid) return { name, error: 'unit_required' };
+        if (!vs.find(v => v.id === vid)) return { name, error: 'unit_unknown' };
+      }
       if (vs.length && !vid) { const pick = vs.find(v => v.stock > 0); if (!pick) return { name, error: 'مفيش مقاس متاح' }; vid = pick.id; }
       const line = cart.items.find(i => i.product_id === pid && (i.variant_id || null) === (vid || null) && i.merchant_id === p.merchant_id);
       if (line) line.qty += qty; else cart.items.push({ merchant_id: p.merchant_id, product_id: pid, variant_id: vid, qty });
