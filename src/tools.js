@@ -45,8 +45,11 @@ const sizeOf = t => { const m = norm(t).match(/\b(xs|s|m|l|xl|xxl|2xl|3xl)\b/); 
 // basket because a new line came from somewhere else.
 const normCart = cart => {
   const fallback = cart && cart.merchant_id ? +cart.merchant_id : null;
+  // a weighed line keeps its decimals (0.5 kg); everything else is whole pieces. The store's unit decides,
+  // which is why the quantity is only rounded here and validated against the product in the tool itself.
   const items = ((cart && cart.items) || []).map(i => ({ merchant_id: i.merchant_id ? +i.merchant_id : fallback,
-    product_id: +i.product_id, variant_id: i.variant_id ? +i.variant_id : null, qty: Math.max(1, Math.floor(+i.qty || 1)) })).filter(i => i.product_id);
+    product_id: +i.product_id, variant_id: i.variant_id ? +i.variant_id : null,
+    qty: Math.round(Math.max(0, +i.qty || 0) * 1000) / 1000 })).filter(i => i.product_id && i.qty > 0);
   return { merchant_id: items.length ? items[0].merchant_id : fallback, items };
 };
 
@@ -150,7 +153,7 @@ function invoice(db, customer_id, cart) {
     const v = it.variant_id ? C.variantsFor(db, it.product_id).find(x => x.id === it.variant_id) : null;
     // a price-on-request item is not free: it never enters the total and the card says the pharmacist confirms it
     const por = p.price_on_request ? 1 : 0;
-    const line = por ? 0 : p.price * it.qty;
+    const line = por ? 0 : C.lineTotal(p.price, it.qty);
     if (!byStore.has(it.merchant_id)) {
       const m = db.prepare('SELECT id,name,emoji,sector,show_cashback,cashback_bp FROM merchants WHERE id=?').get(it.merchant_id) || {};
       byStore.set(it.merchant_id, { merchant_id: it.merchant_id, name: m.name, emoji: m.emoji, sector: m.sector,
@@ -218,7 +221,9 @@ function runTool(name, args, ctx) {
   switch (name) {
     case 'search_products': return { name, result: searchProducts(db, args || {}) };
     case 'add_to_cart': {
-      const pid = +args.product_id; const qty = Math.max(1, Math.floor(+args.qty || 1));
+      const pid = +args.product_id;
+      const urow = db.prepare('SELECT unit FROM products WHERE id=?').get(pid) || {};
+      const qty = C.saleQty(args.qty || 1, urow.unit) || 1;
       // the store that was searched is the store the customer means: a product can sit in more than one
       // store, and taking an arbitrary row would silently swap the basket to another store
       const p = (args.merchant_id && db.prepare('SELECT merchant_id FROM store_products WHERE product_id=? AND merchant_id=?').get(pid, +args.merchant_id))
@@ -233,7 +238,10 @@ function runTool(name, args, ctx) {
       return { name, cart, result: { added: pid, qty } };
     }
     case 'set_quantity': {
-      const i = Math.floor(+args.line) - 1; const qty = Math.max(0, Math.floor(+args.qty));
+      const i = Math.floor(+args.line) - 1;
+      const cur = cart.items[i]; if (!cur) return { name, error: 'مفيش سطر بالرقم ده' };
+      const urow = db.prepare('SELECT unit FROM products WHERE id=?').get(cur.product_id) || {};
+      const qty = C.saleQty(args.qty, urow.unit);
       if (!cart.items[i]) return { name, error: 'مفيش سطر بالرقم ده' };
       if (qty === 0) cart.items.splice(i, 1); else cart.items[i].qty = qty;
       return { name, cart, result: { line: i + 1, qty } };

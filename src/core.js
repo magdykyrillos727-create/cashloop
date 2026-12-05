@@ -409,6 +409,25 @@ function unselectProducts(db, merchant_id, ids) {
   const del = db.prepare('DELETE FROM store_products WHERE merchant_id=? AND product_id=?');
   let n = 0; db.transaction(() => { for (const id of ids) n += del.run(merchant_id, id).changes; })(); return n;
 }
+// ---------- quantities ----------
+// A kilo product is sold by weight: the customer can ask for نص كيلو or 350 grams, kept to three decimals
+// (a gram). Everything else is counted in whole pieces. Money stays in piasters, so the line total is the
+// kilo price times the weight, rounded once to the nearest piaster.
+const WEIGHED = new Set(['كجم', 'كيلو', 'كج']);
+const isWeighed = unit => WEIGHED.has(String(unit || '').trim());
+function saleQty(qty, unit) {
+  const n = Number(qty);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (isWeighed(unit)) return Math.round(n * 1000) / 1000;
+  return Math.floor(n);
+}
+const lineTotal = (unit_price, qty) => Math.round(unit_price * qty);
+const qtyLabel = (qty, unit) => {
+  if (!isWeighed(unit)) return String(qty);
+  const n = Math.round(qty * 1000) / 1000;
+  return `${n} كجم`;
+};
+
 // Opening wallet balance: cash already held in trust (examples/seed only). Logged as an EARN with no order.
 function openingWallet(db, customer_id, amount, memo = 'opening wallet balance') {
   db.prepare("INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts,memo) VALUES(?,?,?,?,?,?)").run(customer_id, null, 'EARN', amount, now(), memo);
@@ -439,11 +458,11 @@ function quotePrescription(db, prescription_id, merchant_id, items = [], note = 
     let total = 0; const clean = [];
     for (const it of items) {
       const p = storeProduct(db, merchant_id, it.product_id);
-      const qty = Math.max(1, Math.floor(+it.qty || 1));
       if (!p) throw new Error('منتج مش في متجرك: ' + it.product_id);
+      const qty = saleQty(it.qty || 1, p.unit) || 1;
       if (p.price_on_request) throw new Error(`سعر ${p.name} عند الطلب: الصيدلي يأكده قبل الطلب. كلّم الصيدلية أو شيله من السلة.`);
       if (!(p.price > 0)) throw new Error('سعر المنتج غير صالح: ' + p.name);
-      total += p.price * qty; clean.push({ product_id: p.id, qty, name: p.name, price: p.price, rx: p.rx });
+      total += lineTotal(p.price, qty); clean.push({ product_id: p.id, qty, name: p.name, price: p.price, rx: p.rx });
     }
     db.prepare("UPDATE prescription_quotes SET status='rejected' WHERE prescription_id=? AND status='pending'").run(prescription_id);
     const qid = db.prepare("INSERT INTO prescription_quotes(prescription_id,merchant_id,items_json,total,status,created_at) VALUES(?,?,?,?,'pending',?)")
@@ -477,8 +496,9 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     let gross = 0; const rows = []; const rxRows = [];
     for (const it of items) {
       const p = storeProduct(db, merchant_id, it.product_id);
-      const qty = Math.floor(Number(it.qty));
-      if (!p || !(qty > 0)) throw new Error('منتج غير صالح');
+      if (!p) throw new Error('منتج غير صالح');
+      const qty = saleQty(it.qty, p.unit);
+      if (!(qty > 0)) throw new Error('منتج غير صالح');
       if (p.price_on_request) throw new Error(`سعر ${p.name} عند الطلب: الصيدلي يأكده قبل الطلب. كلّم الصيدلية أو شيله من السلة.`);
       if (!(p.price > 0)) throw new Error('سعر المنتج غير صالح: ' + p.name);   // never sellable at 0 EGP
       if (!p.in_stock) throw new Error('المنتج غير متوفر: ' + p.name);
@@ -490,7 +510,7 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
         if (!v) throw new Error('اختار المقاس واللون: ' + p.name);
         if (v.stock < qty) throw new Error('الكمية المطلوبة غير متاحة: ' + p.name + ' ' + variantLabel(v));
       }
-      const unit = unitPrice(p, v); gross += unit * qty; rows.push({ p, qty, v, unit }); if (p.rx) rxRows.push({ p, qty });
+      const unit = unitPrice(p, v); gross += lineTotal(unit, qty); rows.push({ p, qty, v, unit }); if (p.rx) rxRows.push({ p, qty });
     }
     // Rx flag is recorded on the order, but it does not block anything: a photo is optional.
     let rx_required = rxRows.length ? 1 : 0, rxData = [];
@@ -572,12 +592,14 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
   return db.transaction(() => {
     const byStore = new Map();
     for (const l of raw) {
-      const mid = +(l.merchant_id || 0), qty = Math.floor(Number(l.qty));
-      if (!mid || !(qty > 0)) throw new Error('منتج غير صالح');
+      const mid = +(l.merchant_id || 0);
+      if (!mid) throw new Error('منتج غير صالح');
       const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(mid);
       if (!m || !m.active) throw new Error('المتجر غير متاح');
       const p = storeProduct(db, mid, l.product_id);
       if (!p) throw new Error('منتج غير صالح');
+      const qty = saleQty(l.qty, p.unit);
+      if (!(qty > 0)) throw new Error('منتج غير صالح');
       if (p.price_on_request) throw new Error(`سعر ${p.name} عند الطلب: الصيدلي يأكده قبل الطلب. كلّم الصيدلية أو شيله من السلة.`);
       if (!(p.price > 0)) throw new Error('سعر المنتج غير صالح: ' + p.name);
       if (!p.in_stock) throw new Error('المنتج غير متوفر: ' + p.name);
@@ -592,7 +614,7 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
       byStore.get(mid).rows.push({ p, qty, v });
     }
     const stores = [...byStore.values()];
-    const shares = stores.map(st => st.rows.reduce((a, r) => a + unitPrice(r.p, r.v) * r.qty, 0));
+    const shares = stores.map(st => st.rows.reduce((a, r) => a + lineTotal(unitPrice(r.p, r.v), r.qty), 0));
     const gross = shares.reduce((a, b) => a + b, 0);
     const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), gross) : 0;
     const alloc = shares.map(g => wallet_used ? Math.floor(wallet_used * g / gross) : 0);
@@ -1059,5 +1081,5 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   settlementView, settleMerchant, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, SPECIALTY_FEE,
-  addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
+  isWeighed, saleQty, lineTotal, qtyLabel, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
   logVoiceConfirm, voiceConfirmations };

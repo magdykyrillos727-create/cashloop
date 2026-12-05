@@ -61,6 +61,24 @@ const isConfirm = t => { const n = cleanSaid(t); if (!n) return false; if (NEGAT
 const soundsLikeConfirm = t => /تاكيد|تأكيد|اكد|أكد|ابعت|ارسل|أرسل|نفذ/.test(cleanSaid(t));
 const qtyIn = t => { const n = norm(t); const d = n.match(/\b(\d{1,2})\b/); if (d) return +d[1];
   for (const [w, v] of Object.entries(NUM)) if (n.includes(norm(w))) return v; return null; };
+// A weight said out loud: "نص كيلو" 0.5, "ربع كيلو" 0.25، "كيلو وربع" 1.25، "٣٥٠ جرام" 0.35، "كيلو ونص" 1.5.
+// Taken exactly as said, to the gram, because the customer is quoting a butcher's counter, not a button.
+function weightIn(t) {
+  const n = norm(t).replace(/[٠-٩]/g, ch => String(ch.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, ch => String(ch.charCodeAt(0) - 0x06F0));
+  // No \b after an Arabic word: Arabic letters are not \w in JavaScript, so a trailing boundary never matches.
+  const grams = n.match(/(\d+(?:\.\d+)?)\s*(جرامات|جرام|جم|غرام|gram|g)(?![\u0621-\u064A])/);
+  if (grams) { const g = parseFloat(grams[1]); return g > 0 && g <= 20000 ? Math.round(g) / 1000 : null; }
+  const kilo = n.match(/(\d+(?:\.\d+)?)\s*(كيلو|كجم|كج|kilo|kg)/);
+  const words = (/(نص|نصف)/.test(n) ? 0.5 : 0) + (/(ربع)/.test(n) ? 0.25 : 0) + (/(تلات تربع|ثلاثة ارباع|تلاته تربع)/.test(n) ? 0.75 : 0);
+  if (kilo) { const k = parseFloat(kilo[1]); const extra = words && !kilo[1].includes('.') ? words : 0; const v = k + extra; return v > 0 && v <= 50 ? Math.round(v * 1000) / 1000 : null; }
+  if (words) return words;
+  return null;
+}
+// How many of this thing: a weighed product takes a spoken weight, anything else takes a count.
+const qtyFor = (said, unit) => {
+  if (C.isWeighed(unit)) { const w = weightIn(said); if (w) return w; }
+  return qtyIn(said) || 1;
+};
 const lineRef = t => { const n = norm(t); if (/التاني|التانيه|التانية/.test(n)) return 2; if (/التالت|التالته|التالتة/.test(n)) return 3;
   if (/الاول|الاولي|الاولى/.test(n)) return 1; if (/الاخير|الاخيره|الاخيرة/.test(n)) return -1; return null; };
 const wantsInvoice = t => /فاتوره|فاتورة|قولي|اقرا|اقرأ|ايه عندي|اي عندي/.test(norm(t));
@@ -80,11 +98,16 @@ const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ها�
   'سمحت', 'يا', 'كاشلوب', 'من', 'في', 'علي', 'عن', 'بكام', 'سعر', 'اسعار', 'فين', 'عندكم', 'عندك', 'موجود', 'فيه', 'هل', 'ايه', 'اي',
   'ال', 'و', 'بس', 'كده', 'لي', 'انا', 'محتاج', 'نفس', 'حاجه', 'حاجة', 'كمان', 'تحت', 'اقل', 'اكتر', 'اكثر', 'ارخص', 'اغلي', 'جنيه',
   'الجنيه', 'دلوقتي', 'النهارده', 'عندنا', 'قولي', 'وريني', 'شوف', 'ابعت', 'رقم', 'كام', 'قد', 'ايه؟', 'عشان', 'خلي', 'خليه', 'خليها']);
+// A weight is a quantity, not a product: "نص كيلو لحمة" asks for لحمة, weighed. These words are taken out
+// of the search text and read by weightIn instead.
+const QTY_WORDS = new Set(['نص', 'نصف', 'ربع', 'تلات', 'تربع', 'كيلو', 'كجم', 'كج', 'كيلوجرام', 'جرام', 'جرامات', 'جم', 'غرام',
+  'كيلوو', 'ونص', 'وربع', 'لتر', 'ملي', 'مل']);
 function productQuery(t) {
   const words = norm(t)
+    .replace(/(\d+(?:\.\d+)?)\s*(كيلو|كجم|كج|جرام|جرامات|جم|غرام)/g, ' ')   // the weight itself is not a word to search for
     .replace(/(تحت|اقل من|ارخص من|مش اكتر من|مش اكثر من|مش اغلي من|في حدود)\s*\d+/g, ' ')   // the price ceiling is not part of the product name
     .replace(/[؟?!.،,]/g, ' ').split(/\s+/)
-    .filter(w => w && !STOP.has(w) && !/^\d+$/.test(w) && !/^(جنيه|ج\.م)$/.test(w))
+    .filter(w => w && !STOP.has(w) && !QTY_WORDS.has(w) && !/^\d+(\.\d+)?$/.test(w) && !/^(جنيه|ج\.م)$/.test(w))
     .map(w => (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w);          // "للصداع" is the word صداع
   return words.join(' ').trim();
 }
@@ -206,6 +229,26 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     return out({ spoken: `${msg} الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv }); };
 
   // "شيل كل حاجة" / "الغي الطلب" / "فضي السلة"
+  // A weight on its own ("خليها 350 جرام") is about the line already in the basket, not a new search.
+  {
+    const bareWeight = weightIn(said);
+    const words = productQueryNoSector(said);
+    if (bareWeight && !words && ctx.cart.items.length === 1) {
+      const only = ctx.cart.items[0];
+      const row = db.prepare('SELECT unit, name_ar, name FROM products WHERE id=?').get(only.product_id) || {};
+      if (C.isWeighed(row.unit)) {
+        // "زود نص كيلو" adds to what is weighed already; "خليها ٣٥٠ جرام" replaces it.
+        const add = /(زود|زودي|ضيف|كمان|عايز كمان)/.test(T);
+        const qty = add ? Math.round((Number(only.qty) + bareWeight) * 1000) / 1000 : bareWeight;
+        run('set_quantity', { line: 1, qty });
+        const inv = invoice(db, customer_id, ctx.cart);
+        return out({ spoken: `تمام، ${row.name_ar || row.name} بقت ${C.qtyLabel(qty, row.unit)}، والفاتورة ${money(inv.total)}.`, invoice: inv });
+      }
+      return out({ spoken: `${row.name_ar || row.name} بيتحسب بالقطعة مش بالوزن.` });
+    }
+    // nothing left to search for and a weight was said: ask what it is for instead of matching a stray word
+    if (bareWeight && !words) return out({ spoken: 'وزن إيه يا فندم؟ قولي الصنف اللي عايزه بالكيلو.' });
+  }
   if (/(شيل|امسح|احذف|الغي|فرغ|فضي)/.test(T) && /(كل حاجه|كل حاجة|الكل|السله|السلة|الطلب)/.test(T)) {
     if (!ctx.cart.items.length) return out({ spoken: 'السلة فاضية أصلاً يا فندم.' });
     ctx.cart = { merchant_id: null, items: [] };
@@ -239,7 +282,13 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   }
 
   if (/خلي|خليه|خليها|خليهم|غير الكميه|غير الكمية/.test(norm(said))) {
-    const q = qtyIn(said); const ref = lineRef(said); const lines = ctx.cart.items;
+    // the quantity of a weighed line is a weight ("خلي اللحمة نص كيلو"), so the line's own unit decides
+    const ref = lineRef(said); const lines = ctx.cart.items;
+    const unitOf = n => { const it = lines[n - 1]; if (!it) return null; const row = db.prepare('SELECT unit FROM products WHERE id=?').get(it.product_id); return row ? row.unit : null; };
+    let q = qtyIn(said);
+    const w = weightIn(said);
+    if (w != null) { const byName = matchLines(cwords); const guess = ref === -1 ? lines.length : ref || (byName.length === 1 ? byName[0].i + 1 : null);
+      if (guess && C.isWeighed(unitOf(guess))) q = w; }
     if (q != null && lines.length) {
       // by position ("التاني") or by name ("خلي الأرز 2"), never by a silent guess
       let idx = ref === -1 ? lines.length : ref;
@@ -439,7 +488,9 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   {
     const M = require('./meals');
     const A = require('./assistant');
-    if (M.detectSymptom(said) || M.detectMeal(said) || M.looksLikeCooking(said)) {
+    // A weight plus a real product word is a weighed purchase ("٣٥٠ جرام بامية"), not a recipe.
+    const weighedBuy = !!weightIn(said) && !!productQueryNoSector(said);
+    if (!weighedBuy && (M.detectSymptom(said) || M.detectMeal(said) || M.looksLikeCooking(said))) {
       let r = null;
       try { r = await A.respond(db, said, {}); } catch (e) { r = null; }
       const items = (r && r.items) || [];
@@ -478,7 +529,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         return out({ spoken: `قصدك ${a.name_ar || a.name} ولا ${b.name_ar || b.name}؟`, suggestions: items.slice(0, 3) });
       }
       const variant = (best.matching_variants || [])[0];
-      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyIn(said) || 1, merchant_id: best.merchant_id });
+      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyFor(said, best.unit), merchant_id: best.merchant_id });
       const inv = invoice(db, customer_id, ctx.cart);
       const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
       return out({ spoken: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv, suggestions: items.slice(0, 6) });
@@ -495,7 +546,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
 
 function speakInvoice(inv, detail) {
   if (!inv.lines || !inv.lines.length) return 'السلة فاضية يا فندم.';
-  const parts = inv.lines.map((l, i) => `${i + 1}) ${l.name}${l.variant ? ' ' + l.variant : ''}، ${l.qty}، بـ ${money(l.line)}`).join('. ');
+  const parts = inv.lines.map((l, i) => `${i + 1}) ${l.name}${l.variant ? ' ' + l.variant : ''}، ${C.qtyLabel(l.qty, l.unit)}، بـ ${money(l.line)}`).join('. ');
   const d = typeof detail === 'number' ? { total: detail, lines: [] } : (detail || { total: 0, lines: [] });
   let cb = '';
   if (d.total > 0) {

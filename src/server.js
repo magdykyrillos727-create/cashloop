@@ -261,7 +261,7 @@ function perLine(s) {
   const ratio = s.gross ? s.cash / s.gross : 0;
   const rows = s.rows.map(r => ({ product_id: r.product_id, variant_id: r.variant_id, qty: r.qty, price: r.price, name: r.name,
     price_on_request: r.price_on_request ? 1 : 0,
-    line: r.price * r.qty, cashback: s.show_cashback ? C.pct(Math.floor(r.price * r.qty * ratio), s.cashback_bp) : 0 }));
+    unit: r.unit || null, line: C.lineTotal(r.price, r.qty), cashback: s.show_cashback ? C.pct(Math.floor(C.lineTotal(r.price, r.qty) * ratio), s.cashback_bp) : 0 }));
   if (s.show_cashback && s.cashback) {
     const diff = s.cashback - rows.reduce((a, r) => a + r.cashback, 0);
     if (diff && rows.length) { const big = rows.reduce((a, b) => (b.line >= a.line ? b : a), rows[0]); big.cashback += diff; }
@@ -272,7 +272,7 @@ function perLine(s) {
 app.post('/api/quote', auth, wrap(req => {
   const raw = req.body.items || [];
   const lines = raw.map(it => ({ merchant_id: +(it.merchant_id || req.body.merchant_id || 0), product_id: +it.product_id,
-    variant_id: it.variant_id ? +it.variant_id : null, qty: Math.max(0, Math.floor(+it.qty || 0)) })).filter(l => l.merchant_id && l.product_id && l.qty);
+    variant_id: it.variant_id ? +it.variant_id : null, qty: Math.round(Math.max(0, +it.qty || 0) * 1000) / 1000 })).filter(l => l.merchant_id && l.product_id && l.qty);
   const byStore = new Map();
   for (const l of lines) {
     const p = C.storeProduct(db, l.merchant_id, l.product_id); if (!p) continue;
@@ -283,12 +283,16 @@ app.post('/api/quote', auth, wrap(req => {
       if (vr && vr.price > 0) unit = vr.price;                       // the size's own price wins over the product price
     }
     const por = p.price_on_request ? 1 : 0;
-    byStore.get(l.merchant_id).rows.push({ ...l, price: por ? 0 : unit, name: p.name, price_on_request: por });
+    // a weighed line keeps its decimals: the price is per kilo, the line is the weight times that price
+    const qty = C.saleQty(l.qty, p.unit);
+    if (!(qty > 0)) continue;
+    byStore.get(l.merchant_id).rows.push({ ...l, qty, unit: p.unit || null, price: por ? 0 : unit, name: p.name, price_on_request: por,
+      line: por ? 0 : C.lineTotal(unit, qty) });
   }
   const stores = [...byStore.values()].map(st => {
     const m = db.prepare('SELECT id,name,emoji,sector,cashback_bp,show_cashback FROM merchants WHERE id=?').get(st.merchant_id) || {};
     return { ...st, name: m.name, emoji: m.emoji, sector: m.sector, cashback_bp: m.cashback_bp || 0, show_cashback: m.show_cashback == null ? 1 : m.show_cashback,
-      gross: st.rows.reduce((a, r) => a + r.price * r.qty, 0) };
+      gross: st.rows.reduce((a, r) => a + C.lineTotal(r.price, r.qty), 0) };
   });
   const gross = stores.reduce((a, s) => a + s.gross, 0);
   const bal = C.walletBalance(db, req.customer.id);
