@@ -6,7 +6,7 @@
 <nav class="tabs" id="nav"></nav><main id="app"></main>
 <script src="/common.js"></script>
 <script>
-let S=JSON.parse(sessionStorage.staff||'null'),tab=null,MID=null,MERCHANTS=[],F={},VR=null;
+let S=JSON.parse(sessionStorage.staff||'null'),tab=null,MID=null,MERCHANTS=[],F={},VR=null,DQ={id:null};
 const H=()=>({'x-staff-token':S&&S.token});
 const norm=s=>String(s??'').trim().toLowerCase();
 const api=(p,o)=>apiCall(p,o,H());
@@ -15,17 +15,20 @@ function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${e
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
 const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات',CONSULT_DOCTOR_EXPENSE:'نصيب الأطباء',DOCTOR_PAYABLE:'مستحق للأطباء'};
 const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+function nav(){const tabs=S?(S.role==='admin'?[['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
+ :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
  :[['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']]):[];
- $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':'بوابة التاجر'):''}
+ $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':S.role==='doctor'?'بوابة الدكتور':'بوابة التاجر'):''}
 window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
 const T={};
 T.login=()=>`<div class="card" style="max-width:380px;margin:30px auto"><h3>دخول الإدارة / التاجر</h3><input id="u" placeholder="اسم المستخدم"><input id="p" type="password" placeholder="كلمة المرور"><button class="btn" onclick="login()">دخول</button></div>`;
 window.login=async()=>{const u=$('#u').value,p=$('#p').value;
  try{S=await apiCall('/staff/login',{method:'POST',body:{username:u,password:p}});sessionStorage.staff=JSON.stringify(S);tab=S.role==='admin'?'settlement':'orders';route();return}catch(e){}
- try{const r=await apiCall('/auth/login',{method:'POST',body:{identifier:u,password:p}});if(r.role!=='driver')throw new Error('not a driver');
-  S={role:'driver',name:r.name||u,token:r.token,driver_id:r.driver_id};sessionStorage.staff=JSON.stringify(S);tab='board';route();return}catch(e){toast('بيانات الدخول غير صحيحة')}};
+ try{const r=await apiCall('/auth/login',{method:'POST',body:{identifier:u,password:p}});
+  if(r.role==='driver'){S={role:'driver',name:r.name||u,token:r.token,driver_id:r.driver_id};sessionStorage.staff=JSON.stringify(S);tab='board';route();return}
+  if(r.role==='doctor'){S={role:'doctor',name:r.name||u,token:r.token,doctor_id:r.doctor_id};sessionStorage.staff=JSON.stringify(S);tab='desk';route();return}
+  throw new Error('not staff')}catch(e){toast('بيانات الدخول غير صحيحة')}};
 // merchant selector for admin-scoped pages
 const mSel=()=>S.role==='admin'?`<div class="admin-bar no-print"><div><label>المتجر</label><select onchange="MID=+this.value;route()">${MERCHANTS.map(m=>`<option value="${m.id}" ${MID===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div></div>`:'';
 const mid=()=>S.role==='admin'?'/'+MID:'';
@@ -175,8 +178,16 @@ window.doImport=async dry=>{const f=$('#f').files[0];if(!f)return toast('اخت�
  try{const r=await api('/staff/import'+mid(),{method:'POST',body:{filename:f.name,data_base64:btoa(bin),dry_run:dry,target}});
   $('#imp').innerHTML=r.errors.length?`<div class="bad">${r.errors.slice(0,15).map(esc).join('<br>')}<br>لم يتم استيراد أي شيء.</div>`:`<div class="ok">${dry?'الملف سليم':'تم'}: ${AR(r.rows)} سطر${dry?'':` (جديد ${AR(r.created)}، تحديث ${AR(r.updated)}${r.linked!==undefined?`، لمتجرك ${AR(r.linked)}`:''})`}</div>`;if(!dry&&!r.errors.length)setTimeout(route,1500)}catch(e){toast(e.message)}};
 // ---- admin: settlement
+// Today's AI usage, in one line: the free allowance is small enough that he needs to see it being spent.
+const aiLine=a=>{const t=a.models.find(m=>m.kind==='main')||{},l=a.models.find(m=>m.kind==='lite')||{};
+ return `<div class="card"><div class="row"><b>الذكاء الاصطناعي النهاردة</b><span class="sub">${a.key?'المفتاح شغال':'مفيش مفتاح'}</span></div>
+ <div class="grid2"><div class="tot"><span>الموديل الأساسي</span><span>${AR(t.limit-(t.left||0))} / ${AR(t.limit||0)}</span></div>
+ <div class="tot"><span>Flash Lite</span><span>${AR(l.limit-(l.left||0))} / ${AR(l.limit||0)}</span></div>
+ <div class="tot"><span>الصوت</span><span>${AR(a.speech.limit-a.speech.left)} / ${AR(a.speech.limit)}</span></div></div>
+ <div class="hint" style="margin:6px 0 0">لما الحصة تقرب تخلص، المساعد بيرد بالقواعد من غير موديل، والصوت بيرجع لصوت المتصفح. مفيش رسالة خطأ للعميل.</div></div>`};
 T.settlement=async()=>{const d=await api('/admin/settlement?'+rangeQS());
- return rangeBar()+treas(d.treasury)+`<h2>تسوية التجار (أوردرات مسلمة لم تُسوَّ في الفترة)</h2>`+d.merchants.map(v=>`<div class="card"><div class="row"><b>${v.merchant.emoji} ${esc(v.merchant.name)}</b><span class="sub">${AR(v.n)} أوردر · عمولة ${pc(v.merchant.commission_bp)} · كاش باك ${pc(v.merchant.cashback_bp)}</span></div>
+ let ai=null;try{ai=await api('/ai/budget')}catch(e){}
+ return rangeBar()+treas(d.treasury)+(ai?aiLine(ai):'')+`<h2>تسوية التجار (أوردرات مسلمة لم تُسوَّ في الفترة)</h2>`+d.merchants.map(v=>`<div class="card"><div class="row"><b>${v.merchant.emoji} ${esc(v.merchant.name)}</b><span class="sub">${AR(v.n)} أوردر · عمولة ${pc(v.merchant.commission_bp)} · كاش باك ${pc(v.merchant.cashback_bp)}</span></div>
  <div class="grid2"><div class="tot"><span>إجمالي الفواتير</span><span>${fmt(v.gross)}</span></div><div class="tot"><span>العمولة</span><span>${fmt(v.commission)}</span></div><div class="tot"><span>كاش باك صادر</span><span>${fmt(v.cashback_issued)}</span></div><div class="tot"><span>كاش باك مستخدم (من المحفظة)</span><span>${fmt(v.cashback_redeemed)}</span></div></div>
  <div class="tot"><span>صافي ربح كاش لوب</span><span>${fmt(v.net_profit)}</span></div><div class="tot b"><span>المستحق للدفع للتاجر</span><span>${fmt(v.payout)}</span></div>
  <button class="btn sm no-print" ${v.n?'':'disabled'} onclick="settle(${v.merchant.id})">ادفع وسوّي</button></div>`).join('')+
@@ -233,6 +244,77 @@ window.cCancel=async id=>{if(!confirm('إلغاء الاستشارة ورد ال
 window.saveSp=async id=>{try{await api('/staff/specialties/'+id,{method:'POST',body:{fee:document.getElementById('sp'+id).value,active:+document.getElementById('spa'+id).value}});toast('اتحفظ');route()}catch(e){toast(e.message)}};
 window.addSp=async()=>{try{await api('/staff/specialties',{method:'POST',body:{name_ar:document.getElementById('spnew').value,fee:document.getElementById('spfee').value}});toast('اتضاف');route()}catch(e){toast(e.message)}};
 
+// ---------- the doctor's own desk ----------
+// A doctor signs in with his own username, sees the cases waiting to be taken and the ones already his,
+// answers inside the thread and closes the case. His money is on its own page: what the platform owes him
+// and what it has already paid.
+T.desk=async()=>{
+ const d=await api('/doctor/board');
+ const open=DQ.id?await api('/doctor/consults/'+DQ.id):null;
+ const thread=open?`<div class="card"><div class="row"><b>#${AR(open.id)} ${esc(open.specialty)} · ${esc(open.customer_name)}</b><span class="${(CST[open.status]||['',''])[1]}">${(CST[open.status]||[open.status,''])[0]}</span></div>
+  <div class="sub">${dt(open.created_at)} · ${open.method==='wallet'?'مدفوعة من المحفظة':'كاش '+fmt(open.cash_due)+(open.cash_collected?' (اتحصل)':' (يتحصل عند التسليم)')}</div>
+  <div class="card" style="background:var(--cream2,#fbf6ee);margin:8px 0"><b>الشكوى:</b> ${esc(open.complaint||'')}</div>
+  ${open.messages.map(m=>m.role==='system'?`<div class="sub" style="text-align:center">${esc(m.text)}</div>`:`<div class="cl-msg ${m.role==='customer'?'me':'bot'}" style="margin:6px 0"><b>${m.role==='customer'?esc(open.customer_name):'أنا'}:</b> ${esc(m.text)}</div>`).join('')}
+  ${open.status==='closed'||open.status==='cancelled'?`<div class="hint">الاستشارة ${open.status==='closed'?'مقفولة':'ملغية'}.</div>`:`<textarea id="dreply" class="search" rows="3" placeholder="اكتب ردك للمريض" style="width:100%"></textarea>
+   <div class="admin-bar"><button class="btn sm" onclick="dReply(${open.id})">ابعت الرد</button>
+   <button class="btn sm alt" onclick="dClose(${open.id})">إغلاق الاستشارة</button></div>`}
+  <button class="btn sm ghost" onclick="DQ={id:null};route()">رجوع</button></div>`:'';
+ const row=(c,extra='')=>`<tr><td>${AR(c.id)}</td><td>${esc(c.customer_name)}<div class="sub">${esc(c.specialty)}</div></td>
+  <td class="${(CST[c.status]||['',''])[1]}">${(CST[c.status]||[c.status,''])[0]}</td><td>${c.method==='wallet'?'محفظة':'كاش'}</td>
+  <td>${dt(c.created_at)}</td><td class="no-print">${extra}</td></tr>`;
+ return `<h2>شغلي</h2>
+ <div class="cards3"><div class="card"><div class="sub">مستحق ليك</div><div class="big">${fmt(d.owed.v)}</div><div class="sub">${AR(d.owed.n)} استشارة لسه متحصلتش</div></div>
+  <div class="card"><div class="sub">عندك</div><div class="big">${AR(d.mine.filter(c=>c.status==='accepted').length)}</div><div class="sub">استشارة مفتوحة</div></div>
+  <div class="card"><div class="sub">مستنية حد ياخدها</div><div class="big">${AR(d.queue.length)}</div><div class="sub">في الطابور</div></div></div>
+ ${thread}
+ <div class="card"><h3>حالات جديدة</h3><div class="hint">أول دكتور يفتحها بتتحول ليه. العميل بيشوف اسمك في المحادثة.</div>
+  <table><tr><th>#</th><th>الحالة</th><th>الحالة</th><th>الدفع</th><th>الوقت</th><th class="no-print"></th></tr>
+  ${d.queue.map(c=>row(c,`<button class="btn sm" onclick="dTake(${c.id})">خدها</button>`)).join('')||'<tr><td colspan=6>مفيش حالات جديدة دلوقتي</td></tr>'}</table></div>
+ <div class="card"><h3>استشاراتي</h3>
+  <table><tr><th>#</th><th>العميل</th><th>الحالة</th><th>الدفع</th><th>الوقت</th><th class="no-print"></th></tr>
+  ${d.mine.map(c=>row(c,`<button class="btn sm alt" onclick="DQ={id:${c.id}};route()">افتح</button>`)).join('')||'<tr><td colspan=6>مفيش استشارات لسه</td></tr>'}</table></div>`;
+};
+window.dTake=async id=>{try{await api(`/doctor/consults/${id}/take`,{method:'POST'});toast('الحالة بقت عندك');DQ={id};route()}catch(e){toast(e.message)}};
+window.dReply=async id=>{try{const t=document.getElementById('dreply').value;if(!t.trim())return toast('اكتب الرد الأول');
+ await api(`/doctor/consults/${id}/reply`,{method:'POST',body:{text:t}});toast('اتبعت');route()}catch(e){toast(e.message)}};
+window.dClose=async id=>{if(!confirm('إغلاق الاستشارة؟ العميل مش هيقدر يكتب تاني.'))return;try{await api(`/doctor/consults/${id}/close`,{method:'POST'});toast('اتقفلت');route()}catch(e){toast(e.message)}};
+
+T.dmoney=async()=>{const d=await api('/doctor/board');
+ return `<h2>حسابي</h2><div class="card"><div class="row"><b>${esc(d.doctor?d.doctor.name:'')}</b><span class="sub">${esc(d.doctor&&d.doctor.specialty||'')}</span></div>
+  <div class="hint" style="margin:0">نصيبك من كل استشارة ${fmt(d.share||0)}، بيتحول لحسابك بعد ما الاستشارة تتحصل. الإدارة بتحوّلك وتقفل المستحق.</div></div>
+ <div class="card"><div class="sub">مستحق ليك دلوقتي</div><div class="big">${fmt(d.owed.v)}</div><div class="sub">${AR(d.owed.n)} استشارة</div></div>
+ <div class="card"><h3>التحويلات</h3><table><tr><th>#</th><th>المبلغ</th><th>عدد الاستشارات</th><th>التاريخ</th></tr>
+  ${d.settlements.map(s=>`<tr><td>${AR(s.id)}</td><td>${fmt(s.amount)}</td><td>${AR(s.consultations)}</td><td>${dt(s.created_at)}</td></tr>`).join('')||'<tr><td colspan=4>مفيش تحويلات لسه</td></tr>'}</table></div>`;
+};
+
+// ---------- admin: the doctors ----------
+T.doctors=async()=>{const d=await api('/admin/doctors');
+ return `<h2>الأطباء</h2><div class="card"><div class="hint" style="margin:0">كل دكتور له حساب دخول خاص بيه، بيشوف بيه استشاراته ومستحقاته بس. نصيب الدكتور من الاستشارة ${fmt(d.share)} والتخصص اللي من غير سعر بياخد سعر الاستشارة ${fmt(d.fee)}.</div></div>
+ <div class="card"><table><tr><th>الدكتور</th><th>التخصص</th><th>الموبايل</th><th>الدخول</th><th>استشارات</th><th>مستحق</th><th class="no-print"></th></tr>
+ ${d.doctors.map(x=>`<tr><td><input id="dn${x.id}" value="${esc(x.name)}" style="width:150px"></td>
+  <td><input id="ds${x.id}" value="${esc(x.specialty||'')}" style="width:110px"></td>
+  <td><input id="dp${x.id}" value="${esc(x.phone||'')}" style="width:120px"></td>
+  <td>${x.username?`<span class="sub">${esc(x.username)}</span>`:`<input id="du${x.id}" placeholder="اسم المستخدم" style="width:120px"><input id="dw${x.id}" placeholder="كلمة السر" style="width:110px;margin-top:4px">`}</td>
+  <td>${AR(x.consultations)}</td><td>${fmt(x.owed)}</td>
+  <td class="no-print"><button class="btn sm" onclick="saveDoc(${x.id})">حفظ</button>
+   ${x.username?'':`<button class="btn sm alt" onclick="docLogin(${x.id})">فتح دخول</button>`}
+   ${x.owed>0?`<button class="btn sm" onclick="docSettle(${x.id},'${esc(x.name)}')">تحويل المستحق</button>`:''}
+   <button class="btn sm ghost" onclick="docToggle(${x.id},${x.active?0:1})">${x.active?'إيقاف':'تشغيل'}</button></td></tr>`).join('')||'<tr><td colspan=7>مفيش أطباء</td></tr>'}</table>
+  <div class="admin-bar"><div><label>دكتور جديد</label><input id="dnn" placeholder="د. الاسم"></div>
+   <div><label>التخصص</label><select id="dns"><option value="">بدون</option>${(d.specialties||[]).map(sp=>`<option>${esc(sp.name_ar)}</option>`).join('')}</select></div>
+   <div><label>الموبايل</label><input id="dnp" style="width:130px"></div>
+   <div><label>اسم المستخدم</label><input id="dnu" style="width:120px"></div>
+   <div><label>كلمة السر</label><input id="dnw" style="width:110px"></div>
+   <button class="btn sm" onclick="addDoc()">إضافة</button></div></div>
+ <div class="card"><h3>تحويلات الأطباء</h3><table><tr><th>#</th><th>الدكتور</th><th>المبلغ</th><th>استشارات</th><th>التاريخ</th></tr>
+  ${d.settlements.map(s=>`<tr><td>${AR(s.id)}</td><td>${esc(s.doctor_name)}</td><td>${fmt(s.amount)}</td><td>${AR(s.consultations)}</td><td>${dt(s.created_at)}</td></tr>`).join('')||'<tr><td colspan=5>مفيش تحويلات لسه</td></tr>'}</table></div>`;
+};
+window.addDoc=async()=>{try{await api('/admin/doctors',{method:'POST',body:{name:document.getElementById('dnn').value,specialty:document.getElementById('dns').value,phone:document.getElementById('dnp').value,username:document.getElementById('dnu').value.trim()||null,password:document.getElementById('dnw').value||null}});toast('اتضاف');route()}catch(e){toast(e.message)}};
+window.saveDoc=async id=>{try{await api('/admin/doctors/'+id,{method:'POST',body:{name:document.getElementById('dn'+id).value,specialty:document.getElementById('ds'+id).value,phone:document.getElementById('dp'+id).value}});toast('اتحفظ');route()}catch(e){toast(e.message)}};
+window.docLogin=async id=>{try{await api('/admin/doctors/'+id+'/login',{method:'POST',body:{username:document.getElementById('du'+id).value.trim(),password:document.getElementById('dw'+id).value}});toast('الدخول اتفعّل');route()}catch(e){toast(e.message)}};
+window.docToggle=async(id,a)=>{try{await api('/admin/doctors/'+id,{method:'POST',body:{active:a}});toast('اتحفظ');route()}catch(e){toast(e.message)}};
+window.docSettle=async(id,name)=>{if(!confirm('تحويل مستحقات '+name+' بالكامل؟ المبلغ بيتسجل خارج الخزنة كمصروف.'))return;try{await api('/admin/doctors/'+id+'/settle',{method:'POST',body:{}});toast('اتحول');route()}catch(e){toast(e.message)}};
+
 T.merchants=async()=>{const ms=await api('/admin/merchants');
  return `<h2>التجار والنسب</h2><div class="hint">النسب بالنقاط الأساسية بالنسبة المئوية. الكاش باك لا يزيد عن العمولة. التعديل يسري على الأوردرات الجديدة فقط.</div>`+ms.map(m=>`<div class="card"><div class="row"><b>${m.emoji} ${esc(m.name)}</b><span class="sub">${esc(m.sector)}</span></div>
  <div class="admin-bar"><div><label>عمولة %</label><input id="c${m.id}" value="${m.commission_bp/100}" style="width:90px"></div><div><label>كاش باك %</label><input id="b${m.id}" value="${m.cashback_bp/100}" style="width:90px"></div>
@@ -275,7 +357,7 @@ T.examples=async()=>{const ex=await apiCall('/examples');return `<h2>الأمث�
  <table><tr><th>البند</th><th>المتوقع</th><th>الناتج</th></tr>${e.checks.map(c=>`<tr><td>${{cash_from_customer:'كاش من العميل',merchant_due:'مستحق التاجر',commission:'العمولة',new_cashback:'كاش باك جديد',net_profit:'صافي ربحك'}[c.k]}</td><td>${num(c.expected)}</td><td class="${c.ok?'ok':'bad'}">${num(c.actual)}</td></tr>`).join('')}</table>
  <div class="sub">الخزنة بعد الدفع للتاجر: ${num(e.closing.cash)} ج = محفظة العميل ${num(e.closing.wallet)} + ربحك ${num(e.closing.profit)} <span class="${e.closing.ok?'ok':'bad'}">${e.closing.ok?'✓':'✗'}</span></div></div>`).join('')};
 async function route(){nav();if(!S){$('#app').innerHTML=T.login();return}
- try{if(S.role==='admin'&&!MERCHANTS.length){MERCHANTS=await api('/admin/merchants');MID=MID||MERCHANTS[0].id}tab=tab||(S.role==='admin'?'settlement':'orders');nav();$('#app').innerHTML=await T[tab]()}
+ try{if(S.role==='admin'&&!MERCHANTS.length){MERCHANTS=await api('/admin/merchants');MID=MID||MERCHANTS[0].id}tab=tab||(S.role==='admin'?'settlement':S.role==='doctor'?'desk':'orders');nav();$('#app').innerHTML=await T[tab]()}
  catch(e){if(e.status===401){logout()}else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
 route();
 </script></body></html>

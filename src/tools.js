@@ -55,6 +55,13 @@ function cartToken(db, customer_id, cart) {
   const payload = [customer_id, c.merchant_id || 0, c.items.map(i => `${i.product_id}:${i.variant_id || 0}:${i.qty}`).sort().join(',')].join('|');
   return crypto.createHmac('sha256', secret(db)).update(payload).digest('hex').slice(0, 32);
 }
+// A spoken confirmation is only accepted against this token: it is issued after the assistant has read the
+// total and the store back, so "تأكيد" said to a sentence nobody has read out cannot spend money.
+function armedToken(db, customer_id, cart) {
+  const c = normCart(cart);
+  const payload = ['readback', customer_id, c.merchant_id || 0, c.items.map(i => `${i.product_id}:${i.variant_id || 0}:${i.qty}`).sort().join(',')].join('|');
+  return crypto.createHmac('sha256', secret(db)).update(payload).digest('hex').slice(0, 32);
+}
 
 // --- tool implementations --------------------------------------------------------------------
 function searchProducts(db, args) {
@@ -203,7 +210,10 @@ function runTool(name, args, ctx) {
     case 'place_order': {
       const want = String(args.confirm_token || '');
       const expected = cartToken(db, customer_id, cart);
-      if (!want || want !== expected) return { name, error: 'السلة اتغيرت، راجع الفاتورة تاني', stale: true };
+      // by voice the only accepted token is the one issued with the read-back, never the plain cart token
+      const armed = armedToken(db, customer_id, cart);
+      if (args.voice && want !== armed) return { name, error: 'لازم أقرألك الفاتورة الأول: قول "الفاتورة" وبعدها "تأكيد"', needs_readback: true };
+      if (!want || want !== expected && want !== armed) return { name, error: 'السلة اتغيرت، راجع الفاتورة تاني', stale: true };
       if (!cart.merchant_id || !cart.items.length) return { name, error: 'السلة فاضية' };
       const addr = String(args.address || ctx.address || '').trim();
       if (!addr) return { name, error: 'محتاج عنوان التوصيل الأول' };
@@ -215,4 +225,4 @@ function runTool(name, args, ctx) {
   }
 }
 
-module.exports = { TOOL_SPECS, runTool, cartToken, invoice, splitCashback, normCart, searchProducts, colourOf, typesOf, genderOf, sizeOf };
+module.exports = { TOOL_SPECS, runTool, cartToken, armedToken, invoice, splitCashback, normCart, searchProducts, colourOf, typesOf, genderOf, sizeOf };

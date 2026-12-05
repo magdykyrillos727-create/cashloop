@@ -205,6 +205,10 @@ function open(file = ':memory:') {
     created_at TEXT NOT NULL, accepted_at TEXT, closed_at TEXT)`);
   db.exec(`CREATE TABLE IF NOT EXISTS consult_messages(id INTEGER PRIMARY KEY, consultation_id INTEGER NOT NULL REFERENCES consultations(id),
     role TEXT NOT NULL, text TEXT NOT NULL, ts TEXT NOT NULL)`);
+  // A voice confirmation spends money, so the words that triggered it are kept: a wrong order can be traced
+  // back to the transcript instead of being an unexplained row.
+  db.exec(`CREATE TABLE IF NOT EXISTS voice_confirmations(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+    order_id INTEGER, transcript TEXT NOT NULL, phrase TEXT NOT NULL, total INTEGER, created_at TEXT NOT NULL)`);
   // Doctors: their own table, their own login, and a settlement of their own. The consultation points at one.
   db.exec(`CREATE TABLE IF NOT EXISTS doctors(id INTEGER PRIMARY KEY, name TEXT NOT NULL, specialty TEXT, phone TEXT,
     fee_bp INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT)`);
@@ -693,10 +697,10 @@ function settleMerchant(db, merchant_id, { from = null, to = null } = {}) {
 
 // ---------- one users table, four roles ----------
 // role: customer | merchant | driver | admin. Each row points at the customer, merchant or driver it acts for.
-function addUser(db, { role, name = null, phone = null, username = null, password = null, customer_id = null, merchant_id = null, driver_id = null, active = 1 }) {
-  if (!['customer', 'merchant', 'driver', 'admin'].includes(role)) throw new Error('دور غير معروف');
-  return db.prepare(`INSERT INTO users(role,name,phone,username,pass_hash,customer_id,merchant_id,driver_id,active,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`).run(role, name, phone, username, password ? hashPw(password) : null, customer_id, merchant_id, driver_id, active ? 1 : 0, now()).lastInsertRowid;
+function addUser(db, { role, name = null, phone = null, username = null, password = null, customer_id = null, merchant_id = null, driver_id = null, doctor_id = null, active = 1 }) {
+  if (!['customer', 'merchant', 'driver', 'admin', 'doctor'].includes(role)) throw new Error('دور غير معروف');
+  return db.prepare(`INSERT INTO users(role,name,phone,username,pass_hash,customer_id,merchant_id,driver_id,doctor_id,active,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(role, name, phone, username, password ? hashPw(password) : null, customer_id, merchant_id, driver_id, doctor_id, active ? 1 : 0, now()).lastInsertRowid;
 }
 const userByToken = (db, token) => (token ? db.prepare('SELECT * FROM users WHERE token=? AND active=1').get(token) : null);
 function userByLogin(db, identifier) {
@@ -714,7 +718,7 @@ function userLogin(db, { identifier, password = '', role = null }) {
   const token = crypto.randomBytes(16).toString('hex');
   db.prepare('UPDATE users SET token=? WHERE id=?').run(token, u.id);
   if (u.customer_id) db.prepare('UPDATE customers SET token=? WHERE id=?').run(token, u.customer_id);
-  return { token, id: u.id, role: u.role, name: u.name, customer_id: u.customer_id, merchant_id: u.merchant_id, driver_id: u.driver_id };
+  return { token, id: u.id, role: u.role, name: u.name, customer_id: u.customer_id, merchant_id: u.merchant_id, driver_id: u.driver_id, doctor_id: u.doctor_id || null };
 }
 const setUserActive = (db, id, active) => db.prepare('UPDATE users SET active=?, token=CASE WHEN ? THEN token ELSE NULL END WHERE id=?').run(active ? 1 : 0, active ? 1 : 0, id);
 const listUsers = (db, role = null) => (role ? db.prepare('SELECT id,role,name,phone,username,customer_id,merchant_id,driver_id,active FROM users WHERE role=? ORDER BY id').all(role)
@@ -744,12 +748,33 @@ function addDoctor(db, { name, specialty = null, phone = null, active = 1 }) {
   return db.prepare('INSERT INTO doctors(name,specialty,phone,active,created_at) VALUES(?,?,?,?,?)')
     .run(String(name).trim(), specialty, phone, active ? 1 : 0, now()).lastInsertRowid;
 }
+// Every doctor can have a login: his own username and password, tied to the doctor record, so the desk
+// shows him only his own cases and his own money.
+function setDoctorLogin(db, doctor_id, { username, password = null, active = 1 }) {
+  const d = db.prepare('SELECT * FROM doctors WHERE id=?').get(+doctor_id);
+  if (!d) throw new Error('الدكتور مش موجود');
+  const user = String(username || '').trim();
+  if (!user) throw new Error('اسم المستخدم مطلوب');
+  const clash = db.prepare('SELECT id,doctor_id FROM users WHERE (username=? OR phone=?) AND COALESCE(doctor_id,0)<>?').get(user, String(d.phone || '').replace(/\D/g, ''), d.id);
+  if (clash) throw new Error('اسم المستخدم مستخدم بالفعل');
+  const existing = db.prepare('SELECT * FROM users WHERE doctor_id=? AND role=?').get(d.id, 'doctor');
+  if (existing) {
+    db.prepare('UPDATE users SET username=?, name=?, phone=?, active=?, pass_hash=COALESCE(?, pass_hash) WHERE id=?')
+      .run(user, d.name, d.phone, active ? 1 : 0, password ? hashPw(password) : null, existing.id);
+    return existing.id;
+  }
+  if (!password) throw new Error('لازم كلمة سر أول مرة');
+  return addUser(db, { role: 'doctor', name: d.name, phone: d.phone, username: user, password, doctor_id: d.id, active });
+}
 function setDoctor(db, id, { name, specialty, phone, active }) {
   const d = db.prepare('SELECT * FROM doctors WHERE id=?').get(+id);
   if (!d) throw new Error('الدكتور مش موجود');
   db.prepare('UPDATE doctors SET name=?, specialty=?, phone=?, active=? WHERE id=?')
     .run(String(name || d.name).trim(), specialty === undefined ? d.specialty : specialty, phone === undefined ? d.phone : phone,
       active === undefined ? d.active : (active ? 1 : 0), d.id);
+  // the login follows the doctor record, and a stopped doctor cannot sign in
+  db.prepare('UPDATE users SET name=?, phone=?, active=? WHERE doctor_id=?').run(String(name || d.name).trim(), phone === undefined ? d.phone : phone,
+    active === undefined ? d.active : (active ? 1 : 0), d.id);
 }
 const listDoctors = db => db.prepare(`SELECT d.*, u.username, u.active login_active,
   (SELECT COUNT(*) FROM consultations c WHERE c.doctor_id=d.id) consultations,
@@ -783,6 +808,12 @@ function settleDoctor(db, doctor_id, { from = null, to = null } = {}) {
       .run(d.id, amount, rows.length, now()).lastInsertRowid;
   })();
 }
+const logVoiceConfirm = (db, { customer_id, order_id, transcript, phrase, total }) => db.prepare(
+  'INSERT INTO voice_confirmations(customer_id,order_id,transcript,phrase,total,created_at) VALUES(?,?,?,?,?,?)')
+  .run(customer_id, order_id || null, String(transcript || ''), String(phrase || ''), total || null, now());
+const voiceConfirmations = (db, customer_id = null) => db.prepare(`SELECT v.*, c.name customer_name FROM voice_confirmations v
+  JOIN customers c ON c.id=v.customer_id ${customer_id ? 'WHERE v.customer_id=?' : ''} ORDER BY v.id DESC LIMIT 50`).all(...(customer_id ? [+customer_id] : []));
+
 const doctorSettlements = (db, id = null) => db.prepare(`SELECT s.*, d.name doctor_name FROM doctor_settlements s JOIN doctors d ON d.id=s.doctor_id
   ${id ? 'WHERE s.doctor_id=?' : ''} ORDER BY s.id DESC LIMIT 50`).all(...(id ? [+id] : []));
 
@@ -1024,4 +1055,5 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   settlementView, settleMerchant, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, SPECIALTY_FEE,
-  addDoctor, setDoctor, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements };
+  addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
+  logVoiceConfirm, voiceConfirmations };

@@ -21,8 +21,40 @@ const GEMINI_KEY = (() => {
 })();
 // Real model IDs, checked against the key's own model list: 3.8-flash and 3.7-flash do not exist and every
 // call was falling back to the rule-based answers without saying so.
-const GEMINI_MODELS = (process.env.GEMINI_MODELS || process.env.GEMINI_MODEL || 'gemini-3.5-flash,gemini-3.5-flash-lite,gemini-flash-latest')
+// The models his project actually has, cheapest first: Flash Lite answers the ordinary parses, and the
+// 20-a-day main model is only reached when Lite has nothing. Never the other way round.
+const GEMINI_MODELS = (process.env.GEMINI_MODELS || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite,gemini-3.8-flash')
   .split(',').map(m => m.trim()).filter(Boolean);
+// The free tier is the whole allowance for the day, for everyone: 20 calls on the main model, 500 on Lite,
+// 10 on speech. The counters live in the database so a restart does not hand out a fresh allowance, and a
+// model stops being offered a little before its limit so a demo is never cut off mid-sentence.
+const BUDGET = {
+  lite: { models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'], limit: +(process.env.GEMINI_DAILY_LITE || 500), keep: 5 },
+  main: { models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'], limit: +(process.env.GEMINI_DAILY_MAIN || 20), keep: 2 },
+  tts: { models: [], limit: +(process.env.GEMINI_DAILY_TTS || 10), keep: 1 },
+};
+const budgetKind = model => (BUDGET.tts.models.includes(model) ? 'tts'
+  : BUDGET.main.models.includes(model) ? 'main'
+  : BUDGET.lite.models.includes(model) ? 'lite' : 'main');
+let budgetReady = false;
+function ensureBudget() {
+  if (budgetReady) return;
+  db.exec('CREATE TABLE IF NOT EXISTS api_budget(day TEXT, kind TEXT, calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day,kind))');
+  db.exec('CREATE TABLE IF NOT EXISTS tts_cache(hash TEXT PRIMARY KEY, wav BLOB NOT NULL, created_at TEXT NOT NULL)');
+  budgetReady = true;
+}
+function budgetUsed(kind) {
+  ensureBudget();
+  const day = new Date().toISOString().slice(0, 10);
+  const r = db.prepare('SELECT calls FROM api_budget WHERE day=? AND kind=?').get(day, kind);
+  return r ? r.calls : 0;
+}
+function budgetTake(kind) {
+  const day = new Date().toISOString().slice(0, 10);
+  db.prepare('INSERT INTO api_budget(day,kind,calls) VALUES(?,?,0) ON CONFLICT(day,kind) DO NOTHING').run(day, kind);
+  db.prepare('UPDATE api_budget SET calls=calls+1 WHERE day=? AND kind=?').run(day, kind);
+}
+const budgetLeft = kind => Math.max(0, BUDGET[kind].limit - BUDGET[kind].keep - budgetUsed(kind));
 require('fs').mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const db = C.open(DB_FILE);
 T.setSynonyms(C.loadSynonymMap(db));   // the search layer takes the synonym list as data
@@ -72,7 +104,7 @@ const staff = roles => (req, res, next) => {
   if (!u || !roles.includes(u.role)) return res.status(401).json({ error: 'غير مصرح' });
   if (u.role === 'merchant' && !u.merchant_id) return res.status(403).json({ error: 'غير مصرح' });
   req.user = u;
-  req.staff = { id: u.id, role: u.role, merchant_id: u.merchant_id, username: u.username };
+  req.staff = { id: u.id, role: u.role, merchant_id: u.merchant_id, username: u.username, doctor_id: u.doctor_id || null };
   next();
 };
 const driverOnly = (req, res, next) => {
@@ -111,7 +143,7 @@ function catalogIds(db, mid, body = {}) {
 // ---------- public / customer ----------
 app.post('/api/auth/login', wrap(req => {
   const role = req.body.role ? String(req.body.role) : null;
-  if (role && !['customer', 'merchant', 'driver', 'admin'].includes(role)) throw fail('دور غير معروف', 400);
+  if (role && !['customer', 'merchant', 'driver', 'admin', 'doctor'].includes(role)) throw fail('دور غير معروف', 400);
   const r = C.userLogin(db, { identifier: req.body.identifier || req.body.username || req.body.phone, password: req.body.password || '', role });
   const m = r.merchant_id ? db.prepare('SELECT name FROM merchants WHERE id=?').get(r.merchant_id) : null;
   const d = r.driver_id ? db.prepare('SELECT name FROM drivers WHERE id=?').get(r.driver_id) : null;
@@ -191,8 +223,15 @@ app.post('/api/tts', auth, wrap(async req => {
   const text = String((req.body && req.body.text) || '').trim();
   if (!text) throw fail('مفيش نص', 400);
   if (!TTS.hasKey()) return { fallback: true, reason: 'no_key' };
+  // ten spoken answers a day on the free tier: when they are gone the phone speaks for itself
+  const hash = require('crypto').createHash('sha256').update(TTS.MODEL + '|' + TTS.VOICE + '|' + text).digest('hex');
+  const hit = db.prepare('SELECT wav FROM tts_cache WHERE hash=?').get(hash);
+  if (hit) return { fallback: false, audio: Buffer.from(hit.wav).toString('base64'), mime: 'audio/wav', voice: TTS.VOICE, cached: true };
+  if (budgetLeft('tts') <= 0) return { fallback: true, reason: 'budget' };
   const r = await TTS.synth(text);
   if (!r.ok) return { fallback: true, reason: r.reason };
+  budgetTake('tts');
+  try { db.prepare('INSERT OR REPLACE INTO tts_cache(hash,wav,created_at) VALUES(?,?,?)').run(hash, r.wav, new Date().toISOString()); } catch (e) {}
   return { fallback: false, audio: r.wav.toString('base64'), mime: r.mime, voice: TTS.VOICE };
 }));
 
@@ -313,6 +352,66 @@ app.post('/api/staff/consults/:id/reply', both, wrap(req => {
 app.post('/api/staff/consults/:id/close', both, wrap(req => { C.closeConsultation(db, +req.params.id); return { ok: true }; }));
 app.post('/api/staff/consults/:id/cash', adminOnly, wrap(req => { C.collectConsultCash(db, +req.params.id); return { ok: true }; }));
 app.post('/api/staff/consults/:id/cancel', adminOnly, wrap(req => { C.cancelConsultation(db, +req.params.id); return { ok: true }; }));
+
+// ---------- the doctor's own desk ----------
+// A doctor sees his own cases and his own money, nothing else. The admin sees every desk.
+const doctorDesk = staff(['doctor', 'admin']);
+const myDoctorId = req => (req.staff.role === 'doctor' ? req.staff.doctor_id
+  : (req.query.doctor_id || req.body.doctor_id ? +req.query.doctor_id || +req.body.doctor_id : null));
+const ownConsult = (req, id) => {
+  const c = db.prepare('SELECT * FROM consultations WHERE id=?').get(+id);
+  if (!c) throw fail('الاستشارة مش موجودة', 404);
+  if (req.staff.role === 'doctor' && c.doctor_id !== req.staff.doctor_id) throw fail('الاستشارة مش عندك', 403);
+  return c;
+};
+app.get('/api/doctor/board', doctorDesk, wrap(req => {
+  const id = myDoctorId(req);
+  const me = id ? db.prepare('SELECT * FROM doctors WHERE id=?').get(+id) : null;
+  if (req.staff.role === 'doctor' && !me) throw fail('حساب الدكتور مش مربوط بدكتور', 403);
+  return {
+    doctor: me,
+    mine: id ? C.doctorConsultations(db, id) : [],
+    queue: C.openConsults(db).filter(c => !c.doctor_id),
+    owed: id ? C.doctorOwed(db, id) : { v: 0, n: 0 },
+    settlements: id ? C.doctorSettlements(db, id) : [],
+    fee: C.setting(db, 'consult_fee'),
+    share: C.setting(db, 'consult_cashback_payout'),
+  };
+}));
+app.get('/api/doctor/consults/:id', doctorDesk, wrap(req => { ownConsult(req, req.params.id); return C.consultThread(db, +req.params.id); }));
+// Taking a case from the queue puts the doctor's name on it and shows the customer who is answering.
+app.post('/api/doctor/consults/:id/take', doctorDesk, wrap(req => {
+  const id = myDoctorId(req);
+  if (!id) throw fail('اختار الدكتور الأول', 400);
+  C.acceptConsultation(db, +req.params.id, null, id);
+  return { ok: true };
+}));
+app.post('/api/doctor/consults/:id/reply', doctorDesk, wrap(req => {
+  ownConsult(req, req.params.id);
+  C.consultMessage(db, +req.params.id, 'doctor', req.body.text);
+  return { ok: true };
+}));
+app.post('/api/doctor/consults/:id/close', doctorDesk, wrap(req => { ownConsult(req, req.params.id); C.closeConsultation(db, +req.params.id); return { ok: true }; }));
+
+// ---------- admin: the doctors themselves ----------
+app.get('/api/admin/doctors', adminOnly, wrap(() => ({ doctors: C.listDoctors(db), settlements: C.doctorSettlements(db),
+  specialties: C.listSpecialties(db, { includeHidden: true }).map(effectiveFee(db)), fee: C.setting(db, 'consult_fee'),
+  share: C.setting(db, 'consult_cashback_payout') })));
+app.post('/api/admin/doctors', adminOnly, wrap(req => {
+  const id = C.addDoctor(db, { name: req.body.name, specialty: req.body.specialty || null, phone: req.body.phone || null, active: req.body.active === undefined ? 1 : req.body.active });
+  if (req.body.username) C.setDoctorLogin(db, id, { username: req.body.username, password: req.body.password || null });
+  return { id };
+}));
+app.post('/api/admin/doctors/:id', adminOnly, wrap(req => {
+  C.setDoctor(db, +req.params.id, { name: req.body.name, specialty: req.body.specialty, phone: req.body.phone, active: req.body.active });
+  return { ok: true };
+}));
+app.post('/api/admin/doctors/:id/login', adminOnly, wrap(req => {
+  C.setDoctorLogin(db, +req.params.id, { username: req.body.username, password: req.body.password || null, active: req.body.active === undefined ? 1 : req.body.active });
+  return { ok: true };
+}));
+app.post('/api/admin/doctors/:id/settle', adminOnly, wrap(req => ({
+  settlement_id: C.settleDoctor(db, +req.params.id, { from: req.body.from || null, to: req.body.to || null }) })));
 app.post('/api/staff/specialties', adminOnly, wrap(req => ({ id: C.addSpecialty(db, req.body) })));
 app.post('/api/staff/specialties/:id', adminOnly, wrap(req => { C.setSpecialty(db, +req.params.id, req.body); return { ok: true }; }));
 
@@ -474,17 +573,25 @@ app.post('/api/staff/import{/:mid}', both, wrap(req => {
 // The model only expands a dish into ingredients; every price, name and total comes from the catalog.
 let geminiState = { day: '', calls: 0, blockedUntil: 0 };
 const today = () => new Date().toISOString().slice(0, 10);
+app.get('/api/ai/budget', adminOnly, wrap(() => ({
+  key: Boolean(GEMINI_KEY),
+  models: GEMINI_MODELS.map(m => ({ model: m, kind: budgetKind(m), left: budgetLeft(budgetKind(m)), limit: BUDGET[budgetKind(m)].limit })),
+  speech: { left: budgetLeft('tts'), limit: BUDGET.tts.limit },
+})));
+// How much of the free allowance is left today, so a demo can see it running out instead of going quiet.
 app.post('/api/assistant', wrap(async req => {
   if (geminiState.day !== today()) geminiState = { day: today(), calls: 0, blockedUntil: 0 };
   const canUseModel = Boolean(GEMINI_KEY) && Date.now() >= geminiState.blockedUntil;
+  // the allowance is the whole day for the whole app, so a model with nothing left is simply not offered
+  const models = canUseModel ? GEMINI_MODELS.filter(m => budgetLeft(budgetKind(m)) > 0) : [];
   let out;
   try {
-    out = await AI.respond(dbRO, req.body.q, { key: canUseModel ? GEMINI_KEY : '', models: GEMINI_MODELS });
+    out = await AI.respond(dbRO, req.body.q, { key: models.length ? GEMINI_KEY : '', models });
   } catch (e) {
     if (e && e.status) throw e;
     out = await AI.respond(dbRO, req.body.q, { key: '', models: [] });
   }
-  if (out.note && out.note.startsWith('model:')) geminiState.calls++;
+  if (out.note && out.note.startsWith('model:')) { geminiState.calls++; budgetTake(budgetKind(out.note.slice(6).split(' ')[0])); }
   return out;
 }));
 

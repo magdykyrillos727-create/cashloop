@@ -5,18 +5,22 @@
 // (total, cashback, wallet, savings, delivery, pass), order questions (status, repeat, cancel),
 // catalogue questions (price, availability, cheapest, what is in a store) and navigation.
 // Anything it does not understand gets an honest "I did not catch that" plus what it can do.
-const { runTool, cartToken, invoice, splitCashback, normCart, searchProducts } = require('./tools');
+const { runTool, cartToken, armedToken, invoice, splitCashback, normCart, searchProducts } = require('./tools');
 const C = require('./core');
 const T = require('./text');
 const { norm } = T;
 
 const NUM = { 'واحد': 1, 'اتنين': 2, 'اثنين': 2, 'تلاته': 3, 'تلاتة': 3, 'ثلاثه': 3, 'اربعه': 4, 'اربعة': 4, 'خمسه': 5, 'خمسة': 5,
   'سته': 6, 'ستة': 6, 'سبعه': 7, 'سبعة': 7, 'تمانيه': 8, 'تمانية': 8, 'تسعه': 9, 'تسعة': 9, 'عشره': 10, 'عشرة': 10 };
-const CONFIRM_WORDS = ['ابعت', 'ارسل', 'أرسل', 'اعمله', 'أعمله', 'اكد', 'أكد', 'اتمم', 'أتمم', 'خلص', 'يلا ابعت', 'تمام ابعت', 'ايوه اكد', 'أيوه أكد', 'تمام اكد'];
+// A spoken confirmation spends money, so only these exact phrases count, said on their own. A word that
+// merely contains the sound, or a sentence with the word inside it, is never a confirmation.
+const CONFIRM_WORDS = ['تأكيد', 'تاكيد', 'اكد', 'أكد', 'اكد الطلب', 'أكد الطلب', 'تمام ابعت', 'ابعت الطلب', 'خلص ابعت', 'نفذ الطلب'];
 const NEGATIONS = ['مش', 'بلاش', 'لا ', 'مات', 'استنى', 'لأ'];
 // prices are piasters: a price that is not a whole pound keeps its piasters (4.50 must never read as 5)
 const money = p => `${T.moneyNum(p)} جنيه`;
-const AR = n => Number(n || 0).toLocaleString('ar-EG');
+// Latin digits everywhere in the spoken text, same rule as the money: he chose them and Arabic-Indic ones
+// read as a different product. Thousands are grouped so a long order number stays readable.
+const AR = n => Number(n || 0).toLocaleString('en-US');
 // Spoken money never says "0 pounds": a cashback under a pound is said as it is.
 const moneyS = p => (p > 0 && p < 100) ? 'أقل من جنيه' : money(p);
 const STATUS_AR = { placed: 'اتسجل ووصل للمتجر', preparing: 'بيتجهز', ready: 'جاهز للخروج', delivered: 'اتسلم', cancelled: 'اتلغى' };
@@ -44,8 +48,12 @@ function cbDetail(db, customer_id, inv, use_wallet) {
   return { total, lines };
 }
 
-const isConfirm = t => { const n = norm(t); if (NEGATIONS.some(x => n.includes(norm(x)))) return false;
-  return CONFIRM_WORDS.some(w => n === norm(w) || n.endsWith(' ' + norm(w)) || n.startsWith(norm(w) + ' ')); };
+const cleanSaid = t => norm(t).replace(/[.،,!؟?"']/g, ' ').replace(/\s+/g, ' ').trim();
+// the exact phrase, and nothing else in the sentence
+const isConfirm = t => { const n = cleanSaid(t); if (!n) return false; if (NEGATIONS.some(x => n.includes(norm(x)))) return false;
+  return CONFIRM_WORDS.some(w => n === norm(w)); };
+// close to a confirmation but not it: ask again instead of guessing
+const soundsLikeConfirm = t => /تاكيد|تأكيد|اكد|أكد|ابعت|ارسل|أرسل|نفذ/.test(cleanSaid(t));
 const qtyIn = t => { const n = norm(t); const d = n.match(/\b(\d{1,2})\b/); if (d) return +d[1];
   for (const [w, v] of Object.entries(NUM)) if (n.includes(norm(w))) return v; return null; };
 const lineRef = t => { const n = norm(t); if (/التاني|التانيه|التانية/.test(n)) return 2; if (/التالت|التالته|التالتة/.test(n)) return 3;
@@ -111,10 +119,26 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
   if (!said) return out({ spoken: '' });
 
   if (isConfirm(said)) {
-    const r = run('place_order', { confirm_token: confirm_token, address, use_wallet: !!use_wallet });
+    const inv = invoice(db, customer_id, ctx.cart);
+    if (!inv.lines.length) return out({ spoken: 'السلة فاضية يا فندم، مفيش حاجة أرسلها.' });
+    // 1. nothing is placed until the total and the store have been read out loud and the phone came back
+    //    holding the read-back token. "تأكيد" to a sentence nobody read out is answered with the read-back.
+    const armed = run('place_order', { confirm_token, address, use_wallet: !!use_wallet, voice: true });
+    if (armed && armed.needs_readback) {
+      const n = inv.lines.reduce((a, l) => a + (l.qty || 1), 0);
+      return out({ spoken: `الطلب ${money(inv.total)} من ${inv.merchant}، ${AR(n)} صنف. قول "تأكيد" تاني لو ده صح.`,
+        invoice: inv, confirm_token: armedToken(db, customer_id, ctx.cart), voice_armed: true });
+    }
+    const r = armed;
     if (r.error) return out({ spoken: r.stale ? 'السلة اتغيرت يا فندم، خليني أقرألك الفاتورة تاني.' : r.error, error: r.error });
+    // 2. every accepted voice confirmation is logged with the words that triggered it
+    try { C.logVoiceConfirm(db, { customer_id, order_id: r.result.order_id, transcript: String(text || ''), phrase: cleanSaid(text), total: r.result.gross }); } catch (e) {}
     const cb = r.result.show_cashback ? r.result.cashback : 0;
     return out({ spoken: `تم يا فندم، الطلب رقم ${AR(r.result.order_id)}. دفعت ${money(r.result.cash_due)} كاش.${cb > 0 ? ` وكاش باك ${money(cb)} على المحفظة.` : ''}`, placed: r.result });
+  }
+  // 3. nearly a confirmation, or a sentence carrying the word: ask, never act on it
+  if (soundsLikeConfirm(said) && !wantsAdd(said) && !wantsSearch(said)) {
+    return out({ spoken: 'لو عايز تأكد الطلب، قول كلمة "تأكيد" لوحدها. مش هبعت حاجة غير كده.' });
   }
 
   const T = norm(said);

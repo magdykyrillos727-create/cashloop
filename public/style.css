@@ -186,3 +186,8 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .p-consult>div:first-child{font-size:26px;line-height:1}
 .p-consult b{display:block;font-size:15.5px}
 .p-consult span{display:block;font-size:12.5px;color:var(--ink2);margin-top:2px;line-height:1.5}
+
+/* three small summary cards above the doctor's desk, and the number inside them */
+.cards3{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
+.cards3 .card{margin:0;text-align:center}
+.big{font-size:26px;font-weight:700;color:var(--maroon,#5a1020);letter-spacing:.3px;margin:2px 0}
