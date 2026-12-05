@@ -792,7 +792,7 @@ app.post('/api/admin/settle/:merchantId', adminOnly, wrap(req => ({ settlement_i
 app.get('/api/admin/treasury-report', adminOnly, wrap((req, res) => {
   const r = R.treasuryReport(db, req.query);
   if (req.query.format === 'csv') { res.type('text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="treasury.csv"').send(R.treasuryCsv(r)); return; }
-  return r;
+  return { ...r, merchant_cash_due: C.merchantCashDue(db) };
 }));
 app.get('/api/admin/ledger', adminOnly, wrap(() => ({ treasury: C.treasury(db),
   journal: db.prepare('SELECT * FROM journal ORDER BY id DESC LIMIT 60').all().map(j => ({ ...j, lines: db.prepare('SELECT account,customer_id,merchant_id,debit,credit FROM lines WHERE journal_id=?').all(j.id) })) })));

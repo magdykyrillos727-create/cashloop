@@ -271,12 +271,28 @@ const aiLine=a=>{const t=a.models.find(m=>m.kind==='main')||{},l=a.models.find(m
  <div class="tot"><span>Flash Lite</span><span>${AR(l.limit-(l.left||0))} / ${AR(l.limit||0)}</span></div>
  <div class="tot"><span>الصوت</span><span>${AR(a.speech.limit-a.speech.left)} / ${AR(a.speech.limit)}</span></div></div>
  <div class="hint" style="margin:6px 0 0">لما الحصة تقرب تخلص، المساعد بيرد بالقواعد من غير موديل، والصوت بيرجع لصوت المتصفح. مفيش رسالة خطأ للعميل.</div></div>`};
+function roomyTables(){document.querySelectorAll('#app table').forEach(t=>{const n=t.rows[0]?t.rows[0].cells.length:0;if(n>=3){t.classList.add('nt');t.style.minWidth=Math.max(n*96,360)+'px'}})}
+const DIRTXT={TO_MERCHANT:'إحنا بندفع للمحل',FROM_MERCHANT:'المحل بيدفع لنا',NOTHING:'مفيش مستحق'};
+const shopBreak=v=>{const open=v.cash_refund_due_open,over=v.merchant_receivable-open,pay=v.merchant_payable,net=v.net_settlement_balance;
+ return {open,over,pay,net,zero:!pay&&!v.merchant_receivable&&!net}};
 T.settlement=async()=>{const d=await api('/admin/settlement?'+rangeQS());
  let ai=null;try{ai=await api('/ai/budget')}catch(e){}
- return rangeBar()+treas(d.treasury)+(ai?aiLine(ai):'')+`<h2>تسوية التجار (أوردرات مسلمة لم تُسوَّ في الفترة)</h2>`+d.merchants.map(v=>`<div class="card"><div class="row"><b>${v.merchant.emoji} ${esc(v.merchant.name)}</b><span class="sub">${AR(v.n)} أوردر · عمولة ${pc(v.merchant.commission_bp)} · كاش باك ${pc(v.merchant.cashback_bp)}</span></div>
+ const B=d.merchants.map(v=>({v,...shopBreak(v)}));
+ const totOpen=B.reduce((a,x)=>a+x.open,0),totOver=B.reduce((a,x)=>a+x.over,0),totRec=totOpen+totOver;
+ const dueTable=`<div class="card"><h3>مستحق على المحلات (كاش عندهم لينا)</h3><table><tr><th>المحل</th><th>كاش مرتجع</th><th>كاش زايد</th><th>الإجمالي</th></tr>${B.map(x=>`<tr><td>${esc(x.v.merchant.name)}</td><td>${fmt(x.open)}</td><td>${fmt(x.over)}</td><td>${fmt(x.open+x.over)}</td></tr>`).join('')}
+  <tr><td><b>الإجمالي</b></td><td><b>${fmt(totOpen)}</b></td><td><b>${fmt(totOver)}</b></td><td><b>${fmt(totRec)}</b></td></tr></table>
+  <div class="hint">الإجمالي هو نفس الرقم في كارت "مستحق على المحلات". أي محل ظهرله صفر معناه مفيش عليه حاجة.</div></div>`;
+ return rangeBar()+treas(d.treasury)+(ai?aiLine(ai):'')+dueTable+`<h2>تسوية التجار (دوس على المحل تشوف الحساب)</h2>`+B.map(({v,open,over,pay,net,zero})=>`<details class="card" ${zero?'':'open'}><summary style="cursor:pointer;list-style:none"><div class="row"><b>${v.merchant.emoji} ${esc(v.merchant.name)}</b><span class="${dirCls(v.settlement_direction)}">${zero?'صفر':fmt(Math.abs(net))+' '+(net>0?'له':'عليه')}</span></div></summary>
+ <div class="sub" style="margin:4px 0">عمولة ${pc(v.merchant.commission_bp)} · كاش باك ${pc(v.merchant.cashback_bp)} · الأرقام اللي تحت من الأول لحد دلوقتي</div>
+ <div class="tot"><span>مستحق للمحل من أوردرات كاش لوب</span><span>${fmt(pay)}</span></div>
+ <div class="tot"><span>كاش مرتجع المحل لسه مدفعوش</span><span>${open?'−':''}${fmt(open)}</span></div>
+ <div class="tot"><span>كاش زايد حصّله المحل</span><span>${over?'−':''}${fmt(over)}</span></div>
+ <div class="tot b"><span>${DIRTXT[v.settlement_direction]}</span><span class="${dirCls(v.settlement_direction)}">${fmt(Math.abs(net))}</span></div>
+ <div class="tot"><span>تسويات اتدفعت قبل كده</span><span>${fmt(v.paid_out_to_date)}</span></div><div class="hint" style="margin:0 0 6px">مدفوعة خلاص، مش داخلة في الرقم اللي فوق.</div>
+ <div class="sub" style="margin:8px 0 2px">أوردرات الفترة المحددة (${AR(v.n)} أوردر لم يُسوَّ)</div>
  <div class="grid2"><div class="tot"><span>إجمالي الفواتير</span><span>${fmt(v.gross)}</span></div><div class="tot"><span>العمولة</span><span>${fmt(v.commission)}</span></div><div class="tot"><span>كاش باك صادر</span><span>${fmt(v.cashback_issued)}</span></div><div class="tot"><span>كاش باك مستخدم (من المحفظة)</span><span>${fmt(v.cashback_redeemed)}</span></div></div>
- <div class="tot"><span>صافي ربح كاش لوب</span><span>${fmt(v.net_profit)}</span></div><div class="tot b"><span>المستحق للدفع للتاجر</span><span>${fmt(v.payout)}</span></div>
- <button class="btn sm no-print" ${v.n?'':'disabled'} onclick="settle(${v.merchant.id})">ادفع وسوّي</button></div>`).join('')+
+ <div class="tot"><span>صافي ربح كاش لوب</span><span>${fmt(v.net_profit)}</span></div>
+ <button class="btn sm no-print" ${v.n?'':'disabled'} onclick="settle(${v.merchant.id})">ادفع وسوّي</button></details>`).join('')+
  `<h2>سجل التسويات</h2><div class="card"><table><tr><th>#</th><th>التاجر</th><th>أوردرات</th><th>الإجمالي</th><th>المدفوع</th><th>التاريخ</th></tr>${d.history.map(s=>`<tr><td>${AR(s.id)}</td><td>${esc(s.merchant_name)}</td><td>${AR(s.orders_count)}</td><td>${fmt(s.gross)}</td><td>${fmt(s.payout)}</td><td>${dt(s.created_at)}</td></tr>`).join('')}</table></div>`};
 const treas=t=>{const ok=t.covered&&t.equation_ok&&t.books_balanced;return `<div class="card"><b>الفحص المحاسبي: <span class="${ok?'ok':'bad'}">${ok?'سليم ✓':'خلل ✗'}</span></b>
  <div class="grid2"><div class="tot"><span>الكاش في الخزنة</span><span>${fmt(t.cash)}</span></div><div class="tot"><span>أرصدة محافظ العملاء</span><span>${fmt(t.wallets)}</span></div><div class="tot"><span>محفوظ لأوردرات قيد التوصيل</span><span>${fmt(t.hold)}</span></div>
@@ -287,7 +303,7 @@ T.treasury=async()=>{const r=await api('/admin/treasury-report?'+rangeQS());cons
  return rangeBar(`<button class="btn sm" onclick="download('/admin/treasury-report?format=csv&${rangeQS()}',H(),'treasury.csv')">تصدير CSV</button><button class="btn sm alt" onclick="print()">طباعة</button>`)+
  `<div class="card"><h3>تقرير الخزنة والضمان</h3><div class="sub">${dday(r.from)} إلى ${dday(r.to)}</div>
  <div class="grid2"><div class="tot"><span>كاش محصل من العملاء (الفترة)</span><span>${fmt(p.cash_collected_from_customers)}</span></div><div class="tot"><span>صافي مستحق للتجار (الفترة)</span><span>${fmt(p.net_payable_to_merchants)}</span></div>
- <div class="tot"><span>صافي الكاش المتبقي في الخزنة</span><span>${fmt(t.vault_cash)}</span></div><div class="tot"><span>التزامات محافظ العملاء النشطة</span><span>${fmt(t.wallet_liabilities)}</span></div>
+ <div class="tot"><span>صافي الكاش المتبقي في الخزنة</span><span>${fmt(t.vault_cash)}</span></div><div class="tot"><span>مستحق على المحلات (كاش عندهم لينا)</span><span>${fmt(r.merchant_cash_due.total)}</span></div><div class="tot"><span>التزامات محافظ العملاء النشطة</span><span>${fmt(t.wallet_liabilities)}</span></div>
  <div class="tot"><span>أرباح المنصة التراكمية</span><span>${fmt(t.cumulative_platform_profit)}</span></div><div class="tot"><span>إيراد اشتراكات التوصيل</span><span>${fmt(t.subscription_revenue)}</span></div></div>
  <div class="tot b"><span>الفحص المحاسبي (الكاش ≥ التزامات المحافظ)</span><span class="${h.spec_check&&h.strict_check?'ok':'bad'}">${h.spec_check&&h.strict_check?'سليم ✓':'خلل ✗'}</span></div>
  <div class="sub">الفحص الأشد (يشمل المحجوز والمستحق للتجار والأرباح): ${h.strict_check?'سليم':'خلل'} · توازن القيود: ${h.books_balanced?'سليم':'خلل'} · مطابقة سجل المحفظة: ${h.wallets_match_transactions?'سليم':'خلل'}</div></div>
@@ -443,7 +459,7 @@ T.examples=async()=>{const ex=await apiCall('/examples');return `<h2>الأمث�
  <table><tr><th>البند</th><th>المتوقع</th><th>الناتج</th></tr>${e.checks.map(c=>`<tr><td>${{cash_from_customer:'كاش من العميل',merchant_due:'مستحق التاجر',commission:'العمولة',new_cashback:'كاش باك جديد',net_profit:'صافي ربحك'}[c.k]}</td><td>${num(c.expected)}</td><td class="${c.ok?'ok':'bad'}">${num(c.actual)}</td></tr>`).join('')}</table>
  <div class="sub">الخزنة بعد الدفع للتاجر: ${num(e.closing.cash)} ج = محفظة العميل ${num(e.closing.wallet)} + ربحك ${num(e.closing.profit)} <span class="${e.closing.ok?'ok':'bad'}">${e.closing.ok?'✓':'✗'}</span></div></div>`).join('')};
 async function route(){nav();if(!S){$('#app').innerHTML=T.login();return}
- try{if(S.role==='admin'&&!MERCHANTS.length){MERCHANTS=await api('/admin/merchants');MID=MID||MERCHANTS[0].id}tab=tab||(S.role==='admin'?'settlement':S.role==='doctor'?'desk':'orders');nav();$('#app').innerHTML=await T[tab]()}
+ try{if(S.role==='admin'&&!MERCHANTS.length){MERCHANTS=await api('/admin/merchants');MID=MID||MERCHANTS[0].id}tab=tab||(S.role==='admin'?'settlement':S.role==='doctor'?'desk':'orders');nav();$('#app').innerHTML=await T[tab]();roomyTables()}
  catch(e){if(e.status===401){logout()}else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
 route();
 </script></body></html>

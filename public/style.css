@@ -215,3 +215,9 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .codecard{text-align:center}
 .codecard .barcode{margin:10px 0 4px;background:#fff;border-radius:12px;padding:10px}
 .codecard .codebig{font-size:30px;font-weight:800;letter-spacing:4px;direction:ltr;font-family:ui-monospace,Menlo,Consolas,monospace}
+
+/* admin/merchant tables: numbers keep their decimals and separators whole; the card scrolls sideways instead */
+#app .card:has(table.nt){overflow-x:auto;-webkit-overflow-scrolling:touch}
+#app table.nt td,#app table.nt th{white-space:nowrap;overflow-wrap:normal;word-break:normal;padding:8px 12px;vertical-align:middle}
+#app table.nt td:first-child,#app table.nt th:first-child{white-space:normal;min-width:110px}
+details.card>summary::-webkit-details-marker{display:none}
