@@ -1160,8 +1160,10 @@ function merchantDashboard(db, merchant_id, { from = null, to = null } = {}) {
   const allReturns = db.prepare('SELECT COALESCE(SUM(amount),0) amount FROM returns WHERE merchant_id=?').get(merchant_id).amount;
   const cashInShop = db.prepare(`SELECT COALESCE(SUM(cash_due + delivery_fee),0) c FROM orders
     WHERE merchant_id=? AND status='delivered' AND settlement_id IS NULL AND collection_mode='MERCHANT_COLLECTED'`).get(merchant_id).c;
+  const stl = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(payout),0) payout, MAX(created_at) last_at FROM settlements WHERE merchant_id=?').get(merchant_id);
   const headline = {
     today: { date: day.date, orders: td.orders - tdr.n, sales: td.sales - tdr.amount, commission: td.commission - tdr.commission },
+    settlements: { count: stl.n, payout: stl.payout, last_at: stl.last_at },
     all_time: { orders: allTime.orders, sales: allTime.sales - allReturns, balance: net, direction: net > 0 ? 'TO_MERCHANT' : net < 0 ? 'FROM_MERCHANT' : 'NOTHING' },
     cash_with_shop: cashInShop,
   };

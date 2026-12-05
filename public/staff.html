@@ -15,10 +15,10 @@ function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${e
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
 const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات',CONSULT_DOCTOR_EXPENSE:'نصيب الأطباء',DOCTOR_PAYABLE:'مستحق للأطباء'};
 const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
- :[['dash','الأرقام'],['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
+ :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
  $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':S.role==='doctor'?'بوابة الدكتور':'بوابة التاجر'):''}
 window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
 const T={};
@@ -86,17 +86,25 @@ const AR_MONTHS=['يناير','فبراير','مارس','أبريل','مايو',
 const dayLabel=d=>{const x=new Date(d+'T12:00:00+02:00');return `${AR_DAYS[x.getDay()]} ${x.getDate()} ${AR_MONTHS[x.getMonth()]}`};
 function headlineHtml(d){const h=d.headline;if(!h)return '';
  const dir=h.all_time.direction;
- const due=dir==='TO_MERCHANT'?'مستحق لك من Cashloop':dir==='FROM_MERCHANT'?'مستحق عليك لـ Cashloop':'مفيش مستحق';
+ const due=dir==='TO_MERCHANT'?'مستحق لك من Cashloop':dir==='FROM_MERCHANT'?'مستحق عليك لـ Cashloop':'مستحق لك من Cashloop';
+ // الرصيد لازم يقول ليه صفر: لو الحساب اتسوّى، السبب يتكتب على الكارت نفسه
+ const st=h.settlements||{count:0};
+ const why=dir==='TO_MERCHANT'?'مستني التسوية الجاية'
+   :dir==='FROM_MERCHANT'?'المحل بيدفع لـ Cashloop'
+   :(st.count?`الحساب متسوّى · آخر تسوية ${fmt(st.payout)}`:'مفيش حركة لسه');
+ const oneDay=h.all_time.orders<=h.today.orders;
  return `<div class="card hl">
   <div class="row"><h3>أرقام النهاردة</h3><span class="sub">${dayLabel(h.today.date)}</span></div>
   <div class="hlgrid">
    <div><div class="sub">مبيعات النهاردة</div><div class="hlv">${fmt(h.today.sales)}</div><div class="sub">${AR(h.today.orders)} أوردر</div></div>
    <div><div class="sub">عمولة النهاردة</div><div class="hlv">${fmt(h.today.commission)}</div></div>
-   <div><div class="sub">${due}</div><div class="hlv ${dirCls(dir)}">${fmt(Math.abs(h.all_time.balance))}</div><div class="sub">رصيد من أول يوم</div></div>
+   <div><div class="sub">${due}</div><div class="hlv ${dirCls(dir)}">${fmt(Math.abs(h.all_time.balance))}</div><div class="sub">رصيد من أول يوم · ${why}</div></div>
   </div>
-  <div class="tot"><span>إجمالي مبيعاتك من أول يوم</span><span>${fmt(h.all_time.sales)} · ${AR(h.all_time.orders)} أوردر</span></div>
+  ${oneDay?'':`<div class="tot"><span>إجمالي مبيعاتك من أول يوم</span><span>${fmt(h.all_time.sales)} · ${AR(h.all_time.orders)} أوردر</span></div>`}
+  ${oneDay?`<div class="tot"><span>مبيعاتك قبل النهاردة</span><span>مفيش — النهاردة أول يوم فيه أوردرات</span></div>`:''}
+  <div class="tot"><span>عمولة اتخصمت من التحصيل قبل التسوية</span><span>${fmt(h.today.commission)}</span></div>
   ${h.cash_with_shop?`<div class="tot"><span>كاش حصّلته ولسه ما اتسوّاش</span><span>${fmt(h.cash_with_shop)}</span></div>`:''}
-  <div class="hint">النهاردة بتوقيت القاهرة. الرصيد من أول يوم، مش من الفترة اللي فوق.</div></div>`;
+  <div class="hint">النهاردة بتوقيت القاهرة. الرصيد من أول يوم، مش من الفترة اللي فوق: ${dir==='NOTHING'?'لو الرقم صفر يبقى اتحصّل منك بالكامل واتحوّل للمحل، والعمولة اتحجزت قبل التحويل.':'الفرق بين اللي اتحصّل والعمولة هو اللي لسه مستحق.'}</div></div>`;
 }
 const tile=(k,label,val,extra='')=>`<div class="card" style="cursor:pointer" onclick="openDrill('${k}')"><div class="sub">${label}</div><div style="font-size:22px;font-weight:800;margin:4px 0">${val}</div><div class="sub">${extra||'اضغط تشوف الأوردرات اللي عملت الرقم'}</div></div>`;
 // من أول يوم لحد النهاردة افتراضيًا، عشان الرقم يبقى موجود من غير ما حد يحسب حاجة
@@ -181,6 +189,66 @@ function drillHtml(){const d=DRILL;
   ${d.rows.map(o=>`<tr><td>#${AR(o.id)}</td><td>${dt(o.delivered_at)}</td><td>${MODE[o.collection_mode]||''}</td><td>${fmt(o.gross)}</td><td>${fmt(o.wallet_used)}</td><td>${fmt(o.commission)}</td><td>${fmt(o.merchant_due)}</td><td>${d.metric==='orders'?AR(1):fmt(o.value)}</td></tr>`).join('')||'<tr><td colspan=8>لا توجد أوردرات</td></tr>'}</table>
   ${d.returns&&d.returns.length&&d.metric==='commission'?`<div class="sub">المرتجعات: ${d.returns.map(r=>'#'+AR(r.id)+' عمولة مرتجعة '+fmt(r.commission)).join(' · ')}</div>`:''}</div>`;
 }
+
+// ---- العروض: المحل يعمل عرضه وينشره، والإدارة تشوف كل العروض والعمولة المستحقة عليها ----
+const OST={draft:'مسودة',live:'شغال',paused:'موقوف',ended:'خلص'};
+const ostCls=x=>x==='live'?'ok':x==='draft'?'warn':'';
+const oMoney=(o,full)=>o.discount_kind==='percent'?Math.min(Math.round(full*o.discount_value/10000),full):Math.min(o.discount_value,full);
+const oVal=o=>o.discount_kind==='percent'?pc(o.discount_value):fmt(o.discount_value);
+const oDay=t=>t?String(t).slice(0,10):'';
+T.offers=async()=>{
+  const d=await api('/staff/offers');
+  const rows=d.offers.map(o=>`<div class="card"><div class="row"><b>${esc(o.title)}</b><span class="${ostCls(o.status)}">${OST[o.status]||o.status}</span></div>
+   <div class="sub">خصم ${oVal(o)} · من ${oDay(o.starts_at)} لـ ${oDay(o.ends_at)}${o.cap?` · اتستخدم ${AR(o.used)} من ${AR(o.cap)}`:''}</div>
+   ${o.terms?`<div class="hint">${esc(o.terms)}</div>`:''}
+   <div class="row"><span class="sub">${o.status==='live'?'ظاهر للعملاء دلوقتي':'مش ظاهر للعملاء'}</span>
+   <span>${o.status==='draft'?`<button class="btn sm" onclick="offerPublish(${o.id})">انشر</button>`:''}
+   ${o.status==='live'?`<button class="btn sm alt" onclick="offerStatus(${o.id},'paused')">وقّفه</button>`:''}
+   ${o.status==='paused'?`<button class="btn sm alt" onclick="offerStatus(${o.id},'live')">شغّله</button>`:''}</span></div></div>`).join('');
+  return `<div class="card"><h3>حساب العروض</h3>
+   <div class="tot"><span>مرات استخدام كودات العروض</span><span>${AR(d.account.redemptions||0)}</span></div>
+   <div class="tot"><span>عمولة Cashloop على العروض (مستحقة)</span><span>${fmt(d.account.outstanding||0)}</span></div>
+   <div class="tot"><span>اتسدد منها</span><span>${fmt(d.account.settled||0)}</span></div>
+   <div class="hint">عمولة العرض منفصلة عن عمولة البيع، ونسبتها ${pc(d.rates.commission_bp)}. بتتحسب على قيمة الفاتورة اللي دخلها كود العرض.</div></div>
+   <div class="card"><h3>عرض جديد</h3>
+    <div class="row"><label>عنوان العرض</label><input id="ofT" placeholder="مثال: خصم ١٠٪ على أول طلب"></div>
+    <div class="row"><label>نوع الخصم</label><select id="ofK"><option value="percent">نسبة ٪</option><option value="fixed">مبلغ ثابت ج</option></select></div>
+    <div class="row"><label>قيمة الخصم</label><input id="ofV" type="number" inputmode="decimal" placeholder="10"></div>
+    <div class="row"><label>من</label><input id="ofS" type="date"></div>
+    <div class="row"><label>لحد</label><input id="ofE" type="date"></div>
+    <div class="row"><label>أقصى عدد استخدامات (اختياري)</label><input id="ofC" type="number" inputmode="numeric" placeholder="50"></div>
+    <div class="row"><label>شروط (اختياري)</label><input id="ofTerms" placeholder="مثال: مش مع عروض تانية"></div>
+    <div class="row"><label>انشره على طول</label><input id="ofP" type="checkbox" checked></div>
+    <button class="btn" onclick="offerCreate()">احفظ العرض</button></div>`+ (rows||'<div class="card"><div class="sub">مفيش عروض لسه. اعمل أول عرض من فوق.</div></div>');
+};
+const oIso=(v,end)=>v?new Date(v+'T'+(end?'23:59:59':'00:00:00')+'+02:00').toISOString():null;
+window.offerCreate=async()=>{
+  const g=id=>document.getElementById(id);
+  try{
+    const body={title:g('ofT').value.trim(),discount_kind:g('ofK').value,discount_value:Math.round((+g('ofV').value||0)*100),
+      starts_at:oIso(g('ofS').value,false)||undefined,ends_at:oIso(g('ofE').value,true)||undefined,
+      cap:g('ofC').value?Math.round(+g('ofC').value):null,terms:g('ofTerms').value.trim(),publish:g('ofP').checked};
+    await api('/staff/offers',{method:'POST',body});toast('العرض اتحفظ');route();
+  }catch(e){toast(e.message)}
+};
+window.offerPublish=async id=>{try{await api('/staff/offers/'+id+'/publish',{method:'POST',body:{}});toast('العرض اتنشر');route()}catch(e){toast(e.message)}};
+window.offerStatus=async(id,st)=>{try{await api('/staff/offers/'+id+'/status',{method:'POST',body:{status:st}});toast('اتغيّر');route()}catch(e){toast(e.message)}};
+T.aoffers=async()=>{
+  const d=await api('/admin/offers');
+  const acc=(d.account||[]);
+  const rows=d.offers.map(o=>`<tr><td>${esc(o.merchant_name||'')}</td><td>${esc(o.title)}</td><td>${oVal(o)}</td>
+    <td>${oDay(o.starts_at)} → ${oDay(o.ends_at)}</td><td>${AR(o.used)}${o.cap?' / '+AR(o.cap):''}</td><td class="${ostCls(o.status)}">${OST[o.status]||o.status}</td></tr>`).join('');
+  const accRows=acc.map(a=>`<tr><td>${esc(a.merchant_name||'')}</td><td>${AR(a.redemptions)}</td><td>${fmt(a.discounts)}</td><td>${fmt(a.commission)}</td><td>${fmt(a.settled)}</td>
+    <td class="${a.outstanding?'warn':'ok'}">${fmt(a.outstanding)}</td><td>${a.outstanding?`<button class="btn sm" onclick="offerSettle(${a.merchant_id})">تسوية</button>`:''}</td></tr>`).join('');
+  const st=(d.settlements||[]).map(x=>`<tr><td>#${AR(x.id)}</td><td>${esc(x.merchant_name||'')}</td><td>${fmt(x.amount)}</td><td>${esc(x.method||'')}</td><td>${dt(x.created_at)}</td></tr>`).join('');
+  return `<div class="card"><h3>العروض عند التجار</h3>
+   <table><tr><th>المحل</th><th>العرض</th><th>الخصم</th><th>الفترة</th><th>الاستخدام</th><th>الحالة</th></tr>${rows||'<tr><td colspan=6>مفيش عروض</td></tr>'}</table></div>
+   <div class="card"><h3>عمولة العروض المستحقة على كل محل</h3>
+   <table><tr><th>المحل</th><th>استخدام</th><th>خصومات للعملاء</th><th>عمولتنا</th><th>اتسدد</th><th>الباقي</th><th></th></tr>${accRows||'<tr><td colspan=7>مفيش استخدام لسه</td></tr>'}</table>
+   <div class="hint">العمولة دي على العروض لوحدها، مش جزء من عمولة البيع العادية.</div></div>
+   <div class="card"><h3>تسويات اتعملت</h3><table><tr><th>#</th><th>المحل</th><th>المبلغ</th><th>الطريقة</th><th>التاريخ</th></tr>${st||'<tr><td colspan=5>مفيش تسويات</td></tr>'}</table></div>`;
+};
+window.offerSettle=async mid=>{if(!confirm('تأكيد تسوية عمولة العروض؟'))return;try{await api('/admin/offers/settle',{method:'POST',body:{merchant_id:mid,method:'cash_at_shop'}});toast('اتسوّت');route()}catch(e){toast(e.message)}};
 T.statement=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;const st=await api(`/staff/statement${mid()}?${rangeQS()}`);const t=st.totals;
  return rangeBar(`<button class="btn sm" onclick="dlStatement()">تصدير CSV</button><button class="btn sm alt" onclick="print()">طباعة</button>`)+mSel()+
  `<div class="card"><h3>كشف تسوية: ${esc(st.merchant.name)}</h3><div class="sub">${dday(st.from)} إلى ${dday(st.to)}</div>
