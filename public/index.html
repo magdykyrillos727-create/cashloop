@@ -104,26 +104,44 @@ let storeQ='',storeCat='';
 const SHELF_STEP = 40;
 let SP = [], SPi = 0, IO = null;
 const shelfSub = p => [p.category, p.subcategory].filter(x => x && /[\u0600-\u06FF]/.test(x)).join(' · ');
+// الرف بيوصل من السيرفر شحنة شحنة: أول ٤٠ منتج، وأول ما العميل ينزل لآخرهم بنجيب اللي بعدهم.
+let SPM = { id: null, cb: 0, showcb: 1, sector: null, more: false, off: 0, loading: false };
+const storeUrl = (id, off) => `/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}&limit=${SHELF_STEP}&offset=${off}`;
+const shelfCard = p => ({ ...p, merchant_id: p.merchant_id ?? SPM.id, cashback_bp: SPM.showcb ? SPM.cb : 0, service: SPM.sector === 'lab' });
 window.shelfFill = n => {
-  const box = document.getElementById('shelf'); if (!box || SPi >= SP.length) return;
+  const box = document.getElementById('shelf'); if (!box) return;
+  if (SPi >= SP.length) { shelfMore(); return; }
   const chunk = SP.slice(SPi, SPi + n); SPi += chunk.length;
   const d = document.createElement('div');
   d.innerHTML = chunk.map(p => prodRow(p, shelfSub(p))).join('');
   box.appendChild(d);
-  if (SPi >= SP.length) { const t2 = document.getElementById('shelfmore'); if (t2) t2.remove(); if (IO) { IO.disconnect(); IO = null; } }
+  if (SPi >= SP.length && !SPM.more) { const t2 = document.getElementById('shelfmore'); if (t2) t2.remove(); if (IO) { IO.disconnect(); IO = null; } }
+};
+window.shelfMore = async () => {
+  if (!SPM.more || SPM.loading) return;
+  SPM.loading = true;
+  try {
+    const m = await api(storeUrl(SPM.id, SPM.off));
+    const add = (m.products || []).map(shelfCard);
+    SP = SP.concat(add); SPM.off += add.length; SPM.more = !!m.has_more;
+    shelfFill(SHELF_STEP);
+  } catch (e) { toast(e.message); }
+  SPM.loading = false;
 };
 window.shelfWatch = () => {
   const t2 = document.getElementById('shelfmore');
-  if (!t2 || !SP.length || SPi >= SP.length) return;
+  // آخر الصفحة مش آخر الرف: لو فيه شحنة تانية في السيرفر بنفضل نراقب لحد ما توصل
+  if (!t2 || !SP.length || (SPi >= SP.length && !SPM.more)) return;
   if (!('IntersectionObserver' in window)) { shelfFill(SP.length - SPi); return; }
   if (IO) { IO.disconnect(); IO = null; }
   IO = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) shelfFill(SHELF_STEP); }, { rootMargin: '800px' });
   IO.observe(t2);
 };
-R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}`);
+R['/s']=async id=>{const m=await api(storeUrl(id,0));
  // a lab row is a booking, not a count: marked here so the shelf, the search results and the cart agree
  (m.products||[]).forEach(p=>{p.service=m.sector==='lab'});
- SP = (m.products || []).map(p => ({ ...p, merchant_id: p.merchant_id ?? m.id, cashback_bp: m.show_cashback ? m.cashback_bp : 0, service: m.sector === 'lab' })); SPi = Math.min(SHELF_STEP, SP.length);
+ SPM = { id:+id, cb:m.cashback_bp||0, showcb:m.show_cashback?1:0, sector:m.sector, more:!!m.has_more, off:(m.products||[]).length, loading:false };
+ SP = (m.products || []).map(shelfCard); SPi = Math.min(SHELF_STEP, SP.length);
  return `<h2>${m.emoji} ${esc(m.name)} ${m.cashback_bp?`<span class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${t('كاش باك','cashback')} ${pc(m.cashback_bp)}`:t('بدون كاش باك','no cashback')}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">

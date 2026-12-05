@@ -246,7 +246,8 @@ T.apps=async()=>{
   const d=await api('/admin/applications?status=pending');
   const hist=await api('/admin/applications?status=approved');
   const refused=await api('/admin/applications?status=refused');
-  const rows=d.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)}</b><span class="sub">${esc(a.sector_ar)}</span></div>
+  const rows=d.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)}</b><span class="sub">طلب انضمام</span></div>
+    <div class="tot"><span>النوع</span><span>${esc(a.sector_ar)}</span></div>
     <div class="tot"><span>الموبايل</span><span>${esc(a.phone)}</span></div>
     ${a.address?`<div class="tot"><span>العنوان</span><span>${esc(a.address)}</span></div>`:''}
     <div class="tot"><span>محل / أونلاين</span><span>${a.kind==='online'?'أونلاين':'محل في البلد'}</span></div>

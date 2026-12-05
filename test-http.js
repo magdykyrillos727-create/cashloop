@@ -117,6 +117,17 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
     const shopLogin = await must('/api/staff/login', { body: { username: ok.login.username, password: ok.login.password } });
     assert.equal(shopLogin.role, 'merchant', 'the new shop can sign in');
     await refused('/api/admin/applications/' + app.id + '/decide', { token: admin, body: { action: 'approve' } });
+    // the shelf is paged: a phone gets one screenful and asks for the next, never the whole 24k catalogue
+    const pg1 = await must('/api/merchants/3?limit=10&offset=0');
+    assert.equal(pg1.products.length, 10, 'a page holds exactly what was asked for');
+    assert(pg1.total > 1000, 'the pharmacy shelf is big');
+    assert.equal(pg1.has_more, true, 'and there is more to fetch');
+    const pg2 = await must('/api/merchants/3?limit=10&offset=10');
+    assert.equal(pg2.products.length, 10);
+    assert(pg2.products[0].id !== pg1.products[0].id, 'the second page is different products');
+    const last = await must('/api/merchants/3?limit=10&offset=' + (pg1.total - 5));
+    assert.equal(last.products.length, 5, 'the last page holds the remainder');
+    assert.equal(last.has_more, false, 'and says there is nothing after it');
     console.log('http isolation and money tests passed');
   } catch (e) { console.error(e); process.exitCode = 1; }
   srv.kill(); try { fs.unlinkSync(DB); } catch {}

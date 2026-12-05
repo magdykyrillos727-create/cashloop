@@ -224,25 +224,30 @@ app.get('/api/merchants/:id', wrap(req => {
   // the count the customer reads is about the shelf in front of them, so it is counted after the
   // category and search filters: "120 من 352" for shoes, not the whole 594 item catalogue.
   const total = products.length;
-  // No cap and no truncation: the whole shelf goes to the client. It stays fast because the payload
-  // carries only what a card renders, and variants come from one query for the store instead of one
-  // query per product (a 24k item pharmacy was 24k extra queries before).
-  const shown = products.length;
+  // The shelf is paged: a phone gets one screenful and asks for the next as it scrolls, so a 24k item
+  // pharmacy never ships 24k cards over the wire. Variants are one query for the page, not one per product.
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 60, 1), 200);
+  const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+  const page = products.slice(offset, offset + limit);
+  const shown = page.length;
   const vmap = new Map();
-  for (const v of db.prepare(`SELECT v.id,v.product_id,v.colour,v.colour_ar,v.size,v.stock,v.price
+  const ids = page.map(p => p.id);
+  const vrows = ids.length ? db.prepare(`SELECT v.id,v.product_id,v.colour,v.colour_ar,v.size,v.stock,v.price
       FROM product_variants v JOIN store_products sp ON sp.product_id=v.product_id
-      WHERE sp.merchant_id=? ORDER BY v.colour,v.size`).all(m.id)) {
+      WHERE sp.merchant_id=? AND v.product_id IN (${ids.map(() => '?').join(',')}) ORDER BY v.colour,v.size`).all(m.id, ...ids) : [];
+  for (const v of vrows) {
     if (!vmap.has(v.product_id)) vmap.set(v.product_id, []);
     vmap.get(v.product_id).push(v);
   }
-  const cards = products.map(p => {
+  const cards = page.map(p => {
     const card = { id: p.id, merchant_id: m.id, sku: p.sku, name: p.name, name_ar: p.name_ar, name_en: cleanEn(p.name_en),
       category: p.category, subcategory: p.subcategory, unit: p.unit, price: p.price, price_override: p.price_override,
       image_url: p.image_url, emoji: p.emoji, description: p.description, in_stock: p.in_stock, rx: p.rx };
     const vs = vmap.get(p.id);
     return vs && vs.length ? { ...card, variants: vs } : card;
   });
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, truncated: false, products: IMG.withPhotos(cards, m.sector) };
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, offset, limit,
+    has_more: offset + shown < total, products: IMG.withPhotos(cards, m.sector) };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];
