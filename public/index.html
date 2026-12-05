@@ -423,7 +423,7 @@ R['/forgot']=async()=>`<h2>${t('نسيت كلمة السر','Forgot your passwor
  <div class="sub">${t('كلّمنا وهنساعدك: الإدارة بتعمل لك باسورد جديد وتبعتهولك على رقم الموبايل اللي معانا. مفيش رسايل تحقق تلقائية دلوقتي، فالباسورد بيوصلك من الإدارة.','Tell us and we will help: the admin sets a new password for your account and sends it to the mobile number on file. There are no automatic texts yet, so the password comes from the admin.')}</div>
  <div class="sub" style="margin-top:8px">${t('بعد ما يوصلك، سجّل دخول بيه من صفحة الدخول.','Once it arrives, sign in with it from the sign-in page.')}</div>
  <button class="btn" style="margin-top:10px" onclick="location.hash='#/login'">${t('رجوع للدخول','Back to sign in')}</button></div>`;
-R['/register']=async()=>`<h2>${t('حساب جديد','New account')}</h2><div class="card">
+R['/register']=async()=>`<h2>${t('حساب جديد','New account')}</h2><div class="card authcard">
  <input id="rn" placeholder="${t('اسمك','Your name')}">
  <input id="rp" type="tel" inputmode="numeric" placeholder="${t('رقم الموبايل','Mobile number')}">
  <input id="rw" type="password" placeholder="${t('الباسورد (٦ حروف على الأقل)','Password (6+ characters)')}">
