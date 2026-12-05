@@ -4,7 +4,7 @@
   "description": "",
   "main": "src/server.js",
   "scripts": {
-    "test": "node test.js && node test-http.js",
+    "test": "node test.js && node test-http.js && node test-corpus.js",
     "start": "node src/server.js",
     "examples": "node src/examples.js"
   },

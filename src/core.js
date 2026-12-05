@@ -21,7 +21,10 @@ const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_deliv
 // 'children' = a child request gets children's forms only, plus a line telling the parent to ask the
 //              pharmacist about the dose; an adult request keeps the normal basket.
 // Named-product lookup is unaffected by this setting.
-const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up', symptom_basket: 'children' };   // customer may cancel until the driver picks up
+// sms_verify is the phone-verification switch: 'off' today, so nothing is sent and sign-in is exactly as it is.
+// At launch the owner sets sms_provider and sms_key and switches it on - configuration, not a code change.
+const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up', symptom_basket: 'children',
+  sms_verify: 'off', sms_provider: '', sms_key: '' };   // customer may cancel until the driver picks up
 
 // Schedule / controlled drugs (ادوية الجدول) are never sellable in the app.
 const CONTROLLED_CAT = /جدول|مخدر|منوم|مهدئ/;
@@ -379,6 +382,12 @@ function open(file = ':memory:') {
   [['أطفال','Pediatrics'],['باطنة','Internal medicine'],['جلدية','Dermatology'],
    ['تغذية','Nutrition'],['نساء وتوليد','Obstetrics']].forEach(([ar,en],i) => insSpec.run(i+1, ar, en, 0, i));
   db.prepare('UPDATE consult_specialties SET fee=0 WHERE fee IN (10000,7500,12000)').run();
+  // One pending question per customer: the answer to "عايز كام كيلو؟" has to survive until the next message, and
+  // has to be per customer, never shared between sessions or conversations.
+  db.exec('CREATE TABLE IF NOT EXISTS pending_questions(customer_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, query TEXT, options TEXT, created_at TEXT NOT NULL)');
+  // the address a customer gave by voice, kept on the account so it survives the phone
+  if (!db.prepare('PRAGMA table_info(customers)').all().some(c => c.name === 'address'))
+    db.exec('ALTER TABLE customers ADD COLUMN address TEXT');
   migrateUsers(db);
   backfillNames(db);
   markControlled(db);

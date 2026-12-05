@@ -583,6 +583,16 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     return out({ spoken: rem > 0 ? `التوصيل مجاني عندك، فاضل ${AR(rem)} توصيلة في الباقة.` : `التوصيل بـ ${money(fee)}. ولو عملت الباقة، التوصيلة بتطلع أرخص.`, route: rem > 0 ? undefined : '#/pass' });
   }
 
+  // ---------- how do I pay: the methods we actually take, never a promise about one we do not ----------
+  if (/(ادفع ازاي|أدفع ازاي|طرق الدفع|طريقة الدفع|فيزا|انستاباي|إنستاباي|انستا باي|فودافون كاش|فودافون كاش|محفظة الكاش|كاش ولا)/.test(T)) {
+    const s2 = db.prepare("SELECT key,value FROM settings WHERE key IN ('instapay_handle','vodafone_cash_number')").all();
+    const has = k => (s2.find(x => x.key === k) || {}).value;
+    const lines = ['كاش عند الاستلام', 'المحفظة بتاعتك في كاشلوب'];
+    if (has('instapay_handle')) lines.push(`إنستاباي على ${has('instapay_handle')}`);
+    if (has('vodafone_cash_number')) lines.push(`فودافون كاش على ${has('vodafone_cash_number')}`);
+    return out({ spoken: `بتدفع ${lines.join('، أو ')}. أي تحويل بيتأكد من الإدارة قبل التسليم.` });
+  }
+
   // ---------- orders: status, repeat, cancel ----------
   const lastOrder = () => db.prepare(`SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id
     WHERE o.customer_id=? ORDER BY o.id DESC LIMIT 1`).get(customer_id);

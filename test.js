@@ -245,7 +245,7 @@ const A = require('./src/assistant');
 })().catch(e => { console.error(e); process.exit(1); });
 
 // ---- customer accounts: phone + password, approved by the owner ----
-{
+(async () => {
   const d = C.open(); seed(d);
   assert.throws(() => C.registerCustomer(d, { phone: '01012', name: 'س', password: '123456' }), /الموبايل/);
   assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: 'مصطفى', password: '123' }), /الباسورد/);
@@ -281,11 +281,30 @@ const A = require('./src/assistant');
   const handed2 = C.setCustomerPassword(d, c2.id);
   assert.notEqual(handed2.password, handed.password, 'a new password replaces the old one');
   assert.throws(() => C.userLogin(d, { identifier: '01077778888', password: handed.password }), /صحيحة/, 'the old password stops');
+  // the SMS verification hook is off by default: nothing is sent, and sign-up behaves exactly as today
+  const V = require('./src/verify');
+  assert.equal(V.required(d), false, 'verification is off unless the owner turns it on');
+  assert.equal(V.checkCode(d, '01012345678', '').ok, true, 'with it off there is nothing to check');
+  const sent = await V.sendCode(d, '01012345678');
+  assert.equal(sent.sent, false, 'nothing is sent while it is off');
+  assert.equal(sent.enabled, false);
+  // turned on with no provider configured, it refuses instead of letting people through
+  d.prepare("UPDATE text_settings SET value='on' WHERE key='sms_verify'").run();
+  assert.equal(V.required(d), true);
+  assert.throws(() => V.checkCode(d, '01012345678', '1234'), /مزود/);
+  await assert.rejects(() => V.sendCode(d, '01012345678'), /مزود/);
+  d.prepare("UPDATE text_settings SET value='off' WHERE key='sms_verify'").run();
+  assert.equal(V.required(d), false, 'and switching it back off restores today behaviour');
+  // the forgotten-password path: the owner sets one and hands it over, and only that password signs in
+  const forgot = C.setCustomerPassword(d, r.customer_id);
+  assert(forgot.password.length >= 10);
+  assert.equal(C.userLogin(d, { identifier: '01012345678', password: forgot.password }).role, 'customer', 'the handed-over password works after a forgotten one');
+  assert.throws(() => C.userLogin(d, { identifier: '01012345678', password: 'safepass1' }), /صحيحة/, 'the forgotten password stops');
   // the seeded demo customer has a password, so no demo account is password-less
   assert.equal(C.userLogin(d, { identifier: '01000000001', password: 'demo123' }).role, 'customer');
   assert.throws(() => C.userLogin(d, { identifier: '01000000001', password: 'nope' }), /صحيحة/);
   console.log('customer account tests passed');
-}
+})().catch(e => { console.error(e); process.exit(1); });
 
 // ---- admin add-a-shop: real shop, own login, rate rules, archive-not-delete ----
 {

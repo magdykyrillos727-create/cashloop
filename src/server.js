@@ -2,6 +2,7 @@ const path = require('path');
 const express = require('express');
 const zlib = require('zlib');
 const C = require('./core');
+const VERIFY = require('./verify');
 const R = require('./reports');
 const I = require('./importer');
 const { seed } = require('./seed');
@@ -196,6 +197,8 @@ app.post('/api/auth/login', wrap(req => {
 }));
 // A customer signs up with a phone, a name and a password, then waits for the owner to approve. No SMS, no code.
 app.post('/api/auth/register', wrap(req => {
+  // phone verification sits here: off by default, so today this line does nothing
+  if (VERIFY.required(db)) { const c = VERIFY.checkCode(db, req.body.phone, req.body.code); if (!c.ok) throw new Error('الكود غلط أو مش مبعوت'); }
   const r = C.registerCustomer(db, { phone: req.body.phone, name: req.body.name, password: req.body.password });
   return { ...r, note: 'حسابك اتبعت للإدارة، وهيتفعّل قريب' };
 }));
