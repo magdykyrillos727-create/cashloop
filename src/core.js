@@ -287,12 +287,21 @@ function open(file = ':memory:') {
       db.pragma('foreign_keys = ON');
     }
   }
+  for (const [col, ddl] of [['cashback_offset', 'INTEGER NOT NULL DEFAULT 0'], ['returned_amount', 'INTEGER NOT NULL DEFAULT 0'],
+    ['collection_mode', "TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED'"]]) {
+    if (!db.prepare('PRAGMA table_info(orders)').all().some(c => c.name === col)) db.exec(`ALTER TABLE orders ADD COLUMN ${col} ${ddl}`);
+  }
   {
     const cols = db.prepare('PRAGMA table_info(customers)').all().map(c => c.name);
     if (!cols.includes('pending_clawback_due')) db.exec('ALTER TABLE customers ADD COLUMN pending_clawback_due INTEGER NOT NULL DEFAULT 0');
   }
   const rcols = db.prepare('PRAGMA table_info(returns)').all().map(c => c.name);
   if (rcols.length && !rcols.includes('merchant_cash_refund_due')) db.exec('DROP TABLE returns');   // created empty by an earlier build
+  // What the customer has saved, ever. Written once when an order is delivered and never reversed:
+  // a return claws the wallet back, but the record of what was saved stays, so the counter only goes up.
+  db.exec(`CREATE TABLE IF NOT EXISTS savings_ledger(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+    order_id INTEGER, kind TEXT NOT NULL CHECK(kind IN ('CASHBACK','DELIVERY')), amount INTEGER NOT NULL CHECK(amount>0), ts TEXT NOT NULL)`);
+  db.exec('CREATE INDEX IF NOT EXISTS ix_savings_c ON savings_ledger(customer_id, ts)');
   db.exec(`CREATE TABLE IF NOT EXISTS returns(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
     customer_id INTEGER NOT NULL, merchant_id INTEGER NOT NULL, amount INTEGER NOT NULL, commission INTEGER NOT NULL,
     merchant_share INTEGER NOT NULL, wallet_share INTEGER NOT NULL, merchant_cash_refund_due INTEGER NOT NULL,
@@ -725,6 +734,10 @@ function completeOrderAndSettle(db, orderId) {
         { account: 'CASHBACK_EXPENSE', merchant_id: o.merchant_id, debit: earned }, { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: earned }]);
       db.prepare("INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)").run(o.customer_id, o.id, 'EARN', earned, ts);
     }
+    // lifetime savings: cashback actually credited, plus what the delivery would have cost
+    if (earned) db.prepare("INSERT INTO savings_ledger(customer_id,order_id,kind,amount,ts) VALUES(?,?,'CASHBACK',?,?)").run(o.customer_id, o.id, earned, ts);
+    const savedDelivery = o.pass_used ? setting(db, 'fallback_delivery_fee') : 0;
+    if (savedDelivery) db.prepare("INSERT INTO savings_ledger(customer_id,order_id,kind,amount,ts) VALUES(?,?,'DELIVERY',?,?)").run(o.customer_id, o.id, savedDelivery, ts);
     if (o.driver_id && o.driver_fee > 0) post(db, 'driver_fee', o.id, `order #${o.id}: driver fee`, [
       { account: 'DRIVER_FEE_EXPENSE', debit: o.driver_fee }, { account: 'DRIVER_PAYABLE', credit: o.driver_fee }]);
     db.prepare("UPDATE orders SET status='delivered', delivered_at=? WHERE id=?").run(ts, o.id);
@@ -944,6 +957,85 @@ function revokePack(db, id) {
   })();
 }
 
+// Lifetime savings: cashback credited plus delivery savings, cumulative from the first order and never
+// reduced. `as_of` reads the same counter at any past date, so five months or two years back is one query.
+function savingsTotal(db, customer_id, { as_of = null } = {}) {
+  const rows = db.prepare('SELECT kind, COALESCE(SUM(amount),0) s, COUNT(*) n FROM savings_ledger WHERE customer_id=? AND (? IS NULL OR ts<=?) GROUP BY kind').all(customer_id, as_of, as_of);
+  const g = k => (rows.find(r => r.kind === k) || { s: 0 }).s;
+  const cashback = g('CASHBACK'), delivery = g('DELIVERY');
+  return { total: cashback + delivery, cashback, delivery,
+    orders_counted: rows.reduce((a, r) => a + r.n, 0), as_of: as_of || now(),
+    first_at: (db.prepare('SELECT MIN(ts) t FROM savings_ledger WHERE customer_id=?').get(customer_id) || {}).t || null };
+}
+
+// "مستحق على المحلات": cash a shop collected that belongs to us. Two components: the cash it took for
+// returned items and has not remitted yet, and any net over-collection on shop-collected orders that the
+// settlement has not netted off. The ledger receivable is the total these two add up to.
+function merchantCashDue(db) {
+  const refund_due_open = db.prepare("SELECT COALESCE(SUM(merchant_cash_refund_due),0) d FROM returns WHERE cleared_at IS NULL").get().d;
+  const total = balance(db, 'MERCHANT_RECEIVABLE');
+  // the rest is net cash over-collected on shop-collected orders, after the commission reversed on returns
+  // has been taken off it, so it always equals the ledger balance minus the open return cash
+  return { total, refund_due_open, over_collected: total - refund_due_open, reconciles: total >= refund_due_open - 0 };
+}
+// the rows behind the card, so the figure can be traced like every other one
+function merchantCashDueRows(db) {
+  return {
+    returns: db.prepare(`SELECT r.id, r.order_id, r.merchant_id, m.name merchant_name, r.created_at, r.amount, r.merchant_cash_refund_due, r.cleared_at
+      FROM returns r JOIN merchants m ON m.id=r.merchant_id WHERE r.cleared_at IS NULL ORDER BY r.id`).all(),
+    orders: db.prepare(`SELECT o.id, o.merchant_id, m.name merchant_name, o.delivered_at, o.gross, o.cash_due, o.delivery_fee, o.merchant_due,
+      (cash_due + delivery_fee - merchant_due) over_collected FROM orders o JOIN merchants m ON m.id=o.merchant_id
+      WHERE o.collection_mode='MERCHANT_COLLECTED' AND o.status='delivered' AND o.settlement_id IS NULL AND cash_due + delivery_fee - merchant_due > 0 ORDER BY o.id`).all(),
+  };
+}
+
+// ---- dashboards ----
+// Every figure is computed by the same query its drill-down runs, so a total and the rows behind it
+// cannot disagree. Admin sees every shop, a merchant sees only its own, and both read the same words.
+const DASH_METRICS = ['sales', 'commission', 'cashback_redeemed', 'orders', 'settlement_balance'];
+function merchantDashboard(db, merchant_id, { from = null, to = null } = {}) {
+  const m = db.prepare('SELECT id,name,name_en,sector,commission_bp,cashback_bp,collection_mode FROM merchants WHERE id=?').get(merchant_id);
+  if (!m) throw new Error('المتجر غير موجود');
+  const r = inRange(from, to);
+  const t = db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(gross),0) sales, COALESCE(SUM(commission),0) commission,
+      COALESCE(SUM(wallet_used),0) cashback_redeemed, COALESCE(SUM(cashback - cashback_offset),0) cashback_issued,
+      COALESCE(SUM(cash_due + delivery_fee),0) cash_collected, COALESCE(SUM(merchant_due),0) merchant_net
+    FROM orders WHERE merchant_id=? AND status='delivered'${r.clause}`).get(merchant_id, ...r.args);
+  const rt = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(amount),0) amount, COALESCE(SUM(commission),0) commission FROM returns WHERE merchant_id=?').get(merchant_id);
+  const payable = balance(db, 'MERCHANT_PAYABLE', { merchant_id });
+  const receivable = balance(db, 'MERCHANT_RECEIVABLE', { merchant_id });
+  const net = payable - receivable;
+  return { merchant: m, from, to,
+    metrics: {
+      sales: t.sales,
+      commission: t.commission - rt.commission,          // what the shop owes us after returns
+      cashback_redeemed: t.cashback_redeemed,
+      orders: t.orders,
+      settlement_balance: net,
+    },
+    direction: net > 0 ? 'TO_MERCHANT' : net < 0 ? 'FROM_MERCHANT' : 'NOTHING',
+    detail: { commission_gross: t.commission, commission_reversed: rt.commission, cashback_issued: t.cashback_issued,
+      cash_collected: t.cash_collected, merchant_net: t.merchant_net, returns_count: rt.n, returns_amount: rt.amount,
+      merchant_payable: payable, merchant_receivable: receivable,
+      cash_refund_due_open: db.prepare("SELECT COALESCE(SUM(merchant_cash_refund_due),0) d FROM returns WHERE merchant_id=? AND cleared_at IS NULL").get(merchant_id).d } };
+}
+// The rows behind one figure. Same filters as the total above, so they always add up.
+function merchantDrilldown(db, merchant_id, metric, { from = null, to = null } = {}) {
+  const r = inRange(from, to);
+  const rows = db.prepare(`SELECT id, delivered_at, status, collection_mode, gross, wallet_used, cash_due, delivery_fee, commission, cashback, cashback_offset, merchant_due, returned_amount,
+      (merchant_due - CASE WHEN collection_mode='MERCHANT_COLLECTED' THEN cash_due + delivery_fee ELSE 0 END) settlement_delta
+    FROM orders WHERE merchant_id=? AND status='delivered'${r.clause} ORDER BY delivered_at, id`).all(merchant_id, ...r.args);
+  const value = o => metric === 'sales' ? o.gross : metric === 'commission' ? o.commission : metric === 'cashback_redeemed' ? o.wallet_used : metric === 'orders' ? 1 : o.settlement_delta;
+  const returns = db.prepare('SELECT id, order_id, created_at, amount, commission, merchant_share, merchant_cash_refund_due, wallet_credit, clawback, cleared_at FROM returns WHERE merchant_id=? ORDER BY id').all(merchant_id);
+  const total = metric === 'commission' ? rows.reduce((s, o) => s + value(o), 0) - returns.reduce((s, x) => s + x.commission, 0)
+    : metric === 'settlement_balance' ? balance(db, 'MERCHANT_PAYABLE', { merchant_id }) - balance(db, 'MERCHANT_RECEIVABLE', { merchant_id })
+    : rows.reduce((s, o) => s + value(o), 0);
+  const lines = metric === 'settlement_balance'
+    ? db.prepare(`SELECT l.id, l.journal_id, j.ts, j.kind, l.account, l.debit, l.credit FROM lines l JOIN journal j ON j.id=l.journal_id
+        WHERE l.merchant_id=? AND l.account IN ('MERCHANT_PAYABLE','MERCHANT_RECEIVABLE') ORDER BY l.id`).all(merchant_id)
+    : null;
+  return { metric, total, rows: rows.map(o => ({ ...o, value: value(o) })), returns, lines };
+}
 // ---- settlement (period filter on delivered_at; only delivered orders count) ----
 const inRange = (from, to) => ({ clause: ' AND (? IS NULL OR delivered_at >= ?) AND (? IS NULL OR delivered_at < ?)', args: [from || null, from || null, to || null, to || null] });
 function settlementView(db, { from = null, to = null } = {}) {
@@ -1499,6 +1591,7 @@ function treasury(db) {
   const consult = balance(db, 'CONSULT_REVENUE'), consultCost = balance(db, 'CONSULT_DOCTOR_EXPENSE'), doctorPayable = balance(db, 'DOCTOR_PAYABLE');
   const offerRevenue = balance(db, 'OFFER_COMMISSION_REVENUE'), receivable = balance(db, 'OFFER_RECEIVABLE');
   const merchantReceivable = balance(db, 'MERCHANT_RECEIVABLE');   // return cash a shop collected and owes back
+  const merchantDue = merchantCashDue(db);
   const driverExpense = balance(db, 'DRIVER_FEE_EXPENSE'), driverPayable = balance(db, 'DRIVER_PAYABLE');
   const profit = commission + offerRevenue - cashback;   // merchant commissions, offer commissions, less cashback
   const retained = profit + sub + fees + consult - consultCost - driverExpense;   // retained incl. delivery and consultation revenue, net of driver fees
@@ -1512,7 +1605,10 @@ function treasury(db) {
     assets: cash + receivable + merchantReceivable,
     driver_payable: driverPayable, driver_expense: driverExpense, consult_revenue: consult,
     consult_doctor_expense: consultCost, doctor_payable: doctorPayable,
-    required: owed, unverified_pack_cash: unverified, covered: cash + receivable + merchantReceivable >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
+    merchant_cash_due: merchantDue.total, merchant_cash_due_components: merchantDue,
+    wallet_covered: cash + merchantDue.total >= wallets + hold,
+    coverage_note: 'تغطية أرصدة العملاء = الكاش في الخزنة + المستحق على المحلات. الجزء المستحق على المحلات جزء من التغطية لحد ما المحل يورّده أو يتخصم من تسويته.',
+    required: owed, unverified_pack_cash: unverified, covered: cash + receivable + merchantReceivable >= owed, spec_covered: cash + merchantDue.total >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
     surplus: cash + receivable + merchantReceivable - owed, equation_ok: cash + receivable + merchantReceivable === owed, books_balanced: dr.d === dr.c };
 }
 // Cross-check: wallet_transactions (+ held) must equal ledger wallet liabilities, per customer.
@@ -1526,7 +1622,7 @@ function walletConsistency(db) {
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
-  settlementView, settleMerchant, clearReturnCash, returnOrder, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
+  settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,

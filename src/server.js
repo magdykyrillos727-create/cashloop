@@ -160,7 +160,7 @@ const driverOnly = (req, res, next) => {
 };
 // a merchant user can only touch their own merchant; admin picks :mid
 const scopeMerchant = (req) => { const mid = req.staff.role === 'merchant' ? req.staff.merchant_id : +req.params.mid; if (!mid) throw fail('المتجر مطلوب', 400); return mid; };
-const midOf = (req) => req.staff.role === 'merchant' ? req.staff.merchant_id : (+(req.params.mid || req.body.merchant_id) || (() => { throw fail('المتجر مطلوب', 400); })());
+const midOf = (req) => req.staff.role === 'merchant' ? req.staff.merchant_id : (+(req.params.mid || (req.body && req.body.merchant_id) || req.query.mid) || (() => { throw fail('المتجر مطلوب', 400); })());
 const ownsOrder = (req, o) => { if (!o) throw fail('الأوردر غير موجود', 404); if (req.staff.role === 'merchant' && o.merchant_id !== req.staff.merchant_id) throw fail('غير مصرح', 403); };
 
 // Arabic-aware search lives in src/text.js so the assistant and the store search agree.
@@ -559,6 +559,24 @@ app.get('/api/admin/returns', adminOnly, wrap(() => ({ returns: db.prepare(`SELE
 app.post('/api/admin/returns/:mid/clear', adminOnly, wrap(req => C.clearReturnCash(db, +req.params.mid, { amount: req.body.amount == null ? null : Math.round(+req.body.amount) })));
 
 app.get('/api/staff/me', both, wrap(req => ({ role: req.staff.role, username: req.staff.username, merchant: req.staff.merchant_id ? db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,commission_bp,cashback_bp,COALESCE(open,1) open,COALESCE(collection_mode,\'PLATFORM_COLLECTED\') collection_mode FROM merchants WHERE id=?').get(req.staff.merchant_id) : null })));
+
+// ---- dashboards: the numbers are always already there, and each one opens into the orders behind it ----
+app.get('/api/staff/dashboard{/:mid}', both, wrap(req => C.merchantDashboard(db, midOf(req), req.query)));
+app.get('/api/staff/drill/:metric', both, wrap(req => {
+  const metric = String(req.params.metric || '');
+  if (!C.DASH_METRICS.includes(metric)) throw fail('مؤشر غير معروف', 400);
+  return C.merchantDrilldown(db, midOf(req), metric, req.query);
+}));
+app.get('/api/admin/dashboard', adminOnly, wrap(req => {
+  const rows = db.prepare('SELECT id FROM merchants ORDER BY id').all().map(m => C.merchantDashboard(db, m.id, req.query));
+  const t = k => rows.reduce((s, r) => s + r.metrics[k], 0);
+  const tr = C.treasury(db);
+  return { merchants: rows, totals: { sales: t('sales'), commission: t('commission'), cashback_redeemed: t('cashback_redeemed'), orders: t('orders'),
+    settlement_balance: t('settlement_balance'), merchant_receivable: tr.merchant_receivable, merchant_cash_due: tr.merchant_cash_due,
+    wallets: tr.wallets, cash: tr.cash, wallet_covered: tr.wallet_covered, coverage_note: tr.coverage_note } };
+}));
+app.get('/api/admin/merchant-due', adminOnly, wrap(() => ({ due: C.merchantCashDue(db), ...C.merchantCashDueRows(db) })));
+app.get('/api/customer/savings', auth, wrap(req => C.savingsTotal(db, req.customer.id, { as_of: req.query.as_of || null })));
 
 // statements (JSON or ?format=csv), default period = current week
 app.get('/api/staff/statement{/:mid}', both, wrap((req, res) => {

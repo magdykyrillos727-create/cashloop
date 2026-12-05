@@ -15,7 +15,7 @@ function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${e
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
 const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات',CONSULT_DOCTOR_EXPENSE:'نصيب الأطباء',DOCTOR_PAYABLE:'مستحق للأطباء'};
 const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
  :[['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']]):[];
@@ -75,6 +75,78 @@ window.rqSend=async()=>{if(!RQ.items.length)return toast('ضيف أصناف ال
   toast('اتبعت عرض '+fmt(r.total));RQ={pid:null,items:[],q:''};route()}catch(e){toast(e.message)}};
 
 // ---- statement
+// ---- لوحة الأرقام: كل رقم مكتوب جاهز، والضغط عليه يفتح الأوردرات اللي عملته ----
+let DRILL=null,DASH_MID=null,MDUE=null;
+const DIR={TO_MERCHANT:'مستحق للمحل (إحنا بندفع)',FROM_MERCHANT:'مستحق علينا من المحل (المحل بيدفع)',NOTHING:'مفيش مستحق'};
+const MODE={PLATFORM_COLLECTED:'الكاش مع Cashloop',MERCHANT_COLLECTED:'الكاش مع المحل'};
+const dirCls=d=>d==='FROM_MERCHANT'?'warn':d==='TO_MERCHANT'?'ok':'';
+const tile=(k,label,val,extra='')=>`<div class="card" style="cursor:pointer" onclick="openDrill('${k}')"><div class="sub">${label}</div><div style="font-size:26px;font-weight:800;margin:6px 0">${val}</div><div class="sub">${extra||'اضغط تشوف الأوردرات اللي عملت الرقم'}</div></div>`;
+// من أول يوم لحد النهاردة افتراضيًا، عشان الرقم يبقى موجود من غير ما حد يحسب حاجة
+const allTimeQS=()=>F.from||F.to?rangeQS():'';
+T.dash=async()=>{
+  if(S.role==='admin'&&!DASH_MID){
+    const d=await api('/admin/dashboard?'+allTimeQS());
+    const rows=d.merchants.map(r=>`<tr style="cursor:pointer" onclick="DASH_MID=${r.merchant.id};route()"><td>${esc(r.merchant.name)}</td><td>${MODE[r.merchant.collection_mode]||''}</td>
+      <td>${fmt(r.metrics.sales)}</td><td>${fmt(r.metrics.commission)}</td><td>${fmt(r.metrics.cashback_redeemed)}</td><td>${AR(r.metrics.orders)}</td>
+      <td class="${dirCls(r.direction)}">${fmt(Math.abs(r.metrics.settlement_balance))} ${r.direction==='TO_MERCHANT'?'له':r.direction==='FROM_MERCHANT'?'عليه':''}</td></tr>`).join('');
+    return rangeBar()+`<div class="card"><h3>كل التجار</h3>
+      <div class="tot"><span>إجمالي المبيعات</span><span>${fmt(d.totals.sales)}</span></div>
+      <div class="tot"><span>إجمالي العمولة المستحقة عليه من التجار</span><span>${fmt(d.totals.commission)}</span></div>
+      <div class="tot"><span>إجمالي الكاش باك المستخدم</span><span>${fmt(d.totals.cashback_redeemed)}</span></div>
+      <div class="tot"><span>عدد الأوردرات</span><span>${AR(d.totals.orders)}</span></div>
+      <div class="tot b" style="cursor:pointer" onclick="openMerchantDue()"><span>مستحق على المحلات</span><span>${fmt(d.totals.merchant_cash_due)} ›</span></div>
+      <div class="tot"><span>أرصدة العملاء / الكاش في الخزنة</span><span>${fmt(d.totals.wallets)} / ${fmt(d.totals.cash)}</span></div>
+      <div class="tot"><span>تغطية أرصدة العملاء</span><span class="${d.totals.wallet_covered?'ok':'warn'}">${d.totals.wallet_covered?'مغطاة':'ناقصة'}</span></div>
+      <div class="hint">${d.totals.coverage_note}</div>
+      <div class="hint">الأرقام من أول يوم لحد النهاردة. لو عايز فترة، حددها من فوق.</div></div>
+      <div class="card" style="overflow-x:auto"><table style="min-width:640px"><tr><th>المحل</th><th>التحصيل</th><th>المبيعات</th><th>عمولتنا عليه</th><th>كاش باك مستخدم</th><th>أوردرات</th><th>رصيد التسوية</th></tr>${rows||'<tr><td colspan=7>لا يوجد تجار</td></tr>'}</table>
+      <div class="hint">دوس على أي محل تشوف أرقامه وأوردراته.</div></div>`+(MDUE?merchantDueHtml():'');
+  }
+  const qs=allTimeQS();
+  const d=await api(S.role==='admin'?`/staff/dashboard/${DASH_MID}?${qs}`:`/staff/dashboard?${qs}`);const m=d.metrics,dd=d.detail;
+  const back=S.role==='admin'?`<button class="btn sm alt" onclick="DASH_MID=null;DRILL=null;route()">رجوع لكل التجار</button>`:'';
+  const cards=`<div class="card"><div class="row"><h3>أرقام ${esc(d.merchant.name)}</h3>${back}</div><div class="sub">${MODE[d.merchant.collection_mode]||''} · عمولة ${pc(d.merchant.commission_bp)} · كاش باك ${pc(d.merchant.cashback_bp)}</div></div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
+   ${tile('sales','إجمالي المبيعات',fmt(m.sales))}
+   ${tile('commission','العمولة المستحقة علينا',fmt(m.commission),`منها ${fmt(dd.commission_reversed)} مرتجعة`)}
+   ${tile('cashback_redeemed','كاش باك استخدمه العملاء عندك',fmt(m.cashback_redeemed))}
+   ${tile('orders','عدد الأوردرات',AR(m.orders))}
+   ${tile('settlement_balance','رصيد التسوية',fmt(Math.abs(m.settlement_balance)),DIR[d.direction])}</div>`;
+  const extra=`<div class="card"><div class="tot"><span>كاش محصل بواسطة المحل</span><span>${fmt(dd.cash_collected)}</span></div>
+   <div class="tot"><span>كاش مرتجع مستحق على المحل</span><span>${fmt(dd.cash_refund_due_open)}</span></div>
+   <div class="tot"><span>كاش باك صادر</span><span>${fmt(dd.cashback_issued)}</span></div>
+   <div class="tot b"><span>صافي المستحق</span><span>${fmt(dd.merchant_net)}</span></div></div>`;
+  return rangeBar()+cards+extra+(DRILL?drillHtml():'')+(MDUE?merchantDueHtml():'');
+};
+window.openMerchantDue=async()=>{try{MDUE=await api('/admin/merchant-due');DRILL=null;route()}catch(e){toast(e.message)}};
+window.closeMerchantDue=()=>{MDUE=null;route()};
+function merchantDueHtml(){const m=MDUE;
+  return `<div class="card"><div class="row"><h3>مستحق على المحلات</h3><button class="btn sm alt" onclick="closeMerchantDue()">إغلاق</button></div>
+   <div class="tot b"><span>الإجمالي المستحق علينا من المحلات</span><span>${fmt(m.due.total)}</span></div>
+   <div class="tot"><span>كاش مرتجع مستحق على المحل</span><span>${fmt(m.due.refund_due_open)}</span></div>
+   <div class="tot"><span>كاش زايد حصّله المحل</span><span>${fmt(m.due.over_collected)}</span></div>
+   <div class="hint">${m.due.reconciles?'المجموع مطابق للرصيد في الدفتر':'فرق بين المجموع والدفتر — يستاهل مراجعة'}</div>
+   ${m.returns.map(r=>`<div class="tot"><span>مرتجع #${AR(r.id)} · ${esc(r.merchant_name)} · أوردر #${AR(r.order_id)}</span><span>${fmt(r.merchant_cash_refund_due)}</span></div>`).join('')}
+   ${m.orders.map(o=>`<div class="tot"><span>تحصيل زيادة · ${esc(o.merchant_name)} · أوردر #${AR(o.id)}</span><span>${fmt(o.over_collected)}</span></div>`).join('')}
+   ${(()=>{const adj=m.due.over_collected-m.orders.reduce((a,o)=>a+o.over_collected,0);return adj?`<div class="tot"><span>تعديل: عمولة اتعكست على مرتجع</span><span>${adj<0?'−':''}${fmt(Math.abs(adj))}</span></div>`:''})()}
+   ${(!m.returns.length&&!m.orders.length)?'<div class="sub">مفيش مستحق على أي محل دلوقتي</div>':''}</div>`;}
+window.openDrill=async k=>{try{DRILL=await api(`/staff/drill/${k}?${allTimeQS()}${S.role==='admin'?'&mid='+DASH_MID:''}`);route()}catch(e){toast(e.message)}};
+window.closeDrill=()=>{DRILL=null;route()};
+const MT={sales:'إجمالي المبيعات',commission:'العمولة',cashback_redeemed:'الكاش باك المستخدم',orders:'عدد الأوردرات',settlement_balance:'رصيد التسوية'};
+function drillHtml(){const d=DRILL;
+ if(d.metric==='settlement_balance'){
+  return `<div class="card"><div class="row"><h3>دفتر رصيد التسوية</h3><button class="btn sm alt" onclick="closeDrill()">إغلاق</button></div>
+   <div class="tot b"><span>الرصيد</span><span>${fmt(d.total)}</span></div>
+   <table><tr><th>#</th><th>النوع</th><th>الحساب</th><th>مدين</th><th>دائن</th></tr>
+   ${d.lines.map(l=>`<tr><td>${AR(l.id)}</td><td>${esc(l.kind)}</td><td>${esc(ACC[l.account]||l.account)}</td><td>${l.debit?fmt(l.debit):''}</td><td>${l.credit?fmt(l.credit):''}</td></tr>`).join('')||'<tr><td colspan=5>لا حركة</td></tr>'}</table>
+   <div class="hint">مدين = فلوس خرجت للمحل، دائن = فلوس دخلت منه. الرصيد = المستحق للمحل ناقص المستحق عليه.</div></div>`;
+ }
+ return `<div class="card"><div class="row"><h3>${MT[d.metric]}: الأوردرات اللي عملت الرقم</h3><button class="btn sm alt" onclick="closeDrill()">إغلاق</button></div>
+  <div class="tot b"><span>الإجمالي</span><span>${d.metric==='orders'?AR(d.total):fmt(d.total)}</span></div>
+  <table><tr><th>#</th><th>التاريخ</th><th>التحصيل</th><th>الفاتورة</th><th>من المحفظة</th><th>العمولة</th><th>صافي المحل</th><th>الرقم</th></tr>
+  ${d.rows.map(o=>`<tr><td>#${AR(o.id)}</td><td>${dt(o.delivered_at)}</td><td>${MODE[o.collection_mode]||''}</td><td>${fmt(o.gross)}</td><td>${fmt(o.wallet_used)}</td><td>${fmt(o.commission)}</td><td>${fmt(o.merchant_due)}</td><td>${d.metric==='orders'?AR(1):fmt(o.value)}</td></tr>`).join('')||'<tr><td colspan=8>لا توجد أوردرات</td></tr>'}</table>
+  ${d.returns&&d.returns.length&&d.metric==='commission'?`<div class="sub">المرتجعات: ${d.returns.map(r=>'#'+AR(r.id)+' عمولة مرتجعة '+fmt(r.commission)).join(' · ')}</div>`:''}</div>`;
+}
 T.statement=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;const st=await api(`/staff/statement${mid()}?${rangeQS()}`);const t=st.totals;
  return rangeBar(`<button class="btn sm" onclick="dlStatement()">تصدير CSV</button><button class="btn sm alt" onclick="print()">طباعة</button>`)+mSel()+
  `<div class="card"><h3>كشف تسوية: ${esc(st.merchant.name)}</h3><div class="sub">${dday(st.from)} إلى ${dday(st.to)}</div>
