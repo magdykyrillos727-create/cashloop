@@ -103,3 +103,12 @@ h3{font-size:17px;font-weight:700}
 .cb.amount{background:rgba(95,227,161,.18);font-size:12px}
 .p-store .cb{margin-inline-start:auto}
 .p-cat .cb{display:block;margin:2px auto 0;font-size:10.5px;padding:0 4px}
+
+/* Weighed goods: the control is a weight, not a count. Quarter kilo per tap, exact weight typed in. */
+.qty.w{gap:4px}
+.qty.w .wqin{width:56px;text-align:center;font:inherit;font-weight:700;color:var(--maroon,#3d0b17);
+  border:1px solid rgba(0,0,0,.14);border-radius:9px;padding:4px 2px;background:#fff}
+.qty.w .wqin:focus{outline:none;border-color:var(--crimson,#b3123c);box-shadow:0 0 0 3px rgba(179,18,60,.12)}
+.qty.w .wunit{font-size:11px;color:#7a5f66;margin-inline-start:2px}
+.perk{font-size:11px;color:#7a5f66;font-weight:500}
+.wline{color:#7a5f66;font-size:12px;margin-inline-start:2px;white-space:nowrap}

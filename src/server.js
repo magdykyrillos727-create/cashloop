@@ -189,7 +189,7 @@ app.get('/api/merchants/:id', wrap(req => {
     vmap.get(v.product_id).push(v);
   }
   const cards = products.map(p => {
-    const card = { id: p.id, sku: p.sku, name: p.name, name_ar: p.name_ar, name_en: cleanEn(p.name_en),
+    const card = { id: p.id, merchant_id: m.id, sku: p.sku, name: p.name, name_ar: p.name_ar, name_en: cleanEn(p.name_en),
       category: p.category, subcategory: p.subcategory, unit: p.unit, price: p.price, price_override: p.price_override,
       image_url: p.image_url, emoji: p.emoji, description: p.description, in_stock: p.in_stock, rx: p.rx };
     const vs = vmap.get(p.id);

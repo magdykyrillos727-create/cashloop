@@ -17,7 +17,9 @@ const SECT=[['all','الكل'],['hyper','هايبر'],['pharmacy','صيدلية'
 function nav(){const r=location.hash||'#/';const it=[['#/','🏠',t('الرئيسية','Home')],['#/orders','📦',t('طلباتي','Orders')],['#/rx','📋',t('روشتتي','Prescription')],['#/wallet','👛',t('المحفظة','Wallet')],['#/pass','🚚',t('باقة التوصيل','Delivery pass')]];
  $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${e}</span>${t}</a>`).join('')}
 async function loadMe(){try{ME=await api('/me');$('#who').innerHTML='👛 '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
-const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+b,0);
+// A weighed line is one thing you picked, however much it weighs: 0.35 كجم of meat is one item in the cart bar.
+const isW=u=>/^(كجم|كيلو|كج|كيلوجرام|kg|kilo)$/i.test(String(u||''));
+const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+(Number.isInteger(b)&&b>=1?b:1),0);
 function cartBar(){const n=cartCount();document.body.classList.toggle('has-cart',!!n);$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>🛒 ${t('السلة','Cart')} (${AR(n)})</span><span>${t('عرض وتأكيد','Review and confirm')}</span></div>`:''}
 const R={};
 R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);MS=ms;
@@ -58,14 +60,19 @@ window.askAI=v=>{const q=String(v||'').trim();if(!q)return;window.__askPending=q
 window.addBasket=(mid,list)=>{cart={m:mid,i:{}};for(const [pid,q] of list)cart.i[`${mid}:${pid}`]=(cart.i[`${mid}:${pid}`]||0)+q;saveCart();cartBar();openCart()};
 const qtyOf=(m,k)=>cart.i[k]||0;
 const keyOf=(p,v)=>`${p.merchant_id}:${p.id}${v?':'+v.id:''}`;
+// Weighed goods are sold by weight, so the control is a weight, not a count: a quarter kilo per tap,
+// and a box you can type an exact weight into ("0.35"). The kilo price stays on the card.
+const wQty=(m,k,q)=>`<div class="qty w"><button class="${q?'':'off'}" onclick="chgW(${m},'${k}',-0.25)">−</button><input class="wqin" inputmode="decimal" dir="ltr" value="${q||''}" placeholder="0" onchange="setW(${m},'${k}',this.value)" aria-label="${t('الوزن بالكيلو','Weight in kg')}"><span class="wunit">${t('كجم','kg')}</span><button onclick="chgW(${m},'${k}',0.25)">+</button></div>`;
+const qtyCtl=(p,k,q)=>isW(p.unit)?wQty(p.merchant_id,k,q):`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`;
+const priceTxt=(p,v)=>{const c=(v&&v.price>0)?v.price:p.price;return p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(c)+(isW(p.unit)?` <span class="perk">/ ${t('كجم','kg')}</span>`:'')};
 const parseKey=k=>{const [m,a,b]=String(k).split(':');return {merchant_id:+m,product_id:+a,variant_id:b?+b:null}};
 const SC={},SV={};   // chosen colour and variant per product, kept while browsing
 function prodRow(p,sub){
  const cbTag=p.cashback_bp?`<span class="cb">${pc(p.cashback_bp)}</span>`:'';
  const vs=p.variants||[];
  if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
- <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))} ${cbTag}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
- ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`:''}</div>`}
+ <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))} ${cbTag}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
+ ${p.in_stock?qtyCtl(p,k,q):''}</div>`}
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
  const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
@@ -74,11 +81,11 @@ function prodRow(p,sub){
  const v=sizes.find(x=>x.id===SV[p.id]&&x.stock>0)||sizes.find(x=>x.stock>0)||sizes[0]; SV[p.id]=v?v.id:null;
  const k=keyOf(p,v), q=qtyOf(p.merchant_id,k), soldout=!v||v.stock<1;
  return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
- <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${fmt(v&&v.price>0?v.price:p.price)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
+ <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,v)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
  ${colours.length>1?`<div class="chiprow"><span class="chiplabel">اللون</span>${colours.map(c=>`<button class="chip col ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')"><i class="swatch" data-c="${esc(c)}"></i>${esc(colourAr({colour:c}))}</button>`).join('')}</div>`:''}
  <div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}</button>`).join('')}</div></div>
  <div class="row">${v?`<div class="sub">${esc(colourAr(v))}${v.size?' · '+esc(sizeLabel(v.size)):''} · ${v.stock<1?'خلص':v.stock<=2?'آخر قطعة':'متوفر'}</div>`:'<div class="sub">مفيش مقاسات</div>'}
- ${soldout?'':`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`}</div></div>`}
+ ${soldout?'':qtyCtl(p,k,q)}</div></div>`}
 function thumb(p){return `<img src="${esc(p.image_url||p.image_fallback||'/img/grocery.jpg')}" alt="" loading="lazy" onerror="if(this.dataset.fb){this.remove();}else{this.dataset.fb=1;this.src='${esc(p.image_fallback||'/img/grocery.jpg')}'}">`}
 window.pickColour=(pid,c)=>{SC[pid]=c;SV[pid]=null;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.pickSize=(pid,vid)=>{if(!vid)return;SV[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
@@ -105,7 +112,7 @@ window.shelfWatch = () => {
   IO.observe(t2);
 };
 R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}`);
- SP = (m.products || []).map(p => ({ ...p, cashback_bp: m.show_cashback ? m.cashback_bp : 0 })); SPi = Math.min(SHELF_STEP, SP.length);
+ SP = (m.products || []).map(p => ({ ...p, merchant_id: p.merchant_id ?? m.id, cashback_bp: m.show_cashback ? m.cashback_bp : 0 })); SPi = Math.min(SHELF_STEP, SP.length);
  return `<h2>${m.emoji} ${esc(m.name)} ${m.cashback_bp?`<span class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${t('كاش باك','cashback')} ${pc(m.cashback_bp)}`:t('بدون كاش باك','no cashback')}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
@@ -114,6 +121,11 @@ R['/s']=async id=>{const m=await api(`/merchants/${id}?q=${encodeURIComponent(st
  <div id="shelfmore"></div>`};
 window.chg=(m,k,d)=>{cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();
  const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.chgW=(m,k,d)=>{const q=Math.round(((cart.i[k]||0)+d)*1000)/1000;if(q>0)cart.i[k]=q;else delete cart.i[k];
+ if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.setW=(m,k,v)=>{const raw=String(v).replace(/[٠-٩]/g,ch=>String(ch.charCodeAt(0)-0x0660)).replace(',','.').trim();
+ const n=parseFloat(raw);const q=isFinite(n)?Math.min(50,Math.round(Math.max(0,n)*1000)/1000):0;
+ if(q>0)cart.i[k]=q;else delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.hash='#/login';return}
  const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
  const qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}});
@@ -123,14 +135,18 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  // One invoice, one payment, one delivery charge. When the basket comes from more than one store the
  // items are grouped under the store they come from, with that store's own subtotal, so nobody has to
  // guess which shop a line belongs to. Underneath it is still one order and one cash payment.
- const lineRow=l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`;
+ // A weighed line reads the way it was bought: 0.35 كجم × 539.95 = 188.98, never "× 1".
+ const lineRow=l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} ${isW(l.unit)?`<span class="wline"><bdi>${num(l.qty)}</bdi> ${t('كجم','kg')} × ${fmt(l.price)}</span>`:`× ${AR(l.qty)}`}</span></div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`;
  const itemsHtml=storeCount>1
   ? qt.stores.map(st=>`<div class="storegroup"><div class="storehead"><span>${st.emoji||'🛒'} ${esc(st.name)} ${st.cashback?`<span class="cb amount">+${fmt(st.cashback)}</span>`:''}</span><span class="sub">${fmt(st.gross)}</span></div>${st.lines.map(lineRow).join('')}</div>`).join('')
   : qt.stores.flatMap(st=>st.lines.map(lineRow)).join('');
  const orderTotal=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
  // the read-back says the same numbers the invoice shows, piasters included, never a rounded 109.9
  const cash2 = v => (Math.round(v) / 100).toFixed(2);
- const readback=t(`السلة فيها ${AR(cartCount())} أصناف من ${AR(qt.stores.length)} متجر، إجمالي الطلب ${cash2(orderTotal)} جنيه، هتدفع ${cash2(qt.cash_to_pay)} جنيه كاش عند الاستلام.`,
+ // counted the way Arabic counts: صنف واحد، صنفين، ٣ أصناف، and the same for stores
+ const arCount=(n,one,two,many)=>n===1?one:n===2?two:AR(n)+' '+many;
+ const nItems=cartCount(), nStores=qt.stores.length;
+ const readback=t(`السلة فيها ${arCount(nItems,'صنف واحد','صنفين','أصناف')} من ${arCount(nStores,'متجر واحد','متجرين','متاجر')}، إجمالي الطلب ${cash2(orderTotal)} جنيه، هتدفع ${cash2(qt.cash_to_pay)} جنيه كاش عند الاستلام.`,
   `Your cart has ${cartCount()} item${cartCount()===1?'':'s'} from ${qt.stores.length} store${qt.stores.length===1?'':'s'}. Order total ${cash2(orderTotal)} EGP, you pay ${cash2(qt.cash_to_pay)} EGP cash on delivery.`);
  armVoice({fingerprint:basketFingerprint(),total:orderTotal,count:cartCount(),cash:qt.cash_to_pay},readback);
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}${storeCount>1?` <span class="sub">(${AR(storeCount)} ${t('متاجر','stores')})</span>`:''}</h2>
@@ -196,7 +212,7 @@ window.place=async from=>{
 const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في الطريق','Ready, on the way'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled')};
 R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  return `<h2>${t('طلباتي','My orders')}</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
- <div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' ×'+AR(i.qty)).join('، ')}</div>
+ <div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' '+(isW(i.unit)?'<bdi>'+num(i.qty)+'</bdi> '+t('كجم','kg'):'×'+AR(i.qty))).join('، ')}</div>
  <div class="tot"><span>${t('الفاتورة','Invoice')}</span><span>${fmt(o.gross)}</span></div><div class="tot"><span>${t('من المحفظة','From wallet')}</span><span>${fmt(o.wallet_used)}</span></div>
  <div class="tot"><span>${t('التوصيل','Delivery')}</span><span>${o.pass_used?t('مجاني (باقة)','free (pass)'):fmt(o.delivery_fee)}</span></div>
  <div class="tot"><span>${o.status==='delivered'?t('دفعت كاش','Cash paid'):t('تدفع كاش','Cash due')}</span><span>${fmt(o.cash_due+o.delivery_fee)}</span></div>
