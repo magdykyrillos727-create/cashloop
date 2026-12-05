@@ -38,6 +38,40 @@ function cashbackFor(db, customer_id, inv, use_wallet) {
   return Math.round(inv.cashback * (inv.total - wallet_used) / inv.total);
 }
 const cbLine = cb => cb > 0 ? ` وهيرجعلك ${moneyS(cb)} على المحفظة.` : '';
+// ---------- how an answer is laid out ----------
+// He reads these on a phone, so an answer is not a paragraph: one short line that says what this is, one
+// line per item with nothing else on it, a blank line, then a single question. The same answer goes to the
+// ear as whole sentences, because a bullet list read aloud is noise.
+const lat = x => String(x == null ? '' : x).replace(/[\u0660-\u0669]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+function itemText(r, cb) {
+  const name = lat(r.name_ar || r.name);
+  const price = money(r.price);
+  return { text: `${name} — ${price}${cb ? ` — +${money(cb)} كاش باك` : ''}`,
+    voice: `${name} بـ ${price}${cb ? ` وكاش باك ${money(cb)}` : ''}` };
+}
+const cbOf = r => (r && r.show_cashback && r.cashback_bp ? Math.floor((r.price || 0) * r.cashback_bp / 10000) : 0);
+function answer({ lead, items = [], note, ask }) {
+  const rows = items.map(i => (typeof i === 'string' ? { text: i, voice: i } : i));
+  const text = [];
+  if (lead) text.push(lat(lead).trim());
+  if (rows.length) { if (lead) text.push(''); rows.forEach(r => text.push(lat(r.text))); }
+  if (note) { text.push(''); text.push(lat(note).trim()); }
+  if (ask) { text.push(''); text.push(lat(ask).trim()); }
+  const voice = [lead, ...rows.map(r => r.voice), note && String(note).replace(/\n+/g, ' '), ask].filter(Boolean)
+    .map(x => { const t = String(x).trim(); if (/[.؟!:]$/.test(t)) return t.replace(/:$/, '.'); return t + '.'; }).join(' ');
+  return { spoken: text.join('\n'), voice };
+}
+// A long answer that arrives as one paragraph is re-laid-out: a sentence per line, and the closing
+// question on its own after a blank line. Short answers are left exactly as written.
+const sentences = s => String(s || '').replace(/\s+/g, ' ').trim().split(/(?<=[.؟!])\s+/).filter(Boolean);
+function reflow(s) {
+  const parts = sentences(s);
+  if (parts.length < 3) return s;
+  const ask = /[؟]$/.test(parts[parts.length - 1]) ? parts.pop() : null;
+  const text = parts.join('\n') + (ask ? '\n\n' + ask : '');
+  return text;
+}
+
 // Cashback detail for the spoken answer: per item where the store shows it, one transaction-level
 // sentence where it does not (the pharmacy). The item amounts add back to the store total exactly.
 function cbDetail(db, customer_id, inv, use_wallet) {
@@ -230,6 +264,7 @@ function pickOption(said, options) {
 async function handle(db, args) {
   const row = db.prepare('SELECT intro_done FROM customers WHERE id=?').get(args.customer_id);
   const out = await handleInner(db, args);
+  if (out && out.spoken && !out.spoken.includes('\n') && out.spoken.length > 120) out.spoken = reflow(out.spoken);
   if (row && !row.intro_done) {
     out.spoken = `${introFor(db, args.customer_id)}${out.spoken ? ' ' + out.spoken : ''}`;
     out.intro = true;
@@ -238,7 +273,7 @@ async function handle(db, args) {
   return out;
 }
 
-async function handleInner(db, { customer_id, text, cart, confirm_token, address, use_wallet }) {
+async function handleInner(db, { customer_id, text, cart, confirm_token, address, use_wallet, product_id }) {
   const ctx = { db, customer_id, cart: normCart(cart), address, confirm_token };
   const said = String(text || '').trim();
   // "تحت 50 جنيه" is a price ceiling, never a quantity: without this the 50 became 50 pieces of rice.
@@ -257,6 +292,29 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     return { tool_calls: calls, cart: ctx.cart, invoice: { ...shown, cashback: cb }, confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name,
       cashback_preview: cb, ...extra }; };
 
+  // A tap on a product card is an exact choice: that row, one of it. The name is never re-parsed, because
+  // "بيض - 10 بيضات" would otherwise read as ten packs instead of one.
+  if (product_id) {
+    const picked = db.prepare(`SELECT p.id product_id, p.name_ar, p.name, p.unit, COALESCE(sp.price,p.price) price, sp.merchant_id,
+        m.name merchant_name, m.cashback_bp, m.show_cashback
+      FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
+      WHERE p.id=? AND p.active=1 AND m.active=1 ORDER BY COALESCE(sp.price,p.price) LIMIT 1`).get(product_id);
+    if (picked) {
+      const nm = picked.name_ar || picked.name;
+      if (C.isWeighed(picked.unit)) {
+        pendingSet(db, customer_id, { kind: 'product', query: nm, options: [{ label: nm, product_id: picked.product_id, merchant_id: picked.merchant_id, unit: picked.unit, price: picked.price }] });
+        const w = answer({ lead: `${nm} بيتوزن.`, note: `الكيلو ${money(picked.price)}`, ask: 'عايز كام كيلو؟' });
+        return out({ ...w, suggestions: [picked] });
+      }
+      run('add_to_cart', { product_id: picked.product_id, variant_id: null, qty: 1, merchant_id: picked.merchant_id });
+      const inv = invoice(db, customer_id, ctx.cart);
+      const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
+      const conf = answer({ lead: `تمام، ضفت ${nm} بـ ${money(picked.price)}.`,
+        note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''),
+        ask: 'أقرألك الفاتورة؟' });
+      return out({ ...conf, invoice: inv, suggestions: [picked] });
+    }
+  }
   if (!said) return out({ spoken: '' });
   // A phone number, a PIN, a price on its own: digits are not a product. Without this the number was
   // searched as words and came back with whatever cheap item it fuzzy-matched.
@@ -344,6 +402,24 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     // nothing left to search for and a weight was said: ask what it is for instead of matching a stray word
     if (bareWeight && !words) return out({ spoken: 'وزن إيه يا فندم؟ قولي الصنف اللي عايزه بالكيلو.' });
   }
+  // "زود تاني" is about what is already in the basket, not a new product word: with one line it repeats
+  // that line, and with several it asks which one instead of searching for the word "تاني".
+  if (/^(زود|ضيف|هات|عايز|عاوز|عايزه)\s+(تاني|تانى|كمان|واحد كمان|واحد تاني|نفس الحاجه|نفس الحاجة|زي ما هو)$/.test(T) && ctx.cart.items.length) {
+    if (ctx.cart.items.length === 1) {
+      const only = ctx.cart.items[0];
+      const qty = (Number(only.qty) || 1) + 1;
+      run('set_quantity', { line: 1, qty });
+      const inv = invoice(db, customer_id, ctx.cart);
+      const nm = lineName(only);
+      const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
+      const a = answer({ lead: `تمام، ${nm} بقت ${qty}.`,
+        note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''),
+        ask: 'أقرألك الفاتورة؟' });
+      return out({ ...a, invoice: inv });
+    }
+    const lines = ctx.cart.items.map(it => lineName(it)).filter(Boolean);
+    return out(answer({ lead: 'السلة فيها أكتر من حاجة:', items: lines.slice(0, 5), ask: 'أزود أنهي واحدة؟' }));
+  }
   if (/(شيل|امسح|احذف|الغي|فرغ|فضي)/.test(T) && /(كل حاجه|كل حاجة|الكل|السله|السلة|الطلب)/.test(T)) {
     if (!ctx.cart.items.length) return out({ spoken: 'السلة فاضية أصلاً يا فندم.' });
     ctx.cart = { merchant_id: null, items: [] };
@@ -421,7 +497,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   if (/(السله فيها|ايه في السله|في السله ايه|قولي السله|اعرض السله|وريني السله|اقرا السله|الفاتوره)/.test(T) && !wantsAdd(said)) {
     const inv = invNow();
     calls.push({ name: 'read_invoice', result: inv });
-    return out({ spoken: speakInvoice(inv, cbDetail(db, customer_id, inv, use_wallet)), invoice: inv });
+    return out({ ...speakInvoice(inv, cbDetail(db, customer_id, inv, use_wallet)), invoice: inv });
   }
   if (/(الاجمالي|الحساب|المجموع|هو كلفني|هتتكلف|هكلف|ادفع كام|هو بكام|كلفني كام)/.test(T) && !/صنف/.test(T)) {
     const inv = invNow();
@@ -547,12 +623,10 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     const items = (s.result && s.result.items) || [];
     const total = (s.result && s.result.count) || 0;
     if (!items.length) return out({ spoken: `مفيش حاجة متاحة في ال${SECTORS_AR[sector]} دلوقتي.` });
-    const three = items.slice(0, 3).map(i => `${i.name_ar || i.name} بـ ${money(i.price)}`).join('، ');
-    return out({ spoken: vary([
-      `في ال${SECTORS_AR[sector]} ${AR(total)} صنف. منها ${three}. تحب أدور على حاجة معينة؟`,
-      `ال${SECTORS_AR[sector]} فيه ${AR(total)} صنف، زي ${three}. أشوفلك حاجة منهم؟`,
-      `عندنا ${AR(total)} صنف في ال${SECTORS_AR[sector]}. منها ${three}.`,
-    ], said), suggestions: items.slice(0, 6) });
+    const three = items.slice(0, 3).map(i => itemText(i, cbOf(i)));
+    const a = answer({ lead: `في ال${SECTORS_AR[sector]} ${AR(total)} صنف، دي أحسن ${AR(three.length)}:`,
+      items: three, ask: vary(['تحب أدور على حاجة معينة؟', 'أشوفلك حاجة منهم؟'], said) });
+    return out({ ...a, suggestions: items.slice(0, 6) });
   }
 
   if (/(ارخص|اقل سعر|رخيص|ارخص حاجه|ارخص حاجة)/.test(T) && pq) {
@@ -560,7 +634,10 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     const items = ((s.result && s.result.items) || []).slice().sort((a, b) => a.price - b.price);
     if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي.` });
     const best = items[0];
-    return out({ spoken: `أرخص ${pq}: ${best.name_ar || best.name} بـ ${money(best.price)} من ${best.merchant_name}.`, suggestions: items.slice(0, 6) });
+    const a = answer({ lead: `أرخص ${pq} عندنا:`,
+      items: [{ text: itemText(best, cbOf(best)).text, voice: `${itemText(best, cbOf(best)).voice} من ${best.merchant_name}` }],
+      ask: 'تحبه؟' });
+    return out({ ...a, suggestions: items.slice(0, 6) });
   }
 
   if (/(بكام|سعر|اسعار|كام سعر)/.test(T) && pq && !wantsAdd(said)) {
@@ -569,8 +646,12 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي.` });
     const sorted = items.slice().sort((a, b) => a.price - b.price);
     const lo = sorted[0], hi = sorted[sorted.length - 1];
-    return out({ spoken: lo.price === hi.price ? `${lo.name_ar || lo.name} بـ ${money(lo.price)} من ${lo.merchant_name}.`
-      : `الأسعار من ${money(lo.price)} لـ ${money(hi.price)}. أرخصهم ${lo.name_ar || lo.name} بـ ${money(lo.price)} من ${lo.merchant_name}.`, suggestions: items.slice(0, 6) });
+    const a = lo.price === hi.price
+      ? answer({ lead: `${lo.name_ar || lo.name} سعره:`, items: [`${money(lo.price)} — من ${lo.merchant_name}`], ask: 'تحبه؟' })
+      : answer({ lead: `أسعار ${pq} من ${money(lo.price)} لـ ${money(hi.price)} في ${lo.merchant_name}:`,
+        items: sorted.slice(0, 3).map(i => itemText(i, cbOf(i))),
+        ask: 'أرخصهم الأول. تحب أضيفه؟' });
+    return out({ ...a, suggestions: items.slice(0, 6) });
   }
 
   if (/(فيه|عندكم|موجود|متوفر)/.test(T) && pq && !wantsAdd(said) && !isConfirm(said) && !symNow) {
@@ -579,11 +660,10 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     const total = (s.result && s.result.count) || 0;
     if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي. تحب أدور على حاجة تانية؟` });
     const first = items[0];
-    return out({ spoken: vary([
-      `أيوه، عندنا ${pq}. أرخصه ${first.name_ar || first.name} بـ ${money(first.price)} من ${first.merchant_name}. تحبه؟`,
-      `فيه ${pq} في ${first.merchant_name}، أرخصه بـ ${money(first.price)}. تحبه؟`,
-      `أيوه موجود. ${first.name_ar || first.name} بـ ${money(first.price)} من ${first.merchant_name}${total > 1 ? `، وفيه ${total === 2 ? 'واحد كمان' : AR(total - 1) + ' كمان'}` : ''}.`,
-    ], said), suggestions: items.slice(0, 6) });
+    const a = answer({ lead: vary([`أيوه، عندنا ${pq} في ${first.merchant_name}:`, `فيه ${pq} في ${first.merchant_name}:`, `أيوه موجود، ${pq} في ${first.merchant_name}:`], said),
+      items: items.slice(0, 3).map(i => itemText(i, cbOf(i))),
+      ask: total > 3 ? `فيه ${AR(total)} صنف كمان. تحب أضيف أنهي واحد؟` : 'تحب أضيف أنهي واحد؟' });
+    return out({ ...a, suggestions: items.slice(0, 6) });
   }
 
   // "رشحلي" / "أجيب إيه" / "الأحسن إيه": a short list, each line with the reason it is on the list.
@@ -616,9 +696,13 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     } else recs = recommendFor(db, customer_id, q, sector || (require('./text').restaurantQuery(said) ? 'restaurant' : null));
     if (recs.length) {
       pendingSet(db, customer_id, { kind: 'product', query: q, options: recs.map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
-      const lines = recs.map((r, i) => `${AR(i + 1)}) ${r.name_ar || r.name} بـ ${money(r.price)} من ${r.merchant_name}، ${r.reason}`);
-      const lead = daypart && q === daypart ? `${dayLabel}: ` : q ? `عشان ${q}: ` : '';
-      return out({ spoken: `${lead}${lines.join('. ')}. تحب أضيف أنهي واحد؟`, suggestions: recs });
+      const why = recs.every(r => /أرخص/.test(r.reason)) ? 'كل واحد أرخص حاجة في نوعه:'
+        : recs.some(r => /اشتريته/.test(r.reason)) ? 'فيها حاجات اشتريتها قبل كده:'
+        : recs.some(r => /كاش باك/.test(r.reason)) ? 'أحسن كاش باك في القسم:' : 'دي أحسن اللي عندنا:';
+      const lead = daypart && q === daypart ? `${dayLabel} عندنا، ${why}` : q ? `عشان ${q}، ${why}` : `عندنا ${why}`;
+      const a = answer({ lead, items: recs.map(r => ({ text: itemText(r, cbOf(r)).text, voice: `${itemText(r, cbOf(r)).voice}، ${r.reason}` })),
+        ask: 'تحب أضيف أنهي واحد؟' });
+      return out({ ...a, suggestions: recs });
     }
     if (symNow || (q && (require('./text').pharmacyQuery(said) || /(دوا|دواء|علاج|مرهم|اقراص|لبوس|شراب)/.test(norm(said))))) return out({ spoken: 'الدوا مش حاجة أرشحها لك. قولي اسم الدوا بالظبط وأنا أطلبه، أو كلّم الصيدلي وهو يقولك الأنسب.' });
     return out({ spoken: q ? `مفيش ${q} عندنا دلوقتي أقدر أرشح منه. تحب أدور على حاجة تانية؟` : 'قولي بتدور على إيه وأنا أرشحلك.' });
@@ -628,7 +712,11 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   {
     const TXTR = require('./text');
     const cooking = /(اعمل|أعمل|اطبخ|أطبخ|طبخ|وصفه|وصفة|بشاميل|محشي|طبيخ)/.test(norm(said));
-    if (!cooking && !ctx.cart.items.length && TXTR.restaurantQuery(said) && !productQueryNoSector(said)) {
+    // "عايز عشا" is a meal, not a product word: the leftover token is the meal itself, so it still asks
+    // which restaurant instead of searching the catalogue for a word that means nothing on a shelf
+    const pqs = productQueryNoSector(said);
+    const bareMeal = pqs && TXTR.RESTAURANT.has(TXTR.canonWord(String(pqs).trim()));
+    if (!cooking && !ctx.cart.items.length && TXTR.restaurantQuery(said) && (!pqs || bareMeal)) {
       const rs = db.prepare("SELECT id,name FROM merchants WHERE sector='restaurant' AND active=1 ORDER BY id").all();
       if (rs.length) {
         pendingSet(db, customer_id, { kind: 'store', query: '', options: rs.map(m => ({ label: m.name, merchant_id: m.id, sector: 'restaurant' })) });
@@ -648,7 +736,11 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         pendingClear(db, customer_id);
         run('add_to_cart', { product_id: opt.product_id, variant_id: opt.variant_id || null, qty: qtyFor(saidNoPrice, opt.unit) || 1, merchant_id: opt.merchant_id });
         const inv = invoice(db, customer_id, ctx.cart);
-        return out({ spoken: `تمام، ضفت ${opt.label} بـ ${money(opt.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv });
+        const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
+        const conf = answer({ lead: `تمام، ضفت ${opt.label} بـ ${money(opt.price)}.`,
+          note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''),
+          ask: 'أقرألك الفاتورة؟' });
+        return out({ ...conf, invoice: inv });
       }
       if (opt && pend.kind === 'store') {
         // the store is answered: show what it actually has, and ask which dish, so the next answer is a dish
@@ -661,7 +753,8 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
               p.category, p.name LIMIT 4`).all(opt.merchant_id);
         if (!mine.length) return out({ spoken: `${opt.label} مفيهوش ${pend.query || 'حاجة'} دلوقتي. تحب أشوفلك مطعم تاني؟` });
         pendingSet(db, customer_id, { kind: 'product', query: pend.query, options: mine.map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
-        return out({ spoken: `${opt.label} فيه ${mine.map(r => `${r.name_ar || r.name} بـ ${money(r.price)}`).join('، ')}. تحب أضيف إيه؟`, suggestions: mine });
+        const a = answer({ lead: `${opt.label} فيه:`, items: mine.map(r => itemText(r, cbOf(r))), ask: 'تحب أضيف إيه؟' });
+        return out({ ...a, suggestions: mine });
       }
       if (opt && pend.kind === 'answer') { pendingClear(db, customer_id); }
       else if (words.length > 6) pendingClear(db, customer_id);   // a new sentence is a new request
@@ -698,7 +791,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   if (wantsInvoice(said) && !wantsAdd(said)) {
     const inv = invNow();
     calls.push({ name: 'read_invoice', result: inv });
-    return out({ spoken: speakInvoice(inv, cbDetail(db, customer_id, inv, use_wallet)), invoice: inv });
+    return out({ ...speakInvoice(inv, cbDetail(db, customer_id, inv, use_wallet)), invoice: inv });
   }
 
   // a bare pick ("نستله", "الكبير") answers the assistant's own question, so it goes straight into the cart
@@ -736,17 +829,27 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       if (scored.length >= 2 && scored[0].r.product_id !== scored[1].r.product_id && Math.abs(scored[0].s - scored[1].s) < 0.06) {
         const a = scored[0].r, b = scored[1].r;
         pendingSet(db, customer_id, { kind: 'product', query, options: [a, b].map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
-        return out({ spoken: `قصدك ${a.name_ar || a.name} ولا ${b.name_ar || b.name}؟`, suggestions: items.slice(0, 3) });
+        const q2 = answer({ lead: 'في حاجتين قريبين من اللي طلبته:',
+          items: [itemText(a, cbOf(a)), itemText(b, cbOf(b))], ask: `قصدك ${a.name_ar || a.name} ولا ${b.name_ar || b.name}؟` });
+        return out({ ...q2, suggestions: items.slice(0, 3) });
       }
       // A kilo product needs a weight: "3 علب تونة" must not quietly become three kilos at 350 a kilo.
       if (C.isWeighed(best.unit) && !weightIn(saidNoPrice)) {
-        return out({ spoken: `${best.name_ar || best.name} بيتوزن. عايز كام كيلو؟`, suggestions: items.slice(0, 4) });
+        const w = answer({ lead: `${best.name_ar || best.name} بيتوزن.`, note: `${itemText(best, cbOf(best)).text} — الكيلو ${money(best.price)}`, ask: 'عايز كام كيلو؟' });
+        return out({ ...w, suggestions: items.slice(0, 4) });
       }
       const variant = (best.matching_variants || [])[0];
-      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyFor(saidNoPrice, best.unit), merchant_id: best.merchant_id });
+      // "بيض - 10 بيضات" is a pack of ten, not ten packs: a number that is already in the name is not a quantity
+      const asked = qtyFor(saidNoPrice, best.unit);
+      const inName = new RegExp(`(^|\\D)${asked}(\\D|$)`).test(norm(best.name_ar || best.name || ''));
+      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: inName ? 1 : asked, merchant_id: best.merchant_id });
       const inv = invoice(db, customer_id, ctx.cart);
       const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
-      return out({ spoken: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv, suggestions: items.slice(0, 6) });
+      const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
+      const conf = answer({ lead: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}.`,
+        note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''),
+        ask: 'أقرألك الفاتورة؟' });
+      return out({ ...conf, invoice: inv, suggestions: items.slice(0, 6) });
     }
     return out({ spoken: vary([
       `لقيت ${best.name_ar || best.name} بـ ${money(best.price)} من ${best.merchant_name}. تحبه؟`,
@@ -759,20 +862,31 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
 }
 
 function speakInvoice(inv, detail) {
-  if (!inv.lines || !inv.lines.length) return 'السلة فاضية يا فندم.';
-  const parts = inv.lines.map((l, i) => `${i + 1}) ${l.name}${l.variant ? ' ' + l.variant : ''}، ${C.qtyLabel(l.qty, l.unit)}، بـ ${money(l.line)}`).join('. ');
+  if (!inv.lines || !inv.lines.length) return { spoken: 'السلة فاضية يا فندم.', voice: 'السلة فاضية يا فندم.' };
   const d = typeof detail === 'number' ? { total: detail, lines: [] } : (detail || { total: 0, lines: [] });
-  let cb = '';
+  // one line per item, then the money on its own lines: this is the moment he checks the arithmetic
+  const items = inv.lines.map((l, i) => {
+    // the quantity reads the way the shelf does: "2 × 1.5 لتر", "0.35 كجم", "3 علبة"
+    const qty = C.isWeighed(l.unit) ? C.qtyLabel(l.qty, l.unit)
+      : (l.unit && /\d/.test(lat(l.unit)) ? `${l.qty} × ${lat(l.unit)}` : `${l.qty} ${lat(l.unit) || 'قطعة'}`.trim());
+    const name = `${lat(l.name)}${l.variant ? ' ' + lat(l.variant) : ''}`;
+    return { text: `${AR(i + 1)}) ${name} — ${qty} — ${money(l.line)}`, voice: `${name}، ${qty}، بـ ${money(l.line)}` };
+  });
+  const note = [`الإجمالي ${money(inv.total)}.`];
   if (d.total > 0) {
     if (inv.show_cashback && d.lines.length) {
-      const per = d.lines.filter(l => l.cb > 0).map(l => `${l.name} ${money(l.cb)}`).join('، ');
-      cb = per ? ` الكاش باك: ${per}، والإجمالي ${money(d.total)} على المحفظة.` : ` وهيرجعلك ${money(d.total)} على المحفظة.`;
+      const per = d.lines.filter(l => l.cb > 0);
+      if (per.length > 1) note.push(`الكاش باك: ${per.map(l => `${l.name} ${money(l.cb)}`).join('، ')}.`);
+      note.push(`هيرجعلك ${money(d.total)} كاش باك على المحفظة.`);
     } else {
-      cb = ` وإجمالي الكاش باك على المعاملة ${money(d.total)} على المحفظة.`;   // pharmacy: never a discount on a medicine
+      note.push(`إجمالي الكاش باك على المعاملة ${money(d.total)} على المحفظة.`);   // pharmacy: never a discount on a medicine
     }
-    if (d.hidden > 0 && d.lines.length) cb += ` وفيه كمان ${money(d.hidden)} كاش باك على المعاملة.`;
+    if (d.hidden > 0 && d.lines.length) note.push(`وفيه كمان ${money(d.hidden)} كاش باك على المعاملة.`);
   }
-  return `الفاتورة فيها ${parts}. الإجمالي ${money(inv.total)}.${cb} أبعتها؟`;
+  const n = inv.lines.length;
+  const a = answer({ lead: `الفاتورة فيها ${n === 1 ? 'حاجة واحدة' : n === 2 ? 'حاجتين' : AR(n) + ' حاجات'}:`, items, note: note.join('\n'), ask: 'أبعتها؟' });
+  a.voice = a.voice;   // the ear gets the same order: items, total, cashback, question
+  return a;
 }
 
 module.exports = { handle, speakInvoice, isConfirm, cbDetail };

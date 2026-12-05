@@ -2,7 +2,7 @@
 // then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
 // Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
-const AI2 = { rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
+const AI2 = { sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
 
 // The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
 // so the home entry point and the assistant page always show the same thing.
@@ -77,7 +77,7 @@ function ai2SetCart(c) {
   if (typeof cartBar === 'function') cartBar();   // the cart bar must follow the voice cart too
 }
 
-async function ai2Say(text) {
+async function ai2Say(text, pick) {
   if (AI2.busy) return;
   const said = ai2Norm(text); if (!said) return;
   const name = ai2Norm(AI2.name);
@@ -95,16 +95,22 @@ async function ai2Say(text) {
   const before = JSON.stringify(cart);
   AI2.busy = true; orbSet('thinking');
   try {
-    const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet } });
+    const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, ...(pick || {}) } });
     AI2.name = r.assistant_name || AI2.name;
     ai2SetCart(r.cart); AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null; AI2.consult = r.consult || null;
+    // every product the assistant names comes back as a card, from the database row it was found in
+    AI2.sug = (r.suggestions || []).slice(0, 12);
+    // only the cards he has not seen yet animate in: re-rendering the panel must not replay the row
+    AI2.newIds = AI2.sug.map(p => p.product_id).filter(id => !AI2.seen.has(id));
+    AI2.sug.forEach(p => AI2.seen.add(p.product_id));
     if (before !== JSON.stringify(cart)) { AI2.history.push(before); if (AI2.history.length > 12) AI2.history.shift(); }
     AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken });
+    AI2.lastVoice = r.voice || r.spoken;   // the ear gets the sentence form, the eye gets the lines
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
     // the assistant set a delivery address by voice: the phone keeps it too, so checkout shows it
     if (r.address) { addr = r.address; localStorage.addr = r.address; }
-    ai2Render(); ai2Speak(r.spoken);
+    ai2Render(); ai2Speak(AI2.lastVoice || r.spoken);
     // the assistant can open the screen its answer is about (wallet, orders, the pass)
     if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes
   } catch (e) {
@@ -152,12 +158,38 @@ function v2Line(l) {
     </div></div>`;
 }
 
+// Tapping a card says the product's own name, so the assistant answers exactly as if he had spoken it:
+// the weight question, the size choice, the alternatives all still happen through one path.
+window.ai2Pick = (i, btn) => {
+  const p = (AI2.sug || [])[i]; if (!p) return;
+  const name = splitName(p.name_ar || p.name).ar || p.name;
+  // the tap answers immediately: the card says it went in, then the assistant's own reply takes over
+  const card = btn && btn.closest ? btn.closest('.sugcard') : null;
+  if (card) {
+    card.classList.add('adding');
+    if (btn) { btn.textContent = t('اتضاف ✓', 'Added ✓'); btn.disabled = true; }
+    setTimeout(() => { if (card) card.classList.add('added'); }, 90);
+  }
+  AI2.awake = true;              // a tap is him talking: no wake word needed after it
+  ai2Say(name, { product_id: p.product_id, merchant_id: p.merchant_id });
+};
 function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
   el.innerHTML = `
    <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}</div>
-   <div class="v2-log">${AI2.log.map(m => `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}</div>
+   <div class="v2-log">${AI2.log.map(m => `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
+   ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
+     const cb = p.show_cashback && p.cashback_bp ? Math.floor(p.price * p.cashback_bp / 10000) : 0;
+     const img = p.image_url || p.image_fallback || '';
+     // a card that is new to him rises in, one after the other; a card already on screen just is there
+     const fresh = (AI2.newIds || []).includes(p.product_id);
+     return `<div class="sugcard${fresh ? ' in' : ''}"${fresh ? ` style="animation-delay:${Math.min(i, 6) * 45}ms"` : ''}>
+       <div class="sugimg">${img ? `<img src="${esc(img)}" alt="" onerror="this.parentNode.classList.add('noimg');this.remove()">` : `<span class="sugph">🛍️</span>`}</div>
+       <div class="sugname">${esc(splitName(p.name_ar || p.name).ar || p.name)}</div>
+       <div class="sugfoot"><b>${fmt(p.price)}</b>${cb ? `<span class="cb amount">+${fmt(cb)}</span>` : ''}</div>
+       <button class="sugadd" onclick="ai2Pick(${i},this)">${t('أضف','Add')}</button>
+     </div>`; }).join('')}</div>` : ''}</div>
    ${inv && inv.lines && inv.lines.length ? (() => {
      const step = 160, base = 120;
      const open = !!AI2.invOpen;
