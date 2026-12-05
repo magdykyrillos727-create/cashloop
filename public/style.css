@@ -225,3 +225,15 @@ body.wide .card .hint{color:#3f2a2f;margin:6px 0;font-size:13px;opacity:1}
 body.wide .card .bad{color:#b3122e}
 body.wide .card .ok{color:#17803d}
 body.wide .card .warn{color:#a35a00}
+
+/* أرقام المحل أول ما يفتح: كارت غامق، تلات أرقام، وبعدهم التفصيل */
+.card.hl{background:linear-gradient(135deg,#8d1530,#6d1023);color:var(--cream);border:0}
+.card.hl h3{color:#fff}
+.card.hl .sub,.card.hl .hint{color:var(--tint)}
+.card.hl .tot{border-color:rgba(255,255,255,.22)}
+.card.hl .ok{color:#8ef0bd}.card.hl .warn{color:#ffd08a}
+.hlgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.hlgrid>div{background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px}
+.hlgrid .sub{font-size:11px;line-height:1.35;margin:0}
+.hlv{font-size:20px;font-weight:800;margin:2px 0}
+@media(max-width:430px){.hlgrid{grid-template-columns:1fr 1fr}}

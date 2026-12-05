@@ -399,5 +399,25 @@ const A = require('./src/assistant');
   assert.deepEqual(riceInv.counts, [{ name: riceInv.lines[0].name, unit: 'كجم', qty: 2 }], 'the invoice carries the unit count, not a piece count');
   assert.equal(T.invoice(db, cust.id, { items: [] }).counts.length, 0, 'an empty basket has no count');
 
+
+  // the shop's headline: today is today's orders only, and the running balance never changes with the period
+  const hm = d.prepare('SELECT DISTINCT sp.merchant_id m FROM store_products sp JOIN merchants m2 ON m2.id=sp.merchant_id WHERE m2.active=1 AND COALESCE(m2.open,1)=1').get().m;
+  const hProd = C.storeProducts(d, hm)[0];
+  const hd = C.merchantDashboard(d, hm);
+  assert.equal(hd.headline.today.date, C.cairoDay().date, 'the headline day is the Cairo day');
+  const todayBefore = hd.headline.today;
+  const allTimeBefore = hd.headline.all_time.sales;
+  const hOrder = C.createOrder(d, cust2.id, { merchant_id: hm, items: [{ product_id: hProd.id, qty: 1 }], use_wallet: false });
+  C.completeOrderAndSettle(d, hOrder);
+  const after = C.merchantDashboard(d, hm);
+  assert.equal(after.headline.today.orders, todayBefore.orders + 1, 'today counts the order just delivered');
+  const hGross = d.prepare('SELECT gross FROM orders WHERE id=?').get(hOrder).gross;
+  assert.equal(after.headline.today.sales, todayBefore.sales + hGross, 'today sales grew by exactly that invoice');
+  assert(after.headline.all_time.sales > allTimeBefore, 'the all-time figure grew with it');
+  const past = C.merchantDashboard(d, hm, { from: '2020-01-01T00:00:00.000Z', to: '2020-02-01T00:00:00.000Z' });
+  assert.equal(past.metrics.orders, 0, 'an old period has no orders');
+  assert.equal(past.headline.all_time.balance, after.headline.all_time.balance, 'the balance is from the first day, not from the period');
+  assert.equal(past.headline.today.orders, todayBefore.orders + 1, 'and today does not move because a period was picked');
+
 console.log('shop tests passed');
 }

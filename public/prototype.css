@@ -163,3 +163,9 @@ h3{font-size:17px;font-weight:700}
 .sugrow::after{content:'';flex:0 0 2px}
 
 .cl-iname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.card.hl{border:1.5px solid var(--line,#3a1220)}
+.hlgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.hlgrid>div{background:rgba(255,255,255,.04);border-radius:12px;padding:8px 10px}
+.hlv{font-size:20px;font-weight:800;margin:2px 0}
+@media(max-width:420px){.hlgrid{grid-template-columns:1fr 1fr}}

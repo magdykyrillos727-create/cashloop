@@ -1119,6 +1119,23 @@ function merchantCashDueRows(db) {
 // ---- dashboards ----
 // Every figure is computed by the same query its drill-down runs, so a total and the rows behind it
 // cannot disagree. Admin sees every shop, a merchant sees only its own, and both read the same words.
+// A shop's "today" is the day on his own phone, not the UTC date: every headline period starts at Cairo midnight.
+function cairoOffsetMinutes(ref) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', hour12: false,
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(ref).map(x => [x.type, x.value]));
+  const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute, +p.second);
+  return (asUTC - Math.floor(ref.getTime() / 1000) * 1000) / 60000;
+}
+function cairoDay(ref = new Date()) {
+  const off = cairoOffsetMinutes(ref);
+  const local = new Date(ref.getTime() + off * 60000);
+  const y = local.getUTCFullYear(), m = local.getUTCMonth(), d = local.getUTCDate();
+  const guess = Date.UTC(y, m, d);
+  const offAt = cairoOffsetMinutes(new Date(guess - off * 60000));
+  const from = new Date(guess - offAt * 60000).toISOString();
+  return { date: `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`, from, to: new Date(new Date(from).getTime() + 864e5).toISOString() };
+}
 const DASH_METRICS = ['sales', 'commission', 'cashback_redeemed', 'orders', 'settlement_balance'];
 function merchantDashboard(db, merchant_id, { from = null, to = null } = {}) {
   const m = db.prepare('SELECT id,name,name_en,sector,commission_bp,cashback_bp,collection_mode FROM merchants WHERE id=?').get(merchant_id);
@@ -1132,7 +1149,23 @@ function merchantDashboard(db, merchant_id, { from = null, to = null } = {}) {
   const payable = balance(db, 'MERCHANT_PAYABLE', { merchant_id });
   const receivable = balance(db, 'MERCHANT_RECEIVABLE', { merchant_id });
   const net = payable - receivable;
-  return { merchant: m, from, to,
+  // The shop's own headline: today, the period he picked, and the balance that runs from the first day. Three
+  // labelled numbers, because a period total and a running balance are not the same thing and must never share a card.
+  const day = cairoDay();
+  const td = db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(gross),0) sales, COALESCE(SUM(commission),0) commission
+    FROM orders WHERE merchant_id=? AND status IN ('delivered','returned') AND delivered_at>=? AND delivered_at<?`).get(merchant_id, day.from, day.to);
+  const tdr = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) amount, COALESCE(SUM(commission),0) commission
+    FROM returns WHERE merchant_id=? AND created_at>=? AND created_at<?`).get(merchant_id, day.from, day.to);
+  const allTime = db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(gross),0) sales FROM orders WHERE merchant_id=? AND status IN ('delivered','returned')`).get(merchant_id);
+  const allReturns = db.prepare('SELECT COALESCE(SUM(amount),0) amount FROM returns WHERE merchant_id=?').get(merchant_id).amount;
+  const cashInShop = db.prepare(`SELECT COALESCE(SUM(cash_due + delivery_fee),0) c FROM orders
+    WHERE merchant_id=? AND status='delivered' AND settlement_id IS NULL AND collection_mode='MERCHANT_COLLECTED'`).get(merchant_id).c;
+  const headline = {
+    today: { date: day.date, orders: td.orders - tdr.n, sales: td.sales - tdr.amount, commission: td.commission - tdr.commission },
+    all_time: { orders: allTime.orders, sales: allTime.sales - allReturns, balance: net, direction: net > 0 ? 'TO_MERCHANT' : net < 0 ? 'FROM_MERCHANT' : 'NOTHING' },
+    cash_with_shop: cashInShop,
+  };
+  return { merchant: m, from, to, headline,
     metrics: {
       sales: t.sales - rt.amount,                        // net of returns
       commission: t.commission - rt.commission,          // what the shop owes us after returns
@@ -1800,7 +1833,7 @@ function walletConsistency(db) {
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
-  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
+  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
