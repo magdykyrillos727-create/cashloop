@@ -711,7 +711,9 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     return out({ ...a, suggestions: items.slice(0, 6) });
   }
 
-  if (/(فيه|عندكم|موجود|متوفر)/.test(T) && pq && !wantsAdd(said) && !isConfirm(said) && !symNow) {
+  // "فيه مسكن للألم؟" is a stock question about a named product, and it must answer, not order: the symptom
+  // gate used to push it into the ordering path, which added the drug to the basket.
+  if (/(فيه|عندكم|موجود|متوفر)/.test(T) && pq && !wantsAdd(said) && !isConfirm(said)) {
     const s = run('search_products', { query: pq, sectors: sector ? [sector] : null });
     const items = (s.result && s.result.items) || [];
     const total = (s.result && s.result.count) || 0;

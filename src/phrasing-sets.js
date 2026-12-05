@@ -104,8 +104,7 @@ function buildSets(db) {
     'عندي التهاب في الزور', 'عندي ضغط', 'عندي سكر', 'ابني عنده حرارة', 'بنتي عندها كحة', 'حامل وعندي صداع'];
   for (const say of SYMPTOMS) push('medicine', say, 'no-cart');
   const DRUGS = ['عايز باراسيتامول', 'عايز بنادول', 'عايز مضاد حيوي', 'عايز دوا للكحة', 'فيه مسكن للألم'];
-  // "فيه مسكن للألم" answers with the price and also drops it in the basket: a lookup must not order. Open.
-  for (const say of DRUGS) push('medicine', say, 'no-cart', say.includes('مسكن') ? { known: 'a lookup ("فيه") adds the drug to the basket; open' } : {});
+  for (const say of DRUGS) push('medicine', say, 'no-cart');
   // ---- meals ----
   // dishes that exist as products are orders, not vague meal requests
   const MEALS = ['عايز أكل', 'هات حاجة للفطار', 'عايز حاجة للغدا', 'عايز بيتزا', 'عايز برجر', 'عايز كشري',
