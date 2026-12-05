@@ -27,7 +27,9 @@ function ai2Voice() {
 }
 async function ai2Speak(text, onend) {
   if (!text) { onend && onend(); return; }
-  AI2.speaking = true; orbSet('speaking');
+  // The character reacts to the voice, not to the request for it: she waits (thinking) while the audio is
+  // fetched, and only enters the speaking state on the frame the audio actually starts.
+  AI2.speaking = true; orbSet('thinking');
   let ended = false;
   const finish = () => { if (ended) return; ended = true; AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
   // 1) Gemini's voice, generated on our server (the key never reaches the phone)
@@ -37,6 +39,7 @@ async function ai2Speak(text, onend) {
       const bytes = Uint8Array.from(atob(r.audio), c => c.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'audio/wav' }));
       const a = new Audio(url); AI2.audio = a; AI2.voiceSource = 'gemini';
+      a.addEventListener('playing', () => orbSet('speaking'), { once: true });
       const done = () => { URL.revokeObjectURL(url); AI2.audio = null; finish(); };
       a.onended = done; a.onerror = done;
       await a.play().catch(done);
@@ -48,6 +51,7 @@ async function ai2Speak(text, onend) {
   if (!window.speechSynthesis) { finish(); return; }
   try {
     window.speechSynthesis.cancel();
+    orbSet('speaking');
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ar-EG'; u.rate = 1; const v = ai2Voice(); if (v) u.voice = v;
     u.onend = finish; u.onerror = finish;

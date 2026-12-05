@@ -494,23 +494,18 @@ async function respond(db, q, { key = '', models = [] } = {}) {
   if (symptom) {
     const named = namedProductBasket(db, query);
     if (named) return shape({ intent: 'search', meal: null, basket: named, answer: withWarmth(answerFor({ meal: null, basket: named, intent: 'search' })), mode: 'search' });
-    const mode = C.tsetting(db, 'symptom_basket') === 'children' ? 'children' : 'off';
+    // The owner's rule, in his words: a medicine can be ordered by name, but a medicine for an illness is
+    // never recommended. So a symptom, a condition or a disease gets no product at all, whatever the
+    // setting says: no basket, no strength, no substitute, no "people also take". It says whose call it
+    // is and points at the pharmacist or the doctor.
     const child = mentionsChild(query);
-    if (mode === 'off') {
-      const none = { merchant_id: null, merchant_name: '', items: [], total: 0, missing: [] };
-      return shape({ intent: 'guidance', meal: null, basket: none, answer: withWarmth(PHARMACIST_LINE), mode: 'pharmacy-guidance' });
-    }
-    const basket = basketFromSpecs(db, symptom.ingredients, ['pharmacy'], { child, childOnly: child });
-    // Nothing suitable on the shelf is not a reason to fall back to an adult pack: say so, and leave
-    // the choice to the pharmacist.
-    if (!basket.items.length) return shape({ intent: 'guidance', meal: null, basket, answer: withWarmth(PHARMACIST_LINE), mode: 'pharmacy-guidance' });
-    const line = child ? `${answerFor({ meal: null, basket, intent: 'recommend' })} ${DOSE_LINE}` : answerFor({ meal: null, basket, intent: 'recommend' });
-    const out = shape({ intent: 'recommend', meal: null, basket, answer: withWarmth(line), mode: 'recipe' });
-    // The specialist consultation exists now: the line points at the real screen, and the order never waits
-    // for it. If no specialty is switched on, the line still reads right and the link stays off.
+    const none = { merchant_id: null, merchant_name: '', items: [], total: 0, missing: [] };
+    const out = shape({ intent: 'guidance', meal: null, basket: none, answer: withWarmth(PHARMACIST_LINE), mode: 'pharmacy-guidance' });
+    // The consultation is offered, never required: ordering something he named himself never waits on it.
     const specs = C.listSpecialties(db);
-    out.consult = { offered: !!child, available: specs.length > 0, href: specs.length ? '#/consult' : null,
+    out.consult = { offered: true, available: specs.length > 0, href: specs.length ? '#/consult' : null,
       from: specs.length ? specs[0].fee : 0, wallet_paid: true };
+    if (child) out.consult.offered = true;
     return out;
   }
 

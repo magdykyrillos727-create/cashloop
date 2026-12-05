@@ -140,6 +140,9 @@ const SYMPTOMS = [
     { ar: 'مسكن', terms: ['باراسيتامول', 'بنادول', 'بروفين', 'ايبوبروفين'], en: ['paracetamol', 'ibuprofen'], child: ['شراب', 'اطفال', 'أطفال'], qty: 1 },
     { ar: 'مرهم للعضلات', terms: ['فولتارين', 'ديكلوفيناك', 'مرهم', 'جل'], en: ['diclofenac', 'gel'], require: /مرهم|جل/, avoid: /(شعر|واقي شمس|ترطيب|وجه)/, qty: 1 },
   ] },
+  // Inflammation and infection are named, not dosed: the entry exists so the request is recognised as a
+  // health question, and it carries no product because choosing the medicine is not the assistant's call.
+  { name: 'التهاب أو عدوى', triggers: ['التهاب', 'التهابات', 'عدوي', 'عدوى', 'خراج'], ingredients: [] },
   // Heartburn: the antacids that are actually on the shelf, and nothing else.
   { name: 'حرقان أو حموضة', triggers: ['حرقان', 'حرقه', 'حموضه', 'حمضيه', 'ارتجاع'], ingredients: [
     { ar: 'دواء للحموضة', terms: ['جافيسكون', 'مالوكس', 'انتاسيد', 'اوميبرازول', 'نيمالوكس'], en: ['antacid', 'omeprazole'], avoid: /(غسول|شامبو|منظف)/, qty: 1 },

@@ -162,13 +162,18 @@ const A = require('./src/assistant');
   addRx('T-PARA', 'باراسيتامول ٥٠٠ مجم أقراص', 1500);
   const syrup = addRx('T-PARA-KID', 'باراسيتامول شراب للأطفال ١٠٠ مل', 2200);
   addRx('T-VITC', 'فيتامين سي فوار', 4500);
+  // The owner's rule: a medicine can be ordered by name, but a medicine for an illness is never
+  // recommended. A symptom therefore produces no product at all, for an adult or for a child.
   const sick = await A.respond(db, 'عندي برد', { key: '', models: [] });
   assert(/سلامة/.test(sick.answer.split('.')[0]), 'a sick customer hears a warm line first');
-  assert(sick.items.length >= 1 && sick.total > 0, 'and still gets priced items');
-  assert(sick.answer.includes('راجع السلة واضغط تأكيد'), 'every basket ends with the confirm ask');
+  assert.equal(sick.items.length, 0, 'a symptom never becomes a basket');
+  assert(/الصيدلي|الدكتور/.test(sick.answer), 'and it points at the pharmacist or the doctor');
   const kid = await A.respond(db, 'ابني عنده سخونة', { key: '', models: [] });
   assert(/سلامة/.test(kid.answer.split('.')[0]), 'warmth for the child too');
-  assert(kid.items.some(i => i.product_id === syrup), 'a child gets the children\'s version');
+  assert.equal(kid.items.length, 0, 'no medicine for the child either');
+  // naming the medicine is an order, not a recommendation
+  const named = await A.respond(db, 'عايز باراسيتامول', { key: '', models: [] });
+  assert(named.items.length >= 1, 'a named medicine is ordered normally');
 
   // nonsense gets a plain answer, never an invented price
   const s4 = await A.respond(db, 'زززززز', { key: '', models: [] });

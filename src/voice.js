@@ -146,13 +146,16 @@ function introFor(db, customer_id) {
 // is cheapest on that shelf, which one pays the most cashback, and what other people buy alongside it.
 // Nothing here is invented: each reason is a query result, and a reason with no data is simply not used.
 function recommendFor(db, customer_id, query, sector) {
-  const rows = db.prepare(`SELECT p.id product_id, p.name, p.name_ar, p.unit, p.category,
+  let rows = db.prepare(`SELECT p.id product_id, p.name, p.name_ar, p.unit, p.category,
       COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector,
       m.cashback_bp, m.show_cashback
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1 AND COALESCE(p.price,0)>0`).all();
   // with nothing named, the shelf is the stores that actually pay cashback, and never a 30-piaster item
-  const pool0 = sector ? rows.filter(r => r.sector === sector)
+  // A recommendation is never a medicine, and never a substitute for one he named: the pharmacy shelf is
+  // out of scope for recommending, whatever the request.
+  rows = rows.filter(r => r.sector !== 'pharmacy');
+  const pool0 = sector && sector !== 'pharmacy' ? rows.filter(r => r.sector === sector)
     : rows.filter(r => r.show_cashback && r.price >= 500 && r.price <= 30000 && ['hyper', 'pharmacy', 'restaurant'].includes(r.sector));
   const pool = query ? T.searchRanked(pool0, query) : pool0.slice();
   if (!pool.length) return [];
@@ -617,6 +620,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       const lead = daypart && q === daypart ? `${dayLabel}: ` : q ? `عشان ${q}: ` : '';
       return out({ spoken: `${lead}${lines.join('. ')}. تحب أضيف أنهي واحد؟`, suggestions: recs });
     }
+    if (symNow || (q && (require('./text').pharmacyQuery(said) || /(دوا|دواء|علاج|مرهم|اقراص|لبوس|شراب)/.test(norm(said))))) return out({ spoken: 'الدوا مش حاجة أرشحها لك. قولي اسم الدوا بالظبط وأنا أطلبه، أو كلّم الصيدلي وهو يقولك الأنسب.' });
     return out({ spoken: q ? `مفيش ${q} عندنا دلوقتي أقدر أرشح منه. تحب أدور على حاجة تانية؟` : 'قولي بتدور على إيه وأنا أرشحلك.' });
   }
 
