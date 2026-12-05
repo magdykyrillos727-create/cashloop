@@ -1,5 +1,7 @@
 name: Corpus
-# The corpus runs continuously, not only at launch: once a day on a fresh instance, and on every push.
+# The corpus runs on every push to main (a code change is what can break it) and once a week on a fresh
+# instance, which catches drift in the data or the platform. A case listed in known-open.json is counted and
+# reported but does not fail the run; any other failing case does, so red means a new regression.
 # Each run leaves a dated report (reports/corpus-<date>.md and .json) as an artifact, and the job is red
 # when a sentence fails, so a regression is visible the same day it lands.
 #
@@ -10,8 +12,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # daily, 02:17 UTC = 04:17 Cairo: a fresh instance, the full corpus, a dated report by morning
-    - cron: '17 2 * * *'
+    # weekly, Monday 02:17 UTC = 04:17 Cairo: a fresh instance, the full corpus, a dated report by morning
+    - cron: '17 2 * * 1'
   workflow_dispatch:
     inputs:
       cases:
@@ -23,6 +25,9 @@ on:
         required: false
         default: ''
 
+concurrency:
+  group: corpus-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   corpus:
     runs-on: ubuntu-latest

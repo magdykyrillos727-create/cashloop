@@ -39,8 +39,11 @@ const GENDER = { 'رجالي': 'men', 'حريمي': 'women', 'نسائي': 'wome
 const SIZES = new Set(['xs', 's', 'm', 'l', 'xl', 'xxl', '2xl', '3xl', 's/m', 'm/l']);
 
 const colourOf = t => { for (const [ar, en] of Object.entries(COLOURS)) if (norm(t).includes(norm(ar))) return en; return null; };
-const typesOf = t => { const out = []; for (const [ar, list] of Object.entries(TYPES)) if (norm(t).includes(norm(ar))) out.push(...list); return out; };
-const genderOf = t => { for (const [ar, g] of Object.entries(GENDER)) if (norm(t).includes(norm(ar))) return g; return null; };
+// A garment word must be a whole word (with ال / و / ب / ل in front and a plural ending behind), never the front of
+// another word: "كاب" (cap) is not the start of "كابتوبريل" (a medicine).
+const wordIn = (t, ar) => new RegExp('(^|\\s)(?:ال|و|ب|ل)?' + norm(ar).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:ات|ين|ان|ه)?(?=\\s|$)').test(norm(t));
+const typesOf = t => { const out = []; for (const [ar, list] of Object.entries(TYPES)) if (wordIn(t, ar)) out.push(...list); return out; };
+const genderOf = t => { for (const [ar, g] of Object.entries(GENDER)) if (wordIn(t, ar)) return g; return null; };
 const sizeOf = t => { const m = norm(t).match(/\b(xs|s|m|l|xl|xxl|2xl|3xl)\b/); if (m) return m[1]; const n = norm(t).match(/\b(3[5-9]|4[0-6])\b/); return n ? n[1] : null; };
 
 // --- cart helpers ----------------------------------------------------------------------------
@@ -112,17 +115,7 @@ function searchProducts(db, args) {
     // ...but the shelf hint must not hide the item: "بطاطس" is a grocery word and the only potatoes on the
     // shelves are on a restaurant menu, so a narrowed search that finds nothing is retried on every shelf.
     if (!list.length && before !== list) list = searchRanked(before, q);
-    // A form word describes the medicine, it is not its name: when the whole phrase finds nothing, the
-    // drug word alone is the honest answer instead of an empty shelf.
-    if (!list.length) {
-      const FORM = new Set(['مرهم', 'مرهمه', 'كريم', 'شراب',
-        'اقراص', 'قرص', 'كبسولات', 'كبسوله',
-        'لبوس', 'تحاميل', 'حقن', 'امبولات',
-        'نقط', 'قطره', 'قطرات', 'جل', 'بخاخ',
-        'فيال', 'اكياس', 'فوار', 'شريط']);
-      const toks = T0.queryTokens(q), kept = toks.filter(w => !FORM.has(T0.canonWord(w)) && !FORM.has(w));
-      if (kept.length && kept.length < toks.length) list = searchRanked(before, kept.join(' '));
-    }
+    // Strict shelf rule: no form-word retry, no drug word on its own. If the phrase is not on the shelf, there is no result.
     // if something matches the word as a whole word, drop items that only contain it inside another
     // word ("تونة" must not answer with a كرتونة)
     const TXT2 = require('./text');
@@ -133,13 +126,6 @@ function searchProducts(db, args) {
       const wholeHit = r => rawQ.some(w => has(r, w)) || qw.some(w => has(r, w));
       if (list.some(wholeHit)) list = list.filter(wholeHit);
     }
-  }
-  // "مسكن للصداع" is a need, not a product name: when the whole phrase matches nothing, the
-  // pharmacy word alone is the honest answer instead of an empty shelf.
-  if (!list.length && q) {
-    const T3 = require('./text');
-    const ph = T3.queryTokens(q).map(T3.canonWord).find(w => T3.PHARMACY.has(w) || T3.PHARMACY.has(T3.canonWord(w.replace(/^ال/, ''))));
-    if (ph) list = searchRanked(rows.filter(r => r.sector === 'pharmacy'), ph);
   }
   if (maxPrice) list = list.filter(r => r.price <= maxPrice);
   // variant-level colour/size filtering for clothing and shoes

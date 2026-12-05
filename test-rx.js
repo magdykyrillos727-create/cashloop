@@ -91,3 +91,42 @@ try {
 assert(refused, 'a scheduled medicine must still be refused at the order');
 
 console.log('prescription boundary tests passed: order accepted, handover waits for the pharmacist, setting on and off, scheduled still refused');
+
+// ---- 7. the strict shelf rule: exact match or "not available", never a near name or the same ingredient ----
+// For each near-miss pair the wanted product is taken off the shelf while its look-alike stays on it. The cart
+// must stay empty and the reply must say the product is not there. A positive control (product on the shelf)
+// proves the same sentence does find it, so the test cannot pass just because search is broken.
+(async () => {
+  const A = require('./src/voice');
+  const pairs = [
+    // [sentence, products to take off the shelf (sku name), look-alike that must NOT be handed over, control name]
+    ['عايز أموكسيسيلين شراب 125', ['أموكسيسيلين شراب 125'], 'أموكسيل شراب', 'أموكسيسيلين شراب 125'],
+    ['عايز فولتارين حقن', ['فولتارين حقن'], 'ديكلوفيناك جل', 'فولتارين حقن'],
+    ['عايز كانستين لبوس', ['كانستين لبوس', 'كانستين'], 'باراسيتامول لبوس', 'كانستين لبوس'],
+    ['عايز زيثروماكس', ['زيثروماكس', 'زيثروماكس شراب'], 'بنادول', 'زيثروماكس'],
+  ];
+  const run = async (say, off) => {
+    const d = C.open(); seed(d); ensureMedicines(d);
+    for (const nm of off) d.prepare('UPDATE products SET active=0 WHERE name=?').run(nm);
+    const cid = C.addCustomer(d, '0172' + String(Math.floor(Math.random() * 1e7)).padStart(7, '0'), 'عميل').id;
+    return A.handle(d, { customer_id: cid, text: say, cart: { merchant_id: null, items: [] } });
+  };
+  const nameIn = (d, it) => { const p = d.prepare('SELECT name FROM products WHERE id=?').get(it.product_id) || {}; return p.name || ''; };
+  for (const [say, off, lookalike, control] of pairs) {
+    const miss = await run(say, off);
+    const held = ((miss.cart || {}).items || []).length;
+    assert.strictEqual(held, 0, `"${say}": not on the shelf, the cart must stay empty (look-alike: ${lookalike})`);
+    assert(/مفيش/.test(String(miss.spoken || '')), `"${say}": the reply must say it is not available, said: ${miss.spoken}`);
+    assert(!String(miss.spoken || '').includes('ضفت'), `"${say}": nothing may be added for a product that is not there`);
+    const hit = await run(say, []);
+    assert.strictEqual(((hit.cart || {}).items || []).length, 1, `"${say}": with the product on the shelf it must be added`);
+    assert(String(hit.spoken || '').includes(control), `"${say}": must add exactly ${control}, said: ${hit.spoken}`);
+  }
+  // an ingredient is not a product name: it is not substituted by a brand that contains it
+  for (const say of ['عايز أموكسيسيلين كلافولانيك', 'عايز بيسوبرولول', 'عايز أقراص أملوديبين']) {
+    const r = await run(say, []);
+    assert.strictEqual(((r.cart || {}).items || []).length, 0, `"${say}": an ingredient must not be swapped for a brand`);
+    assert(/مفيش/.test(String(r.spoken || '')), `"${say}": must say it is not available, said: ${r.spoken}`);
+  }
+  console.log('strict shelf tests passed: four near-miss pairs and the ingredient swap all answer "not available" with an empty cart');
+})().catch(e => { console.error(e.stack || e.message); process.exit(1); });

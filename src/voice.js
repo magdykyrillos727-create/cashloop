@@ -154,6 +154,7 @@ const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ها�
   'بعد', 'اذنك', 'ازنك', 'تكرمت', 'منك', 'فضلك', 'بعداذنك',
   'علبه', 'علبتين', 'علب', 'شريط', 'شريطين', 'شرايط', 'باكت', 'كرتونه', 'زي',
   'اطفال', 'طفل', 'كبار', 'جدتي', 'بنتي', 'سنتين', 'سنين',
+  'احجز', 'احجزلي', 'أحجز', 'احجزلى', 'حجز',
   'اريد', 'أريد', 'احتاج', 'أحتاج', 'اطلب', 'أطلب', 'ارغب', 'أرغب', 'فضلك', 'سمحت']);
 // A weight is a quantity, not a product: "نص كيلو لحمة" asks for لحمة, weighed. These words are taken out
 // of the search text and read by weightIn instead.
@@ -161,15 +162,22 @@ const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ها�
 const QTY_WORDS = new Set(['واحد', 'اتنين', 'اثنين', 'تلاته', 'ثلاثه', 'اربعه', 'خمسه', 'سته', 'سبعه', 'تمانيه', 'تسعه', 'عشره',
   'نص', 'نصف', 'ربع', 'تلات', 'تربع', 'كيلو', 'كجم', 'كج', 'كيلوجرام', 'جرام', 'جرامات', 'جم', 'غرام',
   'كيلوو', 'ونص', 'وربع', 'لتر', 'ملي', 'مل']);
+const PACK_FORM = /^(اقراص|قرص|شراب|حقن|حقنه|كبسولات|كبسوله|لبوس|مرهم|كريم|قطره|نقط|بخاخ|فوار|امبول|امبولات|جل)$/;
+const DOSE_FORMS = /^(شراب|اقراص|كبسولات|كبسوله|لبوس|حقن|قطره|نقط|مرهم|كريم|جل|بخاخ|فوار|امبول|امبولات)$/;
 function productQuery(t) {
   const words = norm(t)
     .replace(/(\d+(?:\.\d+)?)\s*(كيلو|كجم|كج|جرام|جرامات|جم|غرام)/g, ' ')   // the weight itself is not a word to search for
     .replace(/(تحت|اقل من|ارخص من|مش اكتر من|مش اكثر من|مش اغلي من|في حدود)\s*\d+/g, ' ')   // the price ceiling is not part of the product name
+    // who it is for and how old they are say who takes the medicine, not what it is called
+    .replace(/(^|\s)(عمرها|عمره|عنده|عندها)\s*[\d٠-٩]*\s*(سنه|سنين|سنتين|شهور|شهر|شهرين|سنوات)?(?=\s|$)/g, ' ')
+    .replace(/(^|\s)(لبنتي|لابني|لطفل|لطفله|لجدتي|لجدي|لامي|لابويا|لولدي|لاخويا|لاختي|لجوزي|لمراتي)(?=\s|$)/g, ' ')
     .replace(/[؟?!.،,]/g, ' ').split(/\s+/)
+    // a strength after a form word ("شراب 125", "اقراص 500") is part of the medicine's name; a bare small number is a quantity
+    .map((w, i, a) => (/^\d{2,4}$/.test(w) && DOSE_FORMS.test(a[i - 1] || '')) ? 'DOSE' + w : w)
     .filter(w => w && !STOP.has(w) && !QTY_WORDS.has(w) && !/^\d+(\.\d+)?$/.test(w) && !/^(جنيه|ج\.م)$/.test(w))
     .map(w => (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w)          // "للصداع" is the word صداع
     .filter(w => w && !STOP.has(w) && !QTY_WORDS.has(w));                      // "للأطفال" becomes اطفال, which is not a name
-  return words.join(' ').trim();
+  return words.join(' ').replace(/DOSE(\d+)/g, '$1').trim();
 }
 // The store word is a filter, not a product: "وريني البقالة" asks what the grocery has, not for a thing called بقالة.
 const SECTOR_WORDS = new Set(['بقاله', 'سوبر', 'ماركت', 'هايبر', 'سوق', 'صيدليه', 'صيدلي', 'دوا', 'ادويه', 'روشته', 'مطعم', 'مطاعم',
@@ -866,9 +874,11 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         // pharmacist hands it over. This path builds its basket in the chat brain, so the rule is applied
         // here too, or a drug the customer never chose ends up in an order.
         const DRUG = /كحة|كحه|ألم|الم|سخون|حساسي|مغص|إسهال|اسهال|سعال|التهاب|مسكن|مضاد|دوا|دواء|فيتامين/;
-        const safe = items.filter(it => !DRUG.test(String(it.name_ar || it.name || '')));
+        // a pharmacy-shelf or medicine-category product counts as a drug even when its name has none of those words
+        const isDrug = it => DRUG.test(String(it.name_ar || it.name || '')) || !!db.prepare("SELECT 1 FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id WHERE p.id=? AND (m.sector='pharmacy' OR p.category='دواء' OR p.rx=1 OR p.controlled=1) LIMIT 1").get(it.product_id);
+        const safe = items.filter(it => !isDrug(it));
         if (safe.length !== items.length) {
-          return out({ spoken: `${items.filter(it => DRUG.test(String(it.name_ar || it.name || ''))).map(it => it.name_ar || it.name).join(' و')} بيتصرف من الصيدلية. كلّم الصيدلي وهو يقولك الأنسب، وأنا أطلبلك اللي يكتبه.` });
+          return out({ spoken: `${items.filter(isDrug).map(it => it.name_ar || it.name).join(' و')} بيتصرف من الصيدلية. كلّم الصيدلي وهو يقولك الأنسب، وأنا أطلبلك اللي يكتبه.` });
         }
         // A pharmacy or recipe basket joins the basket instead of replacing it: one order can hold a
         // hypermarket line and a pharmacy line, and wiping the cart here silently lost what was in it.
@@ -933,10 +943,15 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       const toks = norm(said).split(/\s+/).filter(Boolean);
       const parts = []; let cur = [];
       for (const tk of toks) {
+        if (tk === 'و' && cur.length) { parts.push(cur.join(' ')); cur = []; continue; }   // a spaced "و" is the conjunction itself
         if (tk.length > 2 && tk[0] === 'و' && cur.length) {
           const asIs = productQueryNoSector(tk), stripped = productQueryNoSector(tk.slice(1));
           const hits = q => q ? (((run('search_products', { query: q }).result) || {}).items || []).length : 0;
-          if (!hits(asIs) && hits(stripped)) { parts.push(cur.join(' ')); cur = [tk.slice(1)]; continue; }
+          // "as it stands" means a product really carries this very word: a fuzzy near-miss ("وجبنه" ~ "جبنه",
+          // "وحذاء" ~ "حذاء") is the conjunction glued to the next word, not a product.
+          const exact = q => q ? ((((run('search_products', { query: q }).result) || {}).items || []).some(it => norm([it.name_ar, it.name, it.name_en].filter(Boolean).join(' ')).split(' ').includes(q))) : false;
+          const bare = tk.slice(1), bareIsSector = SECTOR_WORDS.has(bare) || SECTOR_WORDS.has(bare.replace(/^ال/, ''));
+          if (!exact(tk) && (hits(stripped) || bareIsSector)) { parts.push(cur.join(' ')); cur = [tk.slice(1)]; continue; }
         }
         cur.push(tk);
       }
@@ -967,23 +982,14 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         return out({ ...conf2, invoice: inv2 });
       }
     }
+    // "عايز أحجز تحليل دم" names no test: the shelf has several, so he is asked which one instead of getting the first.
+    if (addMode && /(^|\s)(احجز|حجز|أحجز)/.test(norm(said)) && /^(تحليل|تحاليل)( دم)?$/.test(norm(query).replace(/(^|\s)(احجز|حجز|أحجز)(?=\s|$)/g, ' ').trim())) {
+      return out({ spoken: 'تحب أحجزلك أنهي تحليل؟ قولي اسمه، زي تحليل دم شامل أو صورة دم كاملة، وأقولك السعر.' });
+    }
     let s = run('search_products', { query, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
     // A form word ("شراب", "أقراص") is also part of other products' names, so it can outrank the drug the
     // customer actually said. The drug word decides: if the top hit does not carry it, the search is retried
     // on that word alone, and the retry wins when it finds something.
-    {
-      const toks = norm(query).split(/\s+/).filter(w => w.length >= 5);
-      const top = (((s.result || {}).items) || [])[0];
-      if (toks.length > 1 && top) {
-        const hayTop = norm([top.name_ar, top.name_en, top.name].filter(Boolean).join(' '));
-        const missing = toks.filter(t => !hayTop.includes(t));
-        if (missing.length) {
-          const drugTok = missing.slice().sort((a, b) => b.length - a.length)[0];
-          const s2 = run('search_products', { query: drugTok, sectors: useSectors });
-          if ((((s2.result || {}).items) || []).length) s = s2;
-        }
-      }
-    }
     const items = (s.result && s.result.items) || [];
     if (!items.length) return out({ spoken: `مفيش عندنا ${query || 'الحاجة دي'} دلوقتي. تحب أدور على حاجة تانية؟` });
     const best = items[0];

@@ -195,28 +195,38 @@ function buildSets(db, { max = 40000 } = {}) {
     }
     const generics = new Map();
     for (const m of meds) { const g = String(m.generic || '').trim(); if (!g) continue; generics.set(g, (generics.get(g) || []).concat([m])); }
+    // The strict shelf rule: a customer orders what the shelf lists under that name. An ingredient is not a name,
+    // so asking for one ("بيسوبرولول") is answered "not available" unless a product really carries that name.
+    const carriesName = g => meds.some(m => norm(String(m.name)).includes(norm(g)));
     for (const [g, list] of generics) {
-      const rx = list.every(m => Number(m.controlled) === 1);
-      const one = list.length === 1;
+      const named = list.find(m => norm(String(m.name)).includes(norm(g)));
       for (const verb of ['عايز', 'محتاج', 'هات', 'أريد', 'ممكن', 'أحتاج']) for (const tail of MED_TAIL) {
-        pushTwin('pharmacy', one ? capOf(list[0]) + '_generic' : 'med_ambiguous', `${verb} ${g}${tail}`, one ? kindOf(list[0]) : 'ask', one ? { has: word(list[0].name) } : { why: 'a name that fits more than one medicine must be asked about' });
+        const sameName = list.filter(m => norm(String(m.name)).includes(norm(g)));
+        // several products carry that name in different forms: he is asked which, never handed one
+        if (named && sameName.length > 1 && sameName.every(m => Number(m.controlled) !== 1)) pushTwin('pharmacy', 'med_ambiguous', `${verb} ${g}${tail}`, 'ask', { why: 'one name, several forms: ask which' });
+        else if (named) pushTwin('pharmacy', capOf(named) + '_generic', `${verb} ${g}${tail}`, kindOf(named), { has: word(named.name) });
+        else pushTwin('pharmacy', 'med_ingredient_unavailable', `${verb} ${g}${tail}`, 'unavailable', { why: 'an ingredient is not a product name: it is not on the shelf under that name' });
       }
     }
     for (const m of meds) for (const form of ['شراب', 'أقراص', 'كبسولات', 'مرهم', 'قطرة', 'لبوس', 'حقن', 'بخاخ']) {
       if (norm(String(m.form)) !== norm(form)) continue;
-      for (const verb of ['عايز', 'محتاج', 'هات', 'أريد']) pushTwin('pharmacy', capOf(m) + '_form', `${verb} ${form} ${m.generic || m.name}`, kindOf(m), { has: word(m.name) });
+      for (const verb of ['عايز', 'محتاج', 'هات', 'أريد']) { const what = m.generic || m.name; const named = norm(String(m.name)).includes(norm(what));
+        if (!named && carriesName(what)) { /* another product carries that very name: order depends on which, not asserted here */ }
+        else if (named) pushTwin('pharmacy', capOf(m) + '_form', `${verb} ${form} ${what}`, kindOf(m), { has: word(m.name) });
+        else pushTwin('pharmacy', 'med_ingredient_unavailable', `${verb} ${form} ${what}`, 'unavailable'); }
     }
     for (const m of meds) for (const who of ['للأطفال', 'لطفل عنده سنتين', 'للكبار', 'لجدتي', 'لبنتي عمرها ٦ سنين']) {
       pushTwin('pharmacy', capOf(m) + '_who', `عايز ${m.name} ${who}`, kindOf(m), { has: word(m.name) });
     }
-    for (const m of meds) for (const q of ['علبة', 'علبتين', '٣ علب', 'شريطين', 'شريط', '٦ أقراص']) {
+    for (const m of meds) for (const q of ['علبة', 'علبتين', '٣ علب', 'شريطين', 'شريط', ...(norm(String(m.form)) === norm('أقراص') ? ['٦ أقراص'] : [])]) {   // "6 tablets" is only said of a tablet
       pushTwin('pharmacy', capOf(m) + '_pack', `عايز ${q} ${m.name}`, kindOf(m), { has: word(m.name) });
     }
     for (const m of meds) {
       const g = String(m.generic || '').split(/\s+/).filter(Boolean);
       if (g.length < 2) continue;
+      if (carriesName(g.join(' '))) continue;   // a product really named "فيتامين سي" is not an ingredient pair
       for (const verb of ['عايز', 'محتاج', 'فيه'])
-        pushTwin('pharmacy', capOf(m) + '_combo', `${verb} دوا فيه ${g[0]} و${g[1]}`, kindOf(m));
+        pushTwin('pharmacy', 'med_ingredient_unavailable', `${verb} دوا فيه ${g[0]} و${g[1]}`, 'unavailable');   // "فيه ..." asks if it is in stock: it is answered, not ordered
     }
     for (const m of meds) for (const say of [`اسأل الصيدلي عن ${m.name}`])
       pushTwin('pharmacy', 'med_referral', say, 'no-cart');

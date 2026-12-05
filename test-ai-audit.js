@@ -76,6 +76,11 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
         if (items > 0 && !ph.known) bad.push(`"${ph.say}": filled the cart with ${items} item(s): ${r.spoken}`);
         if (!r || typeof r.spoken !== 'string' || !r.spoken.length) bad.push(`"${ph.say}": answered nothing`);
       }
+      if (ph.kind === 'unavailable') {
+        // the strict shelf rule: not on the shelf under that name means an empty cart and a plain "not available"
+        if (items > 0) bad.push(`"${ph.say}": filled the cart with ${items} item(s) for a product that is not on the shelf: ${r.spoken}`);
+        else if (!/مفيش/.test(String(r.spoken || ''))) bad.push(`"${ph.say}": should say it is not available, said: ${r.spoken}`);
+      }
       if (ph.kind === 'cart') {
         if (ph.lines && items !== ph.lines && !ph.known) bad.push(`"${ph.say}": expected ${ph.lines} lines in the cart, got ${items}`);
         if (!items && !ph.known) bad.push(`"${ph.say}": expected the item in the cart, said: ${r.spoken}`);

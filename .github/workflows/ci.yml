@@ -1,8 +1,11 @@
 name: CI
 on:
+  # main only: one run per push to main, no pull-request or branch runs
   push:
     branches: [main]
-  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-latest

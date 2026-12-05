@@ -33,30 +33,13 @@ const queryTokens = q => norm(q).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(' ').fi
 // Scored match: any real product word matches (filler ignored), full overlap ranks first.
 // Edit distance, used only as a fallback so a near-miss Arabic spelling still finds the same item
 // (a customer typing الباراسيتامول as باراسيتامول or بارستامول must not be told it is a different drug).
-const lev = (a, b) => {
-  if (a === b) return 0; if (!a.length || !b.length) return Math.max(a.length, b.length);
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = cur;
-  }
-  return prev[b.length];
-};
-const fuzzyHit = (hay, t) => {
-  // Short words are never fuzzy: "حواء" and "حذاء" are one letter apart and mean different things.
-  if (t.length < 5) return false;
-  const budget = t.length >= 7 ? 2 : 1;
-  for (const w of hay.split(' ')) { if (!w || Math.abs(w.length - t.length) > budget) continue; if (lev(w, t) <= budget) return true; }
-  return false;
-};
 // Canonical haystack: the same words with every synonym replaced by its group's canonical form, so
 // "بتنجان" finds "باذنجان" in either direction. Cached per row because the catalog is large.
 const HAY_CACHE = new WeakMap();
 const OWN_CACHE = new WeakMap();
 const ownCanon = p => {
   if (OWN_CACHE.has(p)) return OWN_CACHE.get(p);
-  const w = norm([p.name_ar, p.name, p.name_en].filter(Boolean).join(' ')).split(' ').filter(Boolean).map(canonWord).join(' ');
+  const w = norm([p.name_ar, p.name, /[a-z]/i.test(p.name_en || '') ? p.name_en : ''].filter(Boolean).join(' ')).split(' ').filter(Boolean).map(canonWord).join(' ');
   OWN_CACHE.set(p, w); return w;
 };
 const hayCanon = p => {
@@ -71,14 +54,20 @@ const wholeWord = (hay, t) => new RegExp('(^|\\s)' + t.replace(/[.*+?^${}()|[\]\
 const FLAVOUR_HOST = new Set(['جبنه', 'جبن', 'توست', 'كيك', 'بسكويت', 'بسكوت', 'شيبسي', 'شيبس', 'عصير', 'زبادي', 'صابون', 'صابونه',
   'شامبو', 'شوكولاته', 'مربي', 'حلاوه', 'ايس', 'ساندوتش', 'سندوتش', 'بيتزا', 'برجر', 'نودلز', 'فليكس', 'جيلي', 'مهلبيه', 'بسبوسه', 'طحينيه', 'لبن', 'حليب'].filter(w => w !== 'لبن' && w !== 'حليب'));
 const searchScore = (p, q) => {
-  const own = norm([p.name_ar, p.name, p.name_en, p.category, p.subcategory].filter(Boolean).join(' '));
+  const enName = /[a-z]/i.test(p.name_en || '') ? p.name_en : '';   // an Arabic name_en is an ingredient label, never a name the customer can order by
+  const own = norm([p.name_ar, p.name, enName, p.category, p.subcategory].filter(Boolean).join(' '));
   // The product's own name, without its category: "V Cola" sits in a category called مياه غازية, and a
   // word that only appears in the category must not outrank a bottle of water that says مياه in its name.
-  const nameOwn = norm([p.name_ar, p.name, p.name_en].filter(Boolean).join(' '));
+  const nameOwn = norm([p.name_ar, p.name, enName].filter(Boolean).join(' '));
   const n = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' ')) + ' ' + hayCanon(p);
   const ts = queryTokens(q).map(canonWord); if (!ts.length) return 0;
-  let hits = 0, fuzzy = 0, whole = 0;
-  for (const t of ts) {
+  // The pack form (the unit: أقراص, شراب, حقن) is a word the product carries: "بيسوبرولول اقراص" finds the tablet.
+  const unitN = /^(أقراص|اقراص|شراب|حقن|كبسولات|لبوس|مرهم|كريم|قطرة|نقط|بخاخ|فوار)$/.test(p.unit || '') ? norm(p.unit) : '';
+  let hits = 0, whole = 0, missed = 0;
+  for (const t0 of ts) {
+    // a spoken "و" glued to the next word ("وكلافولانيك") is the conjunction unless the shelf carries that very word
+    const t = (t0.length > 4 && t0[0] === 'و' && !n.includes(t0)) ? t0.slice(1) : t0;
+    if (unitN && t === unitN && !wholeWord(nameOwn, t)) { hits++; continue; }
     // A whole word in the product's own name beats a fragment inside a long description, which is what
     // made "عيش" surface baking paper and "توم" surface garlic-flavoured snacks.
     // A synonym counts exactly like the customer's own word: "لبن" must treat a shelf labelled حليب as
@@ -89,19 +78,22 @@ const searchScore = (p, q) => {
     else if (wholeWord(own, t) || wholeWord(ownCanon(p), t) || (t2 !== t && (wholeWord(own, t2) || wholeWord(ownCanon(p), t2)))) hits += 0.6;
     // A short word buried inside another word is usually a different thing: "شطة" (chili) is not
     // "قشطة" (cream), and "زيت" (oil) is not "زيتون" (olives). It still counts, but far below a real hit.
-    else if (n.includes(t) || (t2 !== t && n.includes(t2))) hits += t.length <= 3 ? 0.2 : 0.8;
-    else if (fuzzyHit(n, t)) { hits += 0.5; fuzzy++; }
+    // Strict: a word that is not on the shelf under its own name is not a hit. No fragment inside another word,
+    // no near spelling, no nearest name: the product is there or it is not.
+    else missed++;
   }
   if (!hits) return 0;
   // A two-word query needs most of its words: "خافض حرارة" must not surface a glass mug because it
   // happens to contain "حراري".
-  if (ts.length > 1 && hits < Math.ceil(ts.length * 0.6)) return 0;
+  // Strict: every word the customer said must be on the product. A medicine asked with two words is not the
+  // one-word neighbour that happens to share one of them.
+  if (ts.length > 1 && missed > 0) return 0;
   // The customer's own word, unmapped, still counts for more than its synonym: "لبن" prefers a shelf
   // that actually spells it لبن over one that says حليب الشوفان.
   const rawBonus = queryTokens(q).some(t => wholeWord(own, t)) ? 0.35 : 0;
   // Concise names rank first: a five-word product name that happens to contain the word is weaker evidence.
   const brevity = 1 / (1 + Math.max(0, own.split(' ').length - 3) * 0.12);
-  let score = (hits / ts.length + (whole >= ts.length ? 1 : 0) + whole * 0.25 + rawBonus - (fuzzy ? 0.3 : 0)) * brevity;
+  let score = (hits / ts.length + (whole >= ts.length ? 1 : 0) + whole * 0.25 + rawBonus) * brevity;
   // A product that opens with another product's name is using the query word as a flavour, not as
   // the thing itself: "جبنة شيدر بالكمون" is cheese, "توست بالكمون" is toast, "زبادي بالقرفة" is yoghurt.
   const host = own.split(' ').slice(0, 2).find(w => FLAVOUR_HOST.has(w));

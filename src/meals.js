@@ -178,13 +178,17 @@ const COOK_WORDS = ['اعمل', 'أعمل', 'اطبخ', 'أطبخ', 'اطبخ', 
 
 const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
 
+// An alias counts only as a whole word (with the usual one-letter prefixes and "ال"), never as the front of
+// another word: "فول" is a dish, "فولتارين" is a medicine that merely starts with the same letters.
+const asWord = (n, a) => new RegExp('(^|\\s)(?:[وبلفك])?(?:ال)?' + a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)').test(n);
+
 // Longest alias wins, so "مكرونة بشاميل" is not read as plain "بشاميل".
 function detectMeal(q) {
   const n = norm(q);
   let best = null, bestLen = 0;
   for (const m of MEALS) for (const a of [m.name, ...m.aliases]) {
     const na = norm(a);
-    if (na && n.includes(na) && na.length > bestLen) { best = m; bestLen = na.length; }
+    if (na && na.length > bestLen && asWord(n, na)) { best = m; bestLen = na.length; }
   }
   return best;
 }
