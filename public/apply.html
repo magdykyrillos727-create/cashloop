@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cash Loop - انضم كمحل</title><link rel="stylesheet" href="/style.css"></head><body>
+<header><div class="logo">cash<i>loop</i></div></header>
+<main>
+ <div class="card"><h3>انضم كمحل على كاشلوب</h3>
+  <div class="hint">املا البيانات، والإدارة بتراجع الطلب وترد عليك. مفيش أي حساب بيتفتح قبل الموافقة.</div>
+  <div class="row"><label>اسم المحل</label><input id="aN" placeholder="مثال: سوبر ماركت النور"></div>
+  <div class="row"><label>نوع المحل</label><select id="aS"><option value="hyper">هايبر / سوبر ماركت</option><option value="pharmacy">صيدلية</option><option value="clothes">ملابس وأحذية</option><option value="restaurant">مطعم</option><option value="lab">معمل تحاليل</option></select></div>
+  <div class="row"><label>محل أو أونلاين</label><select id="aK"><option value="local">محل في البلد</option><option value="online">أونلاين</option></select></div>
+  <div class="row"><label>الاستلام</label><select id="aF"><option value="DELIVERED">توصيل لينا</option><option value="COLLECTED">استلام من المحل</option></select></div>
+  <div class="row"><label>الكاش</label><select id="aC"><option value="PLATFORM_COLLECTED">كاشلوب بتحصّل</option><option value="MERCHANT_COLLECTED">المحل بيحصّل</option></select></div>
+  <div class="row"><label>موبايل</label><input id="aP" inputmode="numeric" placeholder="01xxxxxxxxx"></div>
+  <div class="row"><label>العنوان</label><input id="aA" placeholder="الشارع والمنطقة"></div>
+  <div class="row"><label>ملاحظات (اختياري)</label><input id="aNote" placeholder="مثال: بنفتح من ٩ الصبح"></div>
+  <button class="btn" id="aSend" onclick="applySend()">ابعت الطلب</button>
+  <div id="aMsg" class="sub"></div>
+ </div>
+</main>
+<script>
+async function applySend(){
+  const g=id=>document.getElementById(id), msg=g('aMsg'), btn=g('aSend');
+  btn.disabled=true; msg.textContent='';
+  try{
+    const r=await fetch('/api/merchant/apply',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({
+      name:g('aN').value.trim(), sector:g('aS').value, kind:g('aK').value, fulfilment:g('aF').value,
+      collection_mode:g('aC').value, phone:g('aP').value.trim(), address:g('aA').value.trim(), note:g('aNote').value.trim()})});
+    const j=await r.json();
+    if(!r.ok) throw new Error(j.error||'مش عارفين نبعت الطلب دلوقتي');
+    msg.className='sub'; msg.style.fontWeight='700';
+    msg.textContent='وصلنا طلبك، والإدارة هتراجع بيانات المحل وترد عليك على نفس الرقم. رقم الطلب '+j.id+'.';
+    g('aSend').style.display='none';
+  }catch(e){ msg.className='sub warn'; msg.textContent=e.message; btn.disabled=false; }
+}
+</script></body></html>

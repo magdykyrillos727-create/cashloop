@@ -245,6 +245,11 @@ function open(file = ':memory:') {
   if (!has('orders', 'driver_fee')) db.exec('ALTER TABLE orders ADD COLUMN driver_fee INTEGER NOT NULL DEFAULT 0');
   if (!has('orders', 'delivery_status')) db.exec('ALTER TABLE orders ADD COLUMN delivery_status TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
+  // A shop applies from a public form; nothing is live and no login exists until the owner approves it.
+  db.exec(`CREATE TABLE IF NOT EXISTS merchant_applications(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sector TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'local', fulfilment TEXT NOT NULL DEFAULT 'DELIVERED', collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED',
+    phone TEXT NOT NULL, address TEXT, note TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, decided_at TEXT, merchant_id INTEGER)`);
+  db.exec('CREATE INDEX IF NOT EXISTS applications_status ON merchant_applications(status, created_at)');
   // A product whose price the shop cannot state: the pharmacy's stale-price items. Visible, sellable
   // only after the pharmacist confirms the price, never counted as zero.
   if (!db.prepare('PRAGMA table_info(products)').all().some(c => c.name === 'price_on_request'))
@@ -1803,6 +1808,46 @@ function resetShopLogin(db, merchant_id) {
   addUser(db, { role: 'merchant', name: m.name, username, password, merchant_id });
   return { username, password };
 }
+// A shop applies from a public form. The application is one row: no shop, no login, nothing a customer can see,
+// until the owner approves it and the login is handed over once.
+function applyMerchant(db, d = {}) {
+  const name = String(d.name || '').trim();
+  if (name.length < 3) throw new Error('اكتب اسم المحل');
+  if (!SECTORS[d.sector]) throw new Error('اختار نوع المحل');
+  const phone = String(d.phone || '').trim();
+  if (!/^01\d{9}$/.test(phone)) throw new Error('رقم الموبايل لازم يبدأ بـ 01 ويكون ١١ رقم');
+  if (db.prepare("SELECT 1 x FROM merchant_applications WHERE phone=? AND status='pending'").get(phone))
+    throw new Error('فيه طلب بالرقم ده مستني الرد بالفعل');
+  const id = db.prepare(`INSERT INTO merchant_applications(name,sector,kind,fulfilment,collection_mode,phone,address,note,status,created_at)
+    VALUES(?,?,?,?,?,?,?,?,'pending',?)`).run(name, d.sector, d.kind === 'online' ? 'online' : 'local',
+    d.fulfilment === 'COLLECTED' ? 'COLLECTED' : 'DELIVERED', d.collection_mode === 'MERCHANT_COLLECTED' ? 'MERCHANT_COLLECTED' : 'PLATFORM_COLLECTED',
+    phone, String(d.address || '').trim() || null, String(d.note || '').trim() || null, now()).lastInsertRowid;
+  return { id, status: 'pending' };
+}
+function listApplications(db, status = 'pending') {
+  const rows = status === 'all' ? db.prepare('SELECT * FROM merchant_applications ORDER BY id DESC').all()
+    : db.prepare('SELECT * FROM merchant_applications WHERE status=? ORDER BY id DESC').all(status);
+  return rows.map(a => ({ ...a, sector_ar: SECTORS[a.sector] ? SECTORS[a.sector].ar : a.sector }));
+}
+// Approving is one transaction: the shop, its own login (returned once), and the application marked decided.
+// Refusing writes the decision and creates nothing at all.
+function decideApplication(db, id, action, opts = {}) {
+  return db.transaction(() => {
+    const a = db.prepare('SELECT * FROM merchant_applications WHERE id=?').get(+id);
+    if (!a) throw new Error('الطلب مش موجود');
+    if (a.status !== 'pending') throw new Error('الطلب ده اتحسم قبل كده');
+    if (action === 'refuse') {
+      db.prepare("UPDATE merchant_applications SET status='refused', decided_at=? WHERE id=?").run(now(), a.id);
+      return { status: 'refused' };
+    }
+    if (action !== 'approve') throw new Error('قرار غير معروف');
+    const mid = addMerchant(db, { name: a.name, sector: a.sector, kind: a.kind, fulfilment: a.fulfilment, collection_mode: a.collection_mode,
+      phone: a.phone, address: a.address, commission_bp: opts.commission_bp, cashback_bp: opts.cashback_bp, emoji: opts.emoji || '🏪' });
+    const login = resetShopLogin(db, mid);
+    db.prepare("UPDATE merchant_applications SET status='approved', decided_at=?, merchant_id=? WHERE id=?").run(now(), mid, a.id);
+    return { status: 'approved', merchant_id: mid, login };
+  })();
+}
 // Archive, never delete: the seed shops go inactive (hidden from customers, logins off) and come back with one
 // call. Only is_demo shops are ever touched, so a real shop cannot be hit by this.
 function archiveDemo(db) {
@@ -1839,7 +1884,7 @@ function walletConsistency(db) {
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
-  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
+  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,

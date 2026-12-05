@@ -106,6 +106,17 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
     // the admin still reaches everything
     await must('/api/staff/products/' + Y.id, { token: admin });
     await must('/api/staff/statement/' + Y.id, { token: admin });
+    // a shop applies with no account at all, and only the owner can decide
+    const app = await must('/api/merchant/apply', { body: { name: 'محل الطلب', sector: 'hyper', phone: '01012345678' } });
+    assert.equal(app.status, 'pending');
+    await refused('/api/admin/applications', { token: X.token });
+    const pending = await must('/api/admin/applications', { token: admin });
+    assert(pending.some(a => a.id === app.id), 'the owner sees the application');
+    const ok = await must('/api/admin/applications/' + app.id + '/decide', { token: admin, body: { action: 'approve' } });
+    assert(ok.login && ok.login.username, 'approving hands over one login');
+    const shopLogin = await must('/api/staff/login', { body: { username: ok.login.username, password: ok.login.password } });
+    assert.equal(shopLogin.role, 'merchant', 'the new shop can sign in');
+    await refused('/api/admin/applications/' + app.id + '/decide', { token: admin, body: { action: 'approve' } });
     console.log('http isolation and money tests passed');
   } catch (e) { console.error(e); process.exitCode = 1; }
   srv.kill(); try { fs.unlinkSync(DB); } catch {}

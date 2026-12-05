@@ -15,7 +15,7 @@ function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${e
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
 const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات',CONSULT_DOCTOR_EXPENSE:'نصيب الأطباء',DOCTOR_PAYABLE:'مستحق للأطباء'};
 const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
  :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
@@ -239,6 +239,43 @@ window.offerCreate=async()=>{
 };
 window.offerPublish=async id=>{try{await api('/staff/offers/'+id+'/publish',{method:'POST',body:{}});toast('العرض اتنشر');route()}catch(e){toast(e.message)}};
 window.offerStatus=async(id,st)=>{try{await api('/staff/offers/'+id+'/status',{method:'POST',body:{status:st}});toast('اتغيّر');route()}catch(e){toast(e.message)}};
+// طلبات المحلات: المحل بيقدم من صفحة عامة، والإدارة بس اللي بتوافق أو ترفض. الموافقة بتعمل المحل
+// وباسورد واحد يتسلّم له مرة واحدة.
+let APPLOGIN=null;
+T.apps=async()=>{
+  const d=await api('/admin/applications?status=pending');
+  const hist=await api('/admin/applications?status=approved');
+  const refused=await api('/admin/applications?status=refused');
+  const rows=d.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)}</b><span class="sub">${esc(a.sector_ar)}</span></div>
+    <div class="tot"><span>الموبايل</span><span>${esc(a.phone)}</span></div>
+    ${a.address?`<div class="tot"><span>العنوان</span><span>${esc(a.address)}</span></div>`:''}
+    <div class="tot"><span>محل / أونلاين</span><span>${a.kind==='online'?'أونلاين':'محل في البلد'}</span></div>
+    <div class="tot"><span>الاستلام</span><span>${a.fulfilment==='COLLECTED'?'استلام من المحل':'توصيل لينا'}</span></div>
+    <div class="tot"><span>الكاش</span><span>${MODE[a.collection_mode]||''}</span></div>
+    ${a.note?`<div class="hint">${esc(a.note)}</div>`:''}
+    <div class="row"><button class="btn sm" onclick="appDecide(${a.id},'approve')">وافق وافتح له حساب</button>
+    <button class="btn sm alt" onclick="appDecide(${a.id},'refuse')">ارفض</button></div></div>`).join('');
+  const hrow=hist.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)}</b><span class="ok">اتفتح</span></div>
+    <div class="tot"><span>الموبايل</span><span>${esc(a.phone)}</span></div><div class="tot"><span>المحل رقم</span><span>${AR(a.merchant_id||'')}</span></div></div>`).join('');
+  const rrow=refused.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)}</b><span class="warn">مرفوض</span></div><div class="tot"><span>الموبايل</span><span>${esc(a.phone)}</span></div></div>`).join('');
+  const login=APPLOGIN?`<div class="card hl"><div class="row"><h3>بيانات دخول ${esc(APPLOGIN.name)}</h3><span class="sub">تظهر مرة واحدة</span></div>
+    <div class="tot"><span>اسم المستخدم</span><span>${esc(APPLOGIN.username)}</span></div>
+    <div class="tot b"><span>الباسورد</span><span>${esc(APPLOGIN.password)}</span></div>
+    <div class="hint">سلّمه للمحل دلوقتي. لو ضاع، اعمل له باسورد جديد من شاشة التجار.</div></div>`:'';
+  return `<div class="card"><h3>طلبات المحلات المستنية</h3><div class="hint">${AR(d.length)} طلب مستني. الموافقة بتعمل المحل وحسابه، والرفض مش بيعمل أي حاجة.</div></div>`
+    + login + (rows||'<div class="card"><div class="sub">مفيش طلبات مستنية دلوقتي.</div></div>')
+    + `<div class="card"><h3>محلات اتفتحت من الطلبات</h3></div>` + (hrow||'<div class="card"><div class="sub">لسه مفيش.</div></div>')
+    + `<div class="card"><h3>طلبات مرفوضة</h3></div>` + (rrow||'<div class="card"><div class="sub">لسه مفيش.</div></div>');
+};
+window.appDecide=async(id,action)=>{
+  if(action==='refuse'&&!confirm('تأكيد رفض الطلب؟'))return;
+  try{
+    const r=await api('/admin/applications/'+id+'/decide',{method:'POST',body:{action}});
+    if(r.login){ const name=(await api('/admin/applications?status=approved')).find(a=>a.merchant_id===r.merchant_id);
+      APPLOGIN={name:name?name.name:'',username:r.login.username,password:r.login.password}; }
+    toast(action==='approve'?'اتفتح للمحل حساب':'اترفض');route();
+  }catch(e){toast(e.message)}
+};
 T.aoffers=async()=>{
   const d=await api('/admin/offers');
   const acc=(d.account||[]);

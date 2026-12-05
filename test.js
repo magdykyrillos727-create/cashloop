@@ -419,5 +419,27 @@ const A = require('./src/assistant');
   assert.equal(past.headline.all_time.balance, after.headline.all_time.balance, 'the balance is from the first day, not from the period');
   assert.equal(past.headline.today.orders, todayBefore.orders + 1, 'and today does not move because a period was picked');
 
+
+  // a shop applies from the public form: a row only, then the owner approves and the login works
+  const ap = C.applyMerchant(d, { name: 'محل النور', sector: 'hyper', phone: '01011112222', address: 'بني مزار', collection_mode: 'MERCHANT_COLLECTED' });
+  assert.equal(ap.status, 'pending', 'an application lands as pending');
+  assert.equal(d.prepare('SELECT COUNT(*) n FROM merchants WHERE name=?').get('محل النور').n, 0, 'no shop exists before approval');
+  assert.equal(C.listApplications(d).length, 1, 'the owner sees it pending');
+  assert.throws(() => C.applyMerchant(d, { name: 'محل تاني', sector: 'hyper', phone: '01011112222' }), /مستني الرد/, 'the same phone cannot apply twice while pending');
+  const appr = C.decideApplication(d, ap.id, 'approve');
+  assert.equal(appr.status, 'approved', 'approving approves');
+  const newShop = d.prepare('SELECT * FROM merchants WHERE id=?').get(appr.merchant_id);
+  assert.equal(newShop.name, 'محل النور', 'the shop is created on approval');
+  assert.equal(newShop.collection_mode, 'MERCHANT_COLLECTED', 'the collection mode the shop asked for is kept');
+  assert(C.userLogin(d, { identifier: appr.login.username, password: appr.login.password, role: 'merchant' }).merchant_id === appr.merchant_id, 'the handed-over login opens the shop');
+  assert.equal(C.listApplications(d).length, 0, 'nothing is left pending');
+  assert.throws(() => C.decideApplication(d, ap.id, 'approve'), /اتحسم قبل كده/, 'the same application cannot be approved twice');
+  const ref = C.applyMerchant(d, { name: 'محل مرفوض', sector: 'clothes', phone: '01099998888' });
+  const nShops = d.prepare('SELECT COUNT(*) n FROM merchants').get().n;
+  assert.equal(C.decideApplication(d, ref.id, 'refuse').status, 'refused', 'refusing refuses');
+  assert.equal(d.prepare('SELECT COUNT(*) n FROM merchants').get().n, nShops, 'a refusal creates no shop');
+  assert.throws(() => C.applyMerchant(d, { name: 'س', sector: 'hyper', phone: '01011112222' }), /اسم المحل/, 'a nameless application is refused');
+  assert.throws(() => C.applyMerchant(d, { name: 'محل بلا نوع', sector: 'unknown', phone: '01011113333' }), /نوع المحل/, 'an unknown sector is refused');
+
 console.log('shop tests passed');
 }

@@ -788,6 +788,11 @@ app.delete('/api/admin/synonyms/:term', adminOnly, wrap(req => {
   T.setSynonyms(C.loadSynonymMap(db));
   return { removed: n };
 }));
+// A shop applies from the public form: a row, nothing live, no login. The owner decides from his screen.
+app.post('/api/merchant/apply', wrap(req => C.applyMerchant(db, req.body || {})));
+app.get('/api/admin/applications', adminOnly, wrap(req => C.listApplications(db, req.query.status || 'pending')));
+app.post('/api/admin/applications/:id/decide', adminOnly, wrap(req => C.decideApplication(db, +req.params.id, String(req.body.action || 'approve'),
+  { commission_bp: bp(req.body.commission_pct), cashback_bp: bp(req.body.cashback_pct), emoji: req.body.emoji })));
 app.get('/api/admin/merchants', adminOnly, wrap(() => db.prepare('SELECT * FROM merchants ORDER BY id').all()));
 const bp = v => (v === undefined || v === null || v === '' ? undefined : Math.round(parseFloat(v) * 100));
 // Adding a shop is one transaction: the shop, then its own login. The password comes back once.
