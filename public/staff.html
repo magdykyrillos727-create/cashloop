@@ -121,10 +121,14 @@ T.dash=async()=>{
    <div class="tot b"><span>صافي نصيب المحل</span><span>${fmt(m.sales-m.commission)}</span></div>
    <div class="hint">صافي المبيعات − العمولة = صافي نصيب المحل. ده الرقم اللي بنحاسب عليه.</div></div>
    <div class="card"><h3>مين حصّل الكاش</h3>
-   <div class="tot"><span>كاش حصّله المحل</span><span>${fmt(dd.cash_by_merchant)}</span></div>
    <div class="tot"><span>كاش حصّلته Cashloop</span><span>${fmt(dd.cash_by_cashloop)}</span></div>
-   <div class="tot"><span>كاش مرتجع مستحق على المحل</span><span>${fmt(dd.cash_refund_due_open)}</span></div>
-   <div class="tot b"><span>رصيد التسوية</span><span class="${dirCls(d.direction)}">${fmt(Math.abs(m.settlement_balance))} · ${DIR[d.direction]}</span></div></div>
+   <div class="tot"><span>كاش حصّله المحل</span><span>${fmt(dd.cash_by_merchant)}</span></div></div>
+   <div class="card"><h3>رصيد التسوية</h3>
+   <div class="tot"><span>كاش حصّله المحل</span><span>${fmt(dd.cash_by_merchant)}</span></div>
+   <div class="tot"><span>ناقص صافي نصيب المحل</span><span>−${fmt(m.sales-m.commission)}</span></div>
+   ${(()=>{const adj=m.settlement_balance-((m.sales-m.commission)-dd.cash_by_merchant);return adj?`<div class="tot"><span>تسويات اتعملت قبل كده</span><span>${adj<0?'−':''}${fmt(Math.abs(adj))}</span></div>`:''})()}
+   <div class="tot b"><span>${d.direction==='FROM_MERCHANT'?'المحل بيدفع لنا':d.direction==='TO_MERCHANT'?'إحنا بندفع للمحل':'مفيش مستحق'}</span><span class="${dirCls(d.direction)}">${fmt(Math.abs(m.settlement_balance))}</span></div>
+   ${d.direction==='FROM_MERCHANT'?`<div class="hint">منها كاش مرتجع مستحق على المحل ${fmt(dd.cash_refund_due_open)}${Math.abs(m.settlement_balance)-dd.cash_refund_due_open>0?` + كاش زايد حصّله المحل ${fmt(Math.abs(m.settlement_balance)-dd.cash_refund_due_open)}`:''}</div>`:''}</div>
    <div class="card"><div class="tot"><span>كاش باك صادر للعملاء (تكلفة علينا، مش جزء من حساب المحل)</span><span>${fmt(dd.cashback_issued)}</span></div></div>`;
   return rangeBar()+cards+extra+(DRILL?drillHtml():'')+(MDUE?merchantDueHtml():'');
 };
