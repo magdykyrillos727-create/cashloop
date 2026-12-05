@@ -197,7 +197,10 @@ app.post('/api/tts', auth, wrap(async req => {
 app.post('/api/assistant/voice', auth, wrap(req => V.handle(db, { customer_id: req.customer.id, text: req.body.text,
   cart: req.body.cart, confirm_token: req.body.confirm_token, address: req.body.address, use_wallet: req.body.use_wallet })));
 // ---- consultations: a specialist answers in a thread, paid from the wallet or cash ----
-app.get('/api/consult/specialties', auth, wrap(req => ({ specialties: C.listSpecialties(db), wallet: C.walletBalance(db, req.customer.id) })));
+// The price a customer sees is the one he will be charged: the specialty's own price if the owner set one,
+// otherwise the consultation fee from settings.
+const effectiveFee = db => { const base = C.setting(db, 'consult_fee'); return sp => ({ ...sp, fee: sp.fee > 0 ? sp.fee : base }); };
+app.get('/api/consult/specialties', auth, wrap(req => ({ specialties: C.listSpecialties(db).map(effectiveFee(db)), wallet: C.walletBalance(db, req.customer.id) })));
 app.get('/api/consult', auth, wrap(req => C.listConsultations(db, req.customer.id)));
 app.post('/api/consult', auth, wrap(req => ({ id: C.requestConsultation(db, req.customer.id, {
   specialty_id: req.body.specialty_id, complaint: req.body.complaint, method: req.body.method }) })));
@@ -299,7 +302,7 @@ const both = staff(['merchant', 'admin']), adminOnly = staff(['admin']);
 
 // The doctor's desk: the queue of open consultations, the thread, and the money states that need a human.
 app.get('/api/staff/consults', both, wrap(req => ({ open: C.openConsults(db),
-  specialties: req.staff.role === 'admin' ? C.listSpecialties(db, { includeHidden: true }) : [],
+  specialties: req.staff.role === 'admin' ? C.listSpecialties(db, { includeHidden: true }).map(effectiveFee(db)) : [],
   wallet_of: null })));
 app.get('/api/staff/consults/:id', both, wrap(req => C.consultThread(db, req.params.id)));
 app.post('/api/staff/consults/:id/accept', both, wrap(req => { C.acceptConsultation(db, +req.params.id, req.body.doctor); return { ok: true }; }));

@@ -10,6 +10,7 @@ const SECTORS = {
   restaurant: { ar: 'مطاعم',        commission_bp: 1000, cashback_bp: 600 },
 };
 const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 2000, default_assistant_name: 'كاشلوب',
+  consult_fee: 3000, consult_cashback_payout: 2000,
   driver_fee_per_order: 100, delivery_saving: 2000, delivery_saving_pass: 2500 };   // owner sets driver pay and the shown delivery saving
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
 // symptom_basket decides whether a symptom request may become a pharmacy basket at all.
@@ -81,7 +82,7 @@ CREATE INDEX IF NOT EXISTS ix_prod_cat ON products(category);
 `;
 // Accounts: CASH(asset) WALLET_LIAB(liab, per customer) ORDER_HOLD(liab) MERCHANT_PAYABLE(liab, per merchant) COMMISSION_REVENUE(income)
 //           CASHBACK_EXPENSE(expense) SUBSCRIPTION_REVENUE(income) DELIVERY_FEE_REVENUE(income)
-const DEBIT_NORMAL = new Set(['CASH', 'CASHBACK_EXPENSE', 'DRIVER_FEE_EXPENSE']);
+const DEBIT_NORMAL = new Set(['CASH', 'CASHBACK_EXPENSE', 'DRIVER_FEE_EXPENSE', 'CONSULT_DOCTOR_EXPENSE']);
 
 // Old shape: products carried merchant_id (one row per store). New shape: one master catalog + store_products selection.
 function migrateCatalog(db) {
@@ -200,12 +201,19 @@ function open(file = ':memory:') {
     specialty_id INTEGER REFERENCES consult_specialties(id), specialty TEXT NOT NULL, complaint TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'requested', fee INTEGER NOT NULL, method TEXT NOT NULL, wallet_used INTEGER NOT NULL DEFAULT 0,
     cash_due INTEGER NOT NULL DEFAULT 0, cash_collected INTEGER NOT NULL DEFAULT 0, doctor TEXT,
+    doctor_due INTEGER NOT NULL DEFAULT 0, doctor_paid INTEGER NOT NULL DEFAULT 0, doctor_id INTEGER,
     created_at TEXT NOT NULL, accepted_at TEXT, closed_at TEXT)`);
   db.exec(`CREATE TABLE IF NOT EXISTS consult_messages(id INTEGER PRIMARY KEY, consultation_id INTEGER NOT NULL REFERENCES consultations(id),
     role TEXT NOT NULL, text TEXT NOT NULL, ts TEXT NOT NULL)`);
+  // the doctor's share arrived after the first consultations existed: add it to an older database
+  const ccols = db.prepare('PRAGMA table_info(consultations)').all().map(c => c.name);
+  if (!ccols.includes('doctor_due')) db.exec('ALTER TABLE consultations ADD COLUMN doctor_due INTEGER NOT NULL DEFAULT 0');
+  if (!ccols.includes('doctor_paid')) db.exec('ALTER TABLE consultations ADD COLUMN doctor_paid INTEGER NOT NULL DEFAULT 0');
+  if (!ccols.includes('doctor_id')) db.exec('ALTER TABLE consultations ADD COLUMN doctor_id INTEGER');
   const insSpec = db.prepare('INSERT OR IGNORE INTO consult_specialties(id,name_ar,name_en,fee,sort) VALUES(?,?,?,?,?)');
-  [['أطفال','Pediatrics',10000],['باطنة','Internal medicine',10000],['جلدية','Dermatology',10000],
-   ['تغذية','Nutrition',7500],['نساء وتوليد','Obstetrics',12000]].forEach(([ar,en,fee],i) => insSpec.run(i+1, ar, en, fee, i));
+  [['أطفال','Pediatrics'],['باطنة','Internal medicine'],['جلدية','Dermatology'],
+   ['تغذية','Nutrition'],['نساء وتوليد','Obstetrics']].forEach(([ar,en],i) => insSpec.run(i+1, ar, en, 0, i));
+  db.prepare('UPDATE consult_specialties SET fee=0 WHERE fee IN (10000,7500,12000)').run();
   migrateUsers(db);
   backfillNames(db);
   markControlled(db);
@@ -792,6 +800,14 @@ function addSpecialty(db, { name_ar, name_en = null, fee }) {
 }
 // A consultation is requested and paid in one step: wallet money leaves the wallet at once, cash stays a
 // due amount until the doctor (or the desk) marks it collected. Either way the fee is consultation revenue.
+// The doctor's share is a cost the platform owes, posted the moment the money for the consultation is recognised,
+// so the payable is never a number kept outside the books.
+function postConsultDoctorShare(db, id, doctor_due) {
+  if (!(doctor_due > 0)) return;
+  const c = db.prepare('SELECT doctor_id FROM consultations WHERE id=?').get(id);
+  post(db, 'consult_doctor_share', null, `consultation #${id}: doctor share`, [
+    { account: 'CONSULT_DOCTOR_EXPENSE', debit: doctor_due }, { account: 'DOCTOR_PAYABLE', credit: doctor_due }]);
+}
 function requestConsultation(db, customer_id, { specialty_id, complaint, method = 'wallet' }) {
   return db.transaction(() => {
     const sp = db.prepare('SELECT * FROM consult_specialties WHERE id=? AND active=1').get(+specialty_id);
@@ -800,19 +816,23 @@ function requestConsultation(db, customer_id, { specialty_id, complaint, method 
     if (text.length < 10) throw new Error('اكتب تفاصيل الحالة، 10 حروف على الأقل');
     if (text.length > 2000) throw new Error('الكلام طويل أوي، اختصره');
     if (!['wallet', 'cash'].includes(method)) throw new Error('اختار طريقة الدفع: من المحفظة أو كاش');
-    const fee = sp.fee;
+    // the fee is the owner's setting; a specialty may carry its own price and then that wins
+    const fee = sp.fee > 0 ? sp.fee : setting(db, 'consult_fee');
+    // paid out of cashback, the doctor gets the lower figure; paid cash, the full fee
+    const doctor_due = method === 'wallet' ? Math.min(setting(db, 'consult_cashback_payout'), fee) : fee;
     let wallet_used = 0, cash_due = 0;
     if (method === 'wallet') {
       if (walletBalance(db, customer_id) < fee) throw new Error('رصيد المحفظة مش كافي. اختار الدفع كاش أو اشحن المحفظة الأول.');
       wallet_used = fee;
     } else cash_due = fee;
     const ts = now();
-    const id = db.prepare(`INSERT INTO consultations(customer_id,specialty_id,specialty,complaint,status,fee,method,wallet_used,cash_due,created_at)
-      VALUES(?,?,?,?,'requested',?,?,?,?,?)`).run(customer_id, sp.id, sp.name_ar, text, fee, method, wallet_used, cash_due, ts).lastInsertRowid;
+    const id = db.prepare(`INSERT INTO consultations(customer_id,specialty_id,specialty,complaint,status,fee,method,wallet_used,cash_due,doctor_due,created_at)
+      VALUES(?,?,?,?,'requested',?,?,?,?,?,?)`).run(customer_id, sp.id, sp.name_ar, text, fee, method, wallet_used, cash_due, doctor_due, ts).lastInsertRowid;
     if (wallet_used) {
       post(db, 'consult_paid', null, `consultation #${id} (${sp.name_ar}) paid from wallet`, [
         { account: 'WALLET_LIAB', customer_id, debit: wallet_used }, { account: 'CONSULT_REVENUE', credit: wallet_used }]);
       db.prepare("INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)").run(customer_id, null, 'REDEEM', wallet_used, ts);
+      postConsultDoctorShare(db, id, doctor_due);
     }
     db.prepare('INSERT INTO consult_messages(consultation_id,role,text,ts) VALUES(?,?,?,?)').run(id, 'customer', text, ts);
     return id;
@@ -868,6 +888,7 @@ function collectConsultCash(db, id) {
     if (c.cash_collected) throw new Error('الكاش اتسجل قبل كده');
     post(db, 'consult_cash', null, `consultation #${c.id} (${c.specialty}) cash collected`, [
       { account: 'CASH', debit: c.cash_due }, { account: 'CONSULT_REVENUE', credit: c.cash_due }]);
+    postConsultDoctorShare(db, c.id, c.doctor_due);
     db.prepare('UPDATE consultations SET cash_collected=1 WHERE id=?').run(c.id);
   })();
 }
@@ -884,6 +905,9 @@ function cancelConsultation(db, id) {
     }
     if (c.cash_collected) post(db, 'consult_refund_cash', null, `consultation #${c.id}: cancelled, cash refunded`, [
       { account: 'CONSULT_REVENUE', debit: c.cash_due }, { account: 'CASH', credit: c.cash_due }]);
+    if (c.doctor_due > 0 && (c.wallet_used || c.cash_collected)) post(db, 'consult_doctor_share_reverse', null,
+      `consultation #${c.id}: cancelled, doctor share reversed`, [
+      { account: 'DOCTOR_PAYABLE', debit: c.doctor_due }, { account: 'CONSULT_DOCTOR_EXPENSE', credit: c.doctor_due }]);
     db.prepare("UPDATE consultations SET status='cancelled', closed_at=? WHERE id=?").run(now(), c.id);
   })();
 }
@@ -896,15 +920,16 @@ function treasury(db) {
   const cash = balance(db, 'CASH'), wallets = balance(db, 'WALLET_LIAB'), hold = balance(db, 'ORDER_HOLD'), payable = balance(db, 'MERCHANT_PAYABLE');
   const commission = balance(db, 'COMMISSION_REVENUE'), cashback = balance(db, 'CASHBACK_EXPENSE');
   const sub = balance(db, 'SUBSCRIPTION_REVENUE'), fees = balance(db, 'DELIVERY_FEE_REVENUE');
-  const consult = balance(db, 'CONSULT_REVENUE');
+  const consult = balance(db, 'CONSULT_REVENUE'), consultCost = balance(db, 'CONSULT_DOCTOR_EXPENSE'), doctorPayable = balance(db, 'DOCTOR_PAYABLE');
   const driverExpense = balance(db, 'DRIVER_FEE_EXPENSE'), driverPayable = balance(db, 'DRIVER_PAYABLE');
   const profit = commission - cashback;              // platform profit from merchant commissions (his "platform_net_profit")
-  const retained = profit + sub + fees + consult - driverExpense;   // retained incl. delivery and consultation revenue, net of driver fees
+  const retained = profit + sub + fees + consult - consultCost - driverExpense;   // retained incl. delivery and consultation revenue, net of driver fees
   const unverified = db.prepare("SELECT COALESCE(SUM(price),0) p FROM pack_purchases WHERE status='active' AND verified=0").get().p; // claimed transfers not yet confirmed
   const dr = db.prepare('SELECT COALESCE(SUM(debit),0) d, COALESCE(SUM(credit),0) c FROM lines').get();
-  const owed = wallets + hold + payable + driverPayable + retained;
+  const owed = wallets + hold + payable + driverPayable + doctorPayable + retained;
   return { cash, wallets, hold, payable, profit, commission, cashback_issued: cashback, subscription_revenue: sub, delivery_fee_revenue: fees, retained,
     driver_payable: driverPayable, driver_expense: driverExpense, consult_revenue: consult,
+    consult_doctor_expense: consultCost, doctor_payable: doctorPayable,
     required: owed, unverified_pack_cash: unverified, covered: cash >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
     surplus: cash - owed, equation_ok: cash === owed, books_balanced: dr.d === dr.c };
 }
