@@ -5,25 +5,25 @@
    The values are exactly the colours the app shipped with, so this file changes nothing on screen by itself. */
 :root{
   /* surfaces, darkest to lightest */
-  --bg:#0f0003;          /* page background */
-  --s1:#2a0710;          /* raised surface, the base maroon */
-  --s2:#3a0c18;          /* card on the dark surface */
-  --s3:#5a1626;          /* control on the dark surface */
-  --div:#651a2c;         /* dividers and borders on dark */
+  --bg:#0a1220;          /* page background */
+  --s1:#101c30;          /* raised surface, the base maroon */
+  --s2:#17263d;          /* card on the dark surface */
+  --s3:#22344f;          /* control on the dark surface */
+  --div:#2c4062;         /* dividers and borders on dark */
   /* brand */
-  --red:#e0233f;         /* the primary action colour */
-  --deep:#8d1530;        /* deep brand, gradients and headings */
-  --deep2:#6d1023;       /* second stop of the brand gradient */
-  --pink:#ff5a72;        /* the light accent, the logo dot, live numbers */
+  --red:#c0142f;         /* the primary action colour */
+  --deep:#7a1226;        /* deep brand, gradients and headings */
+  --deep2:#5e0e1d;       /* second stop of the brand gradient */
+  --pink:#ff6b83;        /* the light accent, the logo dot, live numbers */
   /* light surfaces and the text that sits on them */
-  --cream:#e5e5e7;       /* the light card */
-  --creamb:#d0d0d2;      /* border on the light card */
-  --ink:#2a0710;         /* text on the light card */
-  --ink2:#5b3b41;        /* secondary text on the light card */
+  --cream:#f6f3ee;       /* the light card */
+  --creamb:#ded7cd;      /* border on the light card */
+  --ink:#101c30;         /* text on the light card */
+  --ink2:#4a5568;        /* secondary text on the light card */
   /* text on dark */
-  --body:#f1e4e6;
-  --mut:#d6b8bd;
-  --dim:#bd9aa0;
+  --body:#f2f4f8;
+  --mut:#b9c3d4;
+  --dim:#94a2b8;
   --tint:#ffd9de;
   --white:#ffffff;
   --black:#000000;
@@ -31,7 +31,7 @@
   --shadow:#0008;
   --scrim:#000a;
   /* meaning, never decoration */
-  --cash:#5fe3a1;        /* cashback and savings, and nothing else */
+  --cash:#4be3a4;        /* cashback and savings, and nothing else */
   --warn:#ffc61a;        /* something needs attention */
   --sun:#ffe45c;         /* a highlighted number */
   /* shades used by one component */
@@ -140,18 +140,18 @@
   --cash-tint:color-mix(in srgb, var(--cash) 14%, transparent);
   --cash-tint-2:color-mix(in srgb, var(--cash) 18%, transparent);
   --cash-line:color-mix(in srgb, var(--cash) 34%, transparent);
-    --statusbar:#150004;   /* the phone's own status bar, read by the meta tag */
-  --cream2:#fbf6ee;      /* the lightest card, used inside a complaint */
-  --barcode:#2a0d18;     /* the bars of a pickup barcode */
+    --statusbar:#0a1220;   /* the phone's own status bar, read by the meta tag */
+  --cream2:#fbf8f3;      /* the lightest card, used inside a complaint */
+  --barcode:#101c30;     /* the bars of a pickup barcode */
   --err:#a01834;         /* an error line on the light card */
   /* colour families that are not the brand: success green, gold, blue, violet. Each is a named
      token, so the shades built on it move when it changes. */
-  --green:#123d2b;
-  --green-2:#12a05f;
-  --green-3:#157a48;
+  --green:#0d3a2a;
+  --green-2:#0f8a5f;
+  --green-3:#12a05f;
   --green-4:#17803d;
-  --blue:#1f2a44;
-  --blue-2:#2b6cb0;
+  --blue:#1b2a45;
+  --blue-2:#3a7bd5;
   --green-5:#2f7d4f;
   --green-6:#39d98a;
   --blue-3:#6b4a9c;
@@ -159,16 +159,16 @@
   --blue-5:#84a9cd;
   --green-7:#8ef0bd;
   --gold:#9c7a52;
-  --shade:#a35a00;
-  --shade-2:#b3122e;
-  --shade-3:#b3123c;
-  --shade-4:#b91c2c;
+  --shade:#8a5a12;
+  --shade-2:#c0142f;
+  --shade-3:#a81129;
+  --shade-4:#8f0f22;
   --blue-6:#b99bff;
-  --shade-5:#cc9988;
+  --shade-5:#d9b8b0;
   --gold-2:#d99b00;
-  --shade-6:#e08aa8;
+  --shade-6:#ff8fa3;
   --gold-3:#e0c020;
-  --shade-7:#f0dcc4;
+  --shade-7:#f6efe4;
   --gold-4:#f2b552;
 --white-45:color-mix(in srgb, var(--white) 45%, transparent);
   --white-22:color-mix(in srgb, var(--white) 22%, transparent);

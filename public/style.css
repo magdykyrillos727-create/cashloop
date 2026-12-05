@@ -89,7 +89,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .itrow .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .iname{font-size:13.5px;line-height:1.45}
 .iprice{font-size:15px;font-weight:700;white-space:nowrap;font-feature-settings:"tnum"}
-.cbline{font-size:11.5px;color:var(--cash);font-weight:600;white-space:nowrap}
+.cbline{font-size:11.5px;color:var(--cash-ink);font-weight:600;white-space:nowrap}
 /* never let a price or a tag be squeezed out of its card: the label shrinks, the number keeps its width */
 .row>b,.row>.grow{min-width:0}
 .row>span,.row>.p-tag,.row>.tag{flex:none}
