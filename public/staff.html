@@ -236,17 +236,25 @@ window.offerStatus=async(id,st)=>{try{await api('/staff/offers/'+id+'/status',{m
 T.aoffers=async()=>{
   const d=await api('/admin/offers');
   const acc=(d.account||[]);
-  const rows=d.offers.map(o=>`<tr><td>${esc(o.merchant_name||'')}</td><td>${esc(o.title)}</td><td>${oVal(o)}</td>
-    <td>${oDay(o.starts_at)} → ${oDay(o.ends_at)}</td><td>${AR(o.used)}${o.cap?' / '+AR(o.cap):''}</td><td class="${ostCls(o.status)}">${OST[o.status]||o.status}</td></tr>`).join('');
-  const accRows=acc.map(a=>`<tr><td>${esc(a.merchant_name||'')}</td><td>${AR(a.redemptions)}</td><td>${fmt(a.discounts)}</td><td>${fmt(a.commission)}</td><td>${fmt(a.settled)}</td>
-    <td class="${a.outstanding?'warn':'ok'}">${fmt(a.outstanding)}</td><td>${a.outstanding?`<button class="btn sm" onclick="offerSettle(${a.merchant_id})">تسوية</button>`:''}</td></tr>`).join('');
-  const st=(d.settlements||[]).map(x=>`<tr><td>#${AR(x.id)}</td><td>${esc(x.merchant_name||'')}</td><td>${fmt(x.amount)}</td><td>${esc(x.method||'')}</td><td>${dt(x.created_at)}</td></tr>`).join('');
-  return `<div class="card"><h3>العروض عند التجار</h3>
-   <table><tr><th>المحل</th><th>العرض</th><th>الخصم</th><th>الفترة</th><th>الاستخدام</th><th>الحالة</th></tr>${rows||'<tr><td colspan=6>مفيش عروض</td></tr>'}</table></div>
-   <div class="card"><h3>عمولة العروض المستحقة على كل محل</h3>
-   <table><tr><th>المحل</th><th>استخدام</th><th>خصومات للعملاء</th><th>عمولتنا</th><th>اتسدد</th><th>الباقي</th><th></th></tr>${accRows||'<tr><td colspan=7>مفيش استخدام لسه</td></tr>'}</table>
-   <div class="hint">العمولة دي على العروض لوحدها، مش جزء من عمولة البيع العادية.</div></div>
-   <div class="card"><h3>تسويات اتعملت</h3><table><tr><th>#</th><th>المحل</th><th>المبلغ</th><th>الطريقة</th><th>التاريخ</th></tr>${st||'<tr><td colspan=5>مفيش تسويات</td></tr>'}</table></div>`;
+  // كل محل في كارت لوحده: الجداول بتتقص على الموبايل، والأرقام لازم تبان كاملة
+  const rows=d.offers.map(o=>`<div class="card"><div class="row"><b>${esc(o.merchant_name||'')}</b><span class="${ostCls(o.status)}">${OST[o.status]||o.status}</span></div>
+    <div class="sub">${esc(o.title)}</div>
+    <div class="tot"><span>الخصم</span><span>${oVal(o)}</span></div>
+    <div class="tot"><span>الفترة</span><span>من ${oDay(o.starts_at)} لـ ${oDay(o.ends_at)}</span></div>
+    <div class="tot"><span>الاستخدام</span><span>${AR(o.used)}${o.cap?' من '+AR(o.cap):' · من غير حد'}</span></div></div>`).join('');
+  const accRows=acc.map(a=>`<div class="card"><div class="row"><b>${esc(a.merchant_name||'')}</b>${a.outstanding?`<button class="btn sm" onclick="offerSettle(${a.merchant_id})">تسوية</button>`:'<span class="ok">متسوّى</span>'}</div>
+    <div class="tot"><span>مرات الاستخدام</span><span>${AR(a.redemptions)}</span></div>
+    <div class="tot"><span>خصومات للعملاء</span><span>${fmt(a.discounts)}</span></div>
+    <div class="tot"><span>عمولتنا</span><span>${fmt(a.commission)}</span></div>
+    <div class="tot"><span>اتسدد</span><span>${fmt(a.settled)}</span></div>
+    <div class="tot b"><span>الباقي</span><span class="${a.outstanding?'warn':'ok'}">${fmt(a.outstanding)}</span></div></div>`).join('');
+  const st=(d.settlements||[]).map(x=>`<div class="card"><div class="row"><b>${esc(x.merchant_name||'')}</b><span class="sub">${dt(x.created_at)}</span></div>
+    <div class="tot"><span>المبلغ</span><span>${fmt(x.amount)}</span></div><div class="tot"><span>الطريقة</span><span>${esc(x.method||'')}</span></div></div>`).join('');
+  return `<div class="card"><h3>العروض عند التجار</h3><div class="hint">${AR(d.offers.length)} عرض في كل المحلات. العرض بيظهر للعميل بس لما يكون شغال وجوه فترته.</div></div>
+   ${rows||'<div class="card"><div class="sub">مفيش عروض لسه.</div></div>'}
+   <div class="card"><h3>عمولة العروض على كل محل</h3><div class="hint">دي عمولة العروض لوحدها، مش جزء من عمولة البيع العادية.</div></div>
+   ${accRows||'<div class="card"><div class="sub">مفيش استخدام لكودات العروض لسه.</div></div>'}
+   <div class="card"><h3>تسويات اتعملت</h3></div>${st||'<div class="card"><div class="sub">مفيش تسويات لسه.</div></div>'}`;
 };
 window.offerSettle=async mid=>{if(!confirm('تأكيد تسوية عمولة العروض؟'))return;try{await api('/admin/offers/settle',{method:'POST',body:{merchant_id:mid,method:'cash_at_shop'}});toast('اتسوّت');route()}catch(e){toast(e.message)}};
 T.statement=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;const st=await api(`/staff/statement${mid()}?${rangeQS()}`);const t=st.totals;
