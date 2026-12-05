@@ -129,8 +129,10 @@ const qtyFor = (said, unit) => {
 const lineRef = t => { const n = norm(t); if (/التاني|التانيه|التانية/.test(n)) return 2; if (/التالت|التالته|التالتة/.test(n)) return 3;
   if (/الاول|الاولي|الاولى/.test(n)) return 1; if (/الاخير|الاخيره|الاخيرة/.test(n)) return -1; return null; };
 const wantsInvoice = t => /فاتوره|فاتورة|قولي|اقرا|اقرأ|ايه عندي|اي عندي/.test(norm(t));
-const wantsRemove = t => /شيل|امسح|احذف|الغى|الغي/.test(norm(t));
-const wantsAdd = t => /هات|عايز|عاوز|ضيف|زود|اضف|أضف|محتاج|جيبي|جيب/.test(norm(t));
+// "مش عايز اللبن" is a refusal: without this it was read as an order and the milk went into the basket.
+const wantsRemove = t => /شيل|امسح|احذف|الغى|الغي|مش عايز|مش عاوز|مش محتاج|مش محتاجه|بلاش/.test(norm(t));
+// Egyptian and فصحى, and the feminine forms: "أريد", "أحتاج", "أطلب" are orders like "عايز".
+const wantsAdd = t => /هات|عايز|عاوز|ضيف|زود|اضف|أضف|محتاج|جيبي|جيب|ممكن|محتاجه|عايزه|عاوزه|عايزة|عاوزة|اريد|أريد|احتاج|أحتاج|اطلب|أطلب|ارغب|أرغب/.test(norm(t));
 const wantsSearch = t => /فين|عندكم|موجود|بكام|سعر/.test(norm(t));
 
 // Money ceiling spoken in a sentence: "تحت 100" / "أقل من ٥٠" / "مش أغلى من ٨٠" (EGP in, piastres out)
@@ -146,7 +148,9 @@ const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ها�
   'ال', 'و', 'بس', 'كده', 'لي', 'انا', 'محتاج', 'نفس', 'حاجه', 'حاجة', 'كمان', 'تحت', 'اقل', 'اكتر', 'اكثر', 'ارخص', 'اغلي', 'جنيه',
   'علبه', 'علبة', 'علب', 'كيس', 'اكياس', 'أكياس', 'كرتونه', 'كرتونة', 'زجاجه', 'زجاجة', 'انبوبه', 'انبوبة', 'عبوه', 'عبوة', 'باكو', 'برطمان', 'قطعه', 'قطعة',
   'الجنيه', 'دلوقتي', 'النهارده', 'عندنا', 'قولي', 'وريني', 'شوف', 'ابعت', 'رقم', 'كام', 'قد', 'ايه؟', 'عشان', 'خلي', 'خليه', 'خليها',
-  'رشحلي', 'رشح', 'ترشح', 'اقترح', 'اقتراح', 'نصيحه', 'نصيحة', 'افضل', 'أفضل', 'اجيب', 'أجيب', 'مع', 'حلوه', 'حلوة', 'شي', 'شئ']);
+  'رشحلي', 'رشح', 'ترشح', 'اقترح', 'اقتراح', 'نصيحه', 'نصيحة', 'افضل', 'أفضل', 'اجيب', 'أجيب', 'مع', 'حلوه', 'حلوة', 'شي', 'شئ',
+  'جيبلي', 'هاتي', 'هاتيلي', 'محتاجه', 'محتاجة', 'عايزه', 'عاوزة', 'عايزة', 'من فضلك', 'بليز',
+  'اريد', 'أريد', 'احتاج', 'أحتاج', 'اطلب', 'أطلب', 'ارغب', 'أرغب', 'فضلك', 'سمحت']);
 // A weight is a quantity, not a product: "نص كيلو لحمة" asks for لحمة, weighed. These words are taken out
 // of the search text and read by weightIn instead.
 const QTY_WORDS = new Set(['نص', 'نصف', 'ربع', 'تلات', 'تربع', 'كيلو', 'كجم', 'كج', 'كيلوجرام', 'جرام', 'جرامات', 'جم', 'غرام',
@@ -307,9 +311,11 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   const saidNoPrice = said.replace(/(تحت|اقل من|أقل من|ارخص من|أرخص من|مش اكتر من|مش أكثر من|مش اغلي من|في حدود)\s*\d+/g, ' ');
   const calls = [];
   const run = (name, args) => { const r = runTool(name, args, { ...ctx, cart: ctx.cart }); calls.push({ name, args, ...r }); if (r.cart) ctx.cart = r.cart; return r; };
+  // The invoice is read through its own function, not rebuilt here: one path, and the function-call audit sees it.
+  const readInv = () => (run('read_invoice', {}).result) || readInv();
   const row = db.prepare('SELECT assistant_name FROM customers WHERE id=?').get(customer_id);
   const name = (row && row.assistant_name) || 'كاشلوب';
-  const out = extra => { const inv = invoice(db, customer_id, ctx.cart);
+  const out = extra => { const inv = readInv();
     const cb = cashbackFor(db, customer_id, inv, use_wallet);
     // The invoice the phone draws needs the cashback amount on it, not only a preview number, and each
     // card needs its own share. The split comes from the invoice, store by store; when part of the order
@@ -334,7 +340,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         return out({ ...w, suggestions: [picked] });
       }
       run('add_to_cart', { product_id: picked.product_id, variant_id: null, qty: 1, merchant_id: picked.merchant_id });
-      const inv = invoice(db, customer_id, ctx.cart);
+      const inv = readInv();
       const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
       const conf = answer({ lead: `تمام، ضفت ${nm} بـ ${money(picked.price)}.`,
         note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''),
@@ -348,7 +354,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   if (/^[\d\s\-+()]{5,}$/.test(said)) return out({ spoken: 'ده رقم مش طلب يا فندم. قولي عايز إيه وأنا أجهزه.' });
 
   if (isConfirm(said)) {
-    const inv = invoice(db, customer_id, ctx.cart);
+    const inv = readInv();
     if (!inv.lines.length) return out({ spoken: 'السلة فاضية يا فندم، مفيش حاجة أرسلها.' });
     // 1. nothing is placed until the total and the store have been read out loud and the phone came back
     //    holding the read-back token. "تأكيد" to a sentence nobody read out is answered with the read-back.
@@ -402,7 +408,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     if (q) {
       pendingClear(db, customer_id);
       run('add_to_cart', { product_id: o.product_id, variant_id: null, qty: q, merchant_id: o.merchant_id });
-      const inv = invoice(db, customer_id, ctx.cart);
+      const inv = readInv();
       const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
       return out({ ...answer({ lead: `ضفت ${o.label} بـ ${money(o.price)}.`, note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''), ask: 'أقرألك الفاتورة؟' }), invoice: inv });
     }
@@ -419,7 +425,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   const matchLines = ws => ctx.cart.items.map((it, i) => ({ i, name: lineName(it), hits: ws.filter(w => hit(norm(lineName(it)), w)).length }))
     .filter(x => x.hits > 0).sort((a, b) => b.hits - a.hits);
   const dropLine = idx => run('remove_line', { line: idx + 1 });
-  const afterChange = msg => { const inv = invoice(db, customer_id, ctx.cart);
+  const afterChange = msg => { const inv = readInv();
     return out({ spoken: `${msg} الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv }); };
 
   // "شيل كل حاجة" / "الغي الطلب" / "فضي السلة"
@@ -435,7 +441,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         const add = /(زود|زودي|ضيف|كمان|عايز كمان)/.test(T);
         const qty = add ? Math.round((Number(only.qty) + bareWeight) * 1000) / 1000 : bareWeight;
         run('set_quantity', { line: 1, qty });
-        const inv = invoice(db, customer_id, ctx.cart);
+        const inv = readInv();
         return out({ spoken: `تمام، ${row.name_ar || row.name} بقت ${C.qtyLabel(qty, row.unit)}، والفاتورة ${money(inv.total)}.`, invoice: inv });
       }
       return out({ spoken: `${row.name_ar || row.name} بيتحسب بالقطعة مش بالوزن.` });
@@ -450,7 +456,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       const only = ctx.cart.items[0];
       const qty = (Number(only.qty) || 1) + 1;
       run('set_quantity', { line: 1, qty });
-      const inv = invoice(db, customer_id, ctx.cart);
+      const inv = readInv();
       const nm = lineName(only);
       const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
       const a = answer({ lead: `تمام، ${nm} بقت ${qty}.`,
@@ -464,7 +470,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   if (/(شيل|امسح|احذف|الغي|فرغ|فضي)/.test(T) && /(كل حاجه|كل حاجة|الكل|السله|السلة|الطلب)/.test(T)) {
     if (!ctx.cart.items.length) return out({ spoken: 'السلة فاضية أصلاً يا فندم.' });
     ctx.cart = { merchant_id: null, items: [] };
-    return out({ spoken: 'شلت كل حاجة من السلة. تحب نبدأ من الأول؟', invoice: invoice(db, customer_id, ctx.cart) });
+    return out({ spoken: 'شلت كل حاجة من السلة. تحب نبدأ من الأول؟', invoice: readInv() });
   }
 
   // "مش عايز مكرونة عايز كشري" / "بدل المكرونة بكشري"
@@ -508,7 +514,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       if (!idx && cwords.length && matchLines(cwords).length === 0) return out({ spoken: `مفيش ${cwords.join(' ')} في الفاتورة.` });
       if (idx && idx >= 1 && idx <= lines.length) {
         run('set_quantity', { line: idx, qty: q });
-        const inv = invoice(db, customer_id, ctx.cart);
+        const inv = readInv();
         return out({ spoken: `تمام، خليتها ${AR(q)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))}`, invoice: inv });
       }
     }
@@ -534,7 +540,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   }
 
   // ---------- reading the cart: what is in it, what it costs, how many things ----------
-  const invNow = () => invoice(db, customer_id, ctx.cart);
+  const invNow = () => readInv();
   if (/(السله فيها|ايه في السله|في السله ايه|قولي السله|اعرض السله|وريني السله|اقرا السله|الفاتوره)/.test(T) && !wantsAdd(said)) {
     const inv = invNow();
     calls.push({ name: 'read_invoice', result: inv });
@@ -786,7 +792,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       if (opt && pend.kind === 'product') {
         pendingClear(db, customer_id);
         run('add_to_cart', { product_id: opt.product_id, variant_id: vidOf(opt), qty: qtyFor(saidNoPrice, opt.unit) || 1, merchant_id: opt.merchant_id });
-        const inv = invoice(db, customer_id, ctx.cart);
+        const inv = readInv();
         const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
         const conf = answer({ lead: `تمام، ضفت ${opt.label} بـ ${money(opt.price)}.`,
           note: `الفاتورة بقت ${money(inv.total)}.` + (cbNow > 0 ? `\nهيرجعلك ${moneyS(cbNow)} كاش باك على المحفظة.` : ''),
@@ -832,7 +838,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         // A pharmacy or recipe basket joins the basket instead of replacing it: one order can hold a
         // hypermarket line and a pharmacy line, and wiping the cart here silently lost what was in it.
         for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: vidOf(it), qty: it.qty || 1, merchant_id: it.merchant_id || items[0].merchant_id });
-        const inv = invoice(db, customer_id, ctx.cart);
+        const inv = readInv();
         return out({ spoken: r.answer, invoice: inv, suggestions: items.slice(0, 6), consult: r.consult || null });
       }
       if (r && r.answer) return out({ spoken: r.answer, consult: r.consult || null });
@@ -846,7 +852,12 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   }
 
   // a bare pick ("نستله", "الكبير") answers the assistant's own question, so it goes straight into the cart
-  const addMode = wantsAdd(said) || (isBarePick(said) && !wantsSearch(said));
+  // "عايز أعرف سعر كذا" contains "عايز", but it is a price question, not an order
+  const asksPrice = /(اعرف|أعرف|اعرفه|أعرفه)\s*(سعر|بكام)/.test(norm(said)) || /سعر\s+\S+\s+كام/.test(norm(said));
+  const addMode = (wantsAdd(said) && !asksPrice) || (isBarePick(said) && !wantsSearch(said));
+  // A sentence that is only question words ("مين معايا", "إيه ده") is not a product search: it was matching
+  // whatever the catalogue scored highest and adding it.
+  const onlyQuestionWords = /^(مين|ايه|إيه|فين|كام|ازاي|إزاي|ليه|امتى|إمتى|هل)(\s|$)/.test(norm(said)) && !wantsAdd(said);
   // "فيه حاجة للألم" is a symptom, not a product called ألم: it goes to the health path, which knows
   // the difference between a symptom and a medicine, instead of finding a painkiller by name.
   // Blood pressure, diabetes, heart, thyroid, mood: a request like this must never end with the
@@ -859,7 +870,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     return out({ spoken: 'أدوية الضغط والسكر والقلب مش حاجة أختارها لك من غير روشتة. كلّم الصيدلي في صيدلية الشفاء وهو يوصفلك الصح، وأنا أجهزلك اللي يكتبه.' });
   }
   const symptomHit = symNow;
-  if ((wantsAdd(said) || wantsSearch(said) || isBarePick(said)) && !symptomHit) {
+  if ((wantsAdd(said) || wantsSearch(said) || isBarePick(said)) && !symptomHit && !onlyQuestionWords) {
     const query = productQueryNoSector(said) || '';
     const cap = maxPriceIn(said);
     // A meal word picks the restaurant shelf, and a meal with no dish named asks which restaurant.
@@ -889,7 +900,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       }
       if (picked.length >= 2) {
         for (const b of picked) run('add_to_cart', { product_id: b.product_id, variant_id: null, qty: qtyFor(saidNoPrice, b.unit), merchant_id: b.merchant_id });
-        const inv2 = invoice(db, customer_id, ctx.cart);
+        const inv2 = readInv();
         const cb2 = cashbackFor(db, customer_id, inv2, use_wallet);
         const names = picked.map(b => cleanName(b.name_ar || b.name));
         const conf2 = answer({ lead: `ضفت ${names.slice(0, -1).join('، ')} و${names[names.length - 1]}.`,
@@ -925,7 +936,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       const asked = qtyFor(saidNoPrice, best.unit);
       const inName = new RegExp(`(^|\\D)${asked}(\\D|$)`).test(norm(best.name_ar || best.name || ''));
       run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: inName ? 1 : asked, merchant_id: best.merchant_id });
-      const inv = invoice(db, customer_id, ctx.cart);
+      const inv = readInv();
       const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
       const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
       const conf = answer({ lead: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}.`,

@@ -5,6 +5,7 @@
   "main": "src/server.js",
   "scripts": {
     "test": "node test.js && node test-http.js && node test-corpus.js && node test-ai-audit.js",
+    "hooks": "git config core.hooksPath .githooks && echo hooks installed",
     "start": "node src/server.js",
     "examples": "node src/examples.js"
   },

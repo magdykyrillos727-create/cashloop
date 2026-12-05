@@ -8,6 +8,7 @@ const { seed } = require('./src/seed');
 const T = require('./src/tools');
 const corpus = require('./src/corpus');
 const phrasings = require('./src/phrasings');
+const { buildSets } = require('./src/phrasing-sets');
 
 // ---- every function call the assistant makes is checked against its own declared contract ----
 // The tool specs are the contract: an undeclared argument is a guessed field, and a missing required one is a
@@ -34,8 +35,10 @@ db.prepare = (sql) => {
 };
 
 const newCustomer = phone => C.addCustomer(db, phone, 'عميل ' + phone).id;
+// the built sets: hundreds of sentences from the shop's own catalogue, each with its expected outcome
+const built = buildSets(db);
 const pending = cid => db.prepare('SELECT kind FROM pending_questions WHERE customer_id=?').get(cid) || null;
-const asked = (spoken, p) => !!p || /[?؟]/.test(String(spoken || ''));
+const asked = (spoken, p) => !!p || /[?؟]/.test(String(spoken || '')) || /مش فاهم|مش فاهمة|تقولي مثلاً/.test(String(spoken || ''));
 // a cart line carries the product id, not its name, so the name is read back from the catalogue
 const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products WHERE id=?').get(it.product_id) || {}; return String(p.name_ar || p.name || ''); };
 
@@ -61,7 +64,7 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
   }
 
   // ---- the phrasings: a phrasing it does not understand asks, and never fills the cart ----
-  for (const ph of phrasings) {
+  for (const ph of [...phrasings, ...built]) {
     steps++;
     const cid = newCustomer('0140000' + String(4000 + n++));
     const cart = { merchant_id: null, items: [] };
@@ -74,6 +77,7 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
         if (!r || typeof r.spoken !== 'string' || !r.spoken.length) bad.push(`"${ph.say}": answered nothing`);
       }
       if (ph.kind === 'cart') {
+        if (ph.lines && items !== ph.lines && !ph.known) bad.push(`"${ph.say}": expected ${ph.lines} lines in the cart, got ${items}`);
         if (!items && !ph.known) bad.push(`"${ph.say}": expected the item in the cart, said: ${r.spoken}`);
         if (!items && ph.known) { /* counted as a known open defect, not a pass */ }
         else if (ph.has && !((r.cart || cart).items || []).some(i => nameOf(i).includes(ph.has))) bad.push(`"${ph.say}": cart holds ${((r.cart || cart).items || []).map(nameOf).join(' | ')}, wanted ${ph.has}`);
@@ -106,13 +110,13 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
   const broken = [...seen.entries()].filter(([, v]) => v.error);
   // coverage per capability: a capability with one phrasing is thin cover, and the report says so
   const caps = {};
-  for (const ph of phrasings) { caps[ph.cap] = caps[ph.cap] || { phrasings: 0, ask: 0, no_cart: 0, cart: 0 };
+  for (const ph of [...phrasings, ...built]) { caps[ph.cap] = caps[ph.cap] || { phrasings: 0, ask: 0, no_cart: 0, cart: 0 };
     caps[ph.cap].phrasings++; caps[ph.cap][ph.kind.replace('-', '_')]++; }
   const report = {
     capabilities: caps,
-    corpus_cases: cases, steps_run: steps, phrasings: phrasings.length,
+    corpus_cases: cases, steps_run: steps, phrasings: phrasings.length + built.length,
     asked_instead_of_guessing: askedOk, cart_filled_from_corpus: cartMoved,
-    known_open_defects: phrasings.filter(p => p.known).length,
+    known_open_defects: [...phrasings, ...built].filter(p => p.known).length,
     tool_calls: calls.length, tools_declared: SPECS.size, tools_used: usedTools.size, tools_not_exercised: [...SPECS.keys()].filter(k => !usedTools.has(k)),
     call_contract_violations: violations.length,
     statements_checked_against_schema: statements,
@@ -122,6 +126,8 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
   console.log(JSON.stringify(report, null, 2));
   if (broken.length) console.error('schema mismatches:\n - ' + broken.map(([sql, v]) => `${v.error} :: ${sql.slice(0, 160)}`).join('\n - '));
   if (bad.length) console.error('behaviour failures:\n - ' + bad.join('\n - '));
+  const unexercised = [...SPECS.keys()].filter(k => !usedTools.has(k));
+  if (unexercised.length) violations.push(`function never exercised by any phrasing: ${unexercised.join(', ')}`);
   if (violations.length) console.error('call contract violations:\n - ' + violations.join('\n - '));
   if (bad.length || broken.length || violations.length) process.exit(1);
 })().catch(e => { console.error(e); process.exit(1); });
