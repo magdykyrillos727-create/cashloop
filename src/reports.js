@@ -69,7 +69,7 @@ function treasuryReport(db, q = {}) {
   return { from, to, merchants,
     period: { cash_collected_from_customers: p + packs, order_cash: p, pack_cash: packs, net_payable_to_merchants: merchants.reduce((s, m) => s + m.net_payable, 0) },
     treasury: { vault_cash: t.cash, net_payable_unpaid: t.payable, wallet_liabilities: t.wallets, held_wallet: t.hold, cumulative_platform_profit: t.profit,
-      subscription_revenue: t.subscription_revenue, unverified_pack_cash: t.unverified_pack_cash, delivery_fee_revenue: t.delivery_fee_revenue, surplus: t.surplus },
+      subscription_revenue: t.subscription_revenue, merchant_receivable: t.merchant_receivable, offer_receivable: t.offer_receivable, doctor_payable: t.doctor_payable, driver_payable: t.driver_payable, retained: t.retained, consult_net: t.consult_revenue - t.consult_doctor_expense - 0, required: t.required, assets: t.assets, unverified_pack_cash: t.unverified_pack_cash, delivery_fee_revenue: t.delivery_fee_revenue, surplus: t.surplus },
     health: { spec_check: t.spec_covered, strict_check: t.covered, equation_ok: t.equation_ok, books_balanced: t.books_balanced, wallets_match_transactions: C.walletConsistency(db) } };
 }
 

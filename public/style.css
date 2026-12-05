@@ -221,3 +221,4 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 #app table.nt td,#app table.nt th{white-space:nowrap;overflow-wrap:normal;word-break:normal;padding:8px 12px;vertical-align:middle}
 #app table.nt td:first-child,#app table.nt th:first-child{white-space:normal;min-width:110px}
 details.card>summary::-webkit-details-marker{display:none}
+body.wide .card .hint{color:var(--ink2);margin:6px 0}
