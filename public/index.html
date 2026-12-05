@@ -418,7 +418,7 @@ R['/login']=async()=>`<h2>${t('تسجيل الدخول','Log in')}</h2><div clas
  <button class="btn" onclick="login()">${t('دخول','Log in')}</button>
  <button class="btn alt" style="margin-top:8px" onclick="location.hash='#/register'">${t('حساب جديد','New account')}</button>
  <div class="sub" style="margin-top:10px"><a href="#" onclick="location.hash='#/forgot';return false">${t('نسيت كلمة السر؟','Forgot your password?')}</a></div>
- <div class="sub" style="margin-top:8px">${t('التسجيل مفتوح لأي حد. رقم تجريبي فيه طلبات: ‎01000000001 وباسورده ‎demo123','Signing up is open to anyone. A test number with orders: 01000000001, password demo123')}</div></div>`;
+ <div class="sub" style="margin-top:8px">${t('التسجيل مفتوح لأي حد. رقم تجريبي فيه طلبات: ‎01000000001 (الباسورد بيوصلك من الإدارة)','Signing up is open to anyone. A test number with orders: 01000000001 (ask the admin for its password)')}</div></div>`;
 R['/forgot']=async()=>`<h2>${t('نسيت كلمة السر','Forgot your password')}</h2><div class="card">
  <div class="sub">${t('كلّمنا وهنساعدك: الإدارة بتعمل لك باسورد جديد وتبعتهولك على رقم الموبايل اللي معانا. مفيش رسايل تحقق تلقائية دلوقتي، فالباسورد بيوصلك من الإدارة.','Tell us and we will help: the admin sets a new password for your account and sends it to the mobile number on file. There are no automatic texts yet, so the password comes from the admin.')}</div>
  <div class="sub" style="margin-top:8px">${t('بعد ما يوصلك، سجّل دخول بيه من صفحة الدخول.','Once it arrives, sign in with it from the sign-in page.')}</div>
