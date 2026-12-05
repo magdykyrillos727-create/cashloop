@@ -300,7 +300,8 @@ const treas=t=>{const ok=t.covered&&t.equation_ok&&t.books_balanced;return `<div
  <div class="sub">القاعدة: الكاش ≥ أرصدة المحافظ + المحجوز + المستحق للتجار + الأرباح. الفرق: ${fmt(t.surplus)}</div></div>`};
 window.settle=async id=>{if(!confirm('تأكيد دفع مستحقات التاجر وتسوية الأوردرات؟'))return;try{await api('/admin/settle/'+id,{method:'POST',body:JSON.parse(JSON.stringify({from:F.from?new Date(F.from+'T00:00:00+02:00').toISOString():null,to:F.to?new Date(F.to+'T00:00:00+02:00').toISOString():null}))});toast('تمت التسوية');route()}catch(e){toast(e.message)}};
 T.treasury=async()=>{const r=await api('/admin/treasury-report?'+rangeQS());const p=r.period,t=r.treasury,h=r.health;
- const have=t.vault_cash+t.merchant_receivable+t.offer_receivable, owe=t.wallet_liabilities+t.held_wallet+t.net_payable_unpaid+t.doctor_payable+t.driver_payable+t.retained, gap=have-owe;
+ const have=t.vault_cash+t.merchant_receivable+t.offer_receivable, liab=t.wallet_liabilities+t.held_wallet+t.net_payable_unpaid+t.doctor_payable+t.driver_payable, owe=liab+t.retained, gap=have-owe,
+  walletsAll=t.wallet_liabilities+t.held_wallet, cashShort=walletsAll-t.vault_cash, shopsOwe=t.merchant_receivable+t.offer_receivable;
  const row=(l,v,show)=>show===false||(!v&&show!==true)?'':`<div class="tot"><span>${l}</span><span>${fmt(v)}</span></div>`;
  const covered=h.strict_check&&gap>=0;
  return rangeBar(`<button class="btn sm" onclick="download('/admin/treasury-report?format=csv&${rangeQS()}',H(),'treasury.csv')">تصدير CSV</button><button class="btn sm alt" onclick="print()">طباعة</button>`)+
@@ -313,14 +314,22 @@ T.treasury=async()=>{const r=await api('/admin/treasury-report?'+rangeQS());cons
  ${row('الكاش في الخزنة',t.vault_cash,true)}${row('مستحق على المحلات (كاش لسه عندهم)',t.merchant_receivable,true)}${row('عمولات عروض لسه متحصّلتش',t.offer_receivable)}
  <div class="tot b"><span>إجمالي اللي عندنا</span><span>${fmt(have)}</span></div>
  <h4 style="margin:10px 0 2px">اللي علينا</h4>
- ${row('أرصدة محافظ العملاء',t.wallet_liabilities,true)}${row('محجوز لأوردرات قيد التوصيل',t.held_wallet)}${row('مستحق للتجار (لم يُدفع)',t.net_payable_unpaid,true)}${row('مستحق للأطباء',t.doctor_payable)}${row('مستحق للمناديب',t.driver_payable)}${row('أرباح المنصة (محتجزة عندنا)',t.retained,true)}
- <div class="tot b"><span>إجمالي اللي علينا</span><span>${fmt(owe)}</span></div>
- <div class="tot"><span>الفرق</span><span>${fmt(gap)}</span></div>
+ ${row('أرصدة محافظ العملاء',t.wallet_liabilities,true)}${row('محجوز لأوردرات قيد التوصيل',t.held_wallet)}${row('مستحق للتجار (لم يُدفع)',t.net_payable_unpaid,true)}${row('مستحق للأطباء',t.doctor_payable)}${row('مستحق للمناديب',t.driver_payable)}
+ <div class="tot b"><span>إجمالي الالتزامات (فلوس ناس تانية)</span><span>${fmt(liab)}</span></div>
+ <h4 style="margin:10px 0 2px">حقوق المنصة</h4>
+ ${row('أرباح المنصة المحتجزة (فلوسنا إحنا، مش التزام)',t.retained,true)}
+ <div class="tot b"><span>الالتزامات + حقوق المنصة</span><span>${fmt(owe)}</span></div>
+ <div class="tot"><span>الفرق عن اللي عندنا</span><span>${fmt(gap)}</span></div>
  <div class="hint">أرباح المنصة التراكمية: عمولات بعد الكاش باك ${fmt(t.cumulative_platform_profit)} + اشتراكات ${fmt(t.subscription_revenue)}${t.consult_net?` + استشارات بعد حصة الأطباء ${fmt(t.consult_net)}`:''}.</div>
- <div class="tot b"><span>الفحص: اللي عندنا بيغطي اللي علينا</span><span class="${covered?'ok':'bad'}">${covered?'سليم ✓':'خلل ✗'}</span></div>
+ <div class="tot b"><span>الفحص: اللي عندنا بيغطي الالتزامات وحقوق المنصة</span><span class="${covered?'ok':'bad'}">${covered?'سليم ✓':'خلل ✗'}</span></div>
+ ${cashShort>0?`<div class="tot"><span>كاش الخزنة الفعلي</span><span>${fmt(t.vault_cash)}</span></div><div class="tot"><span>أرصدة محافظ العملاء</span><span>${fmt(walletsAll)}</span></div><div class="tot b"><span>الكاش ناقص عن المحافظ</span><span class="bad">${fmt(cashShort)}</span></div><div class="hint">الفرق ده ${shopsOwe>=cashShort?'مغطى':'مغطى جزئيًا'} بالـ ${fmt(shopsOwe)} اللي على المحلات، لحد ما يتحصلوا أو يتخصموا من التسوية.</div>`:''}
  ${t.merchant_receivable?`<div class="hint">من الـ ${fmt(have)}، مبلغ ${fmt(t.merchant_receivable)} لسه عند المحلات. هو مستحق مش كاش في الخزنة لحد ما المحل يورّده أو يتخصم من تسويته. الكاش الفعلي ${fmt(t.vault_cash)} لوحده لا يغطي أرصدة المحافظ.</div>`:''}
  <div class="sub">توازن القيود: ${h.books_balanced?'سليم':'خلل'} · مطابقة سجل المحفظة: ${h.wallets_match_transactions?'سليم':'خلل'}</div></div>
- <div class="card"><h3>حسب التاجر (الفترة)</h3><table><tr><th>التاجر</th><th>أوردرات</th><th>الإجمالي</th><th>العمولة</th><th>كاش باك صادر</th><th>صافي ربح</th><th>صافي مستحق</th><th>غير مدفوع</th></tr>${r.merchants.map(m=>`<tr><td>${esc(m.name)}</td><td>${AR(m.orders)}</td><td>${fmt(m.gross)}</td><td>${fmt(m.commission)}</td><td>${fmt(m.cashback_issued)}</td><td>${fmt(m.net_profit)}</td><td>${fmt(m.net_payable)}</td><td>${fmt(m.pending_payable)}</td></tr>`).join('')}</table></div>`};
+ ${(()=>{const act=r.merchants.filter(m=>m.orders||m.net_payable||m.pending_payable),idle=r.merchants.length-act.length;
+  return `<h2>حسب التاجر (الفترة)</h2>`+act.map(m=>`<div class="card"><b>${esc(m.name)}</b>
+  <div class="tot"><span>أوردرات</span><span>${AR(m.orders)}</span></div><div class="tot"><span>إجمالي الفواتير</span><span>${fmt(m.gross)}</span></div><div class="tot"><span>العمولة</span><span>${fmt(m.commission)}</span></div>
+  <div class="tot"><span>كاش باك صادر</span><span>${fmt(m.cashback_issued)}</span></div><div class="tot"><span>صافي ربح كاش لوب</span><span>${fmt(m.net_profit)}</span></div>
+  <div class="tot"><span>نصيب التاجر</span><span>${fmt(m.net_payable)}</span></div><div class="tot"><span>لسه ما اتدفعش</span><span>${fmt(m.pending_payable)}</span></div></div>`).join('')+(idle?`<div class="hint">${AR(idle)} محل تاني من غير أوردرات في الفترة.</div>`:'')})()}`};
 // ---- consultations (doctor's desk)
 const CST={requested:['مستنية دكتور','warn'],accepted:['شغالة','ok'],closed:['خلصت',''],cancelled:['ملغية','bad']};
 let CQ={id:null,text:''};
