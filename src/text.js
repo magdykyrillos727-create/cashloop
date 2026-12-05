@@ -72,6 +72,9 @@ const FLAVOUR_HOST = new Set(['جبنه', 'جبن', 'توست', 'كيك', 'بس�
   'شامبو', 'شوكولاته', 'مربي', 'حلاوه', 'ايس', 'ساندوتش', 'سندوتش', 'بيتزا', 'برجر', 'نودلز', 'فليكس', 'جيلي', 'مهلبيه', 'بسبوسه', 'طحينيه', 'لبن', 'حليب'].filter(w => w !== 'لبن' && w !== 'حليب'));
 const searchScore = (p, q) => {
   const own = norm([p.name_ar, p.name, p.name_en, p.category, p.subcategory].filter(Boolean).join(' '));
+  // The product's own name, without its category: "V Cola" sits in a category called مياه غازية, and a
+  // word that only appears in the category must not outrank a bottle of water that says مياه in its name.
+  const nameOwn = norm([p.name_ar, p.name, p.name_en].filter(Boolean).join(' '));
   const n = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' ')) + ' ' + hayCanon(p);
   const ts = queryTokens(q).map(canonWord); if (!ts.length) return 0;
   let hits = 0, fuzzy = 0, whole = 0;
@@ -81,7 +84,9 @@ const searchScore = (p, q) => {
     // A synonym counts exactly like the customer's own word: "لبن" must treat a shelf labelled حليب as
     // a whole-word hit, not a fragment, or "توست حليب" outranks the milk itself.
     const t2 = stripAl(t);
-    if (wholeWord(own, t) || wholeWord(ownCanon(p), t) || (t2 !== t && (wholeWord(own, t2) || wholeWord(ownCanon(p), t2)))) { hits++; whole++; }
+    const inName = wholeWord(nameOwn, t) || (t2 !== t && wholeWord(nameOwn, t2));
+    if (inName) { hits++; whole++; }
+    else if (wholeWord(own, t) || wholeWord(ownCanon(p), t) || (t2 !== t && (wholeWord(own, t2) || wholeWord(ownCanon(p), t2)))) hits += 0.6;
     // A short word buried inside another word is usually a different thing: "شطة" (chili) is not
     // "قشطة" (cream), and "زيت" (oil) is not "زيتون" (olives). It still counts, but far below a real hit.
     else if (n.includes(t) || (t2 !== t && n.includes(t2))) hits += t.length <= 3 ? 0.2 : 0.8;

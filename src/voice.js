@@ -23,6 +23,10 @@ const money = p => `${T.moneyNum(p)} جنيه`;
 const AR = n => Number(n || 0).toLocaleString('en-US');
 // Spoken money never says "0 pounds": a cashback under a pound is said as it is.
 const moneyS = p => (p > 0 && p < 100) ? 'أقل من جنيه' : money(p);
+// Same wording rule as the assistant: the facts are fixed, the sentence moves, so two answers in a row
+// never open the same way and nothing reads like a form.
+let saidN = 0;
+const vary = (arr, seed = '') => { let h = 7; for (const ch of String(seed || '')) h = (h * 31 + ch.codePointAt(0)) % 100003; return arr[(h + (saidN++)) % arr.length]; };
 const STATUS_AR = { placed: 'اتسجل ووصل للمتجر', preparing: 'بيتجهز', ready: 'جاهز للخروج', delivered: 'اتسلم', cancelled: 'اتلغى' };
 // Cashback the customer will actually earn: on the cash they hand over, never on redeemed wallet
 // credit, and only for stores that advertise it. Regulated stores (the pharmacy) stay silent.
@@ -101,7 +105,26 @@ function sectorIn(t) {
   return null;
 }
 
-async function handle(db, { customer_id, text, cart, confirm_token, address, use_wallet }) {
+// The first thing a customer ever hears from it is the only time it says who it is. After that it just
+// helps: no introduction, no explaining itself, on any device, in any later session.
+function introFor(db, customer_id) {
+  const c = db.prepare('SELECT name FROM customers WHERE id=?').get(customer_id);
+  const first = String((c && c.name) || '').split(' ')[0];
+  return first ? `أهلاً ${first}، أنا كاشلوب. بجيبلك طلبك من المتاجر وأقولك السعر والكاش باك قبل ما تأكد.`
+    : 'أهلاً بيك، أنا كاشلوب. بجيبلك طلبك من المتاجر وأقولك السعر والكاش باك قبل ما تأكد.';
+}
+async function handle(db, args) {
+  const row = db.prepare('SELECT intro_done FROM customers WHERE id=?').get(args.customer_id);
+  const out = await handleInner(db, args);
+  if (row && !row.intro_done) {
+    out.spoken = `${introFor(db, args.customer_id)}${out.spoken ? ' ' + out.spoken : ''}`;
+    out.intro = true;
+    try { db.prepare('UPDATE customers SET intro_done=1 WHERE id=?').run(args.customer_id); } catch (e) {}
+  }
+  return out;
+}
+
+async function handleInner(db, { customer_id, text, cart, confirm_token, address, use_wallet }) {
   const ctx = { db, customer_id, cart: normCart(cart), address, confirm_token };
   const said = String(text || '').trim();
   const calls = [];
@@ -351,7 +374,12 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
     const items = (s.result && s.result.items) || [];
     const total = (s.result && s.result.count) || 0;
     if (!items.length) return out({ spoken: `مفيش حاجة متاحة في ال${SECTORS_AR[sector]} دلوقتي.` });
-    return out({ spoken: `في ال${SECTORS_AR[sector]} ${AR(total)} صنف. منها ${items.slice(0, 3).map(i => `${i.name_ar || i.name} بـ ${money(i.price)}`).join('، ')}. تحب أدور على حاجة معينة؟`, suggestions: items.slice(0, 6) });
+    const three = items.slice(0, 3).map(i => `${i.name_ar || i.name} بـ ${money(i.price)}`).join('، ');
+    return out({ spoken: vary([
+      `في ال${SECTORS_AR[sector]} ${AR(total)} صنف. منها ${three}. تحب أدور على حاجة معينة؟`,
+      `ال${SECTORS_AR[sector]} فيه ${AR(total)} صنف، زي ${three}. أشوفلك حاجة منهم؟`,
+      `عندنا ${AR(total)} صنف في ال${SECTORS_AR[sector]}. منها ${three}.`,
+    ], said), suggestions: items.slice(0, 6) });
   }
 
   if (/(ارخص|اقل سعر|رخيص|ارخص حاجه|ارخص حاجة)/.test(T) && pq) {
@@ -377,7 +405,12 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
     const items = (s.result && s.result.items) || [];
     const total = (s.result && s.result.count) || 0;
     if (!items.length) return out({ spoken: `مفيش ${pq} عندنا دلوقتي. تحب أدور على حاجة تانية؟` });
-    return out({ spoken: `أيوه، فيه ${AR(total)} ${pq}. أرخصهم ${items[0].name_ar || items[0].name} بـ ${money(items[0].price)} من ${items[0].merchant_name}. تحبه؟`, suggestions: items.slice(0, 6) });
+    const first = items[0];
+    return out({ spoken: vary([
+      `أيوه، عندنا ${pq}. أرخصه ${first.name_ar || first.name} بـ ${money(first.price)} من ${first.merchant_name}. تحبه؟`,
+      `فيه ${pq} في ${first.merchant_name}، أرخصه بـ ${money(first.price)}. تحبه؟`,
+      `أيوه موجود. ${first.name_ar || first.name} بـ ${money(first.price)} من ${first.merchant_name}${total > 1 ? `، وفيه ${total === 2 ? 'واحد كمان' : AR(total - 1) + ' كمان'}` : ''}.`,
+    ], said), suggestions: items.slice(0, 6) });
   }
 
   // A daypart is not a product: "فطار" has no shelf, so the honest answer is the staples that make one.
@@ -446,7 +479,11 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
       const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
       return out({ spoken: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv, suggestions: items.slice(0, 6) });
     }
-    return out({ spoken: `لقيت ${AR(s.result.count)} حاجة. الأرخص ${best.name_ar || best.name} بـ ${money(best.price)}.`, suggestions: items.slice(0, 6) });
+    return out({ spoken: vary([
+      `لقيت ${best.name_ar || best.name} بـ ${money(best.price)} من ${best.merchant_name}. تحبه؟`,
+      `أرخص حاجة لقيتها ${best.name_ar || best.name} بـ ${money(best.price)} من ${best.merchant_name}.`,
+      `${best.name_ar || best.name} موجود في ${best.merchant_name} بـ ${money(best.price)}.`,
+    ], said), suggestions: items.slice(0, 6) });
   }
 
   return out({ spoken: `مش فاهم قصدك يا فندم. تقولي مثلاً «عايز أرز»، «شيل المكرونة»، «الإجمالي كام»، «الكاش باك»، «طلبي فين»، أو «كرر آخر طلب».` });

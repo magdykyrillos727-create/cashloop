@@ -242,6 +242,10 @@ function open(file = ':memory:') {
   if (!ccols.includes('doctor_due')) db.exec('ALTER TABLE consultations ADD COLUMN doctor_due INTEGER NOT NULL DEFAULT 0');
   if (!ccols.includes('doctor_paid')) db.exec('ALTER TABLE consultations ADD COLUMN doctor_paid INTEGER NOT NULL DEFAULT 0');
   if (!ccols.includes('doctor_id')) db.exec('ALTER TABLE consultations ADD COLUMN doctor_id INTEGER');
+  // A customer is greeted by name once, on the very first thing they say, and never again after that -
+  // not on a new device, not on a new session. The flag lives on the customer record for that reason.
+  if (!db.prepare('PRAGMA table_info(customers)').all().some(c => c.name === 'intro_done'))
+    db.exec('ALTER TABLE customers ADD COLUMN intro_done INTEGER NOT NULL DEFAULT 0');
   const insSpec = db.prepare('INSERT OR IGNORE INTO consult_specialties(id,name_ar,name_en,fee,sort) VALUES(?,?,?,?,?)');
   [['أطفال','Pediatrics'],['باطنة','Internal medicine'],['جلدية','Dermatology'],
    ['تغذية','Nutrition'],['نساء وتوليد','Obstetrics']].forEach(([ar,en],i) => insSpec.run(i+1, ar, en, 0, i));

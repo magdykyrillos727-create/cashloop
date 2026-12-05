@@ -191,3 +191,9 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .cards3{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
 .cards3 .card{margin:0;text-align:center}
 .big{font-size:26px;font-weight:700;color:var(--maroon,#5a1020);letter-spacing:.3px;margin:2px 0}
+
+/* a basket from more than one store: each store keeps its own heading and subtotal inside the one invoice */
+.storegroup{border-bottom:1px dashed var(--line,#e6dccd);padding-bottom:6px;margin-bottom:6px}
+.storegroup:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
+.storehead{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600;font-size:13.5px;color:var(--maroon,#5a1020);padding:4px 0}
+.storehead .sub{font-weight:400;font-size:12px}

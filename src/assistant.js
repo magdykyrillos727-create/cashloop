@@ -11,9 +11,15 @@ const FOOD_SECTORS = ['hyper', 'restaurant'];
 // One short line of warmth, then straight to the answer. Never more than a line, never a delay.
 const EMPATHY_SELF = ['ألف سلامة عليك', 'ألف سلامة، ربنا يشفيك', 'سلامتك، ألف سلامة'];
 const EMPATHY_OTHER = ['ألف سلامة على اللي تعبان عندك', 'ألف سلامة له، ربنا يشفيه', 'ألف سلامة عليكم'];
-const pick = (arr, seed) => arr[Math.abs(String(seed).length) % arr.length];
+// A stable seed per text, so the same question does not always get the same sentence, and two answers
+// in a row never open the same way. The facts are fixed; only the wording moves.
+const seedOf = s => { let h = 7; for (const ch of String(s || '')) h = (h * 31 + ch.codePointAt(0)) % 100003; return h; };
+let said = 0;
+const vary = (arr, seed = '') => arr[(seedOf(seed) + (said++)) % arr.length];
+const pick = (arr, seed) => vary(arr, seed);
 // Every basket suggestion ends with this ask. The assistant never orders; the customer confirms in the cart.
-const CONFIRM_LINE = 'راجع السلة واضغط تأكيد';
+const CONFIRM_LINES = ['راجع السلة واضغط تأكيد', 'بص على السلة وأكد لو عاجبك', 'راجعها في السلة وبعدين أكد', 'شوف السلة الأول وأكد الطلب'];
+const CONFIRM_LINE = CONFIRM_LINES[0];
 // Said instead of a medicine basket when the pharmacy mode is off: no drug, no dose, no cart.
 const PHARMACIST_LINE = 'الحاجات دي الصيدلي يساعدك فيها. اكتب اسم الدوا اللي بتاخده أو اللي الدكتور كتبه، وأنا أدوّر عليه في الصيدلية وأجيبه ببياناته وسعره.';
 // A child request: the basket, then where to take it. The consultation is offered, never required, and
@@ -22,7 +28,7 @@ const DOSE_LINE = 'الأفضل ترجع للصيدلي أو لدكتور متخ
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تاكيد', 'اتمم', 'أتمم', 'خلص', 'confirm', 'ok', 'تمام كده'];
 // prices are piasters: a price that is not a whole pound keeps its piasters (4.50 must never read as 5)
 const money = p => `${TXT.moneyNum(p)} جنيه`;
-const AR_NUM = n => Number(n || 0).toLocaleString('ar-EG');
+const AR_NUM = n => Number(n || 0).toLocaleString('en-US');
 // Egyptian Arabic counted noun: صنف واحد / صنفين / ٣ أصناف / ١١ صنف
 const itemsWord = n => (n === 1 ? 'صنف واحد' : n === 2 ? 'صنفين' : n <= 10 ? `${AR_NUM(n)} أصناف` : `${AR_NUM(n)} صنف`);
 
@@ -190,24 +196,68 @@ function basketFromSpecs(db, specs, sectors, opts = {}) {
 }
 
 // Plain question -> the closest products, still grouped into one store's basket.
+// A sentence can name several things at once ("بيض وجبنة"), and each one has to be found on its own:
+// no single product is ever required to contain every word of the sentence.
+const termsOf = q => {
+  const parts = String(q || '').split(/\s+و(?=\S)|\s*[,،+]\s*|\s+مع\s+/).map(t => t.trim()).filter(t => t.length > 1);
+  return parts.length > 1 ? parts : [String(q || '').trim()];
+};
+
+// The basket for a plain request. Three things decide it, in this order:
+//  1. where the word belongs, so "سكر" is sugar in the hypermarket and not glucose in the pharmacy;
+//  2. how well each row really answers the word, so a weak look-alike never rides along with a real hit;
+//  3. which store can answer the most of what was asked, so one invoice comes from one shop.
 function basketFromQuery(db, q) {
-  const rows = catalog(db, null);
-  const ranked = searchRanked(rows, q).slice(0, 24);
-  if (!ranked.length) return { merchant_id: null, merchant_name: '', items: [], total: 0, missing: [] };
-  const specs = ranked.slice(0, 8).map(r => ({ ar: r.name_ar || r.name, terms: [r.name_ar || r.name], qty: 1, _row: r }));
+  const grocery = TXT.groceryQuery(q), pharm = TXT.pharmacyQuery(q);
+  const sectors = grocery && !pharm ? ['hyper'] : pharm && !grocery ? ['pharmacy'] : null;
+  const rows = catalog(db, sectors);
+  const terms = termsOf(q);
+  const per = terms.map(t => {
+    const ranked = searchRanked(rows, t);
+    if (!ranked.length) return [];
+    const top = TXT.searchScore(ranked[0], t);
+    // only rows that answer the word nearly as well as the best one: everything else is a different thing
+    return ranked.filter(r => TXT.searchScore(r, t) >= top * 0.72).slice(0, 12);
+  });
+  if (!per.some(list => list.length)) return { merchant_id: null, merchant_name: '', items: [], total: 0, missing: terms };
   const byMerchant = new Map();
-  for (const r of ranked) {
-    if (!byMerchant.has(r.merchant_id)) byMerchant.set(r.merchant_id, { id: r.merchant_id, name: r.merchant_name, rows: [] });
-    byMerchant.get(r.merchant_id).rows.push(r);
-  }
+  per.forEach((list, i) => {
+    for (const r of list) {
+      if (!byMerchant.has(r.merchant_id)) byMerchant.set(r.merchant_id, { rows: [], score: 0, covered: new Set() });
+      const m = byMerchant.get(r.merchant_id);
+      if (!m.covered.has(i)) { m.covered.add(i); m.score += TXT.searchScore(r, terms[i]); }
+      m.rows.push({ row: r, term: i });
+    }
+  });
   let best = null;
-  for (const m of byMerchant.values()) {
-    const items = ranked.filter(r => r.merchant_id === m.id).slice(0, 6).map(r => line(r, 1));
-    const total = items.reduce((a, i) => a + i.line_total, 0);
-    const cand = { merchant_id: m.id, merchant_name: m.name, items, total, missing: [], show_cashback: m.rows[0].show_cashback, cashback_bp: m.rows[0].cashback_bp };
-    if (!best || cand.items.length > best.items.length || (cand.items.length === best.items.length && cand.total < best.total)) best = cand;
+  for (const [id, m] of byMerchant) {
+    const first = m.rows[0].row;
+    const cand = { merchant_id: id, merchant_name: first.merchant_name, covered: m.covered.size, score: m.score,
+      show_cashback: first.show_cashback, cashback_bp: first.cashback_bp, rows: m.rows };
+    if (!best || cand.covered > best.covered || (cand.covered === best.covered && cand.score > best.score)) best = cand;
   }
-  return best;
+  const items = [], seen = new Set();
+  const add = r => {
+    const key = mnorm(r.name_ar || r.name || '').replace(/\s+/g, ' ');
+    if (seen.has(r.product_id) || (key && seen.has('n:' + key))) return;
+    seen.add(r.product_id); if (key) seen.add('n:' + key);
+    items.push(line(r, 1));
+  };
+  if (terms.length === 1) {
+    // one thing asked for: a few real choices from that shelf, never the whole shelf
+    for (const r of per[0].filter(r => r.merchant_id === best.merchant_id).slice(0, 4)) add(r);
+  } else {
+    // several things asked for: one line for each thing, in the order they were asked
+    for (let i = 0; i < terms.length; i++) {
+      const hit = best.rows.find(x => x.term === i);
+      if (hit) add(hit.row);
+    }
+  }
+  if (!items.length) return { merchant_id: null, merchant_name: '', items: [], total: 0, missing: terms };
+  const total = items.reduce((a, i) => a + i.line_total, 0);
+  const missing = terms.filter((t, i) => !best.rows.some(x => x.term === i));
+  return { merchant_id: best.merchant_id, merchant_name: best.merchant_name, items, total, missing,
+    show_cashback: best.show_cashback, cashback_bp: best.cashback_bp };
 }
 
 // A symptom request that also names a product ("عندي برد عايز بنادول") is a product lookup: the
@@ -239,22 +289,73 @@ function cashbackOf(basket) {
   return C.pct(basket.total, basket.cashback_bp);
 }
 
-// The one-line answer. Always carries the real total, and names what the store does not have.
-function answerFor({ meal, basket, intent }) {
+// What the customer actually gets, named the way a person would name it: "مكرونة، شعيرية، وكمان 2 غيرهم".
+function nameList(items) {
+  const names = items.map(i => (i.name_ar || i.name || '').trim()).filter(Boolean);
+  if (!names.length) return '';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} و${names[1]}`;
+  const head = names.slice(0, 3).join('، ');
+  const rest = names.length - 3;
+  return rest > 0 ? `${head}، وكمان ${AR_NUM(rest)} غيرهم` : `${head.slice(0, head.lastIndexOf('،'))} و${names[2]}`;
+}
+
+// The one-line answer. Always carries the real total and the real store, and names what is missing.
+// It is built from the items that were actually found, so two answers are never the same sentence with
+// a different number in it, and it never reads out field names or a list of labels.
+function answerFor({ meal, basket, intent, q = '' }) {
   const n = basket.items.length, miss = basket.missing || [];
+  const store = basket.merchant_name || '';
+  const names = nameList(basket.items);
   if (!n) {
-    if (meal) return `مفيش مكونات ${meal.name} متاحة في الكتالوج دلوقتي. اكتب اسم المكوّن اللي محتاجه وأنا أدوّر عليه.`;
-    return 'مفيش نتائج مطابقة، جرّب كلمة تانية زي "لبن" أو "مكرونة".';
+    if (meal) return vary([
+      `مكونات ${meal.name} مش كلها عندنا دلوقتي. قولي المكوّن اللي ناقصك وأنا أدوّر عليه.`,
+      `${meal.name} محتاجة حاجات مش موجودة في الكتالوج دلوقتي. اكتب المكوّن وأنا أشوفه.`,
+    ], q);
+    return vary([
+      'مفيش حاجة بالاسم ده عندنا. جرّب كلمة تانية، زي "لبن" أو "مكرونة".',
+      'دورت ومفيش نتايج بالاسم ده. ممكن تقولي بشكل تاني؟',
+      'مالقيتش حاجة بالاسم ده. اكتبه بشكل تاني وأنا أدوّر تاني.',
+    ], q);
   }
   if (meal) {
     const total = meal.ingredients.length;
-    if (!miss.length) return `${meal.name} تكفي ${AR_NUM(meal.serves || 4)} أفراد: لقيت كل المكونات (${AR_NUM(total)}) في ${basket.merchant_name} بإجمالي ${money(basket.total)}.`;
-    return `${meal.name}: لقيت ${AR_NUM(n)} من ${AR_NUM(total)} مكونات في ${basket.merchant_name} بإجمالي ${money(basket.total)}، وناقص ${miss.join('، ')}.`;
+    if (!miss.length) return vary([
+      `${meal.name} لـ${AR_NUM(meal.serves || 4)} أفراد: كل المكونات (${AR_NUM(total)}) موجودة في ${store}، والكل بـ${money(basket.total)}.`,
+      `جبتلك ${meal.name} كاملة من ${store}: ${AR_NUM(total)} مكونات بـ${money(basket.total)}، تكفي ${AR_NUM(meal.serves || 4)}.`,
+      `${store} فيه كل حاجة لـ${meal.name}، ${AR_NUM(total)} مكونات بإجمالي ${money(basket.total)}.`,
+    ], q);
+    return vary([
+      `${meal.name}: لقيت ${AR_NUM(n)} من ${AR_NUM(total)} مكونات في ${store} بـ${money(basket.total)}، وناقص ${miss.join(' و')}.`,
+      `مكونات ${meal.name} اللي عندنا في ${store} بـ${money(basket.total)}، وفاضل ${miss.join(' و')}.`,
+    ], q);
   }
   const por = basket.items.filter(i => i.price_on_request).length;
-  if (por) return `لقيت ${itemsWord(n)} في ${basket.merchant_name}. ${por === 1 ? 'صنف منهم سعره عند الطلب' : AR_NUM(por) + ' أصناف منهم سعرها عند الطلب'}، والصيدلي يأكده قبل الطلب.`;
-  if (intent === 'recommend') return `اخترتلك ${itemsWord(n)} من ${basket.merchant_name} بإجمالي ${money(basket.total)}، وتقدر تعدّل الكميات قبل الطلب.`;
-  return `أقرب ${itemsWord(n)} من ${basket.merchant_name} بإجمالي ${money(basket.total)} لو خدت الكل.`;
+  if (por) return vary([
+    `لقيتلك ${names} في ${store}. ${por === 1 ? 'واحد منهم سعره عند الطلب' : `${AR_NUM(por)} منهم سعرهم عند الطلب`}، والصيدلي يأكده قبل الطلب.`,
+    `${store} عنده ${names}، بس ${por === 1 ? 'فيه صنف سعره عند الطلب' : `فيه ${AR_NUM(por)} أصناف سعرهم عند الطلب`} والصيدلي هو اللي يأكده.`,
+  ], q);
+  if (intent === 'recommend') return n === 1 ? vary([
+    `من ${store} أنصحك بـ${names}، بـ${money(basket.total)}.`,
+    `اخترتلك من ${store}: ${names}، سعره ${money(basket.total)}.`,
+  ], q) : vary([
+    `من ${store} أنصحك بـ${names}، الكل بـ${money(basket.total)}.`,
+    `اخترتلك من ${store}: ${names}، يطلعوا ${money(basket.total)} لو خدت الكل.`,
+    `${store} فيه ${names}، وإجماليهم ${money(basket.total)}.`,
+  ], q);
+  if (n === 1) return vary([
+    `لقيتلك ${names} في ${store} بـ${money(basket.total)}.`,
+    `${store} عنده ${names} بـ${money(basket.total)}.`,
+    `${names} موجود في ${store}، سعره ${money(basket.total)}.`,
+    `أه، ${names} عند ${store} بـ${money(basket.total)}.`,
+  ], q);
+  return vary([
+    `لقيتلك ${names} في ${store}، ${money(basket.total)} للكل.`,
+    `${store} عنده ${names}، ويطلعوا ${money(basket.total)} مع بعض.`,
+    `دورت في ${store} ولقيت ${names}، الحساب ${money(basket.total)}.`,
+    `${names} موجودين في ${store}، ${money(basket.total)} لو خدت الكل.`,
+    `أه، ${store} فيه ${names}، وإجماليهم ${money(basket.total)}.`,
+  ], q);
 }
 
 function shape({ intent, meal, basket, answer, mode, note }) {
@@ -271,7 +372,8 @@ function shape({ intent, meal, basket, answer, mode, note }) {
   }
   return {
     mode, intent,
-    answer: hasBasket ? `${answer}${cashbackOf(basket) > 0 ? ` وهيرجعلك ${money(cashbackOf(basket))} على المحفظة.` : ''} ${CONFIRM_LINE}.` : answer,
+    answer: hasBasket ? `${answer}${cashbackOf(basket) > 0 ? ' ' + vary([`وهيرجعلك ${money(cashbackOf(basket))} على المحفظة.`,
+      `وكمان ${money(cashbackOf(basket))} كاش باك على المحفظة.`, `ويتحسبلك ${money(cashbackOf(basket))} كاش باك.`], answer) : ''} ${vary(CONFIRM_LINES, answer)}.` : answer,
     confirm_line: hasBasket ? CONFIRM_LINE : null,
     needs_confirm: hasBasket,
     meal: meal ? meal.name : null,
@@ -423,7 +525,11 @@ async function respond(db, q, { key = '', models = [] } = {}) {
       return shape({ intent: plan.intent === 'search' ? 'recommend' : plan.intent, meal, basket, answer: withWarmth(answerFor({ meal, basket, intent: 'meal' })), mode: 'ai', note: `model:${plan.model}` });
     }
     const basket = basketFromSpecs(db, [], FOOD_SECTORS);
-    return shape({ intent: 'meal', meal: null, basket, answer: 'مش عارف مكونات الأكلة دي. اكتب المكونات اللي محتاجها وأنا أجيبها بأسعارها.', mode: 'fallback' });
+    return shape({ intent: 'meal', meal: null, basket, answer: vary([
+      'الوجبة دي مش محفوظة عندي، فمش هخمّن مكوناتها. قولي فيها إيه بالظبط — بيض، جبنة، عيش — وأنا أجيبه بأسعاره.',
+      'مش عارف مكونات الوجبة دي. اكتبلي المكونات اللي محتاجها وأنا أدوّر عليها وأجيب أسعارها.',
+      'قولي المكونات اللي في الوجبة دي، وأنا أجيبها لك من المتجر بأسعارها.',
+    ], query), mode: 'fallback' });
   }
 
   const basket = basketFromQuery(db, query);
