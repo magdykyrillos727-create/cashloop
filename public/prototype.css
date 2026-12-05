@@ -86,7 +86,8 @@ h3{font-size:17px;font-weight:700}
 /* the docked invoice: one summary line, the rows behind a tap, never under the cart bar */
 .invcard{padding:0;overflow:hidden}
 .invsum{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:#fff;padding:13px 14px;font:inherit;font-size:14.5px;font-weight:700;cursor:pointer;text-align:start}
-.invsum .ivn{color:var(--mut);font-weight:600;font-size:13px}
+.invsum .ivn{color:var(--mut);font-weight:600;font-size:13px;display:flex;flex-direction:column;line-height:1.35}
+.invsum .ivl{white-space:nowrap}
 .invsum .ivtot{margin-inline-start:auto;color:var(--pink);font-weight:800}
 .invsum .ivchev{color:var(--mut);font-size:11px}
 /* the lines carry photos now, so the opened invoice runs in the page instead of hiding items in a

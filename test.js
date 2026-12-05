@@ -389,12 +389,14 @@ const A = require('./src/assistant');
   assert.equal(e.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").get().n, 1, 'the admin still exists');
   
   // the invoice counts in the unit the shelf uses: 2 kg of rice is not 2 pieces, and a mixed basket says both
-  assert.deepEqual(C.basketCounts([{ qty: 2, unit: 'كجم' }, { qty: 0.5, unit: 'كجم' }]), [{ unit: 'كجم', qty: 2.5 }], 'kilos add up as kilos');
-  assert.deepEqual(C.basketCounts([{ qty: 2, unit: 'كجم' }, { qty: 1, unit: 'علبة' }]), [{ unit: 'كجم', qty: 2 }, { unit: 'علبة', qty: 1 }], 'a mixed basket keeps both units');
-  assert.deepEqual(C.basketCounts([{ qty: 3, unit: null }, { qty: 1, unit: '1.5 لتر' }]), [{ unit: 'قطعة', qty: 4 }], 'no unit and a pack size both count as pieces');
+  assert.deepEqual(C.basketCounts([{ name: 'أرز', qty: 2, unit: 'كجم' }, { name: 'أرز', qty: 0.5, unit: 'كجم' }]), [{ name: 'أرز', unit: 'كجم', qty: 2.5 }], 'the same product adds up as kilos');
+  assert.deepEqual(C.basketCounts([{ name: 'أرز', qty: 1, unit: 'كجم' }, { name: 'سكر', qty: 1, unit: 'كجم' }]),
+    [{ name: 'أرز', unit: 'كجم', qty: 1 }, { name: 'سكر', unit: 'كجم', qty: 1 }], 'two weighed products stay two lines, never one "2 كجم"');
+  assert.deepEqual(C.basketCounts([{ name: 'شاي', qty: 3, unit: null }, { name: 'لبن', qty: 1, unit: '1.5 لتر' }]),
+    [{ name: 'شاي', unit: 'قطعة', qty: 3 }, { name: 'لبن', unit: 'قطعة', qty: 1 }], 'no unit and a pack size both count as pieces');
   const rice = db.prepare("SELECT p.id, sp.merchant_id FROM products p JOIN store_products sp ON sp.product_id=p.id WHERE p.unit='كجم' LIMIT 1").get();
   const riceInv = T.invoice(db, cust.id, { items: [{ merchant_id: rice.merchant_id, product_id: rice.id, qty: 2 }] });
-  assert.deepEqual(riceInv.counts, [{ unit: 'كجم', qty: 2 }], 'the invoice carries the unit count, not a piece count');
+  assert.deepEqual(riceInv.counts, [{ name: riceInv.lines[0].name, unit: 'كجم', qty: 2 }], 'the invoice carries the unit count, not a piece count');
   assert.equal(T.invoice(db, cust.id, { items: [] }).counts.length, 0, 'an empty basket has no count');
 
 console.log('shop tests passed');

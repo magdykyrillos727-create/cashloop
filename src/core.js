@@ -636,24 +636,26 @@ function saleQty(qty, unit) {
   return Math.floor(n);
 }
 const lineTotal = (unit_price, qty) => Math.round(unit_price * qty);
-// How much of what is in the basket, counted in the unit each line is sold in: rice counts in kilos, a box
-// counts as a box, and a line with no unit counts as a piece. The docked invoice reads this, so the summary
-// says "2 كجم" and never "2 قطعة" for something sold by weight.
-function basketCounts(lines = []) {
-  const by = new Map();
-  for (const l of lines) {
-    const u = String(l.unit || '').trim();
-    const key = isWeighed(u) ? 'كجم' : (u && !/\d/.test(u) ? u : 'قطعة');
-    const q = Math.round(((by.get(key) || 0) + (Number(l.qty) || 0)) * 1000) / 1000;
-    by.set(key, q);
-  }
-  return [...by].map(([unit, qty]) => ({ unit, qty }));
-}
 const qtyLabel = (qty, unit) => {
   if (!isWeighed(unit)) return String(qty);
   const n = Math.round(qty * 1000) / 1000;
   return `${n} كجم`;
 };
+// What the basket holds, one entry per product, counted in the unit the shelf uses: two kilos of rice and a
+// kilo of sugar are two different things, so they never add up into one "3 كجم". The docked invoice reads this.
+function basketCounts(lines = []) {
+  const out = [];
+  for (const l of lines) {
+    const u = String(l.unit || '').trim();
+    const unit = isWeighed(u) ? 'كجم' : (u && !/\d/.test(u) ? u : 'قطعة');
+    const qty = Math.round((Number(l.qty) || 0) * 1000) / 1000;
+    const name = String(l.name || '').trim();
+    const prev = out.find(x => x.name === name && x.unit === unit);
+    if (prev) prev.qty = Math.round((prev.qty + qty) * 1000) / 1000;
+    else out.push({ name, unit, qty });
+  }
+  return out;
+}
 
 // Opening wallet balance: cash already held in trust (examples/seed only). Logged as an EARN with no order.
 function openingWallet(db, customer_id, amount, memo = 'opening wallet balance') {
