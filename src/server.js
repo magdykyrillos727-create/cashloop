@@ -297,8 +297,8 @@ app.post('/api/consult/:id/cancel', auth, wrap(req => { C.cancelConsultation(db,
 
 app.get('/api/wallet', auth, wrap(req => {
   const rows = db.prepare(`SELECT id,order_id,type,amount,ts,memo FROM wallet_transactions WHERE customer_id=? ORDER BY id`).all(req.customer.id);
-  let bal = 0; const entries = rows.map(r => { bal += r.type === 'EARN' ? r.amount : -r.amount; return { ...r, balance_after: bal }; }).reverse();
-  return { available: C.walletBalance(db, req.customer.id), held: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), entries };
+  let bal = 0; const entries = rows.map(r => { bal += (r.type === 'EARN' || r.type === 'REFUND') ? r.amount : -r.amount; return { ...r, balance_after: bal }; }).reverse();
+  return { available: C.walletBalance(db, req.customer.id), held: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), savings: C.savingsTotal(db, req.customer.id), entries };
 }));
 // Per-line cashback for stores that show it, computed on the cash part of each line. The lines are made to
 // add back to the store's own cashback total exactly, with any rounding difference on the largest line.

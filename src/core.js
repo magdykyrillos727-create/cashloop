@@ -302,6 +302,12 @@ function open(file = ':memory:') {
   db.exec(`CREATE TABLE IF NOT EXISTS savings_ledger(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
     order_id INTEGER, kind TEXT NOT NULL CHECK(kind IN ('CASHBACK','DELIVERY')), amount INTEGER NOT NULL CHECK(amount>0), ts TEXT NOT NULL)`);
   db.exec('CREATE INDEX IF NOT EXISTS ix_savings_c ON savings_ledger(customer_id, ts)');
+  if (!db.prepare('SELECT 1 FROM savings_ledger LIMIT 1').get() && db.prepare("SELECT 1 FROM orders WHERE status IN ('delivered','returned') LIMIT 1").get()) {
+    // customers who ordered before the counter existed start from what they already saved
+    const fee = (db.prepare("SELECT value FROM settings WHERE key='fallback_delivery_fee'").get() || { value: 0 }).value;
+    db.exec(`INSERT INTO savings_ledger(customer_id,order_id,kind,amount,ts) SELECT customer_id,id,'CASHBACK',cashback-cashback_offset,delivered_at FROM orders WHERE status IN ('delivered','returned') AND cashback-cashback_offset>0`);
+    if (fee) db.prepare(`INSERT INTO savings_ledger(customer_id,order_id,kind,amount,ts) SELECT customer_id,id,'DELIVERY',?,delivered_at FROM orders WHERE status IN ('delivered','returned') AND pass_used=1`).run(fee);
+  }
   db.exec(`CREATE TABLE IF NOT EXISTS returns(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
     customer_id INTEGER NOT NULL, merchant_id INTEGER NOT NULL, amount INTEGER NOT NULL, commission INTEGER NOT NULL,
     merchant_share INTEGER NOT NULL, wallet_share INTEGER NOT NULL, merchant_cash_refund_due INTEGER NOT NULL,
@@ -999,23 +1005,23 @@ function merchantDashboard(db, merchant_id, { from = null, to = null } = {}) {
   const r = inRange(from, to);
   const t = db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(gross),0) sales, COALESCE(SUM(commission),0) commission,
       COALESCE(SUM(wallet_used),0) cashback_redeemed, COALESCE(SUM(cashback - cashback_offset),0) cashback_issued,
-      COALESCE(SUM(cash_due + delivery_fee),0) cash_collected, COALESCE(SUM(merchant_due),0) merchant_net
-    FROM orders WHERE merchant_id=? AND status='delivered'${r.clause}`).get(merchant_id, ...r.args);
+      COALESCE(SUM(CASE WHEN collection_mode='MERCHANT_COLLECTED' THEN cash_due + delivery_fee ELSE 0 END),0) cash_by_merchant, COALESCE(SUM(CASE WHEN collection_mode='PLATFORM_COLLECTED' THEN cash_due + delivery_fee ELSE 0 END),0) cash_by_cashloop, COALESCE(SUM(merchant_due),0) merchant_net
+    FROM orders WHERE merchant_id=? AND status IN ('delivered','returned')${r.clause}`).get(merchant_id, ...r.args);
   const rt = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(amount),0) amount, COALESCE(SUM(commission),0) commission FROM returns WHERE merchant_id=?').get(merchant_id);
   const payable = balance(db, 'MERCHANT_PAYABLE', { merchant_id });
   const receivable = balance(db, 'MERCHANT_RECEIVABLE', { merchant_id });
   const net = payable - receivable;
   return { merchant: m, from, to,
     metrics: {
-      sales: t.sales,
+      sales: t.sales - rt.amount,                        // net of returns
       commission: t.commission - rt.commission,          // what the shop owes us after returns
       cashback_redeemed: t.cashback_redeemed,
       orders: t.orders,
       settlement_balance: net,
     },
     direction: net > 0 ? 'TO_MERCHANT' : net < 0 ? 'FROM_MERCHANT' : 'NOTHING',
-    detail: { commission_gross: t.commission, commission_reversed: rt.commission, cashback_issued: t.cashback_issued,
-      cash_collected: t.cash_collected, merchant_net: t.merchant_net, returns_count: rt.n, returns_amount: rt.amount,
+    detail: { sales_gross: t.sales, returns_amount_total: rt.amount, merchant_net_after_returns: t.merchant_net - (rt.amount - rt.commission), commission_gross: t.commission, commission_reversed: rt.commission, cashback_issued: t.cashback_issued,
+      cash_by_merchant: t.cash_by_merchant, cash_by_cashloop: t.cash_by_cashloop, merchant_net: t.merchant_net, returns_count: rt.n, returns_amount: rt.amount,
       merchant_payable: payable, merchant_receivable: receivable,
       cash_refund_due_open: db.prepare("SELECT COALESCE(SUM(merchant_cash_refund_due),0) d FROM returns WHERE merchant_id=? AND cleared_at IS NULL").get(merchant_id).d } };
 }
@@ -1024,10 +1030,11 @@ function merchantDrilldown(db, merchant_id, metric, { from = null, to = null } =
   const r = inRange(from, to);
   const rows = db.prepare(`SELECT id, delivered_at, status, collection_mode, gross, wallet_used, cash_due, delivery_fee, commission, cashback, cashback_offset, merchant_due, returned_amount,
       (merchant_due - CASE WHEN collection_mode='MERCHANT_COLLECTED' THEN cash_due + delivery_fee ELSE 0 END) settlement_delta
-    FROM orders WHERE merchant_id=? AND status='delivered'${r.clause} ORDER BY delivered_at, id`).all(merchant_id, ...r.args);
+    FROM orders WHERE merchant_id=? AND status IN ('delivered','returned')${r.clause} ORDER BY delivered_at, id`).all(merchant_id, ...r.args);
   const value = o => metric === 'sales' ? o.gross : metric === 'commission' ? o.commission : metric === 'cashback_redeemed' ? o.wallet_used : metric === 'orders' ? 1 : o.settlement_delta;
   const returns = db.prepare('SELECT id, order_id, created_at, amount, commission, merchant_share, merchant_cash_refund_due, wallet_credit, clawback, cleared_at FROM returns WHERE merchant_id=? ORDER BY id').all(merchant_id);
-  const total = metric === 'commission' ? rows.reduce((s, o) => s + value(o), 0) - returns.reduce((s, x) => s + x.commission, 0)
+  const total = metric === 'sales' ? rows.reduce((s, o) => s + value(o), 0) - returns.reduce((s, x) => s + x.amount, 0)
+    : metric === 'commission' ? rows.reduce((s, o) => s + value(o), 0) - returns.reduce((s, x) => s + x.commission, 0)
     : metric === 'settlement_balance' ? balance(db, 'MERCHANT_PAYABLE', { merchant_id }) - balance(db, 'MERCHANT_RECEIVABLE', { merchant_id })
     : rows.reduce((s, o) => s + value(o), 0);
   const lines = metric === 'settlement_balance'

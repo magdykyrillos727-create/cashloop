@@ -95,11 +95,12 @@ T.dash=async()=>{
       <div class="tot"><span>إجمالي الكاش باك المستخدم</span><span>${fmt(d.totals.cashback_redeemed)}</span></div>
       <div class="tot"><span>عدد الأوردرات</span><span>${AR(d.totals.orders)}</span></div>
       <div class="tot b" style="cursor:pointer" onclick="openMerchantDue()"><span>مستحق على المحلات</span><span>${fmt(d.totals.merchant_cash_due)} ›</span></div>
-      <div class="tot"><span>أرصدة العملاء / الكاش في الخزنة</span><span>${fmt(d.totals.wallets)} / ${fmt(d.totals.cash)}</span></div>
+      <div class="tot"><span>الكاش في الخزنة</span><span>${fmt(d.totals.cash)}</span></div>
+      <div class="tot"><span>أرصدة العملاء</span><span>${fmt(d.totals.wallets)}</span></div>
       <div class="tot"><span>تغطية أرصدة العملاء</span><span class="${d.totals.wallet_covered?'ok':'warn'}">${d.totals.wallet_covered?'مغطاة':'ناقصة'}</span></div>
       <div class="hint">${d.totals.coverage_note}</div>
       <div class="hint">الأرقام من أول يوم لحد النهاردة. لو عايز فترة، حددها من فوق.</div></div>
-      <div class="card" style="overflow-x:auto"><table style="min-width:640px"><tr><th>المحل</th><th>التحصيل</th><th>المبيعات</th><th>عمولتنا عليه</th><th>كاش باك مستخدم</th><th>أوردرات</th><th>رصيد التسوية</th></tr>${rows||'<tr><td colspan=7>لا يوجد تجار</td></tr>'}</table>
+      <div class="card" style="overflow-x:auto"><table style="min-width:640px"><tr><th>المحل</th><th>التحصيل</th><th>المبيعات</th><th>العمولة</th><th>كاش باك مستخدم</th><th>أوردرات</th><th>رصيد التسوية</th></tr>${rows||'<tr><td colspan=7>لا يوجد تجار</td></tr>'}</table>
       <div class="hint">دوس على أي محل تشوف أرقامه وأوردراته.</div></div>`+(MDUE?merchantDueHtml():'');
   }
   const qs=allTimeQS();
@@ -107,15 +108,24 @@ T.dash=async()=>{
   const back=S.role==='admin'?`<button class="btn sm alt" onclick="DASH_MID=null;DRILL=null;route()">رجوع لكل التجار</button>`:'';
   const cards=`<div class="card"><div class="row"><h3>أرقام ${esc(d.merchant.name)}</h3>${back}</div><div class="sub">${MODE[d.merchant.collection_mode]||''} · عمولة ${pc(d.merchant.commission_bp)} · كاش باك ${pc(d.merchant.cashback_bp)}</div></div>
    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
-   ${tile('sales','إجمالي المبيعات',fmt(m.sales))}
+   ${tile('sales','صافي المبيعات (بعد المرتجعات)',fmt(m.sales),dd.returns_amount_total?`من ${fmt(dd.sales_gross)} ناقص مرتجع ${fmt(dd.returns_amount_total)}`:'')}
    ${tile('commission','العمولة المستحقة علينا',fmt(m.commission),`منها ${fmt(dd.commission_reversed)} مرتجعة`)}
    ${tile('cashback_redeemed','كاش باك استخدمه العملاء عندك',fmt(m.cashback_redeemed))}
    ${tile('orders','عدد الأوردرات',AR(m.orders))}
    ${tile('settlement_balance','رصيد التسوية',fmt(Math.abs(m.settlement_balance)),DIR[d.direction])}</div>`;
-  const extra=`<div class="card"><div class="tot"><span>كاش محصل بواسطة المحل</span><span>${fmt(dd.cash_collected)}</span></div>
+  const extra=`<div class="card"><h3>حساب التسوية</h3>
+   <div class="tot"><span>إجمالي الفواتير</span><span>${fmt(dd.sales_gross)}</span></div>
+   <div class="tot"><span>ناقص المرتجعات</span><span>−${fmt(dd.returns_amount_total)}</span></div>
+   <div class="tot b"><span>صافي المبيعات</span><span>${fmt(m.sales)}</span></div>
+   <div class="tot"><span>ناقص عمولة Cashloop (بعد المرتجعات)</span><span>−${fmt(m.commission)}</span></div>
+   <div class="tot b"><span>صافي نصيب المحل</span><span>${fmt(m.sales-m.commission)}</span></div>
+   <div class="hint">صافي المبيعات − العمولة = صافي نصيب المحل. ده الرقم اللي بنحاسب عليه.</div></div>
+   <div class="card"><h3>مين حصّل الكاش</h3>
+   <div class="tot"><span>كاش حصّله المحل</span><span>${fmt(dd.cash_by_merchant)}</span></div>
+   <div class="tot"><span>كاش حصّلته Cashloop</span><span>${fmt(dd.cash_by_cashloop)}</span></div>
    <div class="tot"><span>كاش مرتجع مستحق على المحل</span><span>${fmt(dd.cash_refund_due_open)}</span></div>
-   <div class="tot"><span>كاش باك صادر</span><span>${fmt(dd.cashback_issued)}</span></div>
-   <div class="tot b"><span>صافي المستحق</span><span>${fmt(dd.merchant_net)}</span></div></div>`;
+   <div class="tot b"><span>رصيد التسوية</span><span class="${dirCls(d.direction)}">${fmt(Math.abs(m.settlement_balance))} · ${DIR[d.direction]}</span></div></div>
+   <div class="card"><div class="tot"><span>كاش باك صادر للعملاء (تكلفة علينا، مش جزء من حساب المحل)</span><span>${fmt(dd.cashback_issued)}</span></div></div>`;
   return rangeBar()+cards+extra+(DRILL?drillHtml():'')+(MDUE?merchantDueHtml():'');
 };
 window.openMerchantDue=async()=>{try{MDUE=await api('/admin/merchant-due');DRILL=null;route()}catch(e){toast(e.message)}};
