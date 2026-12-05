@@ -162,6 +162,12 @@ function ingredientProducts(db, q, sectors) {
   // a product whose own name is exactly what he said is a named product, ordered as such, not an ingredient list
   const said = TXT.queryTokens(q).join(' ');
   if (db.prepare("SELECT p.name, p.name_ar FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id WHERE p.active=1 AND m.sector='pharmacy'").all().some(r => TXT.queryTokens(r.name_ar || r.name).join(' ') === said)) return [];
+  // a product whose own name IS the words he said (even with ال in front) is a named product, not an ingredient list
+  const bare = w => norm(w).replace(/^ال/, '');
+  const saidBare = toks.map(bare).join(' ');
+  const namedByIngredient = db.prepare("SELECT p.name, p.name_ar FROM products p WHERE p.active=1").all()
+    .some(r => TXT.queryTokens(String(r.name_ar || r.name)).map(bare).join(' ') === saidBare);
+  if (namedByIngredient) return [];
   return rows.filter(r => {
     if (/[a-z]/i.test(r.ingredient_ar || r.name_en)) return false;                       // only Arabic ingredient labels are ingredients
     const words = norm(r.ingredient_ar || r.name_en).split(' ');
