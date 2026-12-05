@@ -206,18 +206,16 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  // counted the way Arabic counts: صنف واحد، صنفين، ٣ أصناف، and the same for stores
  const arCount=(n,one,two,many)=>n===1?one:n===2?two:AR(n)+' '+many;
  const nItems=cartCount(), nStores=qt.stores.length;
- const readback=t(`السلة فيها ${arCount(nItems,'صنف واحد','صنفين','أصناف')} من ${arCount(nStores,'متجر واحد','متجرين','متاجر')}، إجمالي الطلب ${cash2(orderTotal)} جنيه، هتدفع ${cash2(LAB_ONLY?qt.subtotal:qt.cash_to_pay-(LAB_NEEDED?labCash:0))} جنيه ${LAB_ONLY?'في المعمل يوم السحب':'كاش عند الاستلام'}${LAB_NEEDED&&!LAB_ONLY?`، و${cash2(labCash)} جنيه في المعمل يوم السحب`:''}.`,
+ const readback=t(`السلة فيها ${arCount(nItems,'صنف واحد','صنفين','أصناف')} من ${arCount(nStores,'متجر واحد','متجرين','متاجر')}، إجمالي الطلب ${cash2(orderTotal)} جنيه، هتدفع ${cash2(qt.cash_to_pay)} جنيه كاش${qt.wallet_used?` بعد ${cash2(qt.wallet_used)} جنيه من رصيدك`:''}.`,
   `Your cart has ${cartCount()} item${cartCount()===1?'':'s'} from ${qt.stores.length} store${qt.stores.length===1?'':'s'}. Order total ${cash2(orderTotal)} EGP, you pay ${cash2(qt.cash_to_pay)} EGP cash on delivery.`);
  armVoice({fingerprint:basketFingerprint(),total:orderTotal,count:cartCount(),cash:qt.cash_to_pay},readback);
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}${storeCount>1?` <span class="sub">(${AR(storeCount)} ${t('متاجر','stores')})</span>`:''}</h2>
  <div class="card">${itemsHtml}
  <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}</span><span>${fmt(qt.subtotal)}</span></div>
  ${(LAB_ONLY||PICKUP)?'':`<div class="tot"><span>${t('التوصيل','Delivery')} ${qt.pass_active?`<span class="tag">${t('باقة: متبقي','pass: left')} ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?t('مجاني','free'):fmt(qt.delivery_fee)}</span></div>`}
- ${(LAB_NEEDED||qt.wallet_allowed===0)?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
- ${useWallet&&!LAB_NEEDED&&qt.wallet_allowed!==0?`<div class="tot"><span>${t('خصم من المحفظة','Paid from your balance')}</span><span>−${fmt(qt.wallet_used)}</span></div>`:''}
- ${LAB_ONLY?`<div class="tot b"><span>${t('تدفع في المعمل يوم السحب','Pay at the lab on the day')}</span><span>${fmt(qt.subtotal)}</span></div>`
-   :`${LAB_NEEDED?`<div class="tot b"><span>${t('تدفع في المعمل يوم السحب','Pay at the lab on the day')}</span><span>${fmt(labCash)}</span></div>`:''}
-     <div class="tot b"><span>${(PICKUP?t('تدفع كاش لما تستلم من المحل','Pay cash when you collect'):t('تدفع كاش عند الاستلام','Cash on delivery'))}</span><span>${fmt(qt.cash_to_pay-(LAB_NEEDED?labCash:0))}</span></div>`}
+ ${qt.wallet_allowed===0?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
+ ${useWallet&&qt.wallet_allowed!==0?`<div class="tot"><span>${t('خصم من المحفظة','Paid from your balance')}</span><span>−${fmt(qt.wallet_used)}</span></div>`:''}
+ <div class="tot b"><span>${(PICKUP||LAB_ONLY)?t('تدفع كاش لما تستلم','Pay cash when you collect'):t('تدفع كاش عند الاستلام','Cash on delivery')}</span><span>${fmt(qt.cash_to_pay)}</span></div>
  ${qt.new_cashback?`<div class="tot green"><span>${t('إجمالي الكاش باك اللي هيرجعلك','Total cashback coming back')}</span><span class="green">${fmt(qt.new_cashback)}</span></div>`:''}
  ${(LAB_ONLY||PICKUP||!qt.delivery_saving)?'':`<div class="tot green"><span>${t('توفير التوصيل','Delivery saving')} (${t('باقة شغالة','pass active')})</span><span>+${fmt(qt.delivery_saving)}</span></div>`}
  <div class="tot b"><span>${t('إجمالي اللي هتوّفره','Total you save')}</span><span>${fmt((qt.new_cashback||0)+(qt.delivery_saving||0))}</span></div>
@@ -331,6 +329,10 @@ R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  <div class="tot"><span>${t('من المحفظة','From wallet')}</span><span>${fmt(o.wallet_used)}</span></div>
  ${o.fulfilment==='COLLECTION_ONLY'?`<div class="tot"><span>${t('الاستلام','Pickup')}</span><span>${t('من المحل','at the shop')}</span></div>`:`<div class="tot"><span>${t('التوصيل','Delivery')}</span><span>${o.pass_used?t('مجاني (باقة)','free (pass)'):fmt(o.delivery_fee)}</span></div>`}
  <div class="tot"><span>${o.status==='delivered'?t('دفعت كاش','Cash paid'):t('تدفع كاش','Cash due')}</span><span>${fmt(o.cash_due+o.delivery_fee)}</span></div>
+ ${o.pickup_code&&!o.pickup_used?`<div class="codecard" style="margin:10px 0 2px"><div class="sub">${t('كود الاستلام','Pickup code')}</div>
+  <div class="barcode">${barcode39(o.pickup_code)}</div><div class="codebig" dir="ltr">${esc(o.pickup_code)}</div>
+  <div class="sub">${t('قول الكود للكاشير في المحل وهو يسلمك الأوردر. الكود لمرة واحدة، وصالح لحد','Show this to the cashier when you collect. It works once, valid until')} ${dlong(o.pickup_valid_until)}</div></div>`:''}
+ ${o.pickup_used?`<div class="tot"><span>${t('اتستلم من المحل بالكود','Collected at the shop with the code')}</span><span>${t('تمام','done')}</span></div>`:''}
  ${o.rx_required?`<div class="sub">${t('📋 فيه أصناف بروشتة','📋 Contains prescription items')}${o.rx_photos?' · '+t('الصورة مرفوعة','photo uploaded'):''}</div>`:''}
  ${o.cashback?`<div class="tot green"><span>${t('كاش باك على المعاملة','Cashback on this order')}</span><span class="green">${fmt(o.cashback)}</span></div>`:''}`}
  ${o.returned?`<div class="tot"><span>${t('اترجّع من الطلب','Returned from this order')}</span><span>−${fmt(o.returned.amount)}</span></div>
@@ -416,7 +418,7 @@ R['/login']=async()=>`<h2>${t('تسجيل الدخول','Log in')}</h2><div clas
  <button class="btn" onclick="login()">${t('دخول','Log in')}</button>
  <button class="btn alt" style="margin-top:8px" onclick="location.hash='#/register'">${t('حساب جديد','New account')}</button>
  <div class="sub" style="margin-top:10px"><a href="#" onclick="location.hash='#/forgot';return false">${t('نسيت كلمة السر؟','Forgot your password?')}</a></div>
- <div class="sub" style="margin-top:8px">${t('الحساب بيتفعّل بعد موافقة الإدارة. رقم تجريبي فيه طلبات: ‎01000000001 وباسورده ‎demo123','An account is switched on after the admin approves it. A test number with orders: 01000000001, password demo123')}</div></div>`;
+ <div class="sub" style="margin-top:8px">${t('التسجيل مفتوح لأي حد. رقم تجريبي فيه طلبات: ‎01000000001 وباسورده ‎demo123','Signing up is open to anyone. A test number with orders: 01000000001, password demo123')}</div></div>`;
 R['/forgot']=async()=>`<h2>${t('نسيت كلمة السر','Forgot your password')}</h2><div class="card">
  <div class="sub">${t('كلّمنا وهنساعدك: الإدارة بتعمل لك باسورد جديد وتبعتهولك على رقم الموبايل اللي معانا. مفيش رسايل تحقق تلقائية دلوقتي، فالباسورد بيوصلك من الإدارة.','Tell us and we will help: the admin sets a new password for your account and sends it to the mobile number on file. There are no automatic texts yet, so the password comes from the admin.')}</div>
  <div class="sub" style="margin-top:8px">${t('بعد ما يوصلك، سجّل دخول بيه من صفحة الدخول.','Once it arrives, sign in with it from the sign-in page.')}</div>
@@ -427,12 +429,14 @@ R['/register']=async()=>`<h2>${t('حساب جديد','New account')}</h2><div cl
  <input id="rw" type="password" placeholder="${t('الباسورد (٦ حروف على الأقل)','Password (6+ characters)')}">
  <input id="rw2" type="password" placeholder="${t('الباسورد تاني','Password again')}">
  <button class="btn" onclick="register()">${t('سجّل','Sign up')}</button>
- <div class="sub" style="margin-top:8px">${t('مفيش رسايل تحقق دلوقتي: بنسجّل رقمك وباسوردك، والإدارة بتفعّل الحساب.','No verification texts yet: we save your number and password, and the admin switches the account on.')}</div></div>`;
+ <div class="sub" style="margin-top:8px">${t('التسجيل مفتوح: اكتب رقمك وباسوردك وتطلب على طول.','Signing up is open: your number and a password, then order straight away.')}</div></div>`;
 window.login=async()=>{try{const r=await api('/auth/login',{method:'POST',body:{identifier:$('#ph').value,password:$('#pw').value,role:'customer'}});localStorage.token=r.token;location.hash='#/'}catch(e){toast(e.message)}};
 window.register=async()=>{const p=$('#rp').value,w=$('#rw').value,w2=$('#rw2').value;
  if(w!==w2)return toast(t('الباسورد مش زي بعضه','The two passwords do not match'));
  try{await api('/auth/register',{method:'POST',body:{name:$('#rn').value,phone:p,password:w}});
-  $('#app').innerHTML=`<h2>${t('تم التسجيل','Signed up')}</h2><div class="card"><div class="sub">${t('حسابك اتبعت للإدارة، وهيتفعّل قريب. هتقدر تسجّل دخول بنفس الرقم والباسورد بعد الموافقة.','Your account went to the admin and will be switched on soon. Then log in with the same number and password.')}</div><button class="btn" style="margin-top:10px" onclick="location.hash='#/login'">${t('رجوع للدخول','Back to log in')}</button></div>`;
+  // He decided a customer signs up and orders straight away, so the account is signed in the moment it is made.
+  const r=await api('/auth/login',{method:'POST',body:{identifier:p,password:w,role:'customer'}});
+  localStorage.token=r.token;toast(t('أهلاً بيك، تقدر تطلب على طول','Welcome, you can order straight away'));location.hash='#/';
   window.scrollTo(0,0)}catch(e){toast(e.message)}};
 
 // ---------------- consultations ----------------

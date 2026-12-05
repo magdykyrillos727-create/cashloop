@@ -98,7 +98,9 @@ function runOffer(ex) {
   const cust = C.addCustomer(db, '01000000000', 'عميل');
   const m = C.addMerchant(db, { name: 'تاجر', sector: 'clothes', commission_bp: ex.commission_bp, cashback_bp: 0 });
   const at = new Date().toISOString();
-  const id = C.createOffer(db, m, { title: 'عرض', discount_kind: ex.kind, discount_value: ex.value, starts_at: at, ends_at: new Date(Date.now() + 864e5).toISOString(), cap: 5 });
+  // these two are worked examples at a stated rate; a real offer takes the 5% setting unless the owner sets its own
+  const id = C.createOffer(db, m, { title: 'عرض', discount_kind: ex.kind, discount_value: ex.value, commission_bp: ex.commission_bp,
+    starts_at: at, ends_at: new Date(Date.now() + 864e5).toISOString(), cap: 5 });
   C.publishOffer(db, id);
   const code = C.issueOfferCode(db, id, cust.id);
   const r = C.redeemOfferCode(db, code.code, { bill_full: q(ex.bill), merchant_id: m });

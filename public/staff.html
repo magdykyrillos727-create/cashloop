@@ -39,10 +39,20 @@ T.orders=async()=>{const os=await api('/staff/orders');
   if(S.role==='admin'&&['placed','preparing','ready'].includes(o.status))s('delivered','تم التسليم وتحصيل الكاش');
   if(o.status==='placed'||(S.role==='admin'&&['preparing','ready'].includes(o.status)))s('cancelled',S.role==='admin'?'إلغاء':'رفض','alt');
   if(o.status==='delivered'&&o.gross-o.returned_amount>0)b.push(`<button class="btn sm alt" onclick="RT={oid:${o.id},q:{},reason:''};route()">رجّع صنف</button>`);return b.join(' ')};
- return `<h2>الأوردرات</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>#${AR(o.id)} ${S.role==='admin'?esc(o.merchant_name)+' · ':''}${esc(o.customer_name)}</b><span class="st-${o.status}"><b>${stAr[o.status]}</b></span></div>
+ const pick=`<div class="card"><b>كود الاستلام</b><div class="sub">الكاشير بيكتب الستة أرقام اللي على موبايل العميل، والأوردر بيتسلّم ويتحصّل في نفس اللحظة.</div>
+  <div class="grid2" style="align-items:end"><div><label>الكود</label><input id="pkc" inputmode="numeric" maxlength="6" placeholder="٦ أرقام" dir="ltr"></div><div><button class="btn" onclick="pkVerify()">تسليم الأوردر</button></div></div><div id="pkres"></div></div>`;
+ return `<h2>الأوردرات</h2>`+pick+(os.map(o=>`<div class="card"><div class="row"><b>#${AR(o.id)} ${S.role==='admin'?esc(o.merchant_name)+' · ':''}${esc(o.customer_name)}</b><span class="st-${o.status}"><b>${stAr[o.status]}</b></span></div>
  <div class="sub">${dt(o.created_at)} · ${esc(o.address)} · ${esc(o.customer_phone)}</div><div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' <bdi>×'+AR(i.qty)+'</bdi>').join('، ')}</div>
  ${o.rx_required?`<div class="sub">📋 فيه أصناف روشتة · ${o.rx_photos&&o.rx_photos.length?o.rx_photos.map(p=>`<button class="btn sm alt" onclick="showRxPhoto(${p.id})">عرض الروشتة</button>`).join(' '):'مفيش صورة مرفوعة'}</div>`:''}
  <div class="tot"><span>الفاتورة ${fmt(o.gross)}</span><span>محفظة ${fmt(o.wallet_used)} · كاش ${fmt(o.cash_due)} · توصيل ${o.pass_used?'باقة':fmt(o.delivery_fee)}</span></div>${act(o)}${RT&&RT.oid===o.id?returnPanel(o):''}</div>`).join('')||'<div class="card">لا توجد أوردرات</div>')};
+window.pkVerify=async()=>{const el=$('#pkc'),out=$('#pkres');out.innerHTML='';
+ try{const r=await api('/staff/pickup/verify',{method:'POST',body:{code:el.value}});
+  out.innerHTML=`<div class="card" style="margin-top:10px"><b>تم تسليم أوردر #${AR(r.order_id)} لـ ${esc(r.merchant_name)}</b>
+   <div class="tot"><span>الفاتورة ${fmt(r.gross)}</span><span>محفظة ${fmt(r.wallet_used)} · كاش ${fmt(r.cash_due)}</span></div>
+   <div class="sub">الكاش باك اللي اتحسب للعميل: ${fmt(r.cashback)}</div>
+   <button class="btn sm alt" style="margin-top:8px" onclick="route()">حدّث قائمة الأوردرات</button></div>`;
+  el.value='';toast('تم التسليم');
+ }catch(e){out.innerHTML=`<div class="sub" style="color:#a01834;margin-top:8px">${esc(e.message)}</div>`}};
 // رجّع صنف: بنختار الكمية اللي رجعت من كل صنف، والفلوس بتتحسب على السيرفر مش هنا.
 const returnPanel=o=>{const left=o.gross-o.returned_amount;
   return `<div class="card" id="rtp-${o.id}" style="border-color:var(--warn,#c98a2b)"><h3>رجّع صنف من أوردر #${AR(o.id)}</h3>
@@ -708,10 +718,11 @@ T.ledger=async()=>{const d=await api('/admin/ledger');return treas(d.treasury)+`
 T.settings=async()=>{const s=await apiCall('/settings');return `<h2>الإعدادات</h2><div class="card"><div class="grid2"><div><label>سعر باقة التوصيل (قرش)</label><input id="s1" value="${s.pack_price}"></div><div><label>عدد توصيلات الباقة</label><input id="s2" value="${s.pack_deliveries}"></div><div><label>رسوم التوصيل بدون باقة (قرش)</label><input id="s3" value="${s.fallback_delivery_fee}"></div></div><div class="hint">القيم بالقرش: ٣٠ جنيه = 3000.</div>
  <div class="grid2"><div><label>حساب انستا باي لتحويل الباقات</label><input id="s4" value="${esc(s.instapay_handle||'')}" placeholder="اسم المستخدم أو رقم المحفظة"></div><div><label>رقم فودافون كاش</label><input id="s5" value="${esc(s.vodafone_cash_number||'')}" placeholder="01xxxxxxxxx"></div></div>
  <div class="hint">الأرقام دي بتظهر للعميل في صفحة باقة التوصيل عشان يحوّل عليها.</div><div class="grid2"><div><label>سعر الاستشارة (قرش)</label><input id="s7" value="${s.consult_fee}"></div><div><label>نصيب الدكتور لو الاستشارة مدفوعة من الكاش باك (قرش)</label><input id="s8" value="${s.consult_cashback_payout}"></div></div>
+ <div class="grid2"><div><label>عمولة العرض (٪ من فاتورة العرض قبل الخصم)</label><input id="s9" value="${(s.offer_commission_bp||0)/100}"></div><div class="hint">عمولة العرض مش بتتضاف على عمولة البيع: المحل بيعمل خصمه بنفسه. القيمة الافتراضية ٥٪.</div></div>
  <div class="hint">الاستشارة ٥٠ جنيه = 5000. لو العميل دفع من رصيد الكاش باك، الدكتور بياخد النصيب الأقل (٢٠ جنيه = 2000). الرقمين بيتغيروا من هنا من غير كود.</div>
  <div class="grid2"><div><label>سلة الأدوية من الأعراض</label><select id="s6"><option value="off"${(s.symptom_basket||'off')==='off'?' selected':''}>مقفولة: الصيدلي هو اللي يحدد الدوا</option><option value="children"${s.symptom_basket==='children'?' selected':''}>مفتوحة للأطفال بس مع تنبيه الجرعة</option></select></div></div>
  <div class="hint">وهي مقفولة، لو العميل وصف عرض (صداع، برد، سخونة) المساعد مابيرشحش دوا ولا بيضيفه للسلة، وبيوجهه للصيدلي. لو طلب دواء بالاسم، البحث شغال عادي.</div><button class="btn sm" onclick="saveS()">حفظ</button></div>`};
-window.saveS=async()=>{try{await api('/admin/settings',{method:'POST',body:{pack_price:$('#s1').value,pack_deliveries:$('#s2').value,fallback_delivery_fee:$('#s3').value,instapay_handle:$('#s4').value,vodafone_cash_number:$('#s5').value,symptom_basket:$('#s6').value,consult_fee:$('#s7').value,consult_cashback_payout:$('#s8').value}});toast('تم');route()}catch(e){toast(e.message)}};
+window.saveS=async()=>{try{await api('/admin/settings',{method:'POST',body:{pack_price:$('#s1').value,pack_deliveries:$('#s2').value,fallback_delivery_fee:$('#s3').value,instapay_handle:$('#s4').value,vodafone_cash_number:$('#s5').value,symptom_basket:$('#s6').value,consult_fee:$('#s7').value,consult_cashback_payout:$('#s8').value,offer_commission_bp:Math.round(+$('#s9').value*100)}});toast('تم');route()}catch(e){toast(e.message)}};
 T.synonyms=async()=>{const list=await api('/admin/synonyms');
  const groups={};for(const r of list){(groups[r.canonical]=groups[r.canonical]||[]).push(r.term)}
  return `<h2>مرادفات الكلمات المصرية</h2>

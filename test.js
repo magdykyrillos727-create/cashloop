@@ -252,13 +252,11 @@ const A = require('./src/assistant');
   assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: 'مصطفى', password: '123' }), /الباسورد/);
   assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: '', password: '123456' }), /اسمك/);
   assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: 'س', password: '123456' }), /اسمك/);
+  // signing up is open to anyone: the account is live at once and orders straight away (his decision)
   const r = C.registerCustomer(d, { phone: '01012345678', name: 'مصطفى عادل', password: 'safepass1' });
-  assert.equal(r.status, 'pending', 'a new account waits for the owner');
-  assert.equal(d.prepare('SELECT status FROM customers WHERE id=?').get(r.customer_id).status, 'pending');
-  assert(C.pendingCustomers(d).some(c => c.id === r.customer_id), 'it shows in the owner list');
-  assert.throws(() => C.userLogin(d, { identifier: '01012345678', password: 'safepass1' }), /موافقة/, 'a pending account cannot sign in');
-  assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: 'تاني', password: 'other123' }), /مستني موافقة/);
-  C.setCustomerStatus(d, r.customer_id, 'approved');
+  assert.equal(r.status, 'approved', 'a new account is live at once, nothing waits for the owner');
+  assert.equal(d.prepare('SELECT status FROM customers WHERE id=?').get(r.customer_id).status, 'approved');
+  assert(!C.pendingCustomers(d).some(c => c.id === r.customer_id), 'nothing lands in the owner list to approve');
   const okLogin = C.userLogin(d, { identifier: '01012345678', password: 'safepass1' });
   assert.equal(okLogin.role, 'customer'); assert.equal(okLogin.customer_id, r.customer_id);
   assert.throws(() => C.userLogin(d, { identifier: '01012345678', password: 'wrong-pass' }), /صحيحة/, 'a wrong password is refused');
@@ -353,16 +351,54 @@ const A = require('./src/assistant');
   assert.equal(t1.delivery_fee_revenue - t0.delivery_fee_revenue, 0, 'no delivery revenue');
   ok(t1);
 
-  // a shop that collects the cash itself takes no wallet money: we never hold a balance against its goods
+  // the wallet pays at a pickup shop too: he decided the balance works at every partner, and the
+  // rest of the invoice is cash at the counter, settled like any other order
   const wBefore = C.walletBalance(d, cust2.id);
   d.prepare('UPDATE customers SET remaining_deliveries=5 WHERE id=?').run(cust2.id);
   const passB = d.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust2.id).r;
   const o3 = C.createOrder(d, cust2.id, { merchant_id: co, items: [{ product_id: pid, qty: 1 }], use_wallet: true });
   const o3r = d.prepare('SELECT * FROM orders WHERE id=?').get(o3);
-  assert.equal(o3r.wallet_used, 0, 'collection-only: the wallet pays nothing');
-  assert.equal(o3r.cash_due, o3r.gross, 'the customer pays the whole invoice at the counter');
-  assert.equal(C.walletBalance(d, cust2.id), wBefore, 'the balance is untouched');
+  const expectW = Math.min(wBefore, o3r.gross);
+  assert(expectW > 0, 'the fixture has a balance to spend');
+  assert.equal(o3r.wallet_used, expectW, 'collection-only: the wallet pays what it holds, up to the invoice');
+  assert.equal(o3r.cash_due, o3r.gross - expectW, 'the rest is cash at the counter');
+  assert.equal(C.walletBalance(d, cust2.id), wBefore - expectW, 'the balance drops by what it paid');
   assert.equal(d.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust2.id).r, passB, 'and the pass is untouched');
+  // ---- pickup code: one use, this shop only, and handing it over is what delivers the order ----
+  const pk = d.prepare('SELECT pickup_code, pickup_code_used_at FROM orders WHERE id=?').get(o3);
+  assert(/^\d{6}$/.test(String(pk.pickup_code || '')), 'a pickup order gets a six-digit code');
+  assert.equal(pk.pickup_code_used_at, null, 'and it is unused');
+  const dsel = d.prepare("SELECT sp.merchant_id, sp.product_id FROM store_products sp JOIN merchants mm ON mm.id=sp.merchant_id WHERE mm.fulfilment='DELIVERED' LIMIT 1").get();
+  const delivOrder = C.createOrder(d, cust2.id, { merchant_id: dsel.merchant_id, items: [{ product_id: dsel.product_id, qty: 1 }] });
+  assert.equal(d.prepare('SELECT pickup_code FROM orders WHERE id=?').get(delivOrder).pickup_code, null,
+    'an order we deliver carries no pickup code');
+  assert.throws(() => C.verifyPickupCode(d, { merchant_id: co, code: '12' }), /٦ أرقام/, 'a short code is refused');
+  assert.throws(() => C.verifyPickupCode(d, { merchant_id: co, code: '000000' }), /مش موجود/, 'an unknown code is refused');
+  assert.throws(() => C.verifyPickupCode(d, { merchant_id: co + 999, code: pk.pickup_code }), /مش لمحلّك/, 'another shop cannot take it');
+  const wBeforePk = C.walletBalance(d, cust2.id);
+  const done = C.verifyPickupCode(d, { merchant_id: co, code: pk.pickup_code });
+  assert.equal(done.order_id, o3, 'the code hands over the right order');
+  assert.equal(d.prepare('SELECT status FROM orders WHERE id=?').get(o3).status, 'delivered', 'and marks it delivered');
+  assert(done.cashback > 0, 'cashback lands on the handover, on the cash paid');
+  assert.equal(C.walletBalance(d, cust2.id), wBeforePk + done.cashback, 'the wallet gets exactly that cashback');
+  assert.throws(() => C.verifyPickupCode(d, { merchant_id: co, code: pk.pickup_code }), /اتستخدم قبل كده/, 'the same code never works twice');
+  // a cancelled pickup order cannot be collected
+  const o4 = C.createOrder(d, cust2.id, { merchant_id: co, items: [{ product_id: pid, qty: 1 }], use_wallet: false });
+  const c4 = d.prepare('SELECT pickup_code FROM orders WHERE id=?').get(o4).pickup_code;
+  C.cancelOrder(d, o4);
+  assert.throws(() => C.verifyPickupCode(d, { merchant_id: co, code: c4 }), /ملغي/, 'a cancelled order is never handed over');
+  // ---- offer commission: one setting, 5% by default, on the full bill ----
+  assert.equal(C.setting(d, 'offer_commission_bp'), 500, 'the offer commission is a setting, 5% by default');
+  const offerId = C.createOffer(d, co, { title: 'خصم البقالة', discount_kind: 'percent', discount_value: 2000,
+    starts_at: new Date(Date.now() - 3600e3).toISOString(), ends_at: new Date(Date.now() + 864e5).toISOString(), cap: 10 });
+  const offerRow = C.getOffer(d, offerId);
+  assert.equal(offerRow.commission_bp, 500, 'a new offer takes the setting, not the shop sales rate');
+  assert.equal(C.offerCommission(offerRow, 10000), 500, '5% of the full bill');
+  C.setSetting(d, 'offer_commission_bp', 700);
+  const offerId2 = C.createOffer(d, co, { title: 'خصم تاني', discount_kind: 'fixed', discount_value: 1000,
+    starts_at: new Date(Date.now() - 3600e3).toISOString(), ends_at: new Date(Date.now() + 864e5).toISOString(), cap: 5 });
+  assert.equal(C.getOffer(d, offerId2).commission_bp, 700, 'and changing the setting changes the next offer');
+  C.setSetting(d, 'offer_commission_bp', 500);
   // archive touches only demo shops; a real shop keeps trading and keeps its login
   const realActive = () => d.prepare('SELECT active FROM merchants WHERE id=?').get(id).active;
   const a = C.archiveDemo(d);

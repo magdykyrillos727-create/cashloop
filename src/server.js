@@ -200,7 +200,7 @@ app.post('/api/auth/register', wrap(req => {
   // phone verification sits here: off by default, so today this line does nothing
   if (VERIFY.required(db)) { const c = VERIFY.checkCode(db, req.body.phone, req.body.code); if (!c.ok) throw new Error('الكود غلط أو مش مبعوت'); }
   const r = C.registerCustomer(db, { phone: req.body.phone, name: req.body.name, password: req.body.password });
-  return { ...r, note: 'حسابك اتبعت للإدارة، وهيتفعّل قريب' };
+  return { ...r, note: 'حسابك اتفعّل، تقدر تطلب على طول' };
 }));
 app.get('/api/auth/me', wrap(req => {
   const u = tokenUser(req);
@@ -349,16 +349,16 @@ app.post('/api/quote', auth, wrap(req => {
   }
   const stores = [...byStore.values()].map(st => {
     const m = db.prepare('SELECT id,name,emoji,sector,cashback_bp,show_cashback,fulfilment FROM merchants WHERE id=?').get(st.merchant_id) || {};
-    return { ...st, name: m.name, emoji: m.emoji, sector: m.sector, pickup: C.noDelivery(m), wallet_ok: C.shopCollects(m) ? 0 : 1,
+    return { ...st, name: m.name, emoji: m.emoji, sector: m.sector, pickup: C.noDelivery(m), wallet_ok: 1,
       cashback_bp: m.cashback_bp || 0, show_cashback: m.show_cashback == null ? 1 : m.show_cashback,
       gross: st.rows.reduce((a, r) => a + C.lineTotal(r.price, r.qty), 0) };
   });
   const gross = stores.reduce((a, s) => a + s.gross, 0);
   const bal = C.walletBalance(db, req.customer.id);
-  // the wallet pays for the delivered goods only: a pickup shop is paid in cash at its counter
-  const cap = stores.filter(s => s.wallet_ok).reduce((a, s) => a + s.gross, 0);
+  // the wallet pays at every partner, pickup shops and labs included
+  const cap = stores.reduce((a, s) => a + s.gross, 0);
   const wallet_used = req.body.use_wallet ? Math.min(bal, cap) : 0;
-  const alloc = stores.map(s => !s.wallet_ok || !cap ? 0 : wallet_used ? Math.floor(wallet_used * s.gross / cap) : 0);
+  const alloc = stores.map(s => !cap ? 0 : wallet_used ? Math.floor(wallet_used * s.gross / cap) : 0);
   const left = wallet_used - alloc.reduce((a, b) => a + b, 0);
   const payStores = stores.filter(s => s.wallet_ok);
   if (left > 0 && payStores.length) alloc[stores.indexOf(payStores.reduce((a, b) => a.gross >= b.gross ? a : b))] += left;
@@ -394,6 +394,7 @@ app.get('/api/orders', auth, wrap(req => {
   return db.prepare('SELECT o.*, m.name merchant_name, m.emoji, m.fulfilment FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
     .map(o => ({ ...o, items: db.prepare('SELECT id,name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
       returned: ret.get(o.id) || null,
+      pickup_code: o.pickup_code || null, pickup_used: !!o.pickup_code_used_at, pickup_valid_until: C.pickupValidUntil(o),
       rx_photos: db.prepare('SELECT COUNT(*) n FROM prescriptions WHERE order_id=?').get(o.id).n }));
 }));
 // ---- prescriptions ----
@@ -563,6 +564,12 @@ app.post('/api/staff/orders/:id/status', both, wrap(req => {
   else if (s === 'delivered') { if (req.staff.role !== 'admin') throw new Error('التسليم وتحصيل الكاش بتأكيد الإدارة/المندوب'); C.completeOrderAndSettle(db, o.id); }
   else C.setOrderStatus(db, o.id, s);
   return { ok: true };
+}));
+// ---- pickup: the cashier takes the customer's one-use code and hands the order over ----
+// The shop does this itself: the code proves the customer is standing there, so no admin confirmation.
+app.post('/api/staff/pickup/verify', both, wrap(req => {
+  const mid = req.staff.role === 'merchant' ? req.staff.merchant_id : (req.body.merchant_id ? +req.body.merchant_id : null);
+  return C.verifyPickupCode(db, { merchant_id: mid, code: req.body.code });
 }));
 // ---- returns after delivery ----
 // The merchant records the return at the counter; the customer is credited at once and the shop's debt

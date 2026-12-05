@@ -14,7 +14,8 @@ const SECTORS = {
 };
 const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 2000, default_assistant_name: 'كاشلوب',
   consult_fee: 5000, consult_cashback_payout: 2000,
-  driver_fee_per_order: 100, delivery_saving: 2000, delivery_saving_pass: 2500 };   // owner sets driver pay and the shown delivery saving
+  driver_fee_per_order: 100, delivery_saving: 2000, delivery_saving_pass: 2500,   // owner sets driver pay and the shown delivery saving
+  offer_commission_bp: 500 };   // 5% on an offer bill: one rate for every offer, changed from the admin panel, not in the code
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
 // symptom_basket decides whether a symptom request may become a pharmacy basket at all.
 // 'off'      = never: the assistant answers with guidance and names no medicine (the safe default)
@@ -224,6 +225,9 @@ function open(file = ':memory:') {
   if (!has('orders', 'payment_verified')) db.exec('ALTER TABLE orders ADD COLUMN payment_verified INTEGER NOT NULL DEFAULT 1');
   // A lab sells a visit, not a delivery: the day and window the customer is coming in.
   if (!has('orders', 'booking_at')) db.exec('ALTER TABLE orders ADD COLUMN booking_at TEXT');
+  // A pickup order is handed over against a one-use code the cashier types in, like an offer code.
+  if (!has('orders', 'pickup_code')) db.exec('ALTER TABLE orders ADD COLUMN pickup_code TEXT');
+  if (!has('orders', 'pickup_code_used_at')) db.exec('ALTER TABLE orders ADD COLUMN pickup_code_used_at TEXT');
   // Labs arrived after the first stores, and the sector list lives in a CHECK, so the table is rebuilt once.
   const mSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='merchants'").get() || {}).sql || '';
   if (mSql && !mSql.includes("'lab'")) {
@@ -453,15 +457,16 @@ function registerCustomer(db, { phone, name, password }) {
   if (nm.length < 2) throw new Error('اكتب اسمك');
   if (pw.length < 6) throw new Error('الباسورد ٦ حروف أو أرقام على الأقل');
   return db.transaction(() => {
+    // He decided a customer signs up and orders straight away: no owner approval on the customer path.
+    // The status column stays so the owner can still see and stop an account, but nothing waits on it.
     const ex = db.prepare('SELECT * FROM customers WHERE phone=?').get(ph);
     if (ex && ex.status === 'approved') throw new Error('الرقم ده متسجل بالفعل، سجّل دخول');
-    if (ex && ex.status === 'pending') throw new Error('الرقم ده مسجل ومستني موافقة الإدارة');
-    const cid = ex ? ex.id : db.prepare('INSERT INTO customers(phone,name,status,created_at) VALUES(?,?,?,?)').run(ph, nm, 'pending', now()).lastInsertRowid;
-    if (ex) db.prepare("UPDATE customers SET name=?, status='pending' WHERE id=?").run(nm, cid);
+    const cid = ex ? ex.id : db.prepare('INSERT INTO customers(phone,name,status,created_at) VALUES(?,?,?,?)').run(ph, nm, 'approved', now()).lastInsertRowid;
+    if (ex) db.prepare("UPDATE customers SET name=?, status='approved' WHERE id=?").run(nm, cid);
     const u = db.prepare("SELECT * FROM users WHERE role='customer' AND customer_id=?").get(cid);
     if (u) db.prepare('UPDATE users SET name=?, phone=?, pass_hash=?, active=1, token=NULL WHERE id=?').run(nm, ph, hashPw(pw), u.id);
     else addUser(db, { role: 'customer', name: nm, phone: ph, password: pw, customer_id: cid });
-    return { customer_id: cid, status: 'pending' };
+    return { customer_id: cid, status: 'approved' };
   })();
 }
 // The owner approves or refuses. Approval is what makes the login work.
@@ -509,16 +514,16 @@ const noDelivery = m => !!m && (m.sector === 'lab' || m.fulfilment === 'COLLECTI
 // customer pays that shop in cash, so we must not hold their balance against goods the shop collected for itself.
 function deliveryFor(db, { delivers, pass_remaining }) {
   if (!delivers) return { fee: 0, pass_used: 0, pass_active: false, saving: 0 };
-  if (pass_remaining > 0) return { fee: 0, pass_used: 1, pass_active: true, saving: setting(db, 'delivery_saving_pass') };
+  // He set the shown saving to 20: it is the fee the pass actually saves, not a marketing figure.
+  if (pass_remaining > 0) return { fee: 0, pass_used: 1, pass_active: true, saving: setting(db, 'fallback_delivery_fee') };
   // No pass left: the customer pays the fee, so nothing was saved on this order and the cart must not claim
   // otherwise. The saving line only exists when the pass actually covered the delivery.
   return { fee: setting(db, 'fallback_delivery_fee'), pass_used: 0, pass_active: false, saving: 0 };
 }
-// A shop that collects the cash at its own counter takes the whole invoice: we must not hold a customer's balance
-// against goods the shop collected for itself. A lab is different - the examples pin that a lab invoice can be paid
-// from the balance - so only a collection-only shop blocks the wallet.
+// He decided the wallet pays at every partner: a shop that collects the cash itself, a lab, anyone. What the
+// customer pays from the balance is our money, so it comes out in the settlement like any other order.
 const shopCollects = m => !!m && m.fulfilment === 'COLLECTION_ONLY';
-const walletCap = stores => stores.filter(st => !shopCollects(st.m || st)).reduce((a, st) => a + (st.gross || 0), 0);
+const walletCap = stores => stores.reduce((a, st) => a + (st.gross || 0), 0);
 function checkShopRules({ kind, fulfilment, commission_bp, cashback_bp }) {
   if (!KINDS.includes(kind)) throw new Error('نوع المتجر لازم يكون محلي أو أونلاين');
   if (!FULFILMENTS.includes(fulfilment)) throw new Error('طريقة الاستلام غير معروفة');
@@ -800,8 +805,8 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
       }
     }
     const delivers = !noDelivery(m);
-    // a shop that collects its own cash takes the whole invoice: the wallet cannot pay part of it
-    const wallet_used = use_wallet && !shopCollects(m) ? Math.min(walletBalance(db, customer_id), gross) : 0;   // never negative
+    // the wallet pays at any shop, including one that collects its own cash; never below zero
+    const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), gross) : 0;
     const cash_due = gross - wallet_used;
     const commission = pct(gross, m.commission_bp);                                           // on the gross invoice
     const cashback = pct(cash_due, m.cashback_bp);                                            // only on cash actually paid
@@ -820,6 +825,8 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
         .run(id, p.id, p.name, qty, unit == null ? p.price : unit, v ? v.id : null, v ? variantLabel(v) : null);
       if (v) dec.run(qty, v.id, qty);
     }
+    // the customer collects this one himself, so it leaves the shop against a one-use code
+    if (!delivers) attachPickupCode(db, id);
     if (wallet_used) post(db, 'wallet_hold', id, `order #${id}: wallet reserved`, [
       { account: 'WALLET_LIAB', customer_id, debit: wallet_used }, { account: 'ORDER_HOLD', customer_id, credit: wallet_used }]);
     return id;
@@ -921,8 +928,9 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
     if (cmode === 'MERCHANT_COLLECTED' && stores.length > 1) throw new Error('الدفع عند المحل لفاتورة من متجر واحد بس');
     const shares = stores.map(st => st.rows.reduce((a, r) => a + lineTotal(unitPrice(r.p, r.v), r.qty), 0));
     const gross = shares.reduce((a, b) => a + b, 0);
-    // the wallet is split across the shops that do not collect their own cash
-    const payShares = stores.map((st, i) => shopCollects(st.m) ? 0 : shares[i]);
+    // the wallet is split across the shops in proportion to their share of the invoice;
+    // a pickup shop takes it too, and the rest of its invoice is cash at the counter
+    const payShares = shares.slice();
     const cap = payShares.reduce((a, b) => a + b, 0);
     const wallet_used = use_wallet ? Math.min(walletBalance(db, customer_id), cap) : 0;
     const alloc = payShares.map(g => wallet_used && cap ? Math.floor(wallet_used * g / cap) : 0);
@@ -955,6 +963,8 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
         insItem.run(id, prod.id, prod.name, qty, unitPrice(prod, v), v ? v.id : null, v ? variantLabel(v) : null);
         if (v) dec.run(qty, v.id, qty);
       }
+      // the customer collects this one himself, so it leaves the shop against a one-use code
+      if (noDelivery(st.m)) attachPickupCode(db, id);
       ids.push(id);
     });
     if (wallet_used) post(db, 'wallet_hold', ids[0], `invoice #${gid}: wallet reserved across ${stores.length} store(s)`, [
@@ -1640,6 +1650,44 @@ const openConsults = db => db.prepare(`SELECT c.*, cu.name customer_name, cu.pho
   FROM consultations c JOIN customers cu ON cu.id=c.customer_id
   WHERE c.status IN ('requested','accepted') ORDER BY CASE c.status WHEN 'requested' THEN 0 ELSE 1 END, c.id DESC`).all();
 
+// ---------- pickup: the customer collects the order himself, against a one-use code ----------
+// He asked for the same shape as the offer code screen: a code and a barcode on the customer's phone,
+// the cashier types it, it works once, and the validity is written on it.
+const PICKUP_CODE_DAYS = 7;
+function newPickupCode(db) {
+  for (let i = 0; i < 40; i++) {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const clash = db.prepare('SELECT 1 FROM orders WHERE pickup_code=? AND pickup_code_used_at IS NULL').get(code);
+    if (!clash) return code;
+  }
+  throw new Error('مش قادر أطلع كود استلام، جرّب تاني');
+}
+// The code is valid until it is used, and for seven days from the order. The card shows the date.
+const pickupValidUntil = o => (o && o.created_at ? new Date(Date.parse(o.created_at) + PICKUP_CODE_DAYS * 864e5).toISOString() : null);
+function attachPickupCode(db, order_id) {
+  const code = newPickupCode(db);
+  db.prepare('UPDATE orders SET pickup_code=? WHERE id=?').run(code, order_id);
+  return code;
+}
+// The cashier at the shop types the code off the customer's phone. It must be this shop's order, still open,
+// not used yet and inside its validity. Handing it over is what makes it delivered: the cashback lands here.
+function verifyPickupCode(db, { merchant_id = null, code = '' } = {}) {
+  const c = String(code || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(c)) throw new Error('كود الاستلام ٦ أرقام');
+  const o = db.prepare('SELECT o.*, m.name merchant_name FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.pickup_code=?').get(c);
+  if (!o) throw new Error('الكود ده مش موجود. راجع الأرقام مع العميل');
+  if (merchant_id && o.merchant_id !== +merchant_id) throw new Error('الكود ده مش لمحلّك');
+  if (o.pickup_code_used_at) throw new Error('الكود ده اتستخدم قبل كده، والأوردر اتسلّم');
+  if (o.status === 'cancelled') throw new Error('الأوردر ده ملغي، مفيش استلام');
+  if (o.status === 'delivered') throw new Error('الأوردر ده متسلّم بالفعل');
+  if (o.pickup_code_used_at === null && pickupValidUntil(o) && pickupValidUntil(o) < now()) throw new Error('الكود ده انتهت صلاحيته');
+  db.prepare('UPDATE orders SET pickup_code_used_at=? WHERE id=?').run(now(), o.id);
+  completeOrderAndSettle(db, o.id);
+  const after = db.prepare('SELECT * FROM orders WHERE id=?').get(o.id);
+  return { order_id: after.id, merchant_name: o.merchant_name, gross: after.gross, wallet_used: after.wallet_used,
+    cash_due: after.cash_due, cashback: after.cashback, pickup_code_used_at: after.pickup_code_used_at };
+}
+
 // ---------- offers: a discount at the counter, and a commission we are owed for it ----------
 const OFFER_STATUS_AR = { draft: 'مسودة', live: 'شغال', paused: 'موقوف', ended: 'خلص' };
 const offerDiscount = (o, full) => o.discount_kind === 'percent'
@@ -1663,8 +1711,10 @@ function createOffer(db, merchant_id, d = {}) {
     const ends = String(d.ends_at || starts);
     if (!(Date.parse(ends) > Date.parse(starts))) throw new Error('نهاية العرض لازم تكون بعد بدايته');
     const cap = Math.max(0, Math.round(+d.cap || 0));
-    // the offer's own rate, or the shop's rate as the default
-    const bp = d.commission_bp != null ? Math.round(+d.commission_bp) : (m.commission_bp || 0);
+    // His rule: an offer pays 5% like any order, on the full bill before the discount, and it is not
+    // stacked on the shop's sales commission because the shop already cut its own price.
+    // The rate lives in settings so he can change it without touching code; an offer may still carry its own.
+    const bp = d.commission_bp != null ? Math.round(+d.commission_bp) : setting(db, 'offer_commission_bp');
     const id = db.prepare(`INSERT INTO offers(merchant_id,title,description,discount_kind,discount_value,terms,branch,category,
         starts_at,ends_at,cap,commission_bp,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'draft',?)`)
       .run(m.id, title, d.description || null, kind, value, d.terms || null, d.branch || m.address || null,
@@ -1905,5 +1955,6 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, junkName, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
   logVoiceConfirm, voiceConfirmations,
+  newPickupCode, attachPickupCode, verifyPickupCode, pickupValidUntil, PICKUP_CODE_DAYS,
   OFFER_STATUS_AR, offerDiscount, offerCommission, createOffer, getOffer, publishOffer, setOfferStatus, listOffers,
   offerCodes, issueOfferCode, redeemOfferCode, settleOfferCommission, offerAccount };

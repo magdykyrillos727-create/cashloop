@@ -40,33 +40,34 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
       assert.equal(row.pass_used, q.pass_active ? 1 : 0, `shop ${shop.id}: the quote and the order agree on the pass`);
       assert.equal(q.cash_to_pay, row.cash_due + row.delivery_fee, `shop ${shop.id}: the customer pays what the quote said`);
     }
-    // ---- a shop that collects the cash takes no wallet money ----
+    // ---- the wallet pays at every partner, pickup shops included (his decision) ----
     const qx = await must('/api/quote', { token: cust, body: { use_wallet: true, items: [{ merchant_id: X.id, product_id: pX.id, qty: 2 }] } });
-    assert.equal(qx.wallet_allowed, 0, 'collection-only: the basket offers no wallet line');
-    assert.equal(qx.wallet_used, 0, 'collection-only: the wallet pays nothing');
+    assert.equal(qx.wallet_allowed, 1, 'a pickup shop still offers the wallet line');
+    assert(qx.wallet_used > 0, 'and the wallet pays part of it');
     assert.equal(qx.delivery_fee, 0, 'collection-only: no delivery fee');
-    const ox = await must('/api/orders', { token: cust, body: { items: [{ merchant_id: X.id, product_id: pX.id, qty: 2 }], use_wallet: true, address: '' } });
-    const oxRow = ox.orders[0];
-    assert.equal(oxRow.wallet_used, 0, 'collection-only order: wallet ignored even when asked');
-    assert.equal(oxRow.cash_due, oxRow.gross, 'collection-only order: the whole invoice is cash');
-    assert.equal(oxRow.delivery_fee, 0, 'collection-only order: no delivery fee is stored');
-    const oxSeen = (await must('/api/orders', { token: cust })).find(x => x.id === oxRow.id);
-    assert.equal(oxSeen.fulfilment, 'COLLECTION_ONLY', 'the order says it is picked up, so the customer card shows no delivery line');
     // a delivered shop still takes the wallet
     const qy = await must('/api/quote', { token: cust, body: { use_wallet: true, items: [{ merchant_id: Y.id, product_id: pY.id, qty: 2 }] } });
     assert.equal(qy.wallet_allowed, 1, 'a delivered shop offers the wallet');
     assert(qy.wallet_used > 0, 'and uses it');
+    const ox = await must('/api/orders', { token: cust, body: { items: [{ merchant_id: X.id, product_id: pX.id, qty: 2 }], use_wallet: true, address: '' } });
+    const oxRow = ox.orders[0];
+    assert.equal(oxRow.wallet_used, qx.wallet_used, 'collection-only order: the wallet pays what the quote said');
+    assert.equal(oxRow.cash_due, oxRow.gross - oxRow.wallet_used, 'and the rest is cash at the counter');
+    assert.equal(oxRow.delivery_fee, 0, 'collection-only order: no delivery fee is stored');
+    const oxSeen = (await must('/api/orders', { token: cust })).find(x => x.id === oxRow.id);
+    assert.equal(oxSeen.fulfilment, 'COLLECTION_ONLY', 'the order says it is picked up, so the customer card shows no delivery line');
 
-    // ---- a customer signs up, waits, and is approved by the owner ----
+    // ---- a customer signs up and orders straight away, nothing waits for the owner ----
     const reg = await must('/api/auth/register', { body: { name: 'عميل جديد', phone: '01055512345', password: 'mypass123' } });
-    assert.equal(reg.status, 'pending', 'signing up leaves the account pending');
-    const blocked = await call('/api/auth/login', { body: { identifier: '01055512345', password: 'mypass123', role: 'customer' } });
-    assert(!blocked.ok && /موافقة/.test(blocked.body.error || ''), 'a pending account cannot sign in, and is told why');
-    const pend = await must('/api/admin/customers/pending', { token: admin });
-    assert(pend.some(c => c.phone === '01055512345'), 'the owner sees it in the pending list');
-    await must('/api/admin/customers/' + reg.customer_id + '/status', { token: admin, body: { status: 'approved' } });
+    assert.equal(reg.status, 'approved', 'signing up makes a live account');
     const cust2 = (await must('/api/auth/login', { body: { identifier: '01055512345', password: 'mypass123', role: 'customer' } })).token;
-    assert(cust2, 'an approved account signs in with its password');
+    assert(cust2, 'and it signs in at once with its own password');
+    const pend = await must('/api/admin/customers/pending', { token: admin });
+    assert(!pend.some(c => c.phone === '01055512345'), 'nothing about it lands in the owner list');
+    const reg2 = await must('/api/auth/register', { body: { name: 'عميل تاني', phone: '01055599999', password: 'mypass456' } });
+    const own = await must('/api/orders', { token: cust2, body: { items: [{ merchant_id: X.id, product_id: pX.id, qty: 1 }], address: '' } });
+    assert(own.orders[0].id > 0, 'the new account can order straight away, with no approval step');
+    assert(reg2.status === 'approved' && reg2.customer_id > 0, 'the next sign-up is live too');
     const wrongPw = await call('/api/auth/login', { body: { identifier: '01055512345', password: 'not-it', role: 'customer' } });
     assert(!wrongPw.ok, 'a wrong password is refused');
     // and a customer's own token reaches only their own orders
