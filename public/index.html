@@ -27,6 +27,7 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  return `<div class="p-hi">${greet()}${LANG==='en'?' ':''}${esc(me?me.name:'')} 👋</div>
  <div class="p-name">${t('كل طلب بيرجعلك فلوس','Every order pays you back')}</div>
  <a class="p-mic" href="#/voice" onclick="orbSet('listening')"><div><b>${t('كلّم Cash Loop','Talk to Cash Loop')}</b><span>${t('قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.','Say what you want: it recommends, orders, and shows the invoice. Your money comes back.')}</span></div><span class="char mini"><img src="/img/char/v2.png" alt=""></span></a>
+ <a class="p-consult" href="#/consult"><div>🩺</div><div><b>${t('استشارة دكتور متخصص','A specialist consultation')}</b><span>${t('ابعت الحالة، والدكتور يرد عليك في التطبيق · تتحاسب من المحفظة أو كاش','Send your case and a doctor answers in the app · pay from the wallet or cash')}</span></div></a>
  <div class="p-card"><small>${t('رصيد الكاش باك · يتصرف في المحلات الشريكة','Cashback balance · spend it at partner stores')}</small><div class="p-bal">${me?fmt(me.wallet):t('سجّل دخول','Log in')}</div>
   <div class="p-row"><a class="p-pill l" href="#/savings">${t('عداد التوفير','Savings meter')}</a><a class="p-pill" href="#/wallet">${t('ادفع بالرصيد','Pay with balance')}</a></div></div>
  <div class="p-sec"><h3>${t('كاش باك على كل حاجة','Cashback on everything')}</h3></div>
@@ -37,7 +38,9 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  ${me&&me.remaining_deliveries>0?`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>${t('باقة التوصيل شغالة','Delivery pass active')}</b><span>${AR(me.remaining_deliveries)} ${t('توصيلة مجانية متبقية','free deliveries left')}</span></div></a>`:`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>${t('باقة التوصيل','Delivery pass')}</b><span>${AR(SETTINGS?SETTINGS.pack_deliveries:15)} ${t('توصيلة','deliveries')} · ${fmt(SETTINGS?SETTINGS.pack_price:3000)}</span></div></a>`}`};
 // Deep link: #/ai/<query> opens the home screen with the assistant already answering.
 R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=me.assistant_name;
- setTimeout(()=>ai2Render(),0);
+ setTimeout(()=>{ai2Render();if(window.__askPending){const q=window.__askPending;window.__askPending=null;
+  // the assistant wakes on her name: a typed query or a deep link is addressed to her, so she gets it said
+  if(typeof ai2Say==='function')ai2Say(String(q).includes(AI2.name)?q:AI2.name+' '+q)}},0);
  return `<h2>${t('مساعد','Assistant')} ${esc(AI2.name)}</h2>
  <div class="orbwrap"><div class="char" id="ai2char" style="width:min(46vw,200px)"></div><div class="orbstate" id="aiorbstate">${esc(orbLabel(ORB.state))}</div></div><div id="ai2"></div>
  <div class="card"><b>${t('اسم المساعد','Assistant name')}</b><div class="sub">${t('تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم','You can give it any name, and the word you call it by is that same name')}</div>
@@ -45,24 +48,13 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
  <div class="card"><b>${t('اكتب بدل ما تتكلم','Type instead of talking')}</b><input class="search" id="a2q" placeholder="${t('مثال: عايز تيشيرت ابيض','Example: I want a white t-shirt')}" onkeydown="if(event.key==='Enter')ai2Say(this.value)"><button class="btn sm alt" onclick="ai2Say(document.getElementById('a2q').value)">${t('ابعت','Send')}</button></div>`};
 window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
  try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast(t('تمام، اسمي بقى ','Done, my name is now ')+AI2.name);ai2Speak(t('تمام، ناديني '+AI2.name,'Done, call me '+AI2.name));route()}catch(e){toast(e.message)}};
-R['/ai']=async q=>{const html=await R['/']();setTimeout(()=>askAI(decodeURIComponent(q||'')),120);return html};
+R['/ai']=async q=>{window.__askPending=decodeURIComponent(q||'');return R['/voice']()};
 let st;window.doSearch=v=>{clearTimeout(st);st=setTimeout(async()=>{const el=$('#results');if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
  const r=await api('/search?q='+encodeURIComponent(v));$('#stores').style.display='none';
  el.innerHTML=`<h2>نتائج البحث</h2>`+(r.map(p=>prodRow(p,p.merchant_name)).join('')||'<div class="card">مفيش نتائج</div>')},250)};
-function aiCard(r){
- const items=r.items||[],miss=r.missing||[];
- const missLine=miss.length?`<div class="sub bad">ناقص عندهم: ${miss.map(esc).join('، ')}</div>`:'';
- if(r.intent==='confirm')
-  return `<div class="aitext">${esc(r.answer)}</div>${cartCount()?`<button class="btn" onclick="openCart()">افتح السلة</button>`:''}`;
- if(r.intent==='search'&&items.length)
-  return `<div class="aitext">${esc(r.answer)}</div>`+items.map(p=>prodRow(p,p.merchant_name)).join('')+missLine;
- const rows=items.map(i=>`<div class="tot"><span>${i.emoji||''} ${esc(i.name_ar||splitName(i.name).ar||i.name)} × ${AR(i.qty)}</span><span>${fmt(i.line_total)}</span></div>`).join('');
- const confirmBtn=`<button class="btn" onclick="addBasket(${r.merchant?r.merchant.id:0},${esc(JSON.stringify(items.map(i=>[i.product_id,i.qty])))})">راجع السلة واضغط تأكيد · ${fmt(r.total)}</button>`;
- return `<div class="aitext">${esc(r.answer)}</div>`+(rows?`<div class="card">${rows}<div class="tot b"><span>الإجمالي</span><span>${fmt(r.total)}</span></div>${missLine}${confirmBtn}</div>`:missLine);
-}
-window.askAI=async v=>{const q=String(v||'').trim();if(!q)return;const el=$('#ai');if(!el)return;
- el.innerHTML='<div class="sub">بجهز السلة…</div>';
- try{el.innerHTML=aiCard(await api('/assistant',{method:'POST',body:{q}}))}catch(e){el.innerHTML=`<div class="sub bad">${esc(e.message)}</div>`}};
+// Every way in (the search box, a deep link) lands in the one assistant conversation, not a second copy of it.
+window.askAI=v=>{const q=String(v||'').trim();if(!q)return;window.__askPending=q;
+ if(location.hash==='#/voice'){window.__askPending=null;if(typeof ai2Say==='function')ai2Say(q)}else location.hash='#/voice'};
 window.addBasket=(mid,list)=>{cart={m:mid,i:{}};for(const [pid,q] of list)cart.i[`${mid}:${pid}`]=(cart.i[`${mid}:${pid}`]||0)+q;saveCart();cartBar();openCart()};
 const qtyOf=(m,k)=>cart.i[k]||0;
 const keyOf=(p,v)=>`${p.merchant_id}:${p.id}${v?':'+v.id:''}`;
@@ -71,7 +63,7 @@ const SC={},SV={};   // chosen colour and variant per product, kept while browsi
 function prodRow(p,sub){
  const vs=p.variants||[];
  if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
- <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
+ <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(p.price)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
  ${p.in_stock?`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`:''}</div>`}
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
@@ -124,8 +116,9 @@ window.chg=(m,k,d)=>{cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete
 window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.hash='#/login';return}
  const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
  const qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}});
+ window.CART_POR=!!qt.has_price_on_request;
  // one invoice, no sections: every item in one list, then one set of totals and one cashback total.
- const itemsHtml=qt.stores.flatMap(st=>st.lines.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${fmt(l.line)}</span></div>`)).join('');
+ const itemsHtml=qt.stores.flatMap(st=>st.lines.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`)).join('');
  const storeCount=qt.stores.length;
  const orderTotal=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
  const readback=t(`السلة فيها ${AR(cartCount())} أصناف من ${AR(qt.stores.length)} متجر، إجمالي الطلب ${num(orderTotal/100)} جنيه، هتدفع ${num(qt.cash_to_pay/100)} جنيه كاش عند الاستلام.`,
@@ -148,7 +141,8 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?t('✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة','✓ '+Object.keys(rxPhotos).length+' photo(s) uploaded'):t('اختياري: مفيش صور مرفوعة','Optional: no photos uploaded')}</div></div>`:''})()}
  <div class="card readback"><b>${t('راجع قبل التأكيد','Check before you confirm')}</b><div class="sub">${esc(readback)}</div>
   <div class="sub" id="voicestat">${VOICE.ok?t('🎙️ قول "أكد" أو "أيوه أكد" وأنا أنفّذ نفس التأكيد','🎙️ Say "confirm" and I place the same order'):t('🎙️ الصوت مش مدعوم على الجهاز ده، اضغط تأكيد','🎙️ Voice is not supported on this device, tap confirm')}</div></div>
- <div style="padding:0 12px"><button class="btn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button><button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
+ ${qt.has_price_on_request?`<div class="card"><b>${t('فيه صنف سعره عند الطلب','An item priced on request')}</b><div class="sub">${t('الصيدلي هو اللي يأكد سعر الصنف ده. كلّم الصيدلية، أو شيله من السلة واطلب الباقي عادي.','The pharmacist confirms the price of that item. Call the pharmacy, or remove it and order the rest normally.')}</div></div>`:''}
+ <div style="padding:0 12px">${qt.has_price_on_request?`<button class="btn off" onclick="toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'))">${t('السعر عند الطلب','Price on request')}</button>`:`<button class="btn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button>`}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
 window.closeCart=()=>{disarmVoice();$('#drawer').innerHTML=''};
 // ---- voice confirm: only for the basket that is on screen right now ----
 const VOICE={ok:typeof (window.SpeechRecognition||window.webkitSpeechRecognition)==='function',armed:null,rec:null,placing:false};
@@ -183,6 +177,7 @@ window.setRx=(pid,input)=>{const f=input.files[0];if(!f)return;if(f.size>1500000
 window.place=async from=>{
  if(VOICE.placing)return;                                     // no double submit
  if(!cartCount())return toast('السلة فاضية');
+ if(CART_POR)return toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'));
  if(from==='voice'&&(!VOICE.armed||basketFingerprint()!==VOICE.armed.fingerprint))return;
  if(!addr.trim())return toast('اكتب عنوان التوصيل');
  VOICE.placing=true;
@@ -204,7 +199,7 @@ window.cancelO=async id=>{try{await api(`/orders/${id}/cancel`,{method:'POST'});
 R['/savings']=async()=>{const me=await loadMe();if(!me){location.hash='#/login';return}
  const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
  let qt=null;if(items.length)qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});
- const rows=qt?qt.stores.flatMap(st=>st.lines.map(l=>`<div class="tot"><span>${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}${st.show_cashback&&l.cashback?` <span class="cbline">+${fmt(l.cashback)}</span>`:''}</span><span>${fmt(l.line)}</span></div>`)).join(''):'';
+ const rows=qt?qt.stores.flatMap(st=>st.lines.map(l=>`<div class="tot"><span>${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}${st.show_cashback&&l.cashback?` <span class="cbline">+${fmt(l.cashback)}</span>`:''}</span><span>${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`)).join(''):'';
  const cb=qt?qt.new_cashback:0, saving=qt?qt.delivery_saving:0;
  return `<div class="hero"><small>${t('عداد التوفير','Savings meter')}</small><b>${fmt(cb+saving)}</b><small>${t('كاش باك','Cashback')} ${fmt(cb)} + ${t('توصيل','delivery')} ${fmt(saving)}</small></div>
  ${qt?`<div class="card"><b>${t('تفصيل السلة الحالية','Your current cart')}</b>${rows}
@@ -258,6 +253,58 @@ window.confirmRx=async id=>{if(!addr.trim())return toast(t('اكتب عنوان 
 R['/login']=async()=>`<h2>${t('تسجيل الدخول','Log in')}</h2><div class="card"><input id="nm" placeholder="${t('الاسم','Name')}"><input id="ph" type="tel" placeholder="${t('رقم الموبايل','Mobile number')}"><button class="btn" onclick="login()">${t('دخول','Log in')}</button>
  <div class="sub" style="margin-top:8px">${t('نسخة تجريبية: لسه مفيش كود تحقق بالرسائل. رقم تجريبي فيه طلبات: ‎01000000001','Test version: there is no SMS verification code yet. A test number with orders: 01000000001')}</div></div>`;
 window.login=async()=>{try{const r=await api('/login',{method:'POST',body:{phone:$('#ph').value,name:$('#nm').value}});localStorage.token=r.token;location.hash='#/'}catch(e){toast(e.message)}};
+
+// ---------------- consultations ----------------
+// A consultation is a request the customer writes, a doctor picks up, and a thread between them. The fee is
+// fixed per specialty and shown before anything is sent; the wallet is charged at request time, cash is a due
+// amount the desk marks as collected. Nothing here touches a store or a basket.
+const CST={requested:['مستنية دكتور','warn'],accepted:['الدكتور رد','ok'],closed:['خلصت',''],cancelled:['ملغية','bad']};
+let CS={sp:null,method:'wallet'};
+R['/consult']=async id=>{
+ if(id)return consultThread(+id);
+ const [d,list]=await Promise.all([api('/consult/specialties'),api('/consult')]);
+ const wallet=d.wallet||0;
+ const chosen=CS.sp||d.specialties[0]&&d.specialties[0].id;
+ const fee=(d.specialties.find(x=>x.id===chosen)||{}).fee||0;
+ const canWallet=wallet>=fee;
+ const m=CS.method==='wallet'&&!canWallet?'cash':CS.method;
+ return `<h2>${t('استشارة دكتور','Doctor consultation')}</h2>
+ <div class="card"><div class="sub">${t('اكتب الحالة، واختار التخصص، والدكتور يرد عليك في نفس الصفحة. الاستشارة مش بديل عن الطوارئ.','Describe the case, pick a specialty, and the doctor answers on this page. A consultation is not a substitute for emergency care.')}</div></div>
+ <div class="card"><b>${t('التخصص','Specialty')}</b>
+  <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${d.specialties.map(sp=>`<button class="btn sm ${sp.id===chosen?'':'alt'}" onclick="CS.sp=${sp.id};CS.method='${m}';route()">${esc(sp.name_ar)} · ${fmt(sp.fee)}</button>`).join('')}</div></div>
+ <div class="card"><b>${t('الحالة','The case')}</b>
+  <textarea id="ccase" class="search" rows="4" placeholder="${t('مثال: ابني عنده سخونة من امبارح وكحة، عنده ٣ سنين','Example: my son has had a fever since yesterday and a cough, he is 3')}" style="width:100%;margin-top:8px"></textarea>
+  <div class="sub">${t('متحطش رقم كارت ولا أي بيانات دفع هنا.','Never put a card number or payment details here.')}</div>
+  <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+   <button class="btn sm ${m==='wallet'?'':'alt'}" ${canWallet?'':'disabled'} onclick="CS.method='wallet';CS.sp=${chosen};route()">${t('من المحفظة','From the wallet')} · ${fmt(fee)}</button>
+   <button class="btn sm ${m==='cash'?'':'alt'}" onclick="CS.method='cash';CS.sp=${chosen};route()">${t('كاش','Cash')} · ${fmt(fee)}</button></div>
+  ${canWallet?'':`<div class="sub bad">${t('رصيد المحفظة مش كافي للاستشارة دي، ادفع كاش أو اشحن الأول.','The wallet balance is not enough for this consultation. Pay cash or top up first.')}</div>`}
+  <button class="btn" style="margin-top:10px" onclick="consultSend()">${t('ابعت الاستشارة','Send the request')} · ${fmt(fee)} ${m==='wallet'?t('من المحفظة','from the wallet'):t('كاش','cash')}</button></div>
+ ${list.length?`<h2>${t('استشاراتي','My consultations')}</h2>`+list.map(c=>`<a class="card" href="#/consult/${c.id}" style="display:block"><div class="row"><b>${esc(c.specialty)}${c.doctor?' · '+esc(c.doctor):''}</b><span class="${CST[c.status]?CST[c.status][1]:''}">${CST[c.status]?CST[c.status][0]:c.status}</span></div>
+  <div class="sub">${dt(c.created_at)} · ${c.method==='wallet'?t('مدفوعة من المحفظة','Paid from the wallet'):(c.cash_collected?t('كاش متحصل','Cash collected'):t('كاش عند الكشف','Cash due'))}</div>
+  <div class="sub">${esc(c.last_message||'')}</div></a>`).join(''):''}<div style="height:96px"></div>`;
+};
+window.consultSend=async()=>{const ta=document.getElementById('ccase');const txt=ta?ta.value:'';
+ try{const r=await api('/consult',{method:'POST',body:{specialty_id:CS.sp,complaint:txt,method:CS.method==='wallet'?'wallet':'cash'}});
+  toast(t('تم إرسال الاستشارة','Consultation sent'));location.hash='#/consult/'+r.id}catch(e){toast(e.message)}};
+async function consultThread(id){
+ const c=await api('/consult/'+id);const st=CST[c.status]||['',''];
+ const mine=c.messages.filter(m=>m.role==='customer'),doc=c.messages.filter(m=>m.role!=='customer');
+ return `<h2>${esc(c.specialty)}</h2>
+ <div class="card"><div class="row"><b>${c.doctor?esc(c.doctor):t('مستنية دكتور','Waiting for a doctor')}</b><span class="${st[1]}">${st[0]}</span></div>
+  <div class="sub">${dt(c.created_at)} · ${c.method==='wallet'?t('مدفوعة من المحفظة','Paid from the wallet'):(c.cash_collected?t('كاش متحصل','Cash collected'):t('كاش عند الكشف','Cash due')+' '+fmt(c.cash_due))}</div>
+  <div class="sub">${t('الاستشارة مش بديل عن الطوارئ. لو الحالة خطيرة روح أقرب مستشفى.','A consultation is not a substitute for emergency care. If the case is serious, go to the nearest hospital.')}</div></div>
+ <div class="card">${c.messages.map(m=>m.role==='system'?`<div class="sub" style="text-align:center">${esc(m.text)}</div>`:`<div class="cl-msg ${m.role==='customer'?'me':'bot'}" style="margin:6px 0">${esc(m.text)}</div>`).join('')}</div>
+ ${['closed','cancelled'].includes(c.status)?'':`<div class="card"><textarea id="creply" class="search" rows="3" placeholder="${t('اكتب ردك للدكتور','Write to the doctor')}" style="width:100%"></textarea>
+  <button class="btn" style="margin-top:8px" onclick="consultReply(${c.id})">${t('ابعت','Send')}</button>
+  ${c.status==='requested'?`<button class="btn sm alt" style="margin-top:8px" onclick="consultCancel(${c.id})">${t('إلغاء الاستشارة','Cancel the consultation')}</button>`:''}</div>`}
+ <a class="btn alt" href="#/consult" style="display:block;text-align:center">${t('رجوع للاستشارات','Back to consultations')}</a><div style="height:90px"></div>`;
+}
+window.consultReply=async id=>{const ta=document.getElementById('creply');
+ try{await api('/consult/'+id+'/message',{method:'POST',body:{text:ta?ta.value:''}});route()}catch(e){toast(e.message)}};
+window.consultCancel=async id=>{if(!confirm(t('إلغاء الاستشارة؟ المبلغ بيرجع للمحفظة لو كانت مدفوعة منها.','Cancel the consultation? Money paid from the wallet goes back.')))return;
+ try{await api('/consult/'+id+'/cancel',{method:'POST'});toast(t('اتلغت','Cancelled'));route()}catch(e){toast(e.message)}};
+
 async function route(keep){nav();cartBar();const [,a,b]=(location.hash||'#/').slice(1).split('/');const f=R['/'+(a||'')];
  try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):`<div class="card">${t('الصفحة غير موجودة','Page not found')}</div>`);if(window.shelfWatch)shelfWatch();if(!['/'].includes('/'+(a||'')))loadMe()}
  catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}

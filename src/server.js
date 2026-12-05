@@ -196,6 +196,16 @@ app.post('/api/tts', auth, wrap(async req => {
 
 app.post('/api/assistant/voice', auth, wrap(req => V.handle(db, { customer_id: req.customer.id, text: req.body.text,
   cart: req.body.cart, confirm_token: req.body.confirm_token, address: req.body.address, use_wallet: req.body.use_wallet })));
+// ---- consultations: a specialist answers in a thread, paid from the wallet or cash ----
+app.get('/api/consult/specialties', auth, wrap(req => ({ specialties: C.listSpecialties(db), wallet: C.walletBalance(db, req.customer.id) })));
+app.get('/api/consult', auth, wrap(req => C.listConsultations(db, req.customer.id)));
+app.post('/api/consult', auth, wrap(req => ({ id: C.requestConsultation(db, req.customer.id, {
+  specialty_id: req.body.specialty_id, complaint: req.body.complaint, method: req.body.method }) })));
+app.get('/api/consult/:id', auth, wrap(req => C.consultThread(db, req.params.id, req.customer.id)));
+app.post('/api/consult/:id/message', auth, wrap(req => {
+  C.consultMessage(db, req.params.id, 'customer', req.body.text, { customer_id: req.customer.id }); return { ok: true }; }));
+app.post('/api/consult/:id/cancel', auth, wrap(req => { C.cancelConsultation(db, +req.params.id); return { ok: true }; }));
+
 app.get('/api/wallet', auth, wrap(req => {
   const rows = db.prepare(`SELECT id,order_id,type,amount,ts,memo FROM wallet_transactions WHERE customer_id=? ORDER BY id`).all(req.customer.id);
   let bal = 0; const entries = rows.map(r => { bal += r.type === 'EARN' ? r.amount : -r.amount; return { ...r, balance_after: bal }; }).reverse();
@@ -206,6 +216,7 @@ app.get('/api/wallet', auth, wrap(req => {
 function perLine(s) {
   const ratio = s.gross ? s.cash / s.gross : 0;
   const rows = s.rows.map(r => ({ product_id: r.product_id, variant_id: r.variant_id, qty: r.qty, price: r.price, name: r.name,
+    price_on_request: r.price_on_request ? 1 : 0,
     line: r.price * r.qty, cashback: s.show_cashback ? C.pct(Math.floor(r.price * r.qty * ratio), s.cashback_bp) : 0 }));
   if (s.show_cashback && s.cashback) {
     const diff = s.cashback - rows.reduce((a, r) => a + r.cashback, 0);
@@ -227,7 +238,8 @@ app.post('/api/quote', auth, wrap(req => {
       const vr = db.prepare('SELECT price FROM product_variants WHERE id=? AND product_id=?').get(l.variant_id, p.id);
       if (vr && vr.price > 0) unit = vr.price;                       // the size's own price wins over the product price
     }
-    byStore.get(l.merchant_id).rows.push({ ...l, price: unit, name: p.name });
+    const por = p.price_on_request ? 1 : 0;
+    byStore.get(l.merchant_id).rows.push({ ...l, price: por ? 0 : unit, name: p.name, price_on_request: por });
   }
   const stores = [...byStore.values()].map(st => {
     const m = db.prepare('SELECT id,name,emoji,sector,cashback_bp,show_cashback FROM merchants WHERE id=?').get(st.merchant_id) || {};
@@ -247,7 +259,8 @@ app.post('/api/quote', auth, wrap(req => {
   const cash = gross - wallet_used;
   // What the customer saved on delivery: the subscriber figure while the pass is live, the normal one otherwise.
   const delivery_saving = rem > 0 ? C.setting(db, 'delivery_saving_pass') : C.setting(db, 'delivery_saving');
-  return { delivery_saving, subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem,
+  const has_por = stores.some(s => s.rows.some(r => r.price_on_request));
+  return { has_price_on_request: has_por ? 1 : 0, delivery_saving, subtotal: gross, wallet_used, wallet_balance: bal, delivery_fee: fee, pass_active: rem > 0, remaining_deliveries: rem,
     cash_to_pay: cash + fee, new_cashback: cashback, show_cashback: stores.some(s => s.show_cashback) ? 1 : 0,
     stores: stores.map(s => ({ merchant_id: s.merchant_id, name: s.name, emoji: s.emoji, gross: s.gross, wallet_used: s.wallet_used, cash: s.cash,
       cashback: s.cashback, cashback_bp: s.cashback_bp, show_cashback: s.show_cashback, lines: perLine(s) })) };
@@ -283,6 +296,20 @@ app.get('/api/pack', auth, wrap(req => db.prepare('SELECT * FROM pack_purchases 
 // ---------- staff (merchant + admin) ----------
 app.post('/api/staff/login', wrap(req => C.userLogin(db, { identifier: String(req.body.username || ''), password: String(req.body.password || '') })));
 const both = staff(['merchant', 'admin']), adminOnly = staff(['admin']);
+
+// The doctor's desk: the queue of open consultations, the thread, and the money states that need a human.
+app.get('/api/staff/consults', both, wrap(req => ({ open: C.openConsults(db),
+  specialties: req.staff.role === 'admin' ? C.listSpecialties(db, { includeHidden: true }) : [],
+  wallet_of: null })));
+app.get('/api/staff/consults/:id', both, wrap(req => C.consultThread(db, req.params.id)));
+app.post('/api/staff/consults/:id/accept', both, wrap(req => { C.acceptConsultation(db, +req.params.id, req.body.doctor); return { ok: true }; }));
+app.post('/api/staff/consults/:id/reply', both, wrap(req => {
+  C.consultMessage(db, +req.params.id, 'doctor', req.body.text); return { ok: true }; }));
+app.post('/api/staff/consults/:id/close', both, wrap(req => { C.closeConsultation(db, +req.params.id); return { ok: true }; }));
+app.post('/api/staff/consults/:id/cash', adminOnly, wrap(req => { C.collectConsultCash(db, +req.params.id); return { ok: true }; }));
+app.post('/api/staff/consults/:id/cancel', adminOnly, wrap(req => { C.cancelConsultation(db, +req.params.id); return { ok: true }; }));
+app.post('/api/staff/specialties', adminOnly, wrap(req => ({ id: C.addSpecialty(db, req.body) })));
+app.post('/api/staff/specialties/:id', adminOnly, wrap(req => { C.setSpecialty(db, +req.params.id, req.body); return { ok: true }; }));
 
 app.get('/api/staff/orders', both, wrap(req => {
   const where = req.staff.role === 'merchant' ? 'WHERE o.merchant_id=?' : 'WHERE (? IS NULL OR 1)'; const arg = req.staff.role === 'merchant' ? req.staff.merchant_id : null;

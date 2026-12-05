@@ -5,15 +5,17 @@
 // (total, cashback, wallet, savings, delivery, pass), order questions (status, repeat, cancel),
 // catalogue questions (price, availability, cheapest, what is in a store) and navigation.
 // Anything it does not understand gets an honest "I did not catch that" plus what it can do.
-const { runTool, cartToken, invoice, normCart, searchProducts } = require('./tools');
+const { runTool, cartToken, invoice, splitCashback, normCart, searchProducts } = require('./tools');
 const C = require('./core');
-const { norm } = require('./text');
+const T = require('./text');
+const { norm } = T;
 
 const NUM = { 'واحد': 1, 'اتنين': 2, 'اثنين': 2, 'تلاته': 3, 'تلاتة': 3, 'ثلاثه': 3, 'اربعه': 4, 'اربعة': 4, 'خمسه': 5, 'خمسة': 5,
   'سته': 6, 'ستة': 6, 'سبعه': 7, 'سبعة': 7, 'تمانيه': 8, 'تمانية': 8, 'تسعه': 9, 'تسعة': 9, 'عشره': 10, 'عشرة': 10 };
 const CONFIRM_WORDS = ['ابعت', 'ارسل', 'أرسل', 'اعمله', 'أعمله', 'اكد', 'أكد', 'اتمم', 'أتمم', 'خلص', 'يلا ابعت', 'تمام ابعت', 'ايوه اكد', 'أيوه أكد', 'تمام اكد'];
 const NEGATIONS = ['مش', 'بلاش', 'لا ', 'مات', 'استنى', 'لأ'];
-const money = p => `${Math.round((p || 0) / 100).toLocaleString('ar-EG')} جنيه`;
+// prices are piasters: a price that is not a whole pound keeps its piasters (4.50 must never read as 5)
+const money = p => `${T.moneyNum(p)} جنيه`;
 const AR = n => Number(n || 0).toLocaleString('ar-EG');
 // Spoken money never says "0 pounds": a cashback under a pound is said as it is.
 const moneyS = p => (p > 0 && p < 100) ? 'أقل من جنيه' : money(p);
@@ -100,8 +102,10 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
   const name = (row && row.assistant_name) || 'كاشلوب';
   const out = extra => { const inv = invoice(db, customer_id, ctx.cart);
     const cb = cashbackFor(db, customer_id, inv, use_wallet);
-    // the invoice the phone draws needs the cashback amount on it, not only a preview number
-    return { tool_calls: calls, cart: ctx.cart, invoice: { ...inv, cashback: cb }, confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name,
+    // the invoice the phone draws needs the cashback amount on it, not only a preview number, and the
+    // per-item share of it so each card in the conversation can show what comes back on that item
+    const shown = splitCashback({ ...inv, lines: inv.lines.map(l => ({ ...l })) }, cb);
+    return { tool_calls: calls, cart: ctx.cart, invoice: { ...shown, cashback: cb }, confirm_token: cartToken(db, customer_id, ctx.cart), assistant_name: name,
       cashback_preview: cb, ...extra }; };
 
   if (!said) return out({ spoken: '' });
@@ -383,9 +387,9 @@ async function handle(db, { customer_id, text, cart, confirm_token, address, use
         ctx.cart = { merchant_id: mid, items: [] };
         for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: it.variant_id || null, qty: it.qty || 1, merchant_id: mid });
         const inv = invoice(db, customer_id, ctx.cart);
-        return out({ spoken: r.answer, invoice: inv, suggestions: items.slice(0, 6) });
+        return out({ spoken: r.answer, invoice: inv, suggestions: items.slice(0, 6), consult: r.consult || null });
       }
-      if (r && r.answer) return out({ spoken: r.answer });
+      if (r && r.answer) return out({ spoken: r.answer, consult: r.consult || null });
     }
   }
 

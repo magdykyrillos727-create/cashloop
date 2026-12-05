@@ -24,11 +24,9 @@
   .char.cash #v3{opacity:1}
   .char.cash #v2{opacity:0}
 
-  /* idle: a slow breath and a small bob, never a bounce */
-  @keyframes bob{0%,100%{transform:translateY(0) rotate(0deg)}50%{transform:translateY(-6px) rotate(-.4deg)}}
-  .char{animation:bob 4.6s ease-in-out infinite}
-  .char.think{animation-duration:3.2s}
-  .char.speak{animation:bob 1.9s ease-in-out infinite}
+  /* She sits still. The float/bob loop read as lagging, so the only motion left is the mouth in the
+     clip and the small nod when a line lands. No transform animation on the box itself. */
+  .char{animation:none}
 
   /* the glow behind her */
   .glow{position:absolute;inset:-8% -8% 4% -8%;border-radius:50%;pointer-events:none;

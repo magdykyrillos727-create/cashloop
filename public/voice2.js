@@ -2,7 +2,7 @@
 // then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
 // Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
-const AI2 = { rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [] };
+const AI2 = { rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
 
 // The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
 // so the home entry point and the assistant page always show the same thing.
@@ -90,7 +90,7 @@ async function ai2Say(text) {
   try {
     const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet } });
     AI2.name = r.assistant_name || AI2.name;
-    ai2SetCart(r.cart); AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null;
+    ai2SetCart(r.cart); AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null; AI2.consult = r.consult || null;
     if (before !== JSON.stringify(cart)) { AI2.history.push(before); if (AI2.history.length > 12) AI2.history.shift(); }
     AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken });
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
@@ -123,6 +123,26 @@ function ai2Start() {
 }
 function ai2Stop() { AI2.armed = false; AI2.awake = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null; try { window.speechSynthesis.cancel(); } catch (e) {} orbSet('idle'); ai2Render(); }
 
+// One line of the invoice is a product card in the conversation: the photo, the name, what it costs,
+// and what comes back on it. Same numbers the invoice totals are built from, never a separate guess.
+function v2Line(l) {
+  const por = !!l.price_on_request;
+  const price = por ? t('السعر عند الطلب', 'Price on request') : fmt(l.line);
+  const cb = (!por && l.cb > 0) ? `<span class="v2cb">+${fmt(l.cb)} ${t('كاش باك', 'cashback')}</span>` : '';
+  const photo = esc(l.image_url || '/img/grocery.jpg');
+  // the unit only when the name does not already carry it: "لبن كامل الدسم · لتر", never "1 كيلو · 1 كيلو"
+  const nm = String(l.name || '');
+  const unitWord = (!por && l.unit && !nm.includes(String(l.unit).trim())) ? l.unit : null;
+  const unit = [l.variant, unitWord].filter(Boolean).join(' · ');
+  return `<div class="v2line">
+    <div class="v2photo"><img src="${photo}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/img/grocery.jpg'"></div>
+    <div class="v2grow">
+      <div class="v2name"><span class="bcheck">✓</span>${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''}</div>
+      ${unit || l.qty ? `<div class="v2sub">${esc(unit)}${unit ? ' · ' : ''}${AR(l.qty)} ${t('قطعة', 'pcs')}</div>` : ''}
+      <div class="v2price"><b>${price}</b>${cb}</div>
+    </div></div>`;
+}
+
 function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
@@ -132,7 +152,7 @@ function ai2Render() {
    ${inv && inv.lines && inv.lines.length ? (() => {
      const step = 160, base = 120;
      const open = !!AI2.invOpen;
-     const cards = inv.lines.map((l, i) => `<div class="buildcard" style="animation-delay:${base + i * step}ms"><div class="tot"><span><span class="bcheck">✓</span>${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''} × ${AR(l.qty)}</span><span>${fmt(l.line)}</span></div></div>`).join('');
+     const cards = inv.lines.map((l, i) => `<div class="buildcard" style="animation-delay:${base + i * step}ms">${v2Line(l)}</div>`).join('');
      const after = base + inv.lines.length * step + 120;
      if (open && inv.cashback > 0 && window.cashback) setTimeout(() => window.cashback(true), after + 300);
      const n = inv.lines.reduce((a, l) => a + (l.qty || 1), 0);
@@ -154,6 +174,7 @@ function ai2Render() {
        <div class="sub">${t('قول "تمام ابعت" وأنا أرسلها، أو "شيل التاني" أو "خليه اتنين"','Say "ok send it" and I send it, or "remove the second one" or "make it two"')}</div>
      </div></div></div>`;
    })() : ''}
+   ${AI2.consult && AI2.consult.available ? `<a class="btn alt" href="#/consult" style="display:block;text-align:center;text-decoration:none">${t('احجز استشارة دكتور', 'Book a doctor consultation')}${AI2.consult.from ? ' · ' + t('من ', 'from ') + fmt(AI2.consult.from) : ''}</a>` : ''}
    <button id="ai2mic" class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
    <div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`;
   // the newest reply is the one being read: the panel scrolls itself to the bottom on every render

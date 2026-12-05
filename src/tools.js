@@ -126,17 +126,43 @@ function invoice(db, customer_id, cart) {
   const m = db.prepare('SELECT id,name,emoji,sector,show_cashback,cashback_bp FROM merchants WHERE id=?').get(c.merchant_id);
   const lines = []; let total = 0;
   for (const it of c.items) {
-    const p = db.prepare(`SELECT p.id, p.name, p.name_ar, p.name_en, p.emoji, p.image_url, COALESCE(sp.price,p.price) price
+    const p = db.prepare(`SELECT p.id, p.name, p.name_ar, p.name_en, p.emoji, p.image_url, p.unit, COALESCE(p.price_on_request,0) price_on_request,
+        COALESCE(sp.price,p.price) price
       FROM products p JOIN store_products sp ON sp.product_id=p.id WHERE sp.merchant_id=? AND p.id=?`).get(c.merchant_id, it.product_id);
     if (!p) continue;
     const v = it.variant_id ? C.variantsFor(db, it.product_id).find(x => x.id === it.variant_id) : null;
-    const line = p.price * it.qty; total += line;
-    lines.push({ product_id: p.id, variant_id: it.variant_id, qty: it.qty, name: p.name_ar || p.name, name_en: p.name_en, price: p.price, line,
+    // a price-on-request item is not free: it never enters the total and the card says the pharmacist confirms it
+    const por = p.price_on_request ? 1 : 0;
+    const line = por ? 0 : p.price * it.qty; total += line;
+    lines.push({ product_id: p.id, variant_id: it.variant_id, qty: it.qty, name: p.name_ar || p.name, name_en: p.name_en, price: por ? 0 : p.price, line,
+      price_on_request: por, unit: p.unit || null,
       variant: v ? C.variantLabel(v) : null, emoji: p.emoji, image_url: IMG.imageFor(p, m && m.sector) });
   }
   // the cashback the customer sees on the invoice: on the amount actually paid in cash
   const cb = (m && m.show_cashback && m.cashback_bp) ? C.pct(total, m.cashback_bp) : 0;
-  return { merchant_id: c.merchant_id, merchant: m ? m.name : null, lines, total, cashback: cb, show_cashback: m ? m.show_cashback : 1, cashback_bp: m ? m.cashback_bp : 0 };
+  const inv = { merchant_id: c.merchant_id, merchant: m ? m.name : null, lines, total, cashback: cb, show_cashback: m ? m.show_cashback : 1, cashback_bp: m ? m.cashback_bp : 0 };
+  splitCashback(inv, cb);
+  return inv;
+}
+
+// Per-line cashback for the cards in the conversation. The amounts add back to the invoice cashback exactly,
+// with any rounding difference carried by the largest line, so the cards never disagree with the total.
+function splitCashback(inv, total_cb) {
+  const lines = inv.lines || [];
+  const sum = lines.reduce((a, l) => a + (l.price_on_request ? 0 : l.line), 0);
+  // total_cb is already the store's cashback on the invoice, so a line gets its share of that amount,
+  // not the rate applied a second time
+  lines.forEach(l => {
+    l.cb = 0;
+    if (!inv.show_cashback || !total_cb || l.price_on_request || !sum) return;
+    l.cb = Math.floor(total_cb * l.line / sum);
+  });
+  const paid = lines.reduce((a, l) => a + l.cb, 0);
+  if (total_cb > paid) {
+    const big = lines.filter(l => !l.price_on_request).reduce((a, b) => (b.line >= a.line ? b : a), lines[0]);
+    if (big) big.cb += total_cb - paid;
+  }
+  return inv;
 }
 
 // Runs one tool call. ctx: { db, customer_id, cart, confirm_token }
@@ -189,4 +215,4 @@ function runTool(name, args, ctx) {
   }
 }
 
-module.exports = { TOOL_SPECS, runTool, cartToken, invoice, normCart, searchProducts, colourOf, typesOf, genderOf, sizeOf };
+module.exports = { TOOL_SPECS, runTool, cartToken, invoice, splitCashback, normCart, searchProducts, colourOf, typesOf, genderOf, sizeOf };

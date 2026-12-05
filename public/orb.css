@@ -66,3 +66,16 @@
 .cbrow .bcoin{animation-duration:.95s}
 .binv .cbrow{opacity:0;transform:translateY(8px);animation:buildIn .3s ease forwards}
 .bcheck{color:#5fe3a1;font-weight:900;margin-inline-end:4px}
+
+/* A recommendation in the conversation is a product card, not a sentence: photo, name, price, cashback.
+   It carries the same numbers as the invoice line under it, so the customer sees the item, not only a total. */
+.v2line{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(0,0,0,.08)}
+.v2line:last-child{border-bottom:0}
+.v2photo{width:52px;height:52px;flex:none;border-radius:11px;overflow:hidden;background:#fff}
+.v2photo img{width:100%;height:100%;object-fit:cover;display:block}
+.v2grow{flex:1;min-width:0}
+.v2name{font-weight:700;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere}
+.v2sub{font-size:12px;opacity:.7;margin-top:1px}
+.v2price{display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap}
+.v2price b{font-size:15px;font-weight:800;white-space:nowrap}
+.v2cb{background:#123d2b;color:#8ff0bb;border-radius:8px;padding:1px 6px;font-size:11px;font-weight:800;white-space:nowrap}

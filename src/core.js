@@ -17,7 +17,7 @@ const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_deliv
 // 'children' = a child request gets children's forms only, plus a line telling the parent to ask the
 //              pharmacist about the dose; an adult request keeps the normal basket.
 // Named-product lookup is unaffected by this setting.
-const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up', symptom_basket: 'off' };   // customer may cancel until the driver picks up
+const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up', symptom_basket: 'children' };   // customer may cancel until the driver picks up
 
 // Schedule / controlled drugs (ادوية الجدول) are never sellable in the app.
 const CONTROLLED_CAT = /جدول|مخدر|منوم|مهدئ/;
@@ -188,6 +188,24 @@ function open(file = ':memory:') {
   if (!has('orders', 'driver_fee')) db.exec('ALTER TABLE orders ADD COLUMN driver_fee INTEGER NOT NULL DEFAULT 0');
   if (!has('orders', 'delivery_status')) db.exec('ALTER TABLE orders ADD COLUMN delivery_status TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
+  // A product whose price the shop cannot state: the pharmacy's stale-price items. Visible, sellable
+  // only after the pharmacist confirms the price, never counted as zero.
+  if (!db.prepare('PRAGMA table_info(products)').all().some(c => c.name === 'price_on_request'))
+    db.exec('ALTER TABLE products ADD COLUMN price_on_request INTEGER NOT NULL DEFAULT 0');
+  // Specialist consultations: a customer sends his case, pays from the wallet or cash, a doctor answers in
+  // a thread and closes it. Money never passes through a store: it is consultation revenue, its own account.
+  db.exec(`CREATE TABLE IF NOT EXISTS consult_specialties(id INTEGER PRIMARY KEY, name_ar TEXT NOT NULL, name_en TEXT,
+    fee INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS consultations(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+    specialty_id INTEGER REFERENCES consult_specialties(id), specialty TEXT NOT NULL, complaint TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'requested', fee INTEGER NOT NULL, method TEXT NOT NULL, wallet_used INTEGER NOT NULL DEFAULT 0,
+    cash_due INTEGER NOT NULL DEFAULT 0, cash_collected INTEGER NOT NULL DEFAULT 0, doctor TEXT,
+    created_at TEXT NOT NULL, accepted_at TEXT, closed_at TEXT)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS consult_messages(id INTEGER PRIMARY KEY, consultation_id INTEGER NOT NULL REFERENCES consultations(id),
+    role TEXT NOT NULL, text TEXT NOT NULL, ts TEXT NOT NULL)`);
+  const insSpec = db.prepare('INSERT OR IGNORE INTO consult_specialties(id,name_ar,name_en,fee,sort) VALUES(?,?,?,?,?)');
+  [['أطفال','Pediatrics',10000],['باطنة','Internal medicine',10000],['جلدية','Dermatology',10000],
+   ['تغذية','Nutrition',7500],['نساء وتوليد','Obstetrics',12000]].forEach(([ar,en,fee],i) => insSpec.run(i+1, ar, en, fee, i));
   migrateUsers(db);
   backfillNames(db);
   markControlled(db);
@@ -290,6 +308,7 @@ function addProduct(db, merchant_id, name, price, emoji = '📦', extra = {}) {
 // What a store actually sells: the catalog rows it selected, with its own price override when set.
 const STORE_SELECT = `SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.description,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
   COALESCE(sp.price,p.price) AS price, sp.in_stock, CASE WHEN sp.price IS NOT NULL THEN 1 ELSE 0 END AS price_override,
+  COALESCE(p.price_on_request,0) AS price_on_request,
   COALESCE(sp.rx,p.rx) AS rx, p.rx AS rx_catalog, sp.rx AS rx_override
   FROM products p JOIN store_products sp ON sp.product_id=p.id
   LEFT JOIN store_sections ss ON ss.merchant_id=sp.merchant_id AND ss.category=p.category`;
@@ -378,6 +397,7 @@ function quotePrescription(db, prescription_id, merchant_id, items = [], note = 
       const p = storeProduct(db, merchant_id, it.product_id);
       const qty = Math.max(1, Math.floor(+it.qty || 1));
       if (!p) throw new Error('منتج مش في متجرك: ' + it.product_id);
+      if (p.price_on_request) throw new Error(`سعر ${p.name} عند الطلب: الصيدلي يأكده قبل الطلب. كلّم الصيدلية أو شيله من السلة.`);
       if (!(p.price > 0)) throw new Error('سعر المنتج غير صالح: ' + p.name);
       total += p.price * qty; clean.push({ product_id: p.id, qty, name: p.name, price: p.price, rx: p.rx });
     }
@@ -415,6 +435,7 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
       const p = storeProduct(db, merchant_id, it.product_id);
       const qty = Math.floor(Number(it.qty));
       if (!p || !(qty > 0)) throw new Error('منتج غير صالح');
+      if (p.price_on_request) throw new Error(`سعر ${p.name} عند الطلب: الصيدلي يأكده قبل الطلب. كلّم الصيدلية أو شيله من السلة.`);
       if (!(p.price > 0)) throw new Error('سعر المنتج غير صالح: ' + p.name);   // never sellable at 0 EGP
       if (!p.in_stock) throw new Error('المنتج غير متوفر: ' + p.name);
       // Clothing and shoes: the customer must pick a colour/size, and stock is per variant.
@@ -513,6 +534,7 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
       if (!m || !m.active) throw new Error('المتجر غير متاح');
       const p = storeProduct(db, mid, l.product_id);
       if (!p) throw new Error('منتج غير صالح');
+      if (p.price_on_request) throw new Error(`سعر ${p.name} عند الطلب: الصيدلي يأكده قبل الطلب. كلّم الصيدلية أو شيله من السلة.`);
       if (!(p.price > 0)) throw new Error('سعر المنتج غير صالح: ' + p.name);
       if (!p.in_stock) throw new Error('المنتج غير متوفر: ' + p.name);
       const vs = variantsFor(db, p.id);
@@ -751,18 +773,138 @@ function driverSetStatus(db, driver_id, gid, status) {
 }
 const driverEarnings = (db, driver_id) => db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(driver_fee),0) earned FROM orders WHERE driver_id=? AND status='delivered'`).get(driver_id);
 
+// ---------------- consultations ----------------
+const SPECIALTY_FEE = (db, id) => { const r = db.prepare('SELECT fee FROM consult_specialties WHERE id=? AND active=1').get(+id); return r ? r.fee : null; };
+const listSpecialties = (db, { includeHidden = false } = {}) => db.prepare(`SELECT * FROM consult_specialties ${includeHidden ? '' : 'WHERE active=1'} ORDER BY sort, id`).all();
+function setSpecialty(db, id, { fee, active, name_ar }) {
+  const cur = db.prepare('SELECT * FROM consult_specialties WHERE id=?').get(+id);
+  if (!cur) throw new Error('التخصص مش موجود');
+  const f = fee === undefined ? cur.fee : Math.round(Number(fee) * 100);
+  if (!(f >= 0)) throw new Error('سعر الاستشارة غير صالح');
+  db.prepare('UPDATE consult_specialties SET fee=?, active=?, name_ar=? WHERE id=?')
+    .run(f, active === undefined ? cur.active : (active ? 1 : 0), String(name_ar || cur.name_ar).trim(), +id);
+}
+function addSpecialty(db, { name_ar, name_en = null, fee }) {
+  const n = String(name_ar || '').trim(); if (!n) throw new Error('اكتب اسم التخصص');
+  const f = Math.round(Number(fee || 0) * 100); if (!(f >= 0)) throw new Error('سعر الاستشارة غير صالح');
+  const sort = (db.prepare('SELECT COALESCE(MAX(sort),0) s FROM consult_specialties').get().s || 0) + 1;
+  return db.prepare('INSERT INTO consult_specialties(name_ar,name_en,fee,sort) VALUES(?,?,?,?)').run(n, name_en, f, sort).lastInsertRowid;
+}
+// A consultation is requested and paid in one step: wallet money leaves the wallet at once, cash stays a
+// due amount until the doctor (or the desk) marks it collected. Either way the fee is consultation revenue.
+function requestConsultation(db, customer_id, { specialty_id, complaint, method = 'wallet' }) {
+  return db.transaction(() => {
+    const sp = db.prepare('SELECT * FROM consult_specialties WHERE id=? AND active=1').get(+specialty_id);
+    if (!sp) throw new Error('اختار التخصص');
+    const text = String(complaint || '').trim();
+    if (text.length < 10) throw new Error('اكتب تفاصيل الحالة، 10 حروف على الأقل');
+    if (text.length > 2000) throw new Error('الكلام طويل أوي، اختصره');
+    if (!['wallet', 'cash'].includes(method)) throw new Error('اختار طريقة الدفع: من المحفظة أو كاش');
+    const fee = sp.fee;
+    let wallet_used = 0, cash_due = 0;
+    if (method === 'wallet') {
+      if (walletBalance(db, customer_id) < fee) throw new Error('رصيد المحفظة مش كافي. اختار الدفع كاش أو اشحن المحفظة الأول.');
+      wallet_used = fee;
+    } else cash_due = fee;
+    const ts = now();
+    const id = db.prepare(`INSERT INTO consultations(customer_id,specialty_id,specialty,complaint,status,fee,method,wallet_used,cash_due,created_at)
+      VALUES(?,?,?,?,'requested',?,?,?,?,?)`).run(customer_id, sp.id, sp.name_ar, text, fee, method, wallet_used, cash_due, ts).lastInsertRowid;
+    if (wallet_used) {
+      post(db, 'consult_paid', null, `consultation #${id} (${sp.name_ar}) paid from wallet`, [
+        { account: 'WALLET_LIAB', customer_id, debit: wallet_used }, { account: 'CONSULT_REVENUE', credit: wallet_used }]);
+      db.prepare("INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)").run(customer_id, null, 'REDEEM', wallet_used, ts);
+    }
+    db.prepare('INSERT INTO consult_messages(consultation_id,role,text,ts) VALUES(?,?,?,?)').run(id, 'customer', text, ts);
+    return id;
+  })();
+}
+const consultRow = (db, id) => db.prepare(`SELECT c.*, cu.name customer_name, cu.phone customer_phone FROM consultations c JOIN customers cu ON cu.id=c.customer_id WHERE c.id=?`).get(+id);
+function listConsultations(db, customer_id) {
+  return db.prepare(`SELECT c.id,c.specialty,c.status,c.fee,c.method,c.wallet_used,c.cash_due,c.cash_collected,c.doctor,c.created_at,c.closed_at,
+      (SELECT text FROM consult_messages m WHERE m.consultation_id=c.id ORDER BY m.id DESC LIMIT 1) last_message,
+      (SELECT COUNT(*) FROM consult_messages m WHERE m.consultation_id=c.id) messages
+    FROM consultations c WHERE c.customer_id=? ORDER BY c.id DESC`).all(customer_id);
+}
+const consultThread = (db, id, customer_id = null) => {
+  const c = consultRow(db, id);
+  if (!c || (customer_id && c.customer_id !== customer_id)) throw new Error('الاستشارة مش موجودة');
+  c.messages = db.prepare('SELECT id,role,text,ts FROM consult_messages WHERE consultation_id=? ORDER BY id').all(c.id);
+  return c;
+};
+function consultMessage(db, id, role, text, { customer_id = null } = {}) {
+  return db.transaction(() => {
+    const c = consultRow(db, id);
+    if (!c || (customer_id && c.customer_id !== customer_id)) throw new Error('الاستشارة مش موجودة');
+    if (c.status === 'closed' || c.status === 'cancelled') throw new Error('الاستشارة مقفولة');
+    const t = String(text || '').trim();
+    if (!t) throw new Error('اكتب رسالة');
+    if (t.length > 2000) throw new Error('الرسالة طويلة أوي');
+    db.prepare('INSERT INTO consult_messages(consultation_id,role,text,ts) VALUES(?,?,?,?)').run(c.id, role, t, now());
+    // a customer writing first is what the doctor picks up; the doctor writing first accepts the case
+    if (role === 'doctor' && c.status === 'requested') db.prepare("UPDATE consultations SET status='accepted', accepted_at=?, doctor=? WHERE id=?").run(now(), role === 'doctor' ? (arguments[0] || c.doctor) : c.doctor, c.id);
+    return c.id;
+  })();
+}
+function acceptConsultation(db, id, doctor) {
+  const c = consultRow(db, id);
+  if (!c) throw new Error('الاستشارة مش موجودة');
+  if (c.status !== 'requested') throw new Error('الاستشارة اتقبلت قبل كده');
+  const name = String(doctor || '').trim() || 'دكتور متخصص';
+  db.prepare("UPDATE consultations SET status='accepted', accepted_at=?, doctor=? WHERE id=?").run(now(), name, c.id);
+  db.prepare('INSERT INTO consult_messages(consultation_id,role,text,ts) VALUES(?,?,?,?)')
+    .run(c.id, 'system', `قبل الاستشارة ${name}`, now());
+}
+function closeConsultation(db, id) {
+  const c = consultRow(db, id);
+  if (!c) throw new Error('الاستشارة مش موجودة');
+  if (['closed', 'cancelled'].includes(c.status)) throw new Error('الاستشارة مقفولة بالفعل');
+  db.prepare("UPDATE consultations SET status='closed', closed_at=? WHERE id=?").run(now(), c.id);
+}
+function collectConsultCash(db, id) {
+  return db.transaction(() => {
+    const c = consultRow(db, id);
+    if (!c) throw new Error('الاستشارة مش موجودة');
+    if (!c.cash_due) throw new Error('الاستشارة مدفوعة من المحفظة، مفيش كاش');
+    if (c.cash_collected) throw new Error('الكاش اتسجل قبل كده');
+    post(db, 'consult_cash', null, `consultation #${c.id} (${c.specialty}) cash collected`, [
+      { account: 'CASH', debit: c.cash_due }, { account: 'CONSULT_REVENUE', credit: c.cash_due }]);
+    db.prepare('UPDATE consultations SET cash_collected=1 WHERE id=?').run(c.id);
+  })();
+}
+// Cancelling gives the money back the way it came: wallet back to the wallet, collected cash back out of the till.
+function cancelConsultation(db, id) {
+  return db.transaction(() => {
+    const c = consultRow(db, id);
+    if (!c) throw new Error('الاستشارة مش موجودة');
+    if (c.status === 'cancelled') throw new Error('الاستشارة ملغية بالفعل');
+    if (c.wallet_used) {
+      post(db, 'consult_refund', null, `consultation #${c.id}: cancelled, wallet refunded`, [
+        { account: 'CONSULT_REVENUE', debit: c.wallet_used }, { account: 'WALLET_LIAB', customer_id: c.customer_id, credit: c.wallet_used }]);
+      db.prepare("INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)").run(c.customer_id, null, 'EARN', c.wallet_used, now());
+    }
+    if (c.cash_collected) post(db, 'consult_refund_cash', null, `consultation #${c.id}: cancelled, cash refunded`, [
+      { account: 'CONSULT_REVENUE', debit: c.cash_due }, { account: 'CASH', credit: c.cash_due }]);
+    db.prepare("UPDATE consultations SET status='cancelled', closed_at=? WHERE id=?").run(now(), c.id);
+  })();
+}
+const openConsults = db => db.prepare(`SELECT c.*, cu.name customer_name, cu.phone customer_phone,
+    (SELECT COUNT(*) FROM consult_messages m WHERE m.consultation_id=c.id) messages
+  FROM consultations c JOIN customers cu ON cu.id=c.customer_id
+  WHERE c.status IN ('requested','accepted') ORDER BY CASE c.status WHEN 'requested' THEN 0 ELSE 1 END, c.id DESC`).all();
+
 function treasury(db) {
   const cash = balance(db, 'CASH'), wallets = balance(db, 'WALLET_LIAB'), hold = balance(db, 'ORDER_HOLD'), payable = balance(db, 'MERCHANT_PAYABLE');
   const commission = balance(db, 'COMMISSION_REVENUE'), cashback = balance(db, 'CASHBACK_EXPENSE');
   const sub = balance(db, 'SUBSCRIPTION_REVENUE'), fees = balance(db, 'DELIVERY_FEE_REVENUE');
+  const consult = balance(db, 'CONSULT_REVENUE');
   const driverExpense = balance(db, 'DRIVER_FEE_EXPENSE'), driverPayable = balance(db, 'DRIVER_PAYABLE');
   const profit = commission - cashback;              // platform profit from merchant commissions (his "platform_net_profit")
-  const retained = profit + sub + fees - driverExpense;   // retained earnings incl. delivery revenue, net of driver fees
+  const retained = profit + sub + fees + consult - driverExpense;   // retained incl. delivery and consultation revenue, net of driver fees
   const unverified = db.prepare("SELECT COALESCE(SUM(price),0) p FROM pack_purchases WHERE status='active' AND verified=0").get().p; // claimed transfers not yet confirmed
   const dr = db.prepare('SELECT COALESCE(SUM(debit),0) d, COALESCE(SUM(credit),0) c FROM lines').get();
   const owed = wallets + hold + payable + driverPayable + retained;
   return { cash, wallets, hold, payable, profit, commission, cashback_issued: cashback, subscription_revenue: sub, delivery_fee_revenue: fees, retained,
-    driver_payable: driverPayable, driver_expense: driverExpense,
+    driver_payable: driverPayable, driver_expense: driverExpense, consult_revenue: consult,
     required: owed, unverified_pack_cash: unverified, covered: cash >= owed, spec_covered: cash >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
     surplus: cash - owed, equation_ok: cash === owed, books_balanced: dr.d === dr.c };
 }
@@ -777,4 +919,6 @@ function walletConsistency(db) {
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
-  settlementView, settleMerchant, treasury, walletConsistency };
+  settlementView, settleMerchant, treasury, walletConsistency,
+  listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
+  acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, SPECIALTY_FEE };

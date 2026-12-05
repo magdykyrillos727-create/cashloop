@@ -13,9 +13,9 @@ const api=(p,o)=>apiCall(p,o,H());
 const wk=()=>{const d=new Date(),dow=(d.getDay()+1)%7;const s=new Date(d);s.setDate(d.getDate()-dow);const e=new Date(s);e.setDate(s.getDate()+7);return [s.toLocaleDateString('en-CA'),e.toLocaleDateString('en-CA')]};
 function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${encodeURIComponent(new Date(f+'T00:00:00+02:00').toISOString())}&to=${encodeURIComponent(new Date(t+'T00:00:00+02:00').toISOString())}`}
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
-const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل'};
+const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات'};
 const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+function nav(){const tabs=S?(S.role==='admin'?[['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['merchants','التجار والنسب'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :[['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']]):[];
  $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':'بوابة التاجر'):''}
@@ -183,7 +183,7 @@ T.settlement=async()=>{const d=await api('/admin/settlement?'+rangeQS());
  `<h2>سجل التسويات</h2><div class="card"><table><tr><th>#</th><th>التاجر</th><th>أوردرات</th><th>الإجمالي</th><th>المدفوع</th><th>التاريخ</th></tr>${d.history.map(s=>`<tr><td>${AR(s.id)}</td><td>${esc(s.merchant_name)}</td><td>${AR(s.orders_count)}</td><td>${fmt(s.gross)}</td><td>${fmt(s.payout)}</td><td>${dt(s.created_at)}</td></tr>`).join('')}</table></div>`};
 const treas=t=>{const ok=t.covered&&t.equation_ok&&t.books_balanced;return `<div class="card"><b>الفحص المحاسبي: <span class="${ok?'ok':'bad'}">${ok?'سليم ✓':'خلل ✗'}</span></b>
  <div class="grid2"><div class="tot"><span>الكاش في الخزنة</span><span>${fmt(t.cash)}</span></div><div class="tot"><span>أرصدة محافظ العملاء</span><span>${fmt(t.wallets)}</span></div><div class="tot"><span>محفوظ لأوردرات قيد التوصيل</span><span>${fmt(t.hold)}</span></div>
- <div class="tot"><span>مستحق للتجار (لم يُدفع)</span><span>${fmt(t.payable)}</span></div><div class="tot"><span>أرباح العمولات (بعد الكاش باك)</span><span>${fmt(t.profit)}</span></div><div class="tot"><span>إيراد الباقات</span><span>${fmt(t.subscription_revenue)}</span></div><div class="tot"><span>إيراد رسوم التوصيل</span><span>${fmt(t.delivery_fee_revenue)}</span></div></div>
+ <div class="tot"><span>مستحق للتجار (لم يُدفع)</span><span>${fmt(t.payable)}</span></div><div class="tot"><span>أرباح العمولات (بعد الكاش باك)</span><span>${fmt(t.profit)}</span></div><div class="tot"><span>إيراد الباقات</span><span>${fmt(t.subscription_revenue)}</span></div><div class="tot"><span>إيراد رسوم التوصيل</span><span>${fmt(t.delivery_fee_revenue)}</span></div><div class="tot"><span>إيراد الاستشارات</span><span>${fmt(t.consult_revenue)}</span></div></div>
  <div class="sub">القاعدة: الكاش ≥ أرصدة المحافظ + المحجوز + المستحق للتجار + الأرباح. الفرق: ${fmt(t.surplus)}</div></div>`};
 window.settle=async id=>{if(!confirm('تأكيد دفع مستحقات التاجر وتسوية الأوردرات؟'))return;try{await api('/admin/settle/'+id,{method:'POST',body:JSON.parse(JSON.stringify({from:F.from?new Date(F.from+'T00:00:00+02:00').toISOString():null,to:F.to?new Date(F.to+'T00:00:00+02:00').toISOString():null}))});toast('تمت التسوية');route()}catch(e){toast(e.message)}};
 T.treasury=async()=>{const r=await api('/admin/treasury-report?'+rangeQS());const p=r.period,t=r.treasury,h=r.health;
@@ -195,6 +195,44 @@ T.treasury=async()=>{const r=await api('/admin/treasury-report?'+rangeQS());cons
  <div class="tot b"><span>الفحص المحاسبي (الكاش ≥ التزامات المحافظ)</span><span class="${h.spec_check&&h.strict_check?'ok':'bad'}">${h.spec_check&&h.strict_check?'سليم ✓':'خلل ✗'}</span></div>
  <div class="sub">الفحص الأشد (يشمل المحجوز والمستحق للتجار والأرباح): ${h.strict_check?'سليم':'خلل'} · توازن القيود: ${h.books_balanced?'سليم':'خلل'} · مطابقة سجل المحفظة: ${h.wallets_match_transactions?'سليم':'خلل'}</div></div>
  <div class="card"><table><tr><th>التاجر</th><th>أوردرات</th><th>الإجمالي</th><th>العمولة</th><th>كاش باك صادر</th><th>صافي ربح</th><th>صافي مستحق</th><th>غير مدفوع</th></tr>${r.merchants.map(m=>`<tr><td>${esc(m.name)}</td><td>${AR(m.orders)}</td><td>${fmt(m.gross)}</td><td>${fmt(m.commission)}</td><td>${fmt(m.cashback_issued)}</td><td>${fmt(m.net_profit)}</td><td>${fmt(m.net_payable)}</td><td>${fmt(m.pending_payable)}</td></tr>`).join('')}</table></div>`};
+// ---- consultations (doctor's desk)
+const CST={requested:['مستنية دكتور','warn'],accepted:['شغالة','ok'],closed:['خلصت',''],cancelled:['ملغية','bad']};
+let CQ={id:null,text:''};
+T.consults=async()=>{
+ const d=await api('/staff/consults');
+ const open=CQ.id?await api('/staff/consults/'+CQ.id):null;
+ const thread=open?`<div class="card"><div class="row"><b>#${AR(open.id)} ${esc(open.specialty)} · ${esc(open.customer_name)}</b><span class="${(CST[open.status]||['',''])[1]}">${(CST[open.status]||[open.status,''])[0]}</span></div>
+  <div class="sub">${dt(open.created_at)} · ${esc(open.customer_phone)} · ${open.method==='wallet'?'مدفوعة من المحفظة':'كاش '+fmt(open.cash_due)+(open.cash_collected?' (اتحصل)':' (لسه)')}</div>
+  ${open.messages.map(m=>m.role==='system'?`<div class="sub" style="text-align:center">${esc(m.text)}</div>`:`<div class="cl-msg ${m.role==='customer'?'me':'bot'}" style="margin:6px 0"><b>${m.role==='customer'?esc(open.customer_name):esc(open.doctor||'دكتور')}:</b> ${esc(m.text)}</div>`).join('')}
+  ${open.status==='closed'||open.status==='cancelled'?'':`<textarea id="creply" class="search" rows="3" placeholder="رد الدكتور" style="width:100%"></textarea>
+   <div class="admin-bar"><div><label>اسم الدكتور</label><input id="cdoc" value="${esc(open.doctor||'')}" placeholder="د. ..."></div></div>
+   <button class="btn sm" onclick="cReply(${open.id})">ابعت الرد</button>
+   ${open.status==='requested'?`<button class="btn sm alt" onclick="cAccept(${open.id})">قبول الاستشارة</button>`:''}
+   <button class="btn sm alt" onclick="cClose(${open.id})">إغلاق الاستشارة</button>
+   ${open.method==='cash'&&!open.cash_collected?`<button class="btn sm" onclick="cCash(${open.id})">تحصيل الكاش</button>`:''}
+   ${S.role==='admin'?`<button class="btn sm ghost" onclick="cCancel(${open.id})">إلغاء ورد المبلغ</button>`:''}`}
+  <button class="btn sm ghost" onclick="CQ={id:null};route()">إغلاق</button></div>`:'';
+ const specs=S.role==='admin'?`<div class="card"><h3>التخصصات والأسعار</h3><div class="hint">السعر بالجنيه. القيمة دي اللي العميل بيدفعها، واللي بتتحول لإيراد استشارات في الخزنة.</div>
+  <table><tr><th>التخصص</th><th>السعر</th><th>مفعّل</th><th></th></tr>${(d.specialties||[]).map(sp=>`<tr><td>${esc(sp.name_ar)}</td><td><input id="sp${sp.id}" value="${(sp.fee/100).toFixed(2)}" style="width:90px"></td>
+   <td><select id="spa${sp.id}"><option value="1" ${sp.active?'selected':''}>نعم</option><option value="0" ${sp.active?'':'selected'}>لا</option></select></td>
+   <td><button class="btn sm" onclick="saveSp(${sp.id})">حفظ</button></td></tr>`).join('')}</table>
+  <div class="admin-bar"><div><label>تخصص جديد</label><input id="spnew" placeholder="مثال: عيون"></div><div><label>السعر (جنيه)</label><input id="spfee" value="100" style="width:90px"></div><button class="btn sm" onclick="addSp()">إضافة</button></div></div>`:'';
+ return `<h2>الاستشارات</h2><div class="card"><div class="hint" style="margin:0">العميل بيكتب حالته وبيدفع من المحفظة أو كاش. الدكتور يفتح الاستشارة، يرد في المحادثة، ويقفلها. فلوس الاستشارة بتروح لإيراد الاستشارات، مش لمتجر.</div></div>
+ ${thread}${specs}
+ <div class="card"><table><tr><th>#</th><th>العميل</th><th>التخصص</th><th>الحالة</th><th>الدفع</th><th>التاريخ</th><th class="no-print"></th></tr>
+ ${d.open.map(c=>`<tr><td>${AR(c.id)}</td><td>${esc(c.customer_name)}<div class="sub">${esc(c.customer_phone)}</div></td><td>${esc(c.specialty)}</td><td class="${(CST[c.status]||['',''])[1]}">${(CST[c.status]||[c.status,''])[0]}</td>
+  <td>${c.method==='wallet'?'محفظة':'كاش'}${c.method==='cash'&&c.cash_collected?' ✓':''}</td><td>${dt(c.created_at)}</td>
+  <td class="no-print"><button class="btn sm alt" onclick="CQ={id:${c.id}};route()">افتح</button></td></tr>`).join('')||'<tr><td colspan=7>مفيش استشارات مفتوحة</td></tr>'}</table></div>`;
+};
+window.cReply=async id=>{try{const doc=document.getElementById('cdoc');if(doc&&doc.value.trim())await api(`/staff/consults/${id}/accept`,{method:'POST',body:{doctor:doc.value.trim()}});
+ await api(`/staff/consults/${id}/reply`,{method:'POST',body:{text:document.getElementById('creply').value}});toast('اتبعت');route()}catch(e){toast(e.message)}};
+window.cAccept=async id=>{try{const doc=document.getElementById('cdoc');await api(`/staff/consults/${id}/accept`,{method:'POST',body:{doctor:doc?doc.value:''}});toast('اتقبلت');route()}catch(e){toast(e.message)}};
+window.cClose=async id=>{if(!confirm('إغلاق الاستشارة؟'))return;try{await api(`/staff/consults/${id}/close`,{method:'POST'});toast('اتقفلت');route()}catch(e){toast(e.message)}};
+window.cCash=async id=>{if(!confirm('تأكيد تحصيل كاش الاستشارة؟'))return;try{await api(`/staff/consults/${id}/cash`,{method:'POST'});toast('اتحصل');route()}catch(e){toast(e.message)}};
+window.cCancel=async id=>{if(!confirm('إلغاء الاستشارة ورد المبلغ للعميل؟'))return;try{await api(`/staff/consults/${id}/cancel`,{method:'POST'});toast('اتلغت');route()}catch(e){toast(e.message)}};
+window.saveSp=async id=>{try{await api('/staff/specialties/'+id,{method:'POST',body:{fee:document.getElementById('sp'+id).value,active:+document.getElementById('spa'+id).value}});toast('اتحفظ');route()}catch(e){toast(e.message)}};
+window.addSp=async()=>{try{await api('/staff/specialties',{method:'POST',body:{name_ar:document.getElementById('spnew').value,fee:document.getElementById('spfee').value}});toast('اتضاف');route()}catch(e){toast(e.message)}};
+
 T.merchants=async()=>{const ms=await api('/admin/merchants');
  return `<h2>التجار والنسب</h2><div class="hint">النسب بالنقاط الأساسية بالنسبة المئوية. الكاش باك لا يزيد عن العمولة. التعديل يسري على الأوردرات الجديدة فقط.</div>`+ms.map(m=>`<div class="card"><div class="row"><b>${m.emoji} ${esc(m.name)}</b><span class="sub">${esc(m.sector)}</span></div>
  <div class="admin-bar"><div><label>عمولة %</label><input id="c${m.id}" value="${m.commission_bp/100}" style="width:90px"></div><div><label>كاش باك %</label><input id="b${m.id}" value="${m.cashback_bp/100}" style="width:90px"></div>

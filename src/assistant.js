@@ -1,7 +1,8 @@
 // The shopping assistant: turns "عايز أعمل مكرونة بشاميل" (or a plain product question) into a
 // ready basket from one store, priced from the live catalog, with a one-line answer in Egyptian
 // Arabic. Prices always come from the catalog, never from the model.
-const { norm, canonWord, queryTokens, searchRanked } = require('./text');
+const TXT = require('./text');
+const { norm, canonWord, queryTokens, searchRanked } = TXT;
 const IMG = require('./images');
 const C = require('./core');
 const { MEALS, SYMPTOMS, detectMeal, looksLikeCooking, detectSymptom, mentionsSick, mentionsChild, norm: mnorm } = require('./meals');
@@ -15,9 +16,12 @@ const pick = (arr, seed) => arr[Math.abs(String(seed).length) % arr.length];
 const CONFIRM_LINE = 'راجع السلة واضغط تأكيد';
 // Said instead of a medicine basket when the pharmacy mode is off: no drug, no dose, no cart.
 const PHARMACIST_LINE = 'الحاجات دي الصيدلي يساعدك فيها. اكتب اسم الدوا اللي بتاخده أو اللي الدكتور كتبه، وأنا أدوّر عليه في الصيدلية وأجيبه ببياناته وسعره.';
-const DOSE_LINE = 'الجرعة مش من شغلي: اسأل الصيدلي عن الجرعة المناسبة.';
+// A child request: the basket, then where to take it. The consultation is offered, never required, and
+// the order goes through either way.
+const DOSE_LINE = 'الأفضل ترجع للصيدلي أو لدكتور متخصص. الاستشارة مع دكتور متخصص متاحة في التطبيق وبتتحاسب من رصيد المحفظة أو كاش، وتقدر تكمل الطلب عادي من غير استشارة.';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تاكيد', 'اتمم', 'أتمم', 'خلص', 'confirm', 'ok', 'تمام كده'];
-const money = p => `${Math.round((p || 0) / 100).toLocaleString('ar-EG')} جنيه`;
+// prices are piasters: a price that is not a whole pound keeps its piasters (4.50 must never read as 5)
+const money = p => `${TXT.moneyNum(p)} جنيه`;
 const AR_NUM = n => Number(n || 0).toLocaleString('ar-EG');
 // Egyptian Arabic counted noun: صنف واحد / صنفين / ٣ أصناف / ١١ صنف
 const itemsWord = n => (n === 1 ? 'صنف واحد' : n === 2 ? 'صنفين' : n <= 10 ? `${AR_NUM(n)} أصناف` : `${AR_NUM(n)} صنف`);
@@ -144,8 +148,8 @@ function line(row, qty) {
   return {
     product_id: row.product_id, sku: row.sku, name: row.name, name_ar: row.name_ar, name_en: row.name_en,
     unit: row.unit || '', emoji: row.emoji || '📦', qty: qty || 1, in_stock: 1,
-    image_url: IMG.imageFor(row, row.sector), image_fallback: IMG.imageFor(row, row.sector),
-    price: row.price, line_total: row.price * (qty || 1),
+    image_url: IMG.withPhoto(row, row.sector).image_url, image_fallback: IMG.withPhoto(row, row.sector).image_fallback,
+    price: row.price, price_on_request: row.price_on_request ? 1 : 0, line_total: row.price * (qty || 1),
     merchant_id: row.merchant_id, merchant_name: row.merchant_name,
   };
 }
@@ -247,12 +251,24 @@ function answerFor({ meal, basket, intent }) {
     if (!miss.length) return `${meal.name} تكفي ${AR_NUM(meal.serves || 4)} أفراد: لقيت كل المكونات (${AR_NUM(total)}) في ${basket.merchant_name} بإجمالي ${money(basket.total)}.`;
     return `${meal.name}: لقيت ${AR_NUM(n)} من ${AR_NUM(total)} مكونات في ${basket.merchant_name} بإجمالي ${money(basket.total)}، وناقص ${miss.join('، ')}.`;
   }
+  const por = basket.items.filter(i => i.price_on_request).length;
+  if (por) return `لقيت ${itemsWord(n)} في ${basket.merchant_name}. ${por === 1 ? 'صنف منهم سعره عند الطلب' : AR_NUM(por) + ' أصناف منهم سعرها عند الطلب'}، والصيدلي يأكده قبل الطلب.`;
   if (intent === 'recommend') return `اخترتلك ${itemsWord(n)} من ${basket.merchant_name} بإجمالي ${money(basket.total)}، وتقدر تعدّل الكميات قبل الطلب.`;
   return `أقرب ${itemsWord(n)} من ${basket.merchant_name} بإجمالي ${money(basket.total)} لو خدت الكل.`;
 }
 
 function shape({ intent, meal, basket, answer, mode, note }) {
   const hasBasket = basket.items.length > 0;
+  // Cashback per line so a card can show what that item brings back. Integer piasters only, and the
+  // rounding difference sits on the largest line so the cards add up to the total exactly.
+  const totalCb = cashbackOf(basket);
+  if (totalCb && basket.items.length) {
+    basket.items.forEach(i => { i.cashback = Math.floor((i.line_total * basket.cashback_bp) / 10000); });
+    const diff = totalCb - basket.items.reduce((a, i) => a + i.cashback, 0);
+    if (diff) { const big = basket.items.reduce((a, b) => (b.line_total >= a.line_total ? b : a), basket.items[0]); big.cashback += diff; }
+  } else {
+    basket.items.forEach(i => { i.cashback = 0; });
+  }
   return {
     mode, intent,
     answer: hasBasket ? `${answer}${cashbackOf(basket) > 0 ? ` وهيرجعلك ${money(cashbackOf(basket))} على المحفظة.` : ''} ${CONFIRM_LINE}.` : answer,
@@ -380,7 +396,13 @@ async function respond(db, q, { key = '', models = [] } = {}) {
     // the choice to the pharmacist.
     if (!basket.items.length) return shape({ intent: 'guidance', meal: null, basket, answer: withWarmth(PHARMACIST_LINE), mode: 'pharmacy-guidance' });
     const line = child ? `${answerFor({ meal: null, basket, intent: 'recommend' })} ${DOSE_LINE}` : answerFor({ meal: null, basket, intent: 'recommend' });
-    return shape({ intent: 'recommend', meal: null, basket, answer: withWarmth(line), mode: 'recipe' });
+    const out = shape({ intent: 'recommend', meal: null, basket, answer: withWarmth(line), mode: 'recipe' });
+    // The specialist consultation exists now: the line points at the real screen, and the order never waits
+    // for it. If no specialty is switched on, the line still reads right and the link stays off.
+    const specs = C.listSpecialties(db);
+    out.consult = { offered: !!child, available: specs.length > 0, href: specs.length ? '#/consult' : null,
+      from: specs.length ? specs[0].fee : 0, wallet_paid: true };
+    return out;
   }
 
   // Clothing, shoes and anything with attributes: the whole catalogue answers, not just food.

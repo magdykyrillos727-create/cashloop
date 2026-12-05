@@ -126,4 +126,14 @@ const cleanEn = s => String(s || '')
 // A card's secondary line stays Arabic: the raw English category is a source artefact, not copy.
 const arabicOnly = list => list.filter(x => x && /[\u0600-\u06FF]/.test(String(x)));
 
-module.exports = { norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, GROCERY, PHARMACY };
+
+// Money is piasters everywhere in the data. The app writes Latin digits, two decimals only when the amount
+// really has a fraction, thousands separated - the spoken answer must read exactly like the invoice under it.
+function moneyNum(piasters) {
+  const v = Math.round((piasters || 0)) / 100;
+  const s = Number.isInteger(v) ? String(v) : v.toFixed(2);
+  const [i, f] = s.split('.');
+  return i.replace(/\B(?=(\d{3})+$)/g, ',') + (f ? '.' + f : '');
+}
+
+module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, GROCERY, PHARMACY };

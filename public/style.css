@@ -180,3 +180,9 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
    and the row wraps between figures instead of inside them. */
 .tot{display:flex;flex-wrap:wrap;gap:4px 12px}
 .tot span{white-space:nowrap}
+
+/* The consultation entry on the home screen: one line, a door, not another dashboard. */
+.p-consult{display:flex;gap:12px;align-items:center;background:var(--cream);color:var(--ink);border-radius:16px;padding:12px 14px;margin:12px 0;text-decoration:none}
+.p-consult>div:first-child{font-size:26px;line-height:1}
+.p-consult b{display:block;font-size:15.5px}
+.p-consult span{display:block;font-size:12.5px;color:var(--ink2);margin-top:2px;line-height:1.5}
