@@ -148,7 +148,20 @@ const CHILD_WORDS = ['ابني', 'ابنى', 'بنتي', 'بنتى', 'طفل', '
 function detectSymptom(q) {
   const n = norm(q);
   let best = null, bestLen = 0;
-  for (const s of SYMPTOMS) for (const t of s.triggers) { const nt = norm(t); if (nt && n.includes(nt) && nt.length > bestLen) { best = s; bestLen = nt.length; } }
+  // A short trigger has to be a word, or a word with a short ending ("وجعني"): "ألم" must not fire on
+  // "المحطة" (the station), which is an address, not a symptom.
+  const hit = nt => {
+    if (!nt) return false;
+    if (nt.length > 4) return n.includes(nt);
+    let i = -1;
+    while ((i = n.indexOf(nt, i + 1)) !== -1) {
+      const before = i === 0 ? ' ' : n[i - 1], after = n.slice(i + nt.length);
+      const endOk = after.length === 0 || after[0] === ' ' || after.split(' ')[0].length <= 2;
+      if (before === ' ' && endOk) return true;
+    }
+    return false;
+  };
+  for (const s of SYMPTOMS) for (const t of s.triggers) { const nt = norm(t); if (hit(nt) && nt.length > bestLen) { best = s; bestLen = nt.length; } }
   return best;
 }
 const mentionsSick = q => { const n = norm(q); return SICK_WORDS.some(w => n.includes(norm(w))); };

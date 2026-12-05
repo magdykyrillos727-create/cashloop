@@ -661,5 +661,8 @@ const PORT = process.env.PORT || 3000;
 if (require.main === module) // The assistant's one pending question is created with the database, not lazily: it is written on the
 // first turn that asks something, which can come before any AI budget call.
 db.exec('CREATE TABLE IF NOT EXISTS pending_questions(customer_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, query TEXT, options TEXT, created_at TEXT NOT NULL)');
+// The delivery address the customer set by voice. It belongs to the customer, not to one phone, so a
+// later order from another device still goes where they said.
+try { db.exec('ALTER TABLE customers ADD COLUMN address TEXT'); } catch (e) {}
 app.listen(PORT, () => console.log(`Cashloop on http://localhost:${PORT}`));
 module.exports = app;

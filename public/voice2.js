@@ -98,6 +98,8 @@ async function ai2Say(text) {
     AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken });
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
+    // the assistant set a delivery address by voice: the phone keeps it too, so checkout shows it
+    if (r.address) { addr = r.address; localStorage.addr = r.address; }
     ai2Render(); ai2Speak(r.spoken);
     // the assistant can open the screen its answer is about (wallet, orders, the pass)
     if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes

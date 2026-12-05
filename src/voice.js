@@ -483,8 +483,29 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
 
 
   // ---------- the rest of the questions a customer asks before ordering ----------
+  // ---------- setting the delivery address by voice ----------
+  // "خلي العنوان …" is a command, not a question: the address is what comes after the words, cleaned of
+  // the filler people say around it, and it is saved on the customer so every later order uses it.
+  {
+    const setAddr = /(غير العنوان|غيّر العنوان|خلي العنوان|خلى العنوان|خلي عنواني|حط العنوان|حدد العنوان|العنوان بقى|العنوان بقي|عنواني بقى|عنواني بقي|وصلني علي|وصلني على|وصلنى على|وصّل علي|وصّل على|التوصيل على|سجل عنوان|عدل العنوان|عدّل العنوان|غير عنوان|غيّر عنوان)/.test(T);
+    if (setAddr) {
+      // strip the words around the address, in the order people say them, then keep what is left
+      let a = String(said).replace(/^\s*(يا\s*)?(كاشلوب|كاش\s*لوب)\s*/i, ' ');
+      a = a.replace(/(غير|غيّر|خلي|خلى|حط|حدد|سجل|عدل|عدّل)\s+(ال)?عنوان(ي)?(\s+(التوصيل|الطلب))?/i, ' ');
+      a = a.replace(/(العنوان|عنواني)\s+(بقى|هو|يكون)/i, ' ');
+      a = a.replace(/(وصلني|وصلنى|وصّل|وصل|التوصيل)\s*(علي|على|الى|إلى)?/i, ' ');
+      a = a.replace(/^\s*(بقى|هو|يكون|علي|على|الى|إلى|لـ|في)\s+/i, ' ');
+      a = a.replace(/^[\s:\-–—،,.]+/, '').replace(/[.،,؛;!]+$/, '').replace(/\s+/g, ' ').trim();
+      if (a.length < 4) return out({ spoken: 'العنوان إيه بالظبط؟ قولي الشارع والعلامة المميزة.' });
+      try { db.prepare('UPDATE customers SET address=? WHERE id=?').run(a, customer_id); } catch (e) {}
+      return out({ spoken: vary([`تمام، العنوان بقى ${a}. أي طلب جديد هيوصلك عليه.`,
+        `سجلته: ${a}. التوصيل هيكون عليه.`], said), address: a });
+    }
+  }
+
   if (/(العنوان|عنواني|بتوصلوا فين|بتوصل فين)/.test(T)) {
-    const a = String(address || '').trim();
+    const saved = (db.prepare('SELECT address FROM customers WHERE id=?').get(customer_id) || {}).address;
+    const a = String(address || saved || '').trim();
     return out({ spoken: a ? `عنوان التوصيل المسجل: ${a}.` : 'مفيش عنوان مسجل. اكتبه من صفحة الطلبات وأنا أستخدمه في الطلب.', route: a ? undefined : '#/orders' });
   }
   if (/(المتاجر|المحلات|عندك كام متجر|ايه المتاجر|مين المتاجر|المحل الفلاني)/.test(T)) {
@@ -650,9 +671,9 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       try { r = await A.respond(db, said, {}); } catch (e) { r = null; }
       const items = (r && r.items) || [];
       if (items.length) {
-        const mid = items[0].merchant_id;
-        ctx.cart = { merchant_id: mid, items: [] };
-        for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: it.variant_id || null, qty: it.qty || 1, merchant_id: mid });
+        // A pharmacy or recipe basket joins the basket instead of replacing it: one order can hold a
+        // hypermarket line and a pharmacy line, and wiping the cart here silently lost what was in it.
+        for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: it.variant_id || null, qty: it.qty || 1, merchant_id: it.merchant_id || items[0].merchant_id });
         const inv = invoice(db, customer_id, ctx.cart);
         return out({ spoken: r.answer, invoice: inv, suggestions: items.slice(0, 6), consult: r.consult || null });
       }
