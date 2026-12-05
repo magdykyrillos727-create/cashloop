@@ -1,0 +1,9 @@
+.git
+node_modules
+data
+*.log
+test
+test-*.js
+.githooks
+.github
+docs
