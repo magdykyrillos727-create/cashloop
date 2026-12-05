@@ -152,6 +152,8 @@ const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ها�
   'جيبلي', 'تجيبلي', 'تجيب', 'اجيبلي', 'أجيبلي', 'هاتي', 'هاتيلي', 'محتاجه', 'محتاجة', 'عايزه', 'عاوزة', 'عايزة', 'من فضلك', 'بليز',
   // politeness is not a product word: "بعد إذنك" and "منك" were being searched for by name
   'بعد', 'اذنك', 'ازنك', 'تكرمت', 'منك', 'فضلك', 'بعداذنك',
+  'علبه', 'علبتين', 'علب', 'شريط', 'شريطين', 'شرايط', 'باكت', 'كرتونه', 'زي',
+  'اطفال', 'طفل', 'كبار', 'جدتي', 'بنتي', 'سنتين', 'سنين',
   'اريد', 'أريد', 'احتاج', 'أحتاج', 'اطلب', 'أطلب', 'ارغب', 'أرغب', 'فضلك', 'سمحت']);
 // A weight is a quantity, not a product: "نص كيلو لحمة" asks for لحمة, weighed. These words are taken out
 // of the search text and read by weightIn instead.
@@ -165,7 +167,8 @@ function productQuery(t) {
     .replace(/(تحت|اقل من|ارخص من|مش اكتر من|مش اكثر من|مش اغلي من|في حدود)\s*\d+/g, ' ')   // the price ceiling is not part of the product name
     .replace(/[؟?!.،,]/g, ' ').split(/\s+/)
     .filter(w => w && !STOP.has(w) && !QTY_WORDS.has(w) && !/^\d+(\.\d+)?$/.test(w) && !/^(جنيه|ج\.م)$/.test(w))
-    .map(w => (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w);          // "للصداع" is the word صداع
+    .map(w => (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w)          // "للصداع" is the word صداع
+    .filter(w => w && !STOP.has(w) && !QTY_WORDS.has(w));                      // "للأطفال" becomes اطفال, which is not a name
   return words.join(' ').trim();
 }
 // The store word is a filter, not a product: "وريني البقالة" asks what the grocery has, not for a thing called بقالة.
@@ -923,10 +926,24 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     // "عايز لبن وشاي" is two items, not one product called "لبن وشاي": split on the conjunction and add each.
     // A weighed item is left to the single path below, because it needs its own "how many kilos" question.
     // A quantity written after the last item ("عايز شاي وزيت 2") belongs to that item, not to its name.
-    // The conjunction is gone from `query` by now (it is a stop word), so the sentence itself is what splits.
-    const parts = addMode ? norm(said).split(/\s+و\s*|\s*و\s+/).map(x => x.trim())
-      .map(x => productQueryNoSector(x).replace(/\s+[0-9]+\s*$/, '').trim())
-      .filter(x => x && !VAGUE.has(x) && x !== query.trim()) : [];
+    // The conjunction is written onto the next word ("أرز وسكر"), so a word that merely starts with و
+    // ("وظائف", "واقي", "وجبة") is not a split. The catalogue decides: if the word is a product as it stands
+    // it stays whole, and only when it means nothing and its second letter does is it a conjunction.
+    const splitParts = () => {
+      const toks = norm(said).split(/\s+/).filter(Boolean);
+      const parts = []; let cur = [];
+      for (const tk of toks) {
+        if (tk.length > 2 && tk[0] === 'و' && cur.length) {
+          const asIs = productQueryNoSector(tk), stripped = productQueryNoSector(tk.slice(1));
+          const hits = q => q ? (((run('search_products', { query: q }).result) || {}).items || []).length : 0;
+          if (!hits(asIs) && hits(stripped)) { parts.push(cur.join(' ')); cur = [tk.slice(1)]; continue; }
+        }
+        cur.push(tk);
+      }
+      parts.push(cur.join(' '));
+      return parts.map(x => productQueryNoSector(x).replace(/\s+[0-9]+\s*$/, '').trim()).filter(Boolean);
+    };
+    const parts = addMode ? splitParts().filter(x => x && !VAGUE.has(x) && x !== query.trim()) : [];
     if (parts.length >= 2) {
       const picked = [], weighedOut = [];
       for (const part of parts) {
@@ -950,11 +967,61 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         return out({ ...conf2, invoice: inv2 });
       }
     }
-    const s = run('search_products', { query, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
+    let s = run('search_products', { query, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
+    // A form word ("شراب", "أقراص") is also part of other products' names, so it can outrank the drug the
+    // customer actually said. The drug word decides: if the top hit does not carry it, the search is retried
+    // on that word alone, and the retry wins when it finds something.
+    {
+      const toks = norm(query).split(/\s+/).filter(w => w.length >= 5);
+      const top = (((s.result || {}).items) || [])[0];
+      if (toks.length > 1 && top) {
+        const hayTop = norm([top.name_ar, top.name_en, top.name].filter(Boolean).join(' '));
+        const missing = toks.filter(t => !hayTop.includes(t));
+        if (missing.length) {
+          const drugTok = missing.slice().sort((a, b) => b.length - a.length)[0];
+          const s2 = run('search_products', { query: drugTok, sectors: useSectors });
+          if ((((s2.result || {}).items) || []).length) s = s2;
+        }
+      }
+    }
     const items = (s.result && s.result.items) || [];
     if (!items.length) return out({ spoken: `مفيش عندنا ${query || 'الحاجة دي'} دلوقتي. تحب أدور على حاجة تانية؟` });
     const best = items[0];
+    // Every medicine a customer asks for is orderable, the way calling a pharmacy is: asking for it is not a
+    // reason to send him to a pharmacist. The one exception is the scheduled list: a controlled or narcotic
+    // drug is refused outright and never delivered, whatever the sentence says.
+    if (addMode && Number(best.controlled) === 1) {
+      return out({ spoken: `${cleanName(best.name_ar || best.name)} من الأدوية المخدرة المدرجة في الجدول، ومش بنبيعها ولا بتتوصّل. لو عندك روشتة خاصة بيها، كلّم الصيدلي مباشرة.` });
+    }
+    // A medicine named by its symptom ("شراب كحة") is the pharmacist's to hand over, never a line the
+    // Every medicine a customer names is orderable, the way calling a pharmacy is. Refusing a named
+    // medicine sent him to the pharmacist for things he had already chosen; only the scheduled list
+    // above is refused, and only a symptom with no medicine named goes to the pharmacist.
     if (addMode) {
+      // A generic name ("باراسيتامول") is sold under its own name in several forms, and the brand
+      // that happens to share the molecule is not the answer: ask which form instead of picking one.
+      {
+        const TXTG = require('./text');
+        // the customer's own words, not the synonym canonical form: "بنادول" is a brand, and its
+        // synonym entry points at the molecule, which would turn a brand order into a form question.
+        const toks = TXTG.queryTokens(query);
+        const FORM = /أقراص|اقراص|لبوس|شراب|كبسولات|نقط|مرهم|حقن|قطرة|قطره|تحاميل|فوار|جل/;
+        const named = items.filter(it => {
+          const words = norm(String(it.name_ar || it.name || '')).split(' ');
+          return toks.some(t => t.length >= 4 && words.includes(t));
+        });
+        const topNamed = named.some(it => it.product_id === items[0].product_id);
+        const forms = [...new Set(named.map(it => (String(it.name_ar || it.name || '').match(FORM) || [''])[0]))].filter(Boolean);
+        if (!topNamed && named.length >= 2 && forms.length >= 2) {
+          const opts = named.slice(0, 3);
+          pendingSet(db, customer_id, { kind: 'product', query,
+            options: opts.map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
+          const q3 = answer({ lead: `${cleanName(opts[0].name_ar || opts[0].name)} وغيره موجودين، تحب أنهي شكل؟`,
+            items: opts.map(r => itemText(r, cbOf(r))),
+            ask: `تحب ${opts.map(r => r.name_ar || r.name).join(' ولا ')}؟` });
+          return out({ ...q3, suggestions: opts });
+        }
+      }
       // when two candidates are equally good, ask one short question instead of guessing
       const TXT = require('./text');
       const scored = items.slice(0, 3).map(r => ({ r, s: TXT.searchScore(r, query) })).filter(x => x.s > 0);

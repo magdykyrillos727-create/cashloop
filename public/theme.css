@@ -1,0 +1,159 @@
+/* The whole palette lives here and nowhere else.
+   Every colour the app uses is a named token in this file: the stylesheets and the screens read the tokens,
+   never a raw colour, so changing the app's colours means editing this block and nothing else. The names say
+   what the colour is for, not what it looks like.
+   The values are exactly the colours the app shipped with, so this file changes nothing on screen by itself. */
+:root{
+  /* surfaces, darkest to lightest */
+  --bg:#0f0003;          /* page background */
+  --s1:#2a0710;          /* raised surface, the base maroon */
+  --s2:#3a0c18;          /* card on the dark surface */
+  --s3:#5a1626;          /* control on the dark surface */
+  --div:#651a2c;         /* dividers and borders on dark */
+  /* brand */
+  --red:#e0233f;         /* the primary action colour */
+  --deep:#8d1530;        /* deep brand, gradients and headings */
+  --deep2:#6d1023;       /* second stop of the brand gradient */
+  --pink:#ff5a72;        /* the light accent, the logo dot, live numbers */
+  /* light surfaces and the text that sits on them */
+  --cream:#e5e5e7;       /* the light card */
+  --creamb:#d0d0d2;      /* border on the light card */
+  --ink:#2a0710;         /* text on the light card */
+  --ink2:#5b3b41;        /* secondary text on the light card */
+  /* text on dark */
+  --body:#f1e4e6;
+  --mut:#d6b8bd;
+  --dim:#bd9aa0;
+  --tint:#ffd9de;
+  --white:#ffffff;
+  --black:#000000;
+  /* shadows and the dim behind a drawer */
+  --shadow:#0008;
+  --scrim:#000a;
+  /* meaning, never decoration */
+  --cash:#5fe3a1;        /* cashback and savings, and nothing else */
+  --warn:#ffc61a;        /* something needs attention */
+  --sun:#ffe45c;         /* a highlighted number */
+  /* shades used by one component */
+  --c1:#111;
+  --c2:#123d2b;
+  --c3:#12a05f;
+  --c4:#150004;
+  --c5:#157a48;
+  --c6:#17803d;
+  --c7:#1a0006;
+  --c8:#1a0207ee;
+  --c9:#1a0409;
+  --c10:#1b040c;
+  --c11:#1f2a44;
+  --c12:#290108;
+  --c13:#2a060c;
+  --c14:#2b6cb0;
+  --c15:#2f7d4f;
+  --c16:#39d98a;
+  --c17:#3a1220;
+  --c18:#3b3b3f;
+  --c19:#3d0b17;
+  --c20:#3d0d1a;
+  --c21:#3f2a2f;
+  --c22:#5a1020;
+  --c23:#6b4a2f;
+  --c24:#6b4a9c;
+  --c25:#7a1226;
+  --c26:#7a5f66;
+  --c27:#7fb3dd;
+  --c28:#84a9cd;
+  --c29:#888;
+  --c30:#8a7b7f;
+  --c31:#8a8a8a;
+  --c32:#8d153066;
+  --c33:#8d1530aa;
+  --c34:#8d1530f2;
+  --c35:#8ef0bd;
+  --c36:#8fb4d6;
+  --c37:#8ff0bb;
+  --c38:#999;
+  --c39:#9a8b90;
+  --c40:#9ad4ff;
+  --c41:#9c7a52;
+  --c42:#a35a00;
+  --c43:#a3c1dd;
+  --c44:#a5162f;
+  --c45:#a98a90;
+  --c46:#b3122e;
+  --c47:#b3123c;
+  --c48:#b91c2c;
+  --c49:#b99bff;
+  --c50:#b9a3a7;
+  --c51:#c0c4c8;
+  --c52:#c98;
+  --c53:#c9a227;
+  --c54:#c9a9ae;
+  --c55:#d99b00;
+  --c56:#e0233f22;
+  --c57:#e0233f2b;
+  --c58:#e0233f2e;
+  --c59:#e0233f44;
+  --c60:#e0233f55;
+  --c61:#e0233f66;
+  --c62:#e0233f77;
+  --c63:#e0233f88;
+  --c64:#e0233fe6;
+  --c65:#e08aa8;
+  --c66:#e0c020;
+  --c67:#e3d3b8;
+  --c68:#e6dccd;
+  --c69:#f0dcc4;
+  --c70:#f2b552;
+  --c71:#f4f4f4;
+  --c72:#f6f1ea;
+  --c73:#fdeaea;
+  --c74:#ff5a7255;
+  --c75:#ff5a7266;
+  --c76:#ff5a7299;
+  --c77:#ff5a72aa;
+  --c78:#ff5a72e6;
+  --c79:#ff8a9e;
+  --c80:#ffd08a;
+  --c81:#ffd9de22;
+  --c82:#ffd9decc;
+  --c83:#fffbe0;
+  --c84:#ffffff14;
+  --c85:#ffffff22;
+  --c86:#ffffff55;
+  --c87:#ffffffdd;
+
+  /* translucent shades: each is mixed from a palette colour above, so they follow it.
+     Written as color-mix so the app never carries a raw colour outside this file. */
+  --char-blue:#5ab4ff;   /* the character's glow */
+  --char-cream:#fffad6;  /* the character's rim light */
+  --coin:#a67400;        /* the coin's edge */
+  --shadow-45:color-mix(in srgb, var(--black) 45%, transparent);
+  --mask-mid:color-mix(in srgb, var(--black) 75%, transparent);
+  --hair:color-mix(in srgb, var(--black) 8%, transparent);
+  --hair-strong:color-mix(in srgb, var(--black) 14%, transparent);
+  --char-glow:color-mix(in srgb, var(--char-blue) 32%, transparent);
+  --char-ring:color-mix(in srgb, var(--char-cream) 70%, transparent);
+  --char-ring-strong:color-mix(in srgb, var(--char-cream) 75%, transparent);
+  --warn-glow:color-mix(in srgb, var(--warn) 75%, transparent);
+  --coin-edge:color-mix(in srgb, var(--coin) 55%, transparent);
+  --cash-tint:color-mix(in srgb, var(--cash) 14%, transparent);
+  --cash-tint-2:color-mix(in srgb, var(--cash) 18%, transparent);
+  --cash-line:color-mix(in srgb, var(--cash) 34%, transparent);
+    --statusbar:#150004;   /* the phone's own status bar, read by the meta tag */
+  --cream2:#fbf6ee;      /* the lightest card, used inside a complaint */
+  --barcode:#2a0d18;     /* the bars of a pickup barcode */
+  --err:#a01834;         /* an error line on the light card */
+--white-45:color-mix(in srgb, var(--white) 45%, transparent);
+  --white-22:color-mix(in srgb, var(--white) 22%, transparent);
+  --white-16:color-mix(in srgb, var(--white) 16%, transparent);
+  --white-12:color-mix(in srgb, var(--white) 12%, transparent);
+  --white-06:color-mix(in srgb, var(--white) 6%, transparent);
+  --white-04:color-mix(in srgb, var(--white) 4%, transparent);
+  --crimson-focus:color-mix(in srgb, var(--c47) 12%, transparent);
+  --ink-10:color-mix(in srgb, var(--c19) 10%, transparent);
+  --ink-06:color-mix(in srgb, var(--c19) 6%, transparent);
+  --ok-line:color-mix(in srgb, var(--c5) 55%, transparent);
+  --ok-tint:color-mix(in srgb, var(--c5) 18%, transparent);
+  --mint-tint:color-mix(in srgb, var(--c16) 12%, transparent);
+}

@@ -83,13 +83,17 @@ function searchProducts(db, args) {
   const colour = args.colour || colourOf(q);
   const size = args.size || sizeOf(q);
   const gender = args.gender || genderOf(q);
-  const types = typesOf(q);
+  // شراب is socks on a clothes shelf and syrup in a pharmacy. When the sentence is about
+  // medicine the garment filter must stay out of it, or a request for syrup is filtered to socks.
+  const T0 = require('./text');
+  const types = T0.pharmacyQuery(q) ? [] : typesOf(q);
   const maxPrice = args.max_price ? Math.round(+args.max_price * 100) : null;   // EGP in, piastres internally
   const sectors = Array.isArray(args.sectors) && args.sectors.length ? args.sectors : null;
   let rows = db.prepare(`SELECT p.id product_id, p.sku, p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.unit, p.emoji, p.image_url,
-      COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.show_cashback, m.cashback_bp
+      COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.show_cashback, m.cashback_bp,
+      p.rx, p.controlled, sp.rx store_rx
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
-    WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1 AND COALESCE(p.name_ar,'') NOT LIKE '%ملغى%'`).all();
+    WHERE m.active=1 AND p.active=1 AND COALESCE(sp.in_stock,1)=1 AND COALESCE(p.name_ar,'') NOT LIKE '%ملغى%'`).all();
   const hay = r => norm([r.name_ar, r.name_en, r.name, r.category, r.subcategory].filter(Boolean).join(' '));
   let list = sectors ? rows.filter(r => sectors.includes(r.sector)) : rows;
   // A garment or shoe word is a hard filter: "تيشيرت" must not fall back to pastry.
@@ -108,6 +112,17 @@ function searchProducts(db, args) {
     // ...but the shelf hint must not hide the item: "بطاطس" is a grocery word and the only potatoes on the
     // shelves are on a restaurant menu, so a narrowed search that finds nothing is retried on every shelf.
     if (!list.length && before !== list) list = searchRanked(before, q);
+    // A form word describes the medicine, it is not its name: when the whole phrase finds nothing, the
+    // drug word alone is the honest answer instead of an empty shelf.
+    if (!list.length) {
+      const FORM = new Set(['مرهم', 'مرهمه', 'كريم', 'شراب',
+        'اقراص', 'قرص', 'كبسولات', 'كبسوله',
+        'لبوس', 'تحاميل', 'حقن', 'امبولات',
+        'نقط', 'قطره', 'قطرات', 'جل', 'بخاخ',
+        'فيال', 'اكياس', 'فوار', 'شريط']);
+      const toks = T0.queryTokens(q), kept = toks.filter(w => !FORM.has(T0.canonWord(w)) && !FORM.has(w));
+      if (kept.length && kept.length < toks.length) list = searchRanked(before, kept.join(' '));
+    }
     // if something matches the word as a whole word, drop items that only contain it inside another
     // word ("تونة" must not answer with a كرتونة)
     const TXT2 = require('./text');
@@ -230,6 +245,11 @@ function runTool(name, args, ctx) {
     case 'search_products': return { name, result: searchProducts(db, args || {}) };
     case 'add_to_cart': {
       const pid = +args.product_id;
+      // the scheduled list never enters a basket, whoever calls this: the refusal is the product's own flag
+      {
+        const guard = db.prepare('SELECT controlled, name_ar, name FROM products WHERE id=?').get(pid);
+        if (guard && Number(guard.controlled) === 1) return { name, error: `${guard.name_ar || guard.name} من الأدوية المخدرة المدرجة في الجدول، ومش بتتباع ولا بتتوصّل` };
+      }
       const urow = db.prepare('SELECT unit FROM products WHERE id=?').get(pid) || {};
       const qty = C.saleQty(args.qty || 1, urow.unit) || 1;
       // the store that was searched is the store the customer means: a product can sit in more than one

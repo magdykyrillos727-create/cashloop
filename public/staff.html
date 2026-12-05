@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#150004"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
-<title>Cash Loop - الإدارة</title><link rel="stylesheet" href="/style.css"></head><body class="wide">
+<title>Cash Loop - الإدارة</title><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/style.css"><script>try{document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--statusbar').trim()}catch(e){}</script></head><body class="wide">
 <header><div class="logo">cash<i>loop</i> <span class="sub" id="role" style="color:var(--mut)"></span></div><button class="pill" id="out" onclick="logout()" style="display:none">خروج</button></header>
 <nav class="tabs" id="nav"></nav><main id="app"></main>
 <script src="/common.js"></script>
@@ -52,10 +52,10 @@ window.pkVerify=async()=>{const el=$('#pkc'),out=$('#pkres');out.innerHTML='';
    <div class="sub">الكاش باك اللي اتحسب للعميل: ${fmt(r.cashback)}</div>
    <button class="btn sm alt" style="margin-top:8px" onclick="route()">حدّث قائمة الأوردرات</button></div>`;
   el.value='';toast('تم التسليم');
- }catch(e){out.innerHTML=`<div class="sub" style="color:#a01834;margin-top:8px">${esc(e.message)}</div>`}};
+ }catch(e){out.innerHTML=`<div class="sub" style="color:var(--err);margin-top:8px">${esc(e.message)}</div>`}};
 // رجّع صنف: بنختار الكمية اللي رجعت من كل صنف، والفلوس بتتحسب على السيرفر مش هنا.
 const returnPanel=o=>{const left=o.gross-o.returned_amount;
-  return `<div class="card" id="rtp-${o.id}" style="border-color:var(--warn,#c98a2b)"><h3>رجّع صنف من أوردر #${AR(o.id)}</h3>
+  return `<div class="card" id="rtp-${o.id}" style="border-color:var(--warn)"><h3>رجّع صنف من أوردر #${AR(o.id)}</h3>
    <div class="hint">المتبقي اللي ممكن يترجع: ${fmt(left)} من ${fmt(o.gross)}. اللي بيرجع بيتحوّل رصيد للعميل، والعمولة بتترجع معاه.</div>
    ${o.items.map(it=>`<div class="row"><span>${esc(splitName(it.name).ar||it.name)} <span class="sub">${fmt(it.unit_price)} × ${AR(it.qty)}</span></span>
      <input type="number" inputmode="numeric" min="0" max="${it.qty}" value="${RT.q[it.id]||''}" data-item="${it.id}" data-p="${it.unit_price}" data-max="${it.qty}" style="width:80px" placeholder="0" oninput="rtPick(this)"></div>`).join('')}
@@ -407,10 +407,10 @@ T.drivers=async()=>{const ds=await api('/admin/drivers');
 window.addDriver=async()=>{try{await api('/admin/drivers',{method:'POST',body:{name:$('#dname').value,phone:$('#dphone').value,fee_per_order:Math.round((+$('#dfee').value||15)*100),username:$('#duser').value,password:$('#dpass').value}});toast('تمت الإضافة');route()}catch(e){toast(e.message)}};
 window.toggleDriver=async(id,a)=>{try{await api('/admin/drivers/'+id+'/active',{method:'POST',body:{active:!!a}});route()}catch(e){toast(e.message)}};
 T.users=async()=>{const [us,pend]=await Promise.all([api('/admin/users'+(F.role?'?role='+F.role:'')),api('/admin/customers/pending')]);
- return `<h2>المستخدمون</h2>${NEWPW?`<div class="card" style="border:2px solid #b3122e"><h3>باسورد العميل (بيظهر مرة واحدة)</h3>
+ return `<h2>المستخدمون</h2>${NEWPW?`<div class="card" style="border:2px solid var(--c46)"><h3>باسورد العميل (بيظهر مرة واحدة)</h3>
   <div class="sub">${esc(NEWPW.name||'')} · <bdi>${esc(NEWPW.phone||'')}</bdi> · سلّمه للعميل دلوقتي. مش هيظهر تاني، ولو ضاع دوس "باسورد جديد" تاني.</div>
   <div class="tot b"><span>الباسورد</span><span><bdi style="font-size:19px">${esc(NEWPW.password)}</bdi></span></div>
-  <button class="btn sm ghost" onclick="NEWPW=null;route()">قفلتها</button></div>`:''}${pend.length?`<div class="card" style="border:2px solid #b3122e"><h3>حسابات عملاء مستنية الموافقة (${AR(pend.length)})</h3>
+  <button class="btn sm ghost" onclick="NEWPW=null;route()">قفلتها</button></div>`:''}${pend.length?`<div class="card" style="border:2px solid var(--c46)"><h3>حسابات عملاء مستنية الموافقة (${AR(pend.length)})</h3>
   <div class="sub">كل حساب فيه رقم موبايل واسم. راجعه وبعدين فعّله أو ارفضه. قبل الموافقة صاحبه مش قادر يسجّل دخول.</div>
   ${pend.map(c=>`<div class="row" style="align-items:center"><div><b>${esc(c.name)}</b><div class="sub"><bdi>${esc(c.phone)}</bdi></div></div>
    <div><button class="btn sm" onclick="custStatus(${c.id},'approved')">موافقة</button> <button class="btn sm alt" onclick="custStatus(${c.id},'refused')">رفض</button></div></div>`).join('')}</div>`:''}
@@ -593,7 +593,7 @@ T.desk=async()=>{
  const open=DQ.id?await api('/doctor/consults/'+DQ.id):null;
  const thread=open?`<div class="card"><div class="row"><b>#${AR(open.id)} ${esc(open.specialty)} · ${esc(open.customer_name)}</b><span class="${(CST[open.status]||['',''])[1]}">${(CST[open.status]||[open.status,''])[0]}</span></div>
   <div class="sub">${dt(open.created_at)} · ${open.method==='wallet'?'مدفوعة من المحفظة':'كاش '+fmt(open.cash_due)+(open.cash_collected?' (اتحصل)':' (يتحصل عند التسليم)')}</div>
-  <div class="card" style="background:var(--cream2,#fbf6ee);margin:8px 0"><b>الشكوى:</b> ${esc(open.complaint||'')}</div>
+  <div class="card" style="background:var(--cream2);margin:8px 0"><b>الشكوى:</b> ${esc(open.complaint||'')}</div>
   ${open.messages.map(m=>m.role==='system'?`<div class="sub" style="text-align:center">${esc(m.text)}</div>`:`<div class="cl-msg ${m.role==='customer'?'me':'bot'}" style="margin:6px 0"><b>${m.role==='customer'?esc(open.customer_name):'أنا'}:</b> ${esc(m.text)}</div>`).join('')}
   ${open.status==='closed'||open.status==='cancelled'?`<div class="hint">الاستشارة ${open.status==='closed'?'مقفولة':'ملغية'}.</div>`:`<textarea id="dreply" class="search" rows="3" placeholder="اكتب ردك للمريض" style="width:100%"></textarea>
    <div class="admin-bar"><button class="btn sm" onclick="dReply(${open.id})">ابعت الرد</button>
@@ -669,7 +669,7 @@ T.merchants=async()=>{const [ms,dm]=await Promise.all([api('/admin/merchants'),a
  <button class="btn sm" onclick="saveM(${m.id})">حفظ</button>
  <button class="btn sm alt" onclick="goProducts(${m.id})">منتجاته</button>
  <button class="btn sm alt" onclick="resetLogin(${m.id})">باسورد جديد</button></div></div>`;
- const login=NEWSHOP&&NEWSHOP.login?`<div class="card" style="border:2px solid #b3122e"><h3>حساب المحل (بيظهر مرة واحدة)</h3>
+ const login=NEWSHOP&&NEWSHOP.login?`<div class="card" style="border:2px solid var(--c46)"><h3>حساب المحل (بيظهر مرة واحدة)</h3>
   <div class="sub">${esc(NEWSHOP.name)} · خد البيانات دي دلوقتي وسلّمها للمحل. مش هتظهر تاني، ولو ضاعت دوس "باسورد جديد".</div>
   <div class="tot b"><span>اسم الدخول</span><span><bdi>${esc(NEWSHOP.login.username)}</bdi></span></div>
   <div class="tot b"><span>الباسورد</span><span><bdi style="font-size:19px">${esc(NEWSHOP.login.password)}</bdi></span></div>

@@ -36,7 +36,7 @@ db.prepare = (sql) => {
 
 const newCustomer = phone => C.addCustomer(db, phone, 'عميل ' + phone).id;
 // the built sets: hundreds of sentences from the shop's own catalogue, each with its expected outcome
-const built = buildSets(db);
+const built = buildSets(db, { max: 4000 });   // the full corpus is test-phrasings.js; this audit keeps a fast sample
 const pending = cid => db.prepare('SELECT kind FROM pending_questions WHERE customer_id=?').get(cid) || null;
 const asked = (spoken, p) => !!p || /[?؟]/.test(String(spoken || '')) || /مش فاهم|مش فاهمة|تقولي مثلاً/.test(String(spoken || ''));
 // a cart line carries the product id, not its name, so the name is read back from the catalogue

@@ -40,7 +40,7 @@ function runSlice(shard, shards) {
   const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products WHERE id=?').get(it.product_id) || {}; return String(p.name_ar || p.name || ''); };
 
   return (async () => {
-    const byCap = {}; const fails = []; let steps = 0;
+    const byCap = {}; const bySector = {}; const fails = []; let steps = 0;
     let n = 0;
     // A customer per sentence is 40,000 accounts for no gain: a pool is reused and its open question is
     // cleared between cases, so every sentence still starts from an empty basket and nothing to answer.
@@ -50,13 +50,16 @@ function runSlice(shard, shards) {
       steps++;
       const cap = (byCap[c.cap] = byCap[c.cap] || { cases: 0, pass: 0, fail: 0 });
       cap.cases++;
+      const sec = (bySector[c.sector] = bySector[c.sector] || { cases: 0, pass: 0, fail: 0 });
+      sec.cases++;
       const cid = pool[n++ % pool.length];
       db.prepare('DELETE FROM pending_questions WHERE customer_id=?').run(cid);
       const cart = { merchant_id: null, items: [] };
       const fail = msg => {
         if (KNOWN[c.say]) { cap.known = (cap.known || 0) + 1; return; }
-        cap.fail++; fails.push({ cap: c.cap, say: c.say, why: msg });
+        cap.fail++; sec.fail++; fails.push({ cap: c.cap, sector: c.sector, say: c.say, why: msg });
       };
+      const passIt = () => { cap.pass++; sec.pass++; };
       try {
         const r = await A.handle(db, { customer_id: cid, text: c.say, cart });
         const items = ((r.cart || cart).items || []).length;
@@ -64,19 +67,19 @@ function runSlice(shard, shards) {
         if (!spoken) { fail('answered nothing'); continue; }
         if (c.kind === 'ask') {
           if (!asked(spoken, pending(cid))) fail(`expected a question, said: ${spoken}`);
-          else cap.pass++;
+          else passIt();
         } else if (c.kind === 'no-cart') {
           if (items > 0) fail(`filled the cart with ${items} item(s): ${spoken}`);
-          else cap.pass++;
+          else passIt();
         } else if (c.kind === 'cart') {
           if (c.lines && items !== c.lines) fail(`expected ${c.lines} lines in the cart, got ${items}: ${spoken}`);
           else if (!items) fail(`expected the item in the cart, said: ${spoken}`);
           else if (c.has && !((r.cart || cart).items || []).some(i => nameOf(i).includes(c.has))) fail(`cart holds ${((r.cart || cart).items || []).map(nameOf).join(' | ')}, wanted ${c.has}`);
-          else cap.pass++;
+          else passIt();
         } else { cap.pass++; }
       } catch (e) { fail(e.message); }
     }
-    return { shard, cases: cases.length, steps, byCap, fails, known: cases.filter(c => KNOWN[c.say]).length, tools: Object.fromEntries(calls) };
+    return { shard, cases: cases.length, steps, byCap, bySector, fails, known: cases.filter(c => KNOWN[c.say]).length, tools: Object.fromEntries(calls) };
   })();
 }
 
@@ -97,12 +100,16 @@ async function parent() {
     }));
   }
   const parts = await Promise.all(jobs);
-  const byCap = {}, tools = {};
+  const byCap = {}, bySector = {}, tools = {};
   let cases = 0, pass = 0, fails = [];
   for (const p of parts) {
     cases += p.cases;
     for (const [k, v] of Object.entries(p.byCap)) {
       const b = (byCap[k] = byCap[k] || { cases: 0, pass: 0, fail: 0 });
+      b.cases += v.cases; b.pass += v.pass; b.fail += v.fail;
+    }
+    for (const [k, v] of Object.entries(p.bySector || {})) {
+      const b = (bySector[k] = bySector[k] || { cases: 0, pass: 0, fail: 0 });
       b.cases += v.cases; b.pass += v.pass; b.fail += v.fail;
     }
     for (const [k, v] of Object.entries(p.tools || {})) tools[k] = (tools[k] || 0) + v;
@@ -115,11 +122,44 @@ async function parent() {
     seconds: Number(((Date.now() - t0) / 1000).toFixed(1)),
     pass, fail: fails.length,
     capabilities: Object.fromEntries(Object.entries(byCap).sort((a, b) => b[1].cases - a[1].cases)),
+    sectors: Object.fromEntries(Object.entries(bySector).sort((a, b) => b[1].cases - a[1].cases)),
     tool_calls: Object.values(tools).reduce((a, b) => a + b, 0),
     tools_used: Object.keys(tools).length,
     calls_per_tool: Object.fromEntries(Object.entries(tools).sort((a, b) => b[1] - a[1])),
   };
   report.known_open_defects = parts.reduce((a, p) => a + (p.known || 0), 0);
+  // The dated report: every scheduled run leaves one file, so a regression is visible the same day even
+  // when nobody is watching the log. Same numbers as the console, written where a person can open them.
+  const REPORT_DIR = process.env.REPORT_DIR || null;
+  if (REPORT_DIR) {
+    const day = process.env.REPORT_DATE || new Date().toISOString().slice(0, 10);
+    fs.mkdirSync(REPORT_DIR, { recursive: true });
+    fs.writeFileSync(path.join(REPORT_DIR, `corpus-${day}.json`), JSON.stringify({ date: day, ...report, failures: fails }, null, 1));
+    const row = (k, v) => `| ${k} | ${v.cases} | ${v.pass} | ${v.fail} | ${v.known || 0} |`;
+    const groups = new Map();
+    for (const f of fails) {
+      const key = `${f.cap} :: ${f.why.replace(/"([^"]{0,40})[^"]*"/g, '"$1...').slice(0, 120)}`;
+      const g = groups.get(key) || { n: 0, sample: [] };
+      g.n++; if (g.sample.length < 2) g.sample.push(f.say);
+      groups.set(key, g);
+    }
+    const md = [
+      `# Corpus report - ${day}`, '',
+      `Sentences run: **${cases}** - passed **${pass}** - failed **${fails.length}** - known open **${report.known_open_defects}** - ${report.seconds}s across ${SHARDS} shards.`,
+      fails.length ? `**This run is red.** ${fails.length} sentences failed, grouped below.` : '**This run is green.** No sentence failed.',
+      '', '## By capability', '', '| capability | cases | pass | fail | known open |', '| --- | --- | --- | --- | --- |',
+      ...Object.entries(report.capabilities).map(([k, v]) => row(k, v)),
+      '', '## By sector', '', '| sector | cases | pass | fail | known open |', '| --- | --- | --- | --- | --- |',
+      ...Object.entries(report.sectors).map(([k, v]) => row(k, v)),
+      '', '## Failures by rule', '',
+      ...(groups.size ? [...groups.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 25)
+        .map(([k, g]) => `- **${g.n}x** ${k}  \n  e.g. ${g.sample.map(x => '"' + x + '"').join(' , ')}`) : ['None.']),
+      '',
+    ].join('\n');
+    fs.writeFileSync(path.join(REPORT_DIR, `corpus-${day}.md`), md);
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+    console.log(`report written: ${REPORT_DIR}/corpus-${day}.md`);
+  }
   console.log(JSON.stringify(report, null, 2));
   if (FAILS_OUT) { fs.writeFileSync(FAILS_OUT, JSON.stringify(fails, null, 1)); }
   if (fails.length) {
@@ -135,6 +175,13 @@ async function parent() {
       .map(([k, g]) => ` - ${g.n}× ${k}\n     e.g. ${g.sample.map(s => `"${s}"`).join(' , ')}`).join('\n'));
     process.exit(1);
   }
+}
+
+// The scheduled job is the same job at deploy time, pointed at the live app. That mode is not wired yet,
+// and a run that silently tested the local copy while claiming to test the deployment is worse than no run.
+if (process.env.CORPUS_BASE_URL) {
+  console.error('CORPUS_BASE_URL is set but live mode is not wired yet: this run would test the local copy, not the app.');
+  process.exit(2);
 }
 
 if (process.argv[2] === '--worker') {

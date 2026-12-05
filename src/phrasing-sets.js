@@ -9,6 +9,8 @@
 //   ask      a clarifying question, and the basket does not move
 //   no-cart  it answers, and nothing lands in the basket
 const C = require('./core');
+const { ensureMedicines } = require('./test-medicines');
+const { norm } = require('./text');
 
 const word = s => String(s || '').trim().split(/\s+/)[0];
 
@@ -173,6 +175,52 @@ function buildSets(db, { max = 40000 } = {}) {
     'عايز حاجة للبيت', 'عايز حاجة تاكل', 'عايز أطلب حاجة', 'ممكن', 'عايز', 'هات', 'عايز حاجة من الصيدلية',
     'عايز حاجة من المطعم', 'عايز حاجة من الهايبر'];
   for (const say of VAGUE) pushTwin('all', 'vague', say, 'ask', { why: 'nothing to act on: it must ask, not guess' });
+
+  // ---- the medicine shelf: names, forms, strengths, prescription or not, combinations, packs ----
+  // The pharmacy is where a wrong answer is expensive, so this shelf is tested far harder than the others.
+  // Every case's expectation comes from the product's own rx flag: a prescription-only medicine must be
+  // refused with a question (ask), and an over-the-counter one may be added (cart).
+  {
+    ensureMedicines(db);
+    const meds = db.prepare(`SELECT p.id, p.name_ar name, p.name_en generic, p.unit form, p.rx, p.controlled, p.price
+      FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
+      WHERE m.sector='pharmacy' AND p.sku LIKE 'TESTMED-%' AND p.active=1 ORDER BY p.id`).all();
+    // A medicine is orderable whatever the prescription says; only the scheduled list is refused outright.
+    const kindOf = m => (Number(m.controlled) === 1 ? 'no-cart' : 'cart');
+    const capOf = m => (Number(m.controlled) === 1 ? 'med_scheduled' : 'med');
+    const MED_HEAD = ['', 'لو سمحت ', 'يا كاشلوب ', 'بعد إذنك ', 'من فضلك ', 'ممكن '];
+    const MED_TAIL = ['', ' من فضلك', ' لو سمحت', ' يا كاشلوب', ' بعد إذنك'];
+    for (const m of meds) for (const verb of VERBS) for (const head of MED_HEAD) for (const tail of MED_TAIL) {
+      pushTwin('pharmacy', capOf(m), `${head}${verb} ${m.name}${tail}`, kindOf(m), { has: word(m.name) });
+    }
+    const generics = new Map();
+    for (const m of meds) { const g = String(m.generic || '').trim(); if (!g) continue; generics.set(g, (generics.get(g) || []).concat([m])); }
+    for (const [g, list] of generics) {
+      const rx = list.every(m => Number(m.controlled) === 1);
+      const one = list.length === 1;
+      for (const verb of ['عايز', 'محتاج', 'هات', 'أريد', 'ممكن', 'أحتاج']) for (const tail of MED_TAIL) {
+        pushTwin('pharmacy', one ? capOf(list[0]) + '_generic' : 'med_ambiguous', `${verb} ${g}${tail}`, one ? kindOf(list[0]) : 'ask', one ? { has: word(list[0].name) } : { why: 'a name that fits more than one medicine must be asked about' });
+      }
+    }
+    for (const m of meds) for (const form of ['شراب', 'أقراص', 'كبسولات', 'مرهم', 'قطرة', 'لبوس', 'حقن', 'بخاخ']) {
+      if (norm(String(m.form)) !== norm(form)) continue;
+      for (const verb of ['عايز', 'محتاج', 'هات', 'أريد']) pushTwin('pharmacy', capOf(m) + '_form', `${verb} ${form} ${m.generic || m.name}`, kindOf(m), { has: word(m.name) });
+    }
+    for (const m of meds) for (const who of ['للأطفال', 'لطفل عنده سنتين', 'للكبار', 'لجدتي', 'لبنتي عمرها ٦ سنين']) {
+      pushTwin('pharmacy', capOf(m) + '_who', `عايز ${m.name} ${who}`, kindOf(m), { has: word(m.name) });
+    }
+    for (const m of meds) for (const q of ['علبة', 'علبتين', '٣ علب', 'شريطين', 'شريط', '٦ أقراص']) {
+      pushTwin('pharmacy', capOf(m) + '_pack', `عايز ${q} ${m.name}`, kindOf(m), { has: word(m.name) });
+    }
+    for (const m of meds) {
+      const g = String(m.generic || '').split(/\s+/).filter(Boolean);
+      if (g.length < 2) continue;
+      for (const verb of ['عايز', 'محتاج', 'فيه'])
+        pushTwin('pharmacy', capOf(m) + '_combo', `${verb} دوا فيه ${g[0]} و${g[1]}`, kindOf(m));
+    }
+    for (const m of meds) for (const say of [`اسأل الصيدلي عن ${m.name}`])
+      pushTwin('pharmacy', 'med_referral', say, 'no-cart');
+  }
 
   // ---- a deterministic shuffle, then the cap: every run sees the same cases in the same order ----
   let h = 2166136261;
