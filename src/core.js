@@ -1152,7 +1152,9 @@ function merchantDashboard(db, merchant_id, { from = null, to = null } = {}) {
   // The shop's own headline: today, the period he picked, and the balance that runs from the first day. Three
   // labelled numbers, because a period total and a running balance are not the same thing and must never share a card.
   const day = cairoDay();
-  const td = db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(gross),0) sales, COALESCE(SUM(commission),0) commission
+  const td = db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(gross),0) sales, COALESCE(SUM(commission),0) commission,
+      COALESCE(SUM(CASE WHEN collection_mode='PLATFORM_COLLECTED' THEN commission ELSE 0 END),0) commission_kept,
+      COALESCE(SUM(CASE WHEN collection_mode='MERCHANT_COLLECTED' AND settlement_id IS NULL THEN commission ELSE 0 END),0) commission_open
     FROM orders WHERE merchant_id=? AND status IN ('delivered','returned') AND delivered_at>=? AND delivered_at<?`).get(merchant_id, day.from, day.to);
   const tdr = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) amount, COALESCE(SUM(commission),0) commission
     FROM returns WHERE merchant_id=? AND created_at>=? AND created_at<?`).get(merchant_id, day.from, day.to);
@@ -1162,7 +1164,9 @@ function merchantDashboard(db, merchant_id, { from = null, to = null } = {}) {
     WHERE merchant_id=? AND status='delivered' AND settlement_id IS NULL AND collection_mode='MERCHANT_COLLECTED'`).get(merchant_id).c;
   const stl = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(payout),0) payout, MAX(created_at) last_at FROM settlements WHERE merchant_id=?').get(merchant_id);
   const headline = {
-    today: { date: day.date, orders: td.orders - tdr.n, sales: td.sales - tdr.amount, commission: td.commission - tdr.commission },
+    today: { date: day.date, orders: td.orders - tdr.n, sales: td.sales - tdr.amount, commission: td.commission - tdr.commission,
+      // the commission we kept out of cash we hold, and the commission still sitting in cash the shop holds
+      commission_kept: td.commission_kept, commission_open: td.commission_open },
     settlements: { count: stl.n, payout: stl.payout, last_at: stl.last_at },
     all_time: { orders: allTime.orders, sales: allTime.sales - allReturns, balance: net, direction: net > 0 ? 'TO_MERCHANT' : net < 0 ? 'FROM_MERCHANT' : 'NOTHING' },
     cash_with_shop: cashInShop,

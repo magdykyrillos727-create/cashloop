@@ -102,7 +102,9 @@ function headlineHtml(d){const h=d.headline;if(!h)return '';
   </div>
   ${oneDay?'':`<div class="tot"><span>إجمالي مبيعاتك من أول يوم</span><span>${fmt(h.all_time.sales)} · ${AR(h.all_time.orders)} أوردر</span></div>`}
   ${oneDay?`<div class="tot"><span>مبيعاتك قبل النهاردة</span><span>مفيش — النهاردة أول يوم فيه أوردرات</span></div>`:''}
-  <div class="tot"><span>عمولة اتخصمت من التحصيل قبل التسوية</span><span>${fmt(h.today.commission)}</span></div>
+  <div class="tot b"><span>إجمالي عمولة النهاردة</span><span>${fmt(h.today.commission)}</span></div>
+  <div class="tot"><span>منها ${fmt(h.today.commission_kept)} اتخصمت من التحصيل</span><span></span></div>
+  ${h.today.commission_open?`<div class="tot"><span>ومنها ${fmt(h.today.commission_open)} لسه مستحقة (كاش مع المحل)</span><span></span></div>`:''}
   ${h.cash_with_shop?`<div class="tot"><span>كاش حصّلته ولسه ما اتسوّاش</span><span>${fmt(h.cash_with_shop)}</span></div>`:''}
   <div class="hint">النهاردة بتوقيت القاهرة. الرصيد من أول يوم، مش من الفترة اللي فوق: ${dir==='NOTHING'?'لو الرقم صفر يبقى اتحصّل منك بالكامل واتحوّل للمحل، والعمولة اتحجزت قبل التحويل.':'الفرق بين اللي اتحصّل والعمولة هو اللي لسه مستحق.'}</div></div>`;
 }
@@ -199,7 +201,7 @@ const oDay=t=>t?String(t).slice(0,10):'';
 T.offers=async()=>{
   const d=await api('/staff/offers');
   const rows=d.offers.map(o=>`<div class="card"><div class="row"><b>${esc(o.title)}</b><span class="${ostCls(o.status)}">${OST[o.status]||o.status}</span></div>
-   <div class="sub">خصم ${oVal(o)} · من ${oDay(o.starts_at)} لـ ${oDay(o.ends_at)}${o.cap?` · اتستخدم ${AR(o.used)} من ${AR(o.cap)}`:''}</div>
+   <div class="sub">خصم ${oVal(o)} · من ${dday(oDay(o.starts_at))} لـ ${dday(oDay(o.ends_at))}${o.cap?` · اتستخدم ${AR(o.used)} من ${AR(o.cap)}`:''}</div>
    ${o.terms?`<div class="hint">${esc(o.terms)}</div>`:''}
    <div class="row"><span class="sub">${o.status==='live'?'ظاهر للعملاء دلوقتي':'مش ظاهر للعملاء'}</span>
    <span>${o.status==='draft'?`<button class="btn sm" onclick="offerPublish(${o.id})">انشر</button>`:''}
@@ -214,14 +216,18 @@ T.offers=async()=>{
     <div class="row"><label>عنوان العرض</label><input id="ofT" placeholder="مثال: خصم ١٠٪ على أول طلب"></div>
     <div class="row"><label>نوع الخصم</label><select id="ofK"><option value="percent">نسبة ٪</option><option value="fixed">مبلغ ثابت ج</option></select></div>
     <div class="row"><label>قيمة الخصم</label><input id="ofV" type="number" inputmode="decimal" placeholder="10"></div>
-    <div class="row"><label>من</label><input id="ofS" type="date"></div>
-    <div class="row"><label>لحد</label><input id="ofE" type="date"></div>
+    <div class="row"><label>من</label><input id="ofS" type="date" oninput="ofDay('ofS','ofSL')"></div>
+    <div class="sub" id="ofSL"></div>
+    <div class="row"><label>لحد</label><input id="ofE" type="date" oninput="ofDay('ofE','ofEL')"></div>
+    <div class="sub" id="ofEL"></div>
     <div class="row"><label>أقصى عدد استخدامات (اختياري)</label><input id="ofC" type="number" inputmode="numeric" placeholder="50"></div>
     <div class="row"><label>شروط (اختياري)</label><input id="ofTerms" placeholder="مثال: مش مع عروض تانية"></div>
     <div class="row"><label>انشره على طول</label><input id="ofP" type="checkbox" checked></div>
     <button class="btn" onclick="offerCreate()">احفظ العرض</button></div>`+ (rows||'<div class="card"><div class="sub">مفيش عروض لسه. اعمل أول عرض من فوق.</div></div>');
 };
 const oIso=(v,end)=>v?new Date(v+'T'+(end?'23:59:59':'00:00:00')+'+02:00').toISOString():null;
+// التاريخ اللي بيتكتب في الخانة بيتعرض بالعربي تحته، عشان 05-12-2026 ما تتقراش مايو بالغلط
+window.ofDay=(inp,out)=>{const v=document.getElementById(inp).value;document.getElementById(out).textContent=v?'يعني: '+dday(v):''};
 window.offerCreate=async()=>{
   const g=id=>document.getElementById(id);
   try{
@@ -240,7 +246,7 @@ T.aoffers=async()=>{
   const rows=d.offers.map(o=>`<div class="card"><div class="row"><b>${esc(o.merchant_name||'')}</b><span class="${ostCls(o.status)}">${OST[o.status]||o.status}</span></div>
     <div class="sub">${esc(o.title)}</div>
     <div class="tot"><span>الخصم</span><span>${oVal(o)}</span></div>
-    <div class="tot"><span>الفترة</span><span>من ${oDay(o.starts_at)} لـ ${oDay(o.ends_at)}</span></div>
+    <div class="tot"><span>الفترة</span><span>من ${dday(oDay(o.starts_at))} لـ ${dday(oDay(o.ends_at))}</span></div>
     <div class="tot"><span>الاستخدام</span><span>${AR(o.used)}${o.cap?' من '+AR(o.cap):' · من غير حد'}</span></div></div>`).join('');
   const accRows=acc.map(a=>`<div class="card"><div class="row"><b>${esc(a.merchant_name||'')}</b>${a.outstanding?`<button class="btn sm" onclick="offerSettle(${a.merchant_id})">تسوية</button>`:'<span class="ok">متسوّى</span>'}</div>
     <div class="tot"><span>مرات الاستخدام</span><span>${AR(a.redemptions)}</span></div>
