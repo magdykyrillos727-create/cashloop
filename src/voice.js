@@ -97,7 +97,8 @@ function maxPriceIn(t) {
 const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'هات', 'هاتلي', 'هات لي', 'ضيف', 'زود', 'اضف', 'محتاج', 'جيبي', 'جيب', 'ممكن', 'لو',
   'سمحت', 'يا', 'كاشلوب', 'من', 'في', 'علي', 'عن', 'بكام', 'سعر', 'اسعار', 'فين', 'عندكم', 'عندك', 'موجود', 'فيه', 'هل', 'ايه', 'اي',
   'ال', 'و', 'بس', 'كده', 'لي', 'انا', 'محتاج', 'نفس', 'حاجه', 'حاجة', 'كمان', 'تحت', 'اقل', 'اكتر', 'اكثر', 'ارخص', 'اغلي', 'جنيه',
-  'الجنيه', 'دلوقتي', 'النهارده', 'عندنا', 'قولي', 'وريني', 'شوف', 'ابعت', 'رقم', 'كام', 'قد', 'ايه؟', 'عشان', 'خلي', 'خليه', 'خليها']);
+  'الجنيه', 'دلوقتي', 'النهارده', 'عندنا', 'قولي', 'وريني', 'شوف', 'ابعت', 'رقم', 'كام', 'قد', 'ايه؟', 'عشان', 'خلي', 'خليه', 'خليها',
+  'رشحلي', 'رشح', 'ترشح', 'اقترح', 'اقتراح', 'نصيحه', 'نصيحة', 'افضل', 'أفضل', 'اجيب', 'أجيب', 'مع', 'حلوه', 'حلوة', 'شي', 'شئ']);
 // A weight is a quantity, not a product: "نص كيلو لحمة" asks for لحمة, weighed. These words are taken out
 // of the search text and read by weightIn instead.
 const QTY_WORDS = new Set(['نص', 'نصف', 'ربع', 'تلات', 'تربع', 'كيلو', 'كجم', 'كج', 'كيلوجرام', 'جرام', 'جرامات', 'جم', 'غرام',
@@ -139,6 +140,50 @@ function introFor(db, customer_id) {
   return first ? `أهلاً ${first}، أنا كاشلوب. بجيبلك طلبك من المتاجر وأقولك السعر والكاش باك قبل ما تأكد.`
     : 'أهلاً بيك، أنا كاشلوب. بجيبلك طلبك من المتاجر وأقولك السعر والكاش باك قبل ما تأكد.';
 }
+// ---------- recommending, with the reason attached ----------
+// Every line it recommends carries the fact that earned it: what the customer bought before, which one
+// is cheapest on that shelf, which one pays the most cashback, and what other people buy alongside it.
+// Nothing here is invented: each reason is a query result, and a reason with no data is simply not used.
+function recommendFor(db, customer_id, query, sector) {
+  const rows = db.prepare(`SELECT p.id product_id, p.name, p.name_ar, p.unit, p.category,
+      COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector,
+      m.cashback_bp, m.show_cashback
+    FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
+    WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1 AND COALESCE(p.price,0)>0`).all();
+  // with nothing named, the shelf is the stores that actually pay cashback, and never a 30-piaster item
+  const pool0 = sector ? rows.filter(r => r.sector === sector)
+    : rows.filter(r => r.show_cashback && r.price >= 500 && r.price <= 30000 && ['hyper', 'pharmacy', 'restaurant'].includes(r.sector));
+  const pool = query ? T.searchRanked(pool0, query) : pool0.slice();
+  if (!pool.length) return [];
+  const bought = new Map(db.prepare(`SELECT i.product_id, COUNT(*) n, MAX(o.id) last
+      FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.customer_id=? GROUP BY i.product_id`).all(customer_id).map(r => [r.product_id, r.n]));
+  const cbOf = r => (r.show_cashback ? Math.floor(r.price * r.cashback_bp / 10000) : 0);
+  const out = [], used = new Set();
+  const push = (r, reason) => { if (!r || used.has(r.product_id)) return; used.add(r.product_id); out.push({ ...r, reason }); };
+  // 1. what this customer already buys: the strongest reason there is, and the cheapest to act on
+  const mine = pool.filter(r => bought.has(r.product_id)).sort((a, b) => (bought.get(b.product_id) - bought.get(a.product_id)) || (a.price - b.price))[0];
+  const times = n => n === 1 ? 'مرة واحدة' : n === 2 ? 'مرتين' : `${AR(n)} مرات`;
+  if (mine) push(mine, `اشتريته ${times(bought.get(mine.product_id))} قبل كده`);
+  // 2. the cheapest on this shelf
+  const cheap = pool.slice().sort((a, b) => a.price - b.price)[0];
+  push(cheap, 'أرخص حاجة في القسم ده');
+  // 3. the one that pays back the most
+  const best = pool.slice().sort((a, b) => cbOf(b) - cbOf(a))[0];
+  if (best && cbOf(best) > 0) push(best, `عليه كاش باك ${money(cbOf(best))} على المحفظة`);
+  // 4. what other customers take with it: co-purchase, from the same orders
+  if (query) {
+    const anchor = pool[0];
+    const withIt = db.prepare(`SELECT i2.product_id, i2.name, COUNT(*) n FROM order_items i1
+        JOIN order_items i2 ON i2.order_id=i1.order_id AND i2.product_id<>i1.product_id
+        WHERE i1.product_id=? GROUP BY i2.product_id ORDER BY n DESC LIMIT 1`).get(anchor.product_id);
+    if (withIt) {
+      const r = rows.find(x => x.product_id === withIt.product_id);
+      if (r) push(r, `الناس بتشتريه مع ${anchor.name_ar || anchor.name}`);
+    }
+  }
+  return out.slice(0, 3);
+}
+
 // ---------- the question it just asked ----------
 // One pending question per customer, held in the database rather than in the phone: the answer has to
 // land even if the customer closed the app, or said it two turns later. Every option carries what to do
@@ -505,6 +550,43 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       `فيه ${pq} في ${first.merchant_name}، أرخصه بـ ${money(first.price)}. تحبه؟`,
       `أيوه موجود. ${first.name_ar || first.name} بـ ${money(first.price)} من ${first.merchant_name}${total > 1 ? `، وفيه ${total === 2 ? 'واحد كمان' : AR(total - 1) + ' كمان'}` : ''}.`,
     ], said), suggestions: items.slice(0, 6) });
+  }
+
+  // "رشحلي" / "أجيب إيه" / "الأحسن إيه": a short list, each line with the reason it is on the list.
+  if (/(رشح|ترشح|اقترح|اقتراح|نصيحه|نصيحة|الافضل|افضل حاجه|اجيب ايه|أجيب إيه|هاتلي حاجه|عايز حاجه حلوه|اختارلي)/.test(T)) {
+    // A daypart is a time of day, not a shelf: "رشحلي حاجة للفطار" is answered with breakfast things,
+    // which is what the customer means, rather than with whatever the nearest restaurant sells.
+    const daypart = /(فطار|الفطار)/.test(T) ? 'بيض جبنه عيش لبن'
+      : /(غدا|الغدا|غداء)/.test(T) ? 'فراخ ارز خضار'
+      : /(عشاء|العشاء)/.test(T) ? 'جبنه عيش بيض' : '';
+    const dayLabel = /(فطار|الفطار)/.test(T) ? 'للفطار' : /(غدا|الغدا|غداء)/.test(T) ? 'للغدا' : /(عشاء|العشاء)/.test(T) ? 'للعشاء' : '';
+    const q = productQueryNoSector(said) || daypart;
+    // A daypart is several things, not one phrase: each word is recommended on its own and the list is
+    // merged, so "فطار" comes back as breakfast things instead of an empty multi-word search.
+    let recs;
+    if (daypart && q === daypart) {
+      // one real thing for each part of the meal, cheapest that actually matches the word in its own name
+      recs = [];
+      for (const w of daypart.split(' ')) {
+        // the word has to be a word of the name: "بيض" must not answer with "خبز أبيض"
+        const cands = db.prepare(`SELECT p.id product_id, p.name, p.name_ar, p.unit, COALESCE(sp.price,p.price) price,
+            sp.merchant_id, m.name merchant_name, m.cashback_bp, m.show_cashback
+          FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
+          WHERE m.active=1 AND p.active=1 AND m.sector='hyper' AND COALESCE(sp.in_stock,1)=1 AND COALESCE(sp.price,p.price) > 0
+            AND (p.name_ar LIKE ? OR p.name LIKE ?) ORDER BY COALESCE(sp.price,p.price) ASC LIMIT 60`).all('%' + w + '%', '%' + w + '%');
+        const wordHit = r => norm(r.name_ar || r.name || '').split(/\s+/).some(x => x === w || x === 'ال' + w || x.replace(/^ال/, '') === w);
+        const row = cands.find(wordHit);
+        if (row && !recs.some(r => r.product_id === row.product_id)) recs.push({ ...row, reason: 'أرخص ' + w });
+      }
+      recs = recs.slice(0, 4);
+    } else recs = recommendFor(db, customer_id, q, sector || (require('./text').restaurantQuery(said) ? 'restaurant' : null));
+    if (recs.length) {
+      pendingSet(db, customer_id, { kind: 'product', query: q, options: recs.map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
+      const lines = recs.map((r, i) => `${AR(i + 1)}) ${r.name_ar || r.name} بـ ${money(r.price)} من ${r.merchant_name}، ${r.reason}`);
+      const lead = daypart && q === daypart ? `${dayLabel}: ` : q ? `عشان ${q}: ` : '';
+      return out({ spoken: `${lead}${lines.join('. ')}. تحب أضيف أنهي واحد؟`, suggestions: recs });
+    }
+    return out({ spoken: q ? `مفيش ${q} عندنا دلوقتي أقدر أرشح منه. تحب أدور على حاجة تانية؟` : 'قولي بتدور على إيه وأنا أرشحلك.' });
   }
 
   // ---------- a meal with no dish named is a restaurant question, not a recipe ----------

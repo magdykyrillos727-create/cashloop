@@ -124,7 +124,7 @@ const pharmacyQuery = q => tokensOf(q).some(x => PHARMACY.has(x));
 // What is asked for decides the shelf. A meal is cooked food from a restaurant; the same word on a
 // grocery shelf ("فراخ" raw) is a different thing, so the intent word settles which shop answers.
 const RESTAURANT = new Set(('عشاء غدا غداء فطار افطار فطور وجبه وجبات ساندوتش سندوتش ساندوتشات برجر برجرز بيتزا كشري شاورما شاورمه '
-  + 'فلافل طعميه طعمية كبده كبدة مشويات مشوي منيو دليفري بروست فرايد كوردن ستيك ريزوتو باستا نودلز تاكو شيش طاووق حمام فته فتة').split(' ').map(norm));
+  + 'فلافل طعميه طعمية كبده كبدة مشويات مشوي منيو دليفري بروست فرايد كوردن ستيك ريزوتو باستا نودلز تاكو شيش طاووق حمام فته فتة اكل').split(' ').map(norm));
 const restaurantQuery = q => queryTokens(q).map(canonWord).some(w => RESTAURANT.has(w) || RESTAURANT.has(stripAl(w)));
 const matches = (p, q) => searchScore(p, q) > 0;
 const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
