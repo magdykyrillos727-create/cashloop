@@ -217,7 +217,7 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
    :`${LAB_NEEDED?`<div class="tot b"><span>${t('تدفع في المعمل يوم السحب','Pay at the lab on the day')}</span><span>${fmt(labCash)}</span></div>`:''}
      <div class="tot b"><span>${(PICKUP?t('تدفع كاش لما تستلم من المحل','Pay cash when you collect'):t('تدفع كاش عند الاستلام','Cash on delivery'))}</span><span>${fmt(qt.cash_to_pay-(LAB_NEEDED?labCash:0))}</span></div>`}
  ${qt.new_cashback?`<div class="tot green"><span>${t('إجمالي الكاش باك اللي هيرجعلك','Total cashback coming back')}</span><span class="green">${fmt(qt.new_cashback)}</span></div>`:''}
- ${(LAB_ONLY||PICKUP)?'':`<div class="tot green"><span>${t('توفير التوصيل','Delivery saving')}${qt.pass_active?' '+t('(باقة شغالة)','(pass active)'):''}</span><span>+${fmt(qt.delivery_saving)}</span></div>`}
+ ${(LAB_ONLY||PICKUP||!qt.delivery_saving)?'':`<div class="tot green"><span>${t('توفير التوصيل','Delivery saving')} (${t('باقة شغالة','pass active')})</span><span>+${fmt(qt.delivery_saving)}</span></div>`}
  <div class="tot b"><span>${t('إجمالي اللي هتوّفره','Total you save')}</span><span>${fmt((qt.new_cashback||0)+(qt.delivery_saving||0))}</span></div>
  ${!qt.pass_active&&!(LAB_ONLY||PICKUP)?`<div class="sub">${t('اشترك في باقة التوصيل:','Get the delivery pass:')} ${fmt(SETTINGS.pack_price)} ${t('لـ','for')} ${AR(SETTINGS.pack_deliveries)} ${t('توصيلة مجانية','free deliveries')}</div>`:''}</div>
  ${LAB_NEEDED?labBlock():''}${(LAB_ONLY||PICKUP)?'':`<div class="card"><b>${t('عنوان التوصيل','Delivery address')}</b><input id="addr" value="${esc(addr)}" placeholder="${t('الشارع، العلامة المميزة','Street, landmark')}" oninput="addr=this.value;localStorage.addr=addr"></div>`}
@@ -317,11 +317,14 @@ R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  return `<h2>${t('طلباتي','My orders')}</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
  <div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' '+(isW(i.unit)?'<bdi>'+num(i.qty)+'</bdi> '+t('كجم','kg'):'×'+AR(i.qty))).join('، ')}</div>
  ${o.booking_at?`<div class="sub bookwhen">🗓️ ${t('ميعاد السحب','Visit')} ${esc(bookingLabel(o.booking_at))}</div>`:''}
- <div class="tot"><span>${t('الفاتورة','Invoice')}</span><span>${fmt(o.gross)}</span></div><div class="tot"><span>${t('من المحفظة','From wallet')}</span><span>${fmt(o.wallet_used)}</span></div>
+ <div class="tot"><span>${t('الفاتورة','Invoice')}</span><span>${fmt(o.gross)}</span></div>
+ ${o.status==='cancelled'?`<div class="tot"><span>${t('الأوردر ملغي قبل التسليم','Cancelled before delivery')}</span><span>${t('متدفعش حاجة','nothing was charged')}</span></div>
+ <div class="sub">${t('الكاش باك بيتحسب على أوردر وصل، فمفيش كاش باك على الأوردر ده.','Cashback is earned on a delivered order, so this one earned none.')}</div>`:`
+ <div class="tot"><span>${t('من المحفظة','From wallet')}</span><span>${fmt(o.wallet_used)}</span></div>
  ${o.fulfilment==='COLLECTION_ONLY'?`<div class="tot"><span>${t('الاستلام','Pickup')}</span><span>${t('من المحل','at the shop')}</span></div>`:`<div class="tot"><span>${t('التوصيل','Delivery')}</span><span>${o.pass_used?t('مجاني (باقة)','free (pass)'):fmt(o.delivery_fee)}</span></div>`}
  <div class="tot"><span>${o.status==='delivered'?t('دفعت كاش','Cash paid'):t('تدفع كاش','Cash due')}</span><span>${fmt(o.cash_due+o.delivery_fee)}</span></div>
  ${o.rx_required?`<div class="sub">${t('📋 فيه أصناف بروشتة','📋 Contains prescription items')}${o.rx_photos?' · '+t('الصورة مرفوعة','photo uploaded'):''}</div>`:''}
- ${o.cashback?`<div class="tot green"><span>${t('كاش باك على المعاملة','Cashback on this order')}</span><span class="green">${fmt(o.cashback)}</span></div>`:''}
+ ${o.cashback?`<div class="tot green"><span>${t('كاش باك على المعاملة','Cashback on this order')}</span><span class="green">${fmt(o.cashback)}</span></div>`:''}`}
  ${o.returned?`<div class="tot"><span>${t('اترجّع من الطلب','Returned from this order')}</span><span>−${fmt(o.returned.amount)}</span></div>
  <div class="tot"><span>${t('رجع رصيد للمحفظة','Back to your wallet')}</span><span>+${fmt(o.returned.wallet_credit)}</span></div>
  ${o.returned.clawback?`<div class="sub">${t('منها','of which')} ${fmt(o.returned.clawback)} ${t('كاش باك اتخصم مع الاسترجاع','cashback was taken back with the return')}</div>`:''}`:''}
@@ -342,7 +345,7 @@ R['/savings']=async()=>{const me=await loadMe();if(!me){location.hash='#/login';
  return `<div class="hero"><small>${t('عداد التوفير','Savings meter')}</small><b>${fmt(cb+saving)}</b><small>${t('كاش باك','Cashback')} ${fmt(cb)} + ${t('توصيل','delivery')} ${fmt(saving)}</small></div>
  ${qt?`<div class="card"><b>${t('تفصيل السلة الحالية','Your current cart')}</b>${rows}
   <div class="tot green"><span>${t('إجمالي الكاش باك','Total cashback')}</span><span>+${fmt(cb)}</span></div>
-  <div class="tot green"><span>${t('توفير التوصيل','Delivery saving')}</span><span>+${fmt(saving)}</span></div>
+  ${saving?`<div class="tot green"><span>${t('توفير التوصيل','Delivery saving')}</span><span>+${fmt(saving)}</span></div>`:''}
   <div class="tot b"><span>${t('إجمالي التوفير','Total saved')}</span><span>${fmt(cb+saving)}</span></div></div>`:`<div class="card">${t('السلة فاضية. ضيف حاجة وشوف توفيرك هنا.','Your cart is empty. Add something and see your savings here.')}</div>`}
  <div class="card"><b>${t('رصيدك المتاح','Your available balance')}</b><div class="tot b"><span>${t('المحفظة','Wallet')}</span><span>${fmt(me.wallet||0)}</span></div>
   <div class="sub">${t('الكاش باك بيتحسب على الكاش المدفوع بس، مش على الرصيد اللي بتستخدمه.','Cashback is calculated on the cash you actually pay, not on the balance you redeem.')}</div></div>`};
@@ -371,7 +374,7 @@ R['/pass']=async()=>{const [me,ps]=await Promise.all([loadMe(),api('/pack')]);
  <button class="btn" onclick="buyPack()">${t('فعّل الباقة','Activate pass')}</button>
  <div class="hint">${t('الباقة بتتفعل فورًا بعد ما تبعت رقم العملية. لو التحويل مجاش، الإدارة بتلغيها وبترجع التوصيلات المتبقية. رقم العملية مينفعش يتكرر.','The pass activates as soon as you send the reference. If the transfer never arrives, the team cancels it and returns the remaining deliveries. A reference cannot be reused.')}</div></div>
  <h2>${t('باقاتك','Your passes')}</h2>${ps.map(p=>{const [sv,c]=st(p);return `<div class="card"><div class="row"><b>#${AR(p.id)} · ${AR(p.deliveries)} ${t('توصيلة','deliveries')}</b><span class="${c}"><b>${sv}</b></span></div>
- <div class="sub">${pmName(p.method)} · ${t('رقم العملية:','Reference:')} ${esc(p.reference)}</div><div class="sub">${dt(p.created_at)}</div></div>`}).join('')||`<div class="card">${t('مفيش باقات لسه','No passes yet')}</div>`}`};
+ <div class="sub">${pmName(p.method)} · ${t('رقم العملية:','Reference:')} ${esc(p.reference)}</div><div class="sub">${t('اتفعلت','Bought')} ${dlong(p.created_at)}</div></div>`}).join('')||`<div class="card">${t('مفيش باقات لسه','No passes yet')}</div>`}`};
 window.buyPack=async()=>{const ref=($('#pack_ref').value||'').trim();if(ref.length<4)return toast(t('اكتب رقم العملية','Enter the reference number'));
  try{const r=await api('/pack',{method:'POST',body:{method:packMethod,reference:ref}});toast(r.note);route()}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
 let rxImg=null;

@@ -510,7 +510,9 @@ const noDelivery = m => !!m && (m.sector === 'lab' || m.fulfilment === 'COLLECTI
 function deliveryFor(db, { delivers, pass_remaining }) {
   if (!delivers) return { fee: 0, pass_used: 0, pass_active: false, saving: 0 };
   if (pass_remaining > 0) return { fee: 0, pass_used: 1, pass_active: true, saving: setting(db, 'delivery_saving_pass') };
-  return { fee: setting(db, 'fallback_delivery_fee'), pass_used: 0, pass_active: false, saving: setting(db, 'delivery_saving') };
+  // No pass left: the customer pays the fee, so nothing was saved on this order and the cart must not claim
+  // otherwise. The saving line only exists when the pass actually covered the delivery.
+  return { fee: setting(db, 'fallback_delivery_fee'), pass_used: 0, pass_active: false, saving: 0 };
 }
 // A shop that collects the cash at its own counter takes the whole invoice: we must not hold a customer's balance
 // against goods the shop collected for itself. A lab is different - the examples pin that a lab invoice can be paid
