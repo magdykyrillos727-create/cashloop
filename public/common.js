@@ -11,6 +11,8 @@ const pc=bp=>'<bdi>'+num(bp/100)+'%</bdi>';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dt=s=>s?new Date(s).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'}):'';
 const dday=s=>s?new Date(s).toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'}):'';
+// A date the customer reads, not a machine date: "السبت 5 ديسمبر", never 05-12-2026.
+const dlong=s=>{if(!s)return '';try{return new Date(s).toLocaleDateString(LANG==='en'?'en-GB':'ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long'})}catch(e){return ''}};
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)}
 async function apiCall(p,o={},hdr={}){const h={'content-type':'application/json',...hdr};
  const r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined});

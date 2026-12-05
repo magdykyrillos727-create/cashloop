@@ -296,7 +296,7 @@ R['/offers']=async()=>{
   ${os.map(o=>{const left=o.cap?`${t('متبقي','left')} ${AR(o.left)}`:t('من غير حد','no cap');const pctTxt=o.discount_kind==='percent'?pc(o.discount_value):fmt(o.discount_value);
    return `<div class="card off"><div class="offtop"><div class="grow"><b>${esc(o.title)}</b><div class="sub">${esc(o.merchant_name)}${o.branch?' · '+esc(o.branch):''}</div></div><div class="offdisc">${pctTxt}</div></div>
    ${o.description?`<div class="sub">${esc(o.description)}</div>`:''}
-   <div class="sub">${t('ينتهي','Ends')} ${dt(o.ends_at)} · ${left}</div>
+   <div class="sub">${t('ينتهي','Ends')} ${dlong(o.ends_at)} · ${left}</div>
    ${o.terms?`<div class="sub terms">${esc(o.terms)}</div>`:''}
    <button class="btn" onclick="location.hash='#/offer/${o.id}'">${t('خد الكود','Get the code')}</button></div>`;}).join('')}`;
 };
@@ -309,7 +309,7 @@ R['/offer']=async id=>{
    <div class="barcode">${barcode39(o.code)}</div><div class="codebig" dir="ltr">${esc(o.code)}</div>
    <div class="sub">${t('قول الكود للكاشير أو خليه يمسحه. الكود لمرة واحدة، وبعد الاستخدام بيخلص.','Show this to the cashier. It works once, and stops working after that.')}</div>
    ${off.discount_kind?`<div class="tot"><span>${t('الخصم','Discount')}</span><span>${off.discount_kind==='percent'?pc(off.discount_value):fmt(off.discount_value)}</span></div>`:''}
-   ${off.ends_at?`<div class="tot"><span>${t('صالح لحد','Valid until')}</span><span>${dt(off.ends_at)}</span></div>`:''}
+   ${off.ends_at?`<div class="tot"><span>${t('صالح لحد','Valid until')}</span><span>${dlong(off.ends_at)}</span></div>`:''}
    ${off.terms?`<div class="sub terms">${esc(off.terms)}</div>`:''}</div>
   <div style="padding:0 12px"><a class="btn ghost" href="#/offers">${t('رجوع للعروض','Back to offers')}</a></div>`;
 };
