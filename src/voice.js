@@ -766,7 +766,10 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       const FORMW = new Set(['اقراص', 'قرص', 'شراب', 'حقن', 'حقنه', 'كبسولات', 'كبسوله', 'لبوس', 'مرهم', 'كريم', 'قطره', 'نقط', 'بخاخ', 'فوار', 'امبول', 'امبولات', 'جل']);
       const label = new Set(rows.flatMap(r => TXT.queryTokens(String(r.ingredient_ar || r.name_en || ''))));
       const named = db.prepare("SELECT p.name, p.name_ar FROM products p WHERE p.active=1").all()
-        .some(r => { const t = TXT.queryTokens(String(r.name_ar || r.name)); return t.length > 1 && t.every(w => said.has(w)) && t.some(w => !FORMW.has(w) && !label.has(w)); });
+        .some(r => { const t = TXT.queryTokens(String(r.name_ar || r.name)); return t.length > 1 && t.every(w => said.has(w)) && (() => {
+          const N = t.filter(w => !FORMW.has(w));
+          const ingredientNarrower = N.every(w => label.has(w)) && [...label].some(w => !N.includes(w));   // "باراسيتامول أقراص" inside "باراسيتامول كافيين"
+          return !ingredientNarrower; })(); });
       if (named) return null; }
     const opts = rows.slice(0, 6);
     pendingSet(db, customer_id, { kind: 'product', query: queryText,
