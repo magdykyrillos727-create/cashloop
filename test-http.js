@@ -139,6 +139,14 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
     const last = await must('/api/merchants/1?limit=2&offset=' + (shelf.total - 1));
     assert.equal(last.products.length, 1, 'the last page holds the remainder');
     assert.equal(last.has_more, false, 'and says there is nothing after it');
+    // ---- the pass screen answers where the deliveries went ----
+    const pack0 = await must('/api/pack', { token: cust });
+    const before = pack0.summary;
+    const bought = await must('/api/pack', { token: cust, body: { method: 'instapay', reference: 'TEST-PACK-' + process.pid } });
+    const pack1 = await must('/api/pack', { token: cust });
+    assert.equal(pack1.summary.bought, before.bought + 15, 'buying a pass adds its 15 deliveries to what was bought');
+    assert.equal(pack1.summary.remaining, before.remaining + 15, 'and to what is left');
+    assert.equal(pack1.summary.used, pack1.summary.bought - pack1.summary.remaining, 'used is what was bought minus what is left');
     console.log('http isolation and money tests passed');
   } catch (e) { console.error(e); process.exitCode = 1; }
   srv.kill(); try { fs.unlinkSync(DB); } catch {}

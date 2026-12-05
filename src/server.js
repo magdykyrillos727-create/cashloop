@@ -410,7 +410,15 @@ app.post('/api/orders/:id/cancel', auth, wrap(req => {
   C.cancelOrder(db, o.id); return { ok: true };
 }));
 app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id, { method: req.body.method, reference: req.body.reference }), note: 'الباقة اتفعلت' })));
-app.get('/api/pack', auth, wrap(req => db.prepare('SELECT * FROM pack_purchases WHERE customer_id=? ORDER BY id DESC').all(req.customer.id)));
+// The pass screen has to answer "where did my deliveries go": how many were used out of the ones bought,
+// and when the last one went. Used is what was bought minus what is left, so stacked passes still add up.
+app.get('/api/pack', auth, wrap(req => {
+  const purchases = db.prepare('SELECT * FROM pack_purchases WHERE customer_id=? ORDER BY id DESC').all(req.customer.id);
+  const remaining = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r;
+  const bought = purchases.filter(p => p.status === 'active').reduce((a, p) => a + p.deliveries, 0);
+  const last = db.prepare("SELECT MAX(delivered_at) t FROM orders WHERE customer_id=? AND pass_used=1 AND status='delivered'").get(req.customer.id).t;
+  return { purchases, summary: { bought, remaining, used: Math.max(0, bought - remaining), last_used_at: last || null } };
+}));
 
 // ---------- staff (merchant + admin) ----------
 app.post('/api/staff/login', wrap(req => C.userLogin(db, { identifier: String(req.body.username || ''), password: String(req.body.password || '') })));
