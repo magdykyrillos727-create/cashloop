@@ -208,8 +208,9 @@ const termsOf = q => {
 //  2. how well each row really answers the word, so a weak look-alike never rides along with a real hit;
 //  3. which store can answer the most of what was asked, so one invoice comes from one shop.
 function basketFromQuery(db, q) {
-  const grocery = TXT.groceryQuery(q), pharm = TXT.pharmacyQuery(q);
-  const sectors = grocery && !pharm ? ['hyper'] : pharm && !grocery ? ['pharmacy'] : null;
+  const grocery = TXT.groceryQuery(q), pharm = TXT.pharmacyQuery(q), meal = TXT.restaurantQuery(q);
+  // A meal word wins: "عايز برجر" is a restaurant order, not a frozen patty on a hypermarket shelf.
+  const sectors = meal ? ['restaurant'] : grocery && !pharm ? ['hyper'] : pharm && !grocery ? ['pharmacy'] : null;
   const rows = catalog(db, sectors);
   const terms = termsOf(q);
   const per = terms.map(t => {

@@ -114,6 +114,8 @@ function productQuery(t) {
 // The store word is a filter, not a product: "وريني البقالة" asks what the grocery has, not for a thing called بقالة.
 const SECTOR_WORDS = new Set(['بقاله', 'سوبر', 'ماركت', 'هايبر', 'سوق', 'صيدليه', 'صيدلي', 'دوا', 'ادويه', 'روشته', 'مطعم', 'مطاعم',
   'اكل', 'جاهز', 'ملابس', 'هدوم', 'لبس', 'احذيه', 'جزم', 'كوتشي', 'طلبات']);
+// A meal word that names no dish ("عايز عشاء") is not a product word either: it opens the restaurant question.
+['عشاء', 'غدا', 'غداء', 'فطار', 'افطار', 'فطور', 'وجبه', 'وجبات', 'منيو', 'دليفري'].forEach(w => SECTOR_WORDS.add(w));
 const productQueryNoSector = t => productQuery(t).split(' ').filter(w => w && !SECTOR_WORDS.has(w) && !SECTOR_WORDS.has(w.replace(/^ال/, ''))).join(' ').trim();
 // A one or two word answer to the assistant's own question ("نستله", "التاني", "الكبير") is a pick,
 // not an unknown sentence: it is searched like a product so the clarification never dead-ends.
@@ -137,6 +139,45 @@ function introFor(db, customer_id) {
   return first ? `أهلاً ${first}، أنا كاشلوب. بجيبلك طلبك من المتاجر وأقولك السعر والكاش باك قبل ما تأكد.`
     : 'أهلاً بيك، أنا كاشلوب. بجيبلك طلبك من المتاجر وأقولك السعر والكاش باك قبل ما تأكد.';
 }
+// ---------- the question it just asked ----------
+// One pending question per customer, held in the database rather than in the phone: the answer has to
+// land even if the customer closed the app, or said it two turns later. Every option carries what to do
+// with it, so the answer is an action, not another search.
+function pendingGet(db, cid) {
+  try {
+    const r = db.prepare('SELECT kind,query,options FROM pending_questions WHERE customer_id=?').get(cid);
+    if (!r) return null;
+    return { kind: r.kind, query: r.query || '', options: JSON.parse(r.options || '[]') };
+  } catch (e) { return null; }
+}
+function pendingSet(db, cid, p) {
+  try {
+    db.prepare(`INSERT INTO pending_questions(customer_id,kind,query,options,created_at) VALUES(?,?,?,?,?)
+      ON CONFLICT(customer_id) DO UPDATE SET kind=excluded.kind, query=excluded.query, options=excluded.options, created_at=excluded.created_at`)
+      .run(cid, p.kind, p.query || '', JSON.stringify(p.options || []), new Date().toISOString());
+  } catch (e) {}
+}
+const pendingClear = (db, cid) => { try { db.prepare('DELETE FROM pending_questions WHERE customer_id=?').run(cid); } catch (e) {} };
+const PICK_ORD = { 'الاول': 0, 'الاولاني': 0, 'الاولى': 0, 'التاني': 1, 'التانى': 1, 'التانيه': 1, 'التالت': 2, 'التالته': 2, 'الاخير': -1, 'الاخيره': -1 };
+// An answer is matched against the options that were offered: by its number ("التاني") or by its own
+// words ("ضاني" against "لحمة ضاني"). Nothing else in the sentence has to match.
+function pickOption(said, options) {
+  if (!options || !options.length) return null;
+  const n = norm(said);
+  for (const [w, i] of Object.entries(PICK_ORD)) {
+    if (new RegExp('(^|\\s)' + w + '(\\s|$)').test(n)) { const o = options[i < 0 ? options.length - 1 : i]; if (o) return o; }
+  }
+  const words = n.split(/\s+/).filter(w => w.length > 1 && !STOP.has(w) && !/^(عايز|عايزه|هات|ضيف|خليها|خليه|يبقى|بقى)$/.test(w));
+  let best = null, score = 0;
+  for (const o of options) {
+    const h = norm(o.label || o.name || '');
+    let sc = 0;
+    for (const w of words) if (h.includes(w) || h.includes(w.replace(/^ال/, ''))) sc++;
+    if (sc > score) { score = sc; best = o; }
+  }
+  return score ? best : null;
+}
+
 async function handle(db, args) {
   const row = db.prepare('SELECT intro_done FROM customers WHERE id=?').get(args.customer_id);
   const out = await handleInner(db, args);
@@ -466,19 +507,47 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     ], said), suggestions: items.slice(0, 6) });
   }
 
-  // A daypart is not a product: "فطار" has no shelf, so the honest answer is the staples that make one.
+  // ---------- a meal with no dish named is a restaurant question, not a recipe ----------
   {
-    const daypart = /(فطار|الفطار)/.test(T) ? { ar: 'الفطار', words: ['بيض', 'جبنه', 'عيش', 'لبن'] }
-      : /(غدا|الغدا|غداء)/.test(T) ? { ar: 'الغدا', words: ['فراخ', 'ارز', 'خضار'] }
-      : /(عشاء|العشاء)/.test(T) ? { ar: 'العشاء', words: ['جبنه', 'عيش', 'بيض', 'شاي'] } : null;
-    if (daypart) {
-      const found = [];
-      for (const w of daypart.words) {
-        const r2 = run('search_products', { query: w, sectors: ['hyper'] });
-        const it = ((r2.result && r2.result.items) || [])[0];
-        if (it) found.push(it);
+    const TXTR = require('./text');
+    const cooking = /(اعمل|أعمل|اطبخ|أطبخ|طبخ|وصفه|وصفة|بشاميل|محشي|طبيخ)/.test(norm(said));
+    if (!cooking && !ctx.cart.items.length && TXTR.restaurantQuery(said) && !productQueryNoSector(said)) {
+      const rs = db.prepare("SELECT id,name FROM merchants WHERE sector='restaurant' AND active=1 ORDER BY id").all();
+      if (rs.length) {
+        pendingSet(db, customer_id, { kind: 'store', query: '', options: rs.map(m => ({ label: m.name, merchant_id: m.id, sector: 'restaurant' })) });
+        return out({ spoken: vary([`عايز تاكل إيه؟ عندنا ${rs.map(m => m.name).join('، ')}.`,
+          `منين يا فندم؟ ${rs.map(m => m.name).join('، ')} كلهم شغالين دلوقتي.`], said) });
       }
-      if (found.length) return out({ spoken: `مفيش وجبة جاهزة اسمها ${daypart.ar}، بس دي حاجات ${daypart.ar} عندنا: ${found.map(i => `${i.name_ar || i.name} بـ ${money(i.price)}`).join('، ')}. تحب أضيف حاجة منهم؟`, suggestions: found });
+    }
+  }
+
+  // ---------- an answer to the question it asked last time ----------
+  {
+    const pend = pendingGet(db, customer_id);
+    if (pend) {
+      const opt = pickOption(said, pend.options);
+      const words = norm(said).split(/\s+/).filter(Boolean);
+      if (opt && pend.kind === 'product') {
+        pendingClear(db, customer_id);
+        run('add_to_cart', { product_id: opt.product_id, variant_id: opt.variant_id || null, qty: qtyFor(said, opt.unit) || 1, merchant_id: opt.merchant_id });
+        const inv = invoice(db, customer_id, ctx.cart);
+        return out({ spoken: `تمام، ضفت ${opt.label} بـ ${money(opt.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv });
+      }
+      if (opt && pend.kind === 'store') {
+        // the store is answered: show what it actually has, and ask which dish, so the next answer is a dish
+        pendingClear(db, customer_id);
+        // what this store actually sells, straight from its own shelf, not a catalogue-wide search
+        const mine = db.prepare(`SELECT p.id product_id, p.name_ar, p.name, p.unit, p.category,
+            COALESCE(sp.price,p.price) price FROM products p JOIN store_products sp ON sp.product_id=p.id
+            WHERE sp.merchant_id=? AND p.active=1 AND COALESCE(sp.in_stock,1)=1
+            ORDER BY CASE WHEN p.category LIKE '%وجب%' OR p.category LIKE '%ساندوتش%' OR p.category LIKE '%برجر%' OR p.category LIKE '%بيتزا%' THEN 0 ELSE 1 END,
+              p.category, p.name LIMIT 4`).all(opt.merchant_id);
+        if (!mine.length) return out({ spoken: `${opt.label} مفيهوش ${pend.query || 'حاجة'} دلوقتي. تحب أشوفلك مطعم تاني؟` });
+        pendingSet(db, customer_id, { kind: 'product', query: pend.query, options: mine.map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
+        return out({ spoken: `${opt.label} فيه ${mine.map(r => `${r.name_ar || r.name} بـ ${money(r.price)}`).join('، ')}. تحب أضيف إيه؟`, suggestions: mine });
+      }
+      if (opt && pend.kind === 'answer') { pendingClear(db, customer_id); }
+      else if (words.length > 6) pendingClear(db, customer_id);   // a new sentence is a new request
     }
   }
 
@@ -488,9 +557,13 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   {
     const M = require('./meals');
     const A = require('./assistant');
+    const TXTR = require('./text');
     // A weight plus a real product word is a weighed purchase ("٣٥٠ جرام بامية"), not a recipe.
     const weighedBuy = !!weightIn(said) && !!productQueryNoSector(said);
-    if (!weighedBuy && (M.detectSymptom(said) || M.detectMeal(said) || M.looksLikeCooking(said))) {
+    // A dish on a restaurant menu ("كشري", "بيتزا") is ordered from the restaurant, not cooked from a
+    // recipe list; only an actual cooking request ("اعمل كشري") takes the recipe path.
+    const dishOnMenu = TXTR.restaurantQuery(said) && !/(اعمل|أعمل|اطبخ|أطبخ|طبخ|وصفه|وصفة|بشاميل|محشي|طبيخ)/.test(norm(said));
+    if (!weighedBuy && !dishOnMenu && (M.detectSymptom(said) || M.detectMeal(said) || M.looksLikeCooking(said))) {
       let r = null;
       try { r = await A.respond(db, said, {}); } catch (e) { r = null; }
       const items = (r && r.items) || [];
@@ -516,7 +589,17 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   if (wantsAdd(said) || wantsSearch(said) || isBarePick(said)) {
     const query = productQueryNoSector(said) || '';
     const cap = maxPriceIn(said);
-    const s = run('search_products', { query, sectors: sector ? [sector] : null, ...(cap ? { max_price: cap / 100 } : {}) });
+    // A meal word picks the restaurant shelf, and a meal with no dish named asks which restaurant.
+    const wantsMeal = require('./text').restaurantQuery(said);
+    if (wantsMeal && !query && !ctx.cart.items.length) {
+      const rs = db.prepare("SELECT id,name FROM merchants WHERE sector='restaurant' AND active=1 ORDER BY id").all();
+      if (rs.length) {
+        pendingSet(db, customer_id, { kind: 'store', query: '', options: rs.map(m => ({ label: m.name, merchant_id: m.id, sector: 'restaurant' })) });
+        return out({ spoken: `عايز تاكل إيه؟ عندنا ${rs.map(m => m.name).join('، ')}.` });
+      }
+    }
+    const useSectors = wantsMeal ? ['restaurant'] : (sector ? [sector] : null);
+    const s = run('search_products', { query, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
     const items = (s.result && s.result.items) || [];
     if (!items.length) return out({ spoken: `مفيش عندنا ${query || 'الحاجة دي'} دلوقتي. تحب أدور على حاجة تانية؟` });
     const best = items[0];
@@ -526,6 +609,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       const scored = items.slice(0, 3).map(r => ({ r, s: TXT.searchScore(r, query) })).filter(x => x.s > 0);
       if (scored.length >= 2 && scored[0].r.product_id !== scored[1].r.product_id && Math.abs(scored[0].s - scored[1].s) < 0.06) {
         const a = scored[0].r, b = scored[1].r;
+        pendingSet(db, customer_id, { kind: 'product', query, options: [a, b].map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
         return out({ spoken: `قصدك ${a.name_ar || a.name} ولا ${b.name_ar || b.name}؟`, suggestions: items.slice(0, 3) });
       }
       const variant = (best.matching_variants || [])[0];

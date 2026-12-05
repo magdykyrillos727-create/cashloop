@@ -41,6 +41,8 @@ function ensureBudget() {
   if (budgetReady) return;
   db.exec('CREATE TABLE IF NOT EXISTS api_budget(day TEXT, kind TEXT, calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day,kind))');
   db.exec('CREATE TABLE IF NOT EXISTS tts_cache(hash TEXT PRIMARY KEY, wav BLOB NOT NULL, created_at TEXT NOT NULL)');
+  // The one question the assistant is waiting on an answer to. It is per customer, not per session, so
+  // "بقري ولا ضاني؟" followed by "ضاني" lands even if the phone was closed in between.
   budgetReady = true;
 }
 function budgetUsed(kind) {
@@ -656,5 +658,8 @@ app.get('/api/admin/ledger', adminOnly, wrap(() => ({ treasury: C.treasury(db),
 app.get('/api/examples', wrap(() => runAll()));
 
 const PORT = process.env.PORT || 3000;
-if (require.main === module) app.listen(PORT, () => console.log(`Cashloop on http://localhost:${PORT}`));
+if (require.main === module) // The assistant's one pending question is created with the database, not lazily: it is written on the
+// first turn that asks something, which can come before any AI budget call.
+db.exec('CREATE TABLE IF NOT EXISTS pending_questions(customer_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, query TEXT, options TEXT, created_at TEXT NOT NULL)');
+app.listen(PORT, () => console.log(`Cashloop on http://localhost:${PORT}`));
 module.exports = app;
