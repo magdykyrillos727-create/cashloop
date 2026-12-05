@@ -386,7 +386,7 @@ app.post('/api/orders', auth, wrap(req => {
     orders: r.order_ids.map(id => db.prepare('SELECT o.*, m.name merchant_name FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.id=?').get(id)) };
 }));
 app.get('/api/orders', auth, wrap(req => db.prepare('SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
-  .map(o => ({ ...o, items: db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
+  .map(o => ({ ...o, items: db.prepare('SELECT id,name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
     rx_photos: db.prepare('SELECT COUNT(*) n FROM prescriptions WHERE order_id=?').get(o.id).n }))));
 // ---- prescriptions ----
 app.post('/api/prescriptions', auth, wrap(req => ({ id: C.addPrescription(db, req.customer.id, req.body.image, { merchant_id: req.body.merchant_id ? +req.body.merchant_id : null, note: req.body.note }) })));
@@ -537,7 +537,7 @@ app.post('/api/staff/specialties/:id', adminOnly, wrap(req => { C.setSpecialty(d
 app.get('/api/staff/orders', both, wrap(req => {
   const where = req.staff.role === 'merchant' ? 'WHERE o.merchant_id=?' : 'WHERE (? IS NULL OR 1)'; const arg = req.staff.role === 'merchant' ? req.staff.merchant_id : null;
   return db.prepare(`SELECT o.*, m.name merchant_name, c.name customer_name, c.phone customer_phone FROM orders o JOIN merchants m ON m.id=o.merchant_id JOIN customers c ON c.id=o.customer_id ${where} ORDER BY o.id DESC LIMIT 150`).all(...(arg ? [arg] : [null]))
-    .map(o => ({ ...o, items: db.prepare('SELECT name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
+    .map(o => ({ ...o, items: db.prepare('SELECT id,name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
       rx_photos: db.prepare('SELECT id,product_id FROM prescriptions WHERE order_id=?').all(o.id) }));
 }));
 app.post('/api/staff/orders/:id/status', both, wrap(req => {
