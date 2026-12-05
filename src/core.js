@@ -15,7 +15,12 @@ const SECTORS = {
 const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 2000, default_assistant_name: 'كاشلوب',
   consult_fee: 5000, consult_cashback_payout: 2000,
   driver_fee_per_order: 100, delivery_saving: 2000, delivery_saving_pass: 2500,   // owner sets driver pay and the shown delivery saving
-  offer_commission_bp: 500 };   // 5% on an offer bill: one rate for every offer, changed from the admin panel, not in the code
+  offer_commission_bp: 500,
+  // A prescription-only medicine is orderable, but a pharmacist confirms it before the order is handed over.
+  // 1 = confirmation required (the default), 0 = straight handover. The owner switches it; the rules the
+  // assistant follows do not change either way: every named medicine can be ordered, the scheduled list is
+  // refused, and the confirmation is a step at handover, not a refusal at order time.
+  rx_pharmacist_confirm: 1 };   // 5% on an offer bill: one rate for every offer, changed from the admin panel, not in the code
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
 // symptom_basket decides whether a symptom request may become a pharmacy basket at all.
 // 'off'      = never: the assistant answers with guidance and names no medicine (the safe default)
@@ -154,6 +159,8 @@ function open(file = ':memory:') {
   if (!has('products', 'rx')) db.exec('ALTER TABLE products ADD COLUMN rx INTEGER NOT NULL DEFAULT 0');
   if (!has('store_products', 'rx')) db.exec('ALTER TABLE store_products ADD COLUMN rx INTEGER');
   if (!has('orders', 'rx_required')) db.exec('ALTER TABLE orders ADD COLUMN rx_required INTEGER NOT NULL DEFAULT 0');
+  if (!has('orders', 'rx_confirmed_at')) db.exec('ALTER TABLE orders ADD COLUMN rx_confirmed_at TEXT');
+  if (!has('orders', 'rx_confirmed_by')) db.exec('ALTER TABLE orders ADD COLUMN rx_confirmed_by TEXT');
   if (!has('products', 'controlled')) db.exec('ALTER TABLE products ADD COLUMN controlled INTEGER NOT NULL DEFAULT 0');
   if (!has('products', 'name_ar')) db.exec('ALTER TABLE products ADD COLUMN name_ar TEXT');
   if (!has('products', 'name_en')) db.exec('ALTER TABLE products ADD COLUMN name_en TEXT');
@@ -857,10 +864,31 @@ function setOrderStatus(db, orderId, status) { // non-financial progress: placed
   db.prepare('UPDATE orders SET status=? WHERE id=?').run(status, orderId);
 }
 
+// A prescription-only line waits for a pharmacist before it is handed over. This is the one place the rule
+// lives, so delivery, pickup and any future handover all obey it, and the setting decides whether the step
+// exists at all. It refuses the handover, never the order: the customer can always order what he asked for.
+function rxGate(db, o) {
+  if (!o || !o.rx_required) return;
+  if (!(db.prepare("SELECT value FROM settings WHERE key='rx_pharmacist_confirm'").get() || { value: 1 }).value) return;
+  if (o.rx_confirmed_at) return;
+  throw new Error('الأوردر فيه دواء بروشتة: لازم الصيدلي يأكد الصرف قبل التسليم');
+}
+// The pharmacist's confirmation. Recorded with who did it, so the handover has a name against it.
+function confirmRx(db, orderId, by) {
+  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(+orderId);
+  if (!o) throw new Error('الأوردر مش موجود');
+  if (!o.rx_required) throw new Error('الأوردر ده مفيش فيه دواء بروشتة');
+  if (o.rx_confirmed_at) return { ok: true, already: true, rx_confirmed_at: o.rx_confirmed_at };
+  const at = new Date().toISOString();
+  db.prepare('UPDATE orders SET rx_confirmed_at=?, rx_confirmed_by=? WHERE id=?').run(at, String(by || 'pharmacist'), o.id);
+  return { ok: true, already: false, rx_confirmed_at: at };
+}
+
 function completeOrderAndSettle(db, orderId) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
     if (!o || !['placed', 'preparing', 'ready'].includes(o.status)) throw new Error('الأوردر لا يمكن تسليمه');
+    rxGate(db, o);
     // A transfer that no one has confirmed yet is not money: no cashback on it, no payout to the store.
     if (o.payment_method !== 'cash' && !o.payment_verified) throw new Error('التحويل لسه مش متأكد: أكّد رقم العملية الأول');
     const delta = settlementDelta(o);
@@ -1695,6 +1723,7 @@ function verifyPickupCode(db, { merchant_id = null, code = '' } = {}) {
   if (!o) throw new Error('الكود ده مش موجود. راجع الأرقام مع العميل');
   if (merchant_id && o.merchant_id !== +merchant_id) throw new Error('الكود ده مش لمحلّك');
   if (o.pickup_code_used_at) throw new Error('الكود ده اتستخدم قبل كده، والأوردر اتسلّم');
+  rxGate(db, o);
   if (o.status === 'cancelled') throw new Error('الأوردر ده ملغي، مفيش استلام');
   if (o.status === 'delivered') throw new Error('الأوردر ده متسلّم بالفعل');
   if (o.pickup_code_used_at === null && pickupValidUntil(o) && pickupValidUntil(o) < now()) throw new Error('الكود ده انتهت صلاحيته');
@@ -1966,7 +1995,7 @@ function walletConsistency(db) {
 
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
-  openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
+  openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,

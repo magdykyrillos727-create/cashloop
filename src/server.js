@@ -568,6 +568,12 @@ app.post('/api/staff/orders/:id/status', both, wrap(req => {
   else C.setOrderStatus(db, o.id, s);
   return { ok: true };
 }));
+// The pharmacist's confirmation for a prescription-only line. It is a handover step, not a refusal: the
+// order was accepted, and this is the pharmacist saying he has seen it before it leaves the shop.
+app.post('/api/staff/orders/:id/rx-confirm', both, wrap(req => {
+  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(+req.params.id); ownsOrder(req, o);
+  return C.confirmRx(db, o.id, req.staff.username || req.staff.role || 'pharmacist');
+}));
 // ---- pickup: the cashier takes the customer's one-use code and hands the order over ----
 // The shop does this itself: the code proves the customer is standing there, so no admin confirmation.
 app.post('/api/staff/pickup/verify', both, wrap(req => {

@@ -38,12 +38,15 @@ T.orders=async()=>{const os=await api('/staff/orders');
   if(o.status==='placed'){s('preparing','قبول وتجهيز');s('ready','جاهز')}if(o.status==='preparing')s('ready','جاهز للتوصيل');
   if(S.role==='admin'&&['placed','preparing','ready'].includes(o.status))s('delivered','تم التسليم وتحصيل الكاش');
   if(o.status==='placed'||(S.role==='admin'&&['preparing','ready'].includes(o.status)))s('cancelled',S.role==='admin'?'إلغاء':'رفض','alt');
+  // a prescription-only order waits for the pharmacist: the button records who confirmed it, and the
+  // handover button refuses until it is pressed
+  if(o.rx_required&&!o.rx_confirmed_at&&['placed','preparing','ready'].includes(o.status))b.push(`<button class="btn sm" onclick="rxConfirm(${o.id})">تأكيد الصرف</button>`);
   if(o.status==='delivered'&&o.gross-o.returned_amount>0)b.push(`<button class="btn sm alt" onclick="RT={oid:${o.id},q:{},reason:''};route()">رجّع صنف</button>`);return b.join(' ')};
  const pick=`<div class="card"><b>كود الاستلام</b><div class="sub">الكاشير بيكتب الستة أرقام اللي على موبايل العميل، والأوردر بيتسلّم ويتحصّل في نفس اللحظة.</div>
   <div class="grid2" style="align-items:end"><div><label>الكود</label><input id="pkc" inputmode="numeric" maxlength="6" placeholder="٦ أرقام" dir="ltr"></div><div><button class="btn" onclick="pkVerify()">تسليم الأوردر</button></div></div><div id="pkres"></div></div>`;
  return `<h2>الأوردرات</h2>`+pick+(os.map(o=>`<div class="card"><div class="row"><b>#${AR(o.id)} ${S.role==='admin'?esc(o.merchant_name)+' · ':''}${esc(o.customer_name)}</b><span class="st-${o.status}"><b>${stAr[o.status]}</b></span></div>
  <div class="sub">${dt(o.created_at)} · ${esc(o.address)} · ${esc(o.customer_phone)}</div><div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' <bdi>×'+AR(i.qty)+'</bdi>').join('، ')}</div>
- ${o.rx_required?`<div class="sub">📋 فيه أصناف روشتة · ${o.rx_photos&&o.rx_photos.length?o.rx_photos.map(p=>`<button class="btn sm alt" onclick="showRxPhoto(${p.id})">عرض الروشتة</button>`).join(' '):'مفيش صورة مرفوعة'}</div>`:''}
+ ${o.rx_required?`<div class="sub">📋 فيه أصناف روشتة · ${o.rx_confirmed_at?'<b>الصيدلي أكّد الصرف</b>':'<b>مستني تأكيد الصيدلي</b>'} · ${o.rx_photos&&o.rx_photos.length?o.rx_photos.map(p=>`<button class="btn sm alt" onclick="showRxPhoto(${p.id})">عرض الروشتة</button>`).join(' '):'مفيش صورة مرفوعة'}</div>`:''}
  <div class="tot"><span>الفاتورة ${fmt(o.gross)}</span><span>محفظة ${fmt(o.wallet_used)} · كاش ${fmt(o.cash_due)} · توصيل ${o.pass_used?'باقة':fmt(o.delivery_fee)}</span></div>${act(o)}${RT&&RT.oid===o.id?returnPanel(o):''}</div>`).join('')||'<div class="card">لا توجد أوردرات</div>')};
 window.pkVerify=async()=>{const el=$('#pkc'),out=$('#pkres');out.innerHTML='';
  try{const r=await api('/staff/pickup/verify',{method:'POST',body:{code:el.value}});
@@ -75,6 +78,7 @@ window.doReturn=async id=>{const items=Object.entries(RT.q).filter(([,q])=>q>0).
    toast('المرتجع اتسجّل: '+r.amount/100+' ج');RT=null;route()}catch(e){toast(e.message)}};
 window.setSt=async(id,status)=>{if(status==='delivered'&&!confirm('تأكيد التسليم وتحصيل الكاش؟ العملية تسجل العمولة والكاش باك ولا يمكن التراجع.'))return;
  try{await api(`/staff/orders/${id}/status`,{method:'POST',body:{status}});toast('تم');route()}catch(e){toast(e.message)}};
+window.rxConfirm=async id=>{try{await api(`/staff/orders/${id}/rx-confirm`,{method:'POST'});toast('الصيدلي أكد الصرف');route()}catch(e){toast(e.message)}};
 // ---- prescriptions (pharmacy inbox)
 let RQ={pid:null,items:[],q:''};
 T.rx=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
