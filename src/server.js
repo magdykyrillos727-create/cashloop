@@ -194,20 +194,19 @@ app.post('/api/auth/login', wrap(req => {
   const d = r.driver_id ? db.prepare('SELECT name FROM drivers WHERE id=?').get(r.driver_id) : null;
   return { ...r, merchant_name: m ? m.name : null, driver_name: d ? d.name : null };
 }));
+// A customer signs up with a phone, a name and a password, then waits for the owner to approve. No SMS, no code.
+app.post('/api/auth/register', wrap(req => {
+  const r = C.registerCustomer(db, { phone: req.body.phone, name: req.body.name, password: req.body.password });
+  return { ...r, note: 'حسابك اتبعت للإدارة، وهيتفعّل قريب' };
+}));
 app.get('/api/auth/me', wrap(req => {
   const u = tokenUser(req);
   if (!u) throw fail('سجّل دخول الأول', 401);
   return { id: u.id, role: u.role, name: u.name, customer_id: u.customer_id, merchant_id: u.merchant_id, driver_id: u.driver_id };
 }));
-app.post('/api/login', wrap(req => {
-  const phone = String(req.body.phone || '').replace(/\D/g, '');
-  if (phone.length < 10) throw new Error('رقم الموبايل غير صحيح');
-  const c = C.addCustomer(db, phone, String(req.body.name || 'عميل').slice(0, 40));
-  if (!db.prepare("SELECT 1 x FROM users WHERE customer_id=? AND role='customer'").get(c.id))
-    C.addUser(db, { role: 'customer', name: c.name, phone: c.phone, customer_id: c.id });
-  const r = C.userLogin(db, { identifier: phone, role: 'customer' });
-  return { token: r.token, name: c.name, role: 'customer' };
-}));
+// Signing in is a real account now: a phone and a password the owner has approved. There is no "type a phone and
+// you are in" route any more; it would walk around the approval.
+app.post('/api/login', wrap(() => { throw fail('سجّل دخول برقمك وباسوردك من صفحة الدخول', 410); }));
 app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), pack_deliveries: C.setting(db, 'pack_deliveries'), fallback_delivery_fee: C.setting(db, 'fallback_delivery_fee'),
   instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number'),
   symptom_basket: C.tsetting(db, 'symptom_basket') })));
@@ -763,6 +762,8 @@ app.post('/api/admin/drivers', adminOnly, wrap(req => {
   return { id };
 }));
 app.post('/api/admin/drivers/:id/active', adminOnly, wrap(req => { C.setDriverActive(db, +req.params.id, !!req.body.active); return { ok: true }; }));
+app.get('/api/admin/customers/pending', adminOnly, wrap(() => C.pendingCustomers(db)));
+app.post('/api/admin/customers/:id/status', adminOnly, wrap(req => C.setCustomerStatus(db, +req.params.id, String(req.body.status || ''))));
 app.get('/api/admin/users', adminOnly, wrap(req => C.listUsers(db, req.query.role || null)));
 app.post('/api/admin/users/:id/active', adminOnly, wrap(req => { C.setUserActive(db, +req.params.id, !!req.body.active); return { ok: true }; }));
 app.get('/api/admin/orders', adminOnly, wrap(req => db.prepare(`SELECT o.*, m.name merchant_name, c.name customer_name, c.phone customer_phone, d.name driver_name

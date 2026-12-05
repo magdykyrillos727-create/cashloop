@@ -202,12 +202,17 @@ T.drivers=async()=>{const ds=await api('/admin/drivers');
   <button class="btn sm ${d.active?'alt':''}" onclick="toggleDriver(${d.id},${d.active?0:1})">${d.active?'إيقاف':'تشغيل'}</button></div>`).join('')||'<div class="card">مفيش مناديب</div>'}`};
 window.addDriver=async()=>{try{await api('/admin/drivers',{method:'POST',body:{name:$('#dname').value,phone:$('#dphone').value,fee_per_order:Math.round((+$('#dfee').value||15)*100),username:$('#duser').value,password:$('#dpass').value}});toast('تمت الإضافة');route()}catch(e){toast(e.message)}};
 window.toggleDriver=async(id,a)=>{try{await api('/admin/drivers/'+id+'/active',{method:'POST',body:{active:!!a}});route()}catch(e){toast(e.message)}};
-T.users=async()=>{const us=await api('/admin/users'+(F.role?'?role='+F.role:''));
- return `<h2>المستخدمون</h2><div class="admin-bar no-print"><div><label>الدور</label><select onchange="F.role=this.value;route()">
+T.users=async()=>{const [us,pend]=await Promise.all([api('/admin/users'+(F.role?'?role='+F.role:'')),api('/admin/customers/pending')]);
+ return `<h2>المستخدمون</h2>${pend.length?`<div class="card" style="border:2px solid #b3122e"><h3>حسابات عملاء مستنية الموافقة (${AR(pend.length)})</h3>
+  <div class="sub">كل حساب فيه رقم موبايل واسم. راجعه وبعدين فعّله أو ارفضه. قبل الموافقة صاحبه مش قادر يسجّل دخول.</div>
+  ${pend.map(c=>`<div class="row" style="align-items:center"><div><b>${esc(c.name)}</b><div class="sub"><bdi>${esc(c.phone)}</bdi></div></div>
+   <div><button class="btn sm" onclick="custStatus(${c.id},'approved')">موافقة</button> <button class="btn sm alt" onclick="custStatus(${c.id},'refused')">رفض</button></div></div>`).join('')}</div>`:''}
+ <div class="admin-bar no-print"><div><label>الدور</label><select onchange="F.role=this.value;route()">
   ${['','customer','merchant','driver','admin'].map(r=>`<option value="${r}" ${F.role===r?'selected':''}>${r||'الكل'}</option>`).join('')}</select></div></div>
  ${us.map(u=>`<div class="card"><div class="row"><b>${esc(u.name||u.username||u.phone||'')}</b><span class="sub">${u.role}</span></div>
   <div class="sub">${esc(u.phone||u.username||'')} · ${u.active?'نشط':'موقوف'}</div>
   <button class="btn sm ${u.active?'alt':''}" onclick="toggleUser(${u.id},${u.active?0:1})">${u.active?'إيقاف':'تشغيل'}</button></div>`).join('')||'<div class="card">مفيش مستخدمين</div>'}`};
+window.custStatus=async(id,st)=>{try{await api('/admin/customers/'+id+'/status',{method:'POST',body:{status:st}});toast(st==='approved'?'اتفعّل':'اترفض');route()}catch(e){toast(e.message)}};
 window.toggleUser=async(id,a)=>{try{await api('/admin/users/'+id+'/active',{method:'POST',body:{active:!!a}});route()}catch(e){toast(e.message)}};
 
 T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;

@@ -365,9 +365,25 @@ window.pickRx=inp=>{const f=inp.files[0];if(!f)return;if(f.size>1500000)return t
 window.sendRx=async()=>{if(!rxImg)return toast(t('اختار صورة الروشتة','Choose the prescription photo'));try{await api('/prescriptions',{method:'POST',body:{image:rxImg}});rxImg=null;toast(t('وصلت للصيدلية','Sent to the pharmacy'));route()}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
 window.confirmRx=async id=>{if(!addr.trim())return toast(t('اكتب عنوان التوصيل من صفحة الطلبات الأول','Add your delivery address from the orders page first'));
  try{const r=await api(`/prescriptions/${id}/confirm`,{method:'POST',body:{address:addr,use_wallet:useWallet}});toast('اتعمل طلب #'+AR(r.order_id));location.hash='#/orders'}catch(e){toast(e.message)}};
-R['/login']=async()=>`<h2>${t('تسجيل الدخول','Log in')}</h2><div class="card"><input id="nm" placeholder="${t('الاسم','Name')}"><input id="ph" type="tel" placeholder="${t('رقم الموبايل','Mobile number')}"><button class="btn" onclick="login()">${t('دخول','Log in')}</button>
- <div class="sub" style="margin-top:8px">${t('نسخة تجريبية: لسه مفيش كود تحقق بالرسائل. رقم تجريبي فيه طلبات: ‎01000000001','Test version: there is no SMS verification code yet. A test number with orders: 01000000001')}</div></div>`;
-window.login=async()=>{try{const r=await api('/login',{method:'POST',body:{phone:$('#ph').value,name:$('#nm').value}});localStorage.token=r.token;location.hash='#/'}catch(e){toast(e.message)}};
+R['/login']=async()=>`<h2>${t('تسجيل الدخول','Log in')}</h2><div class="card">
+ <input id="ph" type="tel" inputmode="numeric" placeholder="${t('رقم الموبايل','Mobile number')}">
+ <input id="pw" type="password" placeholder="${t('الباسورد','Password')}">
+ <button class="btn" onclick="login()">${t('دخول','Log in')}</button>
+ <button class="btn alt" style="margin-top:8px" onclick="location.hash='#/register'">${t('حساب جديد','New account')}</button>
+ <div class="sub" style="margin-top:8px">${t('الحساب بيتفعّل بعد موافقة الإدارة. رقم تجريبي فيه طلبات: ‎01000000001 وباسورده ‎demo123','An account is switched on after the admin approves it. A test number with orders: 01000000001, password demo123')}</div></div>`;
+R['/register']=async()=>`<h2>${t('حساب جديد','New account')}</h2><div class="card">
+ <input id="rn" placeholder="${t('اسمك','Your name')}">
+ <input id="rp" type="tel" inputmode="numeric" placeholder="${t('رقم الموبايل','Mobile number')}">
+ <input id="rw" type="password" placeholder="${t('الباسورد (٦ حروف على الأقل)','Password (6+ characters)')}">
+ <input id="rw2" type="password" placeholder="${t('الباسورد تاني','Password again')}">
+ <button class="btn" onclick="register()">${t('سجّل','Sign up')}</button>
+ <div class="sub" style="margin-top:8px">${t('مفيش رسايل تحقق دلوقتي: بنسجّل رقمك وباسوردك، والإدارة بتفعّل الحساب.','No verification texts yet: we save your number and password, and the admin switches the account on.')}</div></div>`;
+window.login=async()=>{try{const r=await api('/auth/login',{method:'POST',body:{identifier:$('#ph').value,password:$('#pw').value,role:'customer'}});localStorage.token=r.token;location.hash='#/'}catch(e){toast(e.message)}};
+window.register=async()=>{const p=$('#rp').value,w=$('#rw').value,w2=$('#rw2').value;
+ if(w!==w2)return toast(t('الباسورد مش زي بعضه','The two passwords do not match'));
+ try{await api('/auth/register',{method:'POST',body:{name:$('#rn').value,phone:p,password:w}});
+  $('#app').innerHTML=`<h2>${t('تم التسجيل','Signed up')}</h2><div class="card"><div class="sub">${t('حسابك اتبعت للإدارة، وهيتفعّل قريب. هتقدر تسجّل دخول بنفس الرقم والباسورد بعد الموافقة.','Your account went to the admin and will be switched on soon. Then log in with the same number and password.')}</div><button class="btn" style="margin-top:10px" onclick="location.hash='#/login'">${t('رجوع للدخول','Back to log in')}</button></div>`;
+  window.scrollTo(0,0)}catch(e){toast(e.message)}};
 
 // ---------------- consultations ----------------
 // A consultation is a request the customer writes, a doctor picks up, and a thread between them. The fee is

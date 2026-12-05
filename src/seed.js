@@ -36,6 +36,7 @@ function seed(db, { demoHistory = true, demo = true } = {}) {
   const cust = C.addCustomer(db, '01000000001', 'كيرلس (تجريبي)');
   // a customer row needs its sign-in row, or a fresh database has a customer nobody can log in as
   C.migrateUsers(db);
+  C.setCustomerPassword(db, cust.id, process.env.CUSTOMER_DEMO_PASSWORD || 'demo123');
   if (!demoHistory) return;
   const pk = C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'DEMO-0001' }); C.verifyPack(db, pk);
   const prod = (m, i) => db.prepare('SELECT product_id id FROM store_products WHERE merchant_id=? ORDER BY product_id LIMIT 1 OFFSET ?').get(m, i).id;

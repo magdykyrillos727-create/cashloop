@@ -244,6 +244,38 @@ const A = require('./src/assistant');
   console.log('assistant tests passed');
 })().catch(e => { console.error(e); process.exit(1); });
 
+// ---- customer accounts: phone + password, approved by the owner ----
+{
+  const d = C.open(); seed(d);
+  assert.throws(() => C.registerCustomer(d, { phone: '01012', name: 'س', password: '123456' }), /الموبايل/);
+  assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: 'مصطفى', password: '123' }), /الباسورد/);
+  assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: '', password: '123456' }), /اسمك/);
+  assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: 'س', password: '123456' }), /اسمك/);
+  const r = C.registerCustomer(d, { phone: '01012345678', name: 'مصطفى عادل', password: 'safepass1' });
+  assert.equal(r.status, 'pending', 'a new account waits for the owner');
+  assert.equal(d.prepare('SELECT status FROM customers WHERE id=?').get(r.customer_id).status, 'pending');
+  assert(C.pendingCustomers(d).some(c => c.id === r.customer_id), 'it shows in the owner list');
+  assert.throws(() => C.userLogin(d, { identifier: '01012345678', password: 'safepass1' }), /موافقة/, 'a pending account cannot sign in');
+  assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: 'تاني', password: 'other123' }), /مستني موافقة/);
+  C.setCustomerStatus(d, r.customer_id, 'approved');
+  const okLogin = C.userLogin(d, { identifier: '01012345678', password: 'safepass1' });
+  assert.equal(okLogin.role, 'customer'); assert.equal(okLogin.customer_id, r.customer_id);
+  assert.throws(() => C.userLogin(d, { identifier: '01012345678', password: 'wrong-pass' }), /صحيحة/, 'a wrong password is refused');
+  assert.throws(() => C.registerCustomer(d, { phone: '01012345678', name: 'تاني', password: 'other123' }), /متسجل بالفعل/);
+  // the owner refuses one, and it cannot sign in; it may register again after that
+  const r2 = C.registerCustomer(d, { phone: '01098765432', name: 'حد تاني', password: 'pass1234' });
+  C.setCustomerStatus(d, r2.customer_id, 'refused');
+  assert.throws(() => C.userLogin(d, { identifier: '01098765432', password: 'pass1234' }), /مرفوض/);
+  const again = C.registerCustomer(d, { phone: '01098765432', name: 'حد تاني', password: 'pass5678' });
+  assert.equal(again.customer_id, r2.customer_id, 'a refused account can try again');
+  C.setCustomerStatus(d, again.customer_id, 'approved');
+  assert.equal(C.userLogin(d, { identifier: '01098765432', password: 'pass5678' }).role, 'customer', 'and its new password works');
+  // the seeded demo customer has a password, so no demo account is password-less
+  assert.equal(C.userLogin(d, { identifier: '01000000001', password: 'demo123' }).role, 'customer');
+  assert.throws(() => C.userLogin(d, { identifier: '01000000001', password: 'nope' }), /صحيحة/);
+  console.log('customer account tests passed');
+}
+
 // ---- admin add-a-shop: real shop, own login, rate rules, archive-not-delete ----
 {
   const d = C.open(); seed(d);

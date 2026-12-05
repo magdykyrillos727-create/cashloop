@@ -371,6 +371,10 @@ function open(file = ':memory:') {
   // not on a new device, not on a new session. The flag lives on the customer record for that reason.
   if (!db.prepare('PRAGMA table_info(customers)').all().some(c => c.name === 'intro_done'))
     db.exec('ALTER TABLE customers ADD COLUMN intro_done INTEGER NOT NULL DEFAULT 0');
+  // A customer account is approved by the owner before it can order. Existing customers are already approved,
+  // so the migration cannot lock anybody out.
+  if (!db.prepare('PRAGMA table_info(customers)').all().some(c => c.name === 'status'))
+    db.exec("ALTER TABLE customers ADD COLUMN status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('pending','approved','refused'))");
   const insSpec = db.prepare('INSERT OR IGNORE INTO consult_specialties(id,name_ar,name_en,fee,sort) VALUES(?,?,?,?,?)');
   [['أطفال','Pediatrics'],['باطنة','Internal medicine'],['جلدية','Dermatology'],
    ['تغذية','Nutrition'],['نساء وتوليد','Obstetrics']].forEach(([ar,en],i) => insSpec.run(i+1, ar, en, 0, i));
@@ -426,6 +430,48 @@ function addCustomer(db, phone, name) {
   const id = db.prepare('INSERT INTO customers(phone,name,token,created_at) VALUES(?,?,?,?)').run(phone, name, crypto.randomBytes(16).toString('hex'), now()).lastInsertRowid;
   return db.prepare('SELECT * FROM customers WHERE id=?').get(id);
 }
+// A real customer account: a phone, a name and a password, waiting for the owner to approve it. No SMS and no
+// code - the owner looks at the phone and the name and approves. A code comes at launch.
+const PHONE_RE = /^01\d{9}$/;
+function registerCustomer(db, { phone, name, password }) {
+  const ph = String(phone || '').replace(/\D/g, ''), nm = String(name || '').trim(), pw = String(password || '');
+  if (!PHONE_RE.test(ph)) throw new Error('رقم الموبايل لازم يكون ١١ رقم ويبدأ بـ 01');
+  if (nm.length < 2) throw new Error('اكتب اسمك');
+  if (pw.length < 6) throw new Error('الباسورد ٦ حروف أو أرقام على الأقل');
+  return db.transaction(() => {
+    const ex = db.prepare('SELECT * FROM customers WHERE phone=?').get(ph);
+    if (ex && ex.status === 'approved') throw new Error('الرقم ده متسجل بالفعل، سجّل دخول');
+    if (ex && ex.status === 'pending') throw new Error('الرقم ده مسجل ومستني موافقة الإدارة');
+    const cid = ex ? ex.id : db.prepare('INSERT INTO customers(phone,name,status,created_at) VALUES(?,?,?,?)').run(ph, nm, 'pending', now()).lastInsertRowid;
+    if (ex) db.prepare("UPDATE customers SET name=?, status='pending' WHERE id=?").run(nm, cid);
+    const u = db.prepare("SELECT * FROM users WHERE role='customer' AND customer_id=?").get(cid);
+    if (u) db.prepare('UPDATE users SET name=?, phone=?, pass_hash=?, active=1, token=NULL WHERE id=?').run(nm, ph, hashPw(pw), u.id);
+    else addUser(db, { role: 'customer', name: nm, phone: ph, password: pw, customer_id: cid });
+    return { customer_id: cid, status: 'pending' };
+  })();
+}
+// The owner approves or refuses. Approval is what makes the login work.
+function setCustomerStatus(db, customer_id, status) {
+  if (!['approved', 'refused', 'pending'].includes(status)) throw new Error('حالة غير معروفة');
+  return db.transaction(() => {
+    const c = db.prepare('SELECT * FROM customers WHERE id=?').get(customer_id);
+    if (!c) throw new Error('العميل مش موجود');
+    db.prepare('UPDATE customers SET status=? WHERE id=?').run(status, customer_id);
+    db.prepare("UPDATE users SET active=?, token=CASE WHEN ? THEN token ELSE NULL END WHERE role='customer' AND customer_id=?")
+      .run(status === 'approved' ? 1 : 0, status === 'approved' ? 1 : 0, customer_id);
+    return { id: customer_id, status };
+  })();
+}
+// Set (or reset) a customer's password. The demo customer gets one so the app is never password-less in a demo.
+function setCustomerPassword(db, customer_id, password) {
+  const pw = String(password || '');
+  if (pw.length < 6) throw new Error('الباسورد ٦ حروف أو أرقام على الأقل');
+  const u = db.prepare("SELECT id FROM users WHERE role='customer' AND customer_id=?").get(customer_id);
+  if (!u) throw new Error('مفيش حساب للعميل ده');
+  db.prepare('UPDATE users SET pass_hash=?, token=NULL WHERE id=?').run(hashPw(pw), u.id);
+  return { ok: true };
+}
+const pendingCustomers = db => db.prepare("SELECT c.id, c.phone, c.name, c.status, c.created_at, (SELECT COUNT(*) FROM orders o WHERE o.customer_id=c.id) orders FROM customers c WHERE c.status='pending' ORDER BY c.id").all();
 const hashPw = (pw, salt = crypto.randomBytes(8).toString('hex')) => salt + ':' + crypto.scryptSync(pw, salt, 32).toString('hex');
 const checkPw = (pw, h) => { const [salt] = h.split(':'); return crypto.timingSafeEqual(Buffer.from(hashPw(pw, salt)), Buffer.from(h)); };
 function addStaff(db, { role, username, password, merchant_id = null }) {
@@ -1173,15 +1219,23 @@ const userByToken = (db, token) => (token ? db.prepare('SELECT * FROM users WHER
 function userByLogin(db, identifier) {
   const id = String(identifier || '').trim();
   if (!id) return null;
-  return db.prepare('SELECT * FROM users WHERE (username=? OR phone=?) AND active=1').get(id, id.replace(/\D/g, '')) || null;
+  // a suspended account is still found here, so the sign-in can say it is suspended instead of "wrong details"
+  return db.prepare('SELECT * FROM users WHERE username=? OR phone=?').get(id, id.replace(/\D/g, '')) || null;
 }
-// Customer sign-in stays password-less by phone; every other role needs its password.
+// A customer signs in with the phone and the password he set when he registered. An account the owner has not
+// approved yet cannot sign in, and is told that plainly instead of being told the password is wrong.
 function userLogin(db, { identifier, password = '', role = null }) {
   const u = userByLogin(db, identifier);
   if (!u) throw new Error('بيانات الدخول غير صحيحة');
   if (role && u.role !== role) throw new Error('الدور مش مطابق للحساب ده');
   if (u.pass_hash && !checkPw(String(password), u.pass_hash)) throw new Error('بيانات الدخول غير صحيحة');
   if (!u.pass_hash && u.role !== 'customer') throw new Error('بيانات الدخول غير صحيحة');
+  if (u.role === 'customer' && u.customer_id) {
+    const c = db.prepare('SELECT status FROM customers WHERE id=?').get(u.customer_id);
+    if (c && c.status === 'pending') throw new Error('حسابك مستني موافقة الإدارة، وهنبلغك أول ما يتفعّل');
+    if (c && c.status === 'refused') throw new Error('الحساب ده مرفوض. كلّم الإدارة لو في مشكلة');
+  }
+  if (!u.active) throw new Error('الحساب موقوف، كلّم الإدارة');
   const token = crypto.randomBytes(16).toString('hex');
   db.prepare('UPDATE users SET token=? WHERE id=?').run(token, u.id);
   if (u.customer_id) db.prepare('UPDATE customers SET token=? WHERE id=?').run(token, u.customer_id);
@@ -1716,7 +1770,7 @@ function walletConsistency(db) {
 }
 
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
-  splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
+  splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,

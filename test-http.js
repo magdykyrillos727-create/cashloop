@@ -28,7 +28,7 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
     const Y = await mk('سوبر ماركت النور', 'DELIVERED');
     const prodOf = async m => (await must('/api/merchants/' + m.id)).products[0];
     const pX = await prodOf(X), pY = await prodOf(Y);
-    const cust = (await must('/api/auth/login', { body: { identifier: '01000000001', role: 'customer' } })).token;
+    const cust = (await must('/api/auth/login', { body: { identifier: '01000000001', password: 'demo123', role: 'customer' } })).token;
 
     // ---- quote and order agree on the delivery fee and the pass ----
     for (const [shop, prod] of [[X, pX], [Y, pY]]) {
@@ -52,6 +52,22 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
     const qy = await must('/api/quote', { token: cust, body: { use_wallet: true, items: [{ merchant_id: Y.id, product_id: pY.id, qty: 2 }] } });
     assert.equal(qy.wallet_allowed, 1, 'a delivered shop offers the wallet');
     assert(qy.wallet_used > 0, 'and uses it');
+
+    // ---- a customer signs up, waits, and is approved by the owner ----
+    const reg = await must('/api/auth/register', { body: { name: 'عميل جديد', phone: '01055512345', password: 'mypass123' } });
+    assert.equal(reg.status, 'pending', 'signing up leaves the account pending');
+    const blocked = await call('/api/auth/login', { body: { identifier: '01055512345', password: 'mypass123', role: 'customer' } });
+    assert(!blocked.ok && /موافقة/.test(blocked.body.error || ''), 'a pending account cannot sign in, and is told why');
+    const pend = await must('/api/admin/customers/pending', { token: admin });
+    assert(pend.some(c => c.phone === '01055512345'), 'the owner sees it in the pending list');
+    await must('/api/admin/customers/' + reg.customer_id + '/status', { token: admin, body: { status: 'approved' } });
+    const cust2 = (await must('/api/auth/login', { body: { identifier: '01055512345', password: 'mypass123', role: 'customer' } })).token;
+    assert(cust2, 'an approved account signs in with its password');
+    const wrongPw = await call('/api/auth/login', { body: { identifier: '01055512345', password: 'not-it', role: 'customer' } });
+    assert(!wrongPw.ok, 'a wrong password is refused');
+    // and a customer's own token reaches only their own orders
+    const mine = await must('/api/orders', { token: cust2 });
+    assert(mine.every(o => o.customer_id === reg.customer_id), 'a customer sees only their own orders');
 
     // ---- one shop cannot reach another shop ----
     const other = await must('/api/merchants/' + Y.id);
