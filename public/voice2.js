@@ -207,12 +207,14 @@ function ai2Render() {
      const cards = inv.lines.map((l, i) => `<div class="buildcard" style="animation-delay:${base + i * step}ms">${v2Line(l)}</div>`).join('');
      const after = base + inv.lines.length * step + 120;
      if (open && inv.cashback > 0 && window.cashback) setTimeout(() => window.cashback(true), after + 300);
-     const n = inv.lines.reduce((a, l) => a + (l.qty || 1), 0);
+     // the count reads in the unit the shelf uses: 2 كجم of rice is not 2 pieces
+     const cnt = (inv.counts && inv.counts.length ? inv.counts.map(c => `${AR(c.qty)} ${esc(c.unit)}`).join(' · ')
+       : `${AR(inv.lines.reduce((a, l) => a + (l.qty || 1), 0))} ${t('قطعة','items')}`);
      // The invoice is docked, not floating: a one-line summary that never sits under the cart bar,
      // and the full rows one tap away in their own scroll box.
      return `<div class="card invcard" id="ai2inv">
        <button class="invsum" onclick="ai2InvToggle()">
-         <span class="ivt">${t('الفاتورة','Your invoice')}</span><span class="ivn">${AR(n)} ${t('قطعة','items')}</span>
+         <span class="ivt">${t('الفاتورة','Your invoice')}</span><span class="ivn">${cnt}</span>
          <span class="ivtot">${fmt(inv.total)}</span><span class="ivchev">${open ? '▲' : '▼'}</span>
        </button>
        <div class="invbody" ${open ? '' : 'hidden'}>${cards}

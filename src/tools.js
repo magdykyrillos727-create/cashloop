@@ -142,7 +142,7 @@ function searchProducts(db, args) {
 // one delivery charge and one cash payment. `merchant` is set only when there is a single store.
 function invoice(db, customer_id, cart) {
   const c = normCart(cart);
-  if (!c.items.length) return { lines: [], stores: [], total: 0, cashback: 0, merchant_id: null, merchant: null, merchant_count: 0 };
+  if (!c.items.length) return { lines: [], stores: [], counts: [], total: 0, cashback: 0, merchant_id: null, merchant: null, merchant_count: 0 };
   const byStore = new Map();
   const lines = [];
   for (const it of c.items) {
@@ -176,7 +176,7 @@ function invoice(db, customer_id, cart) {
   const inv = { merchant_id: one ? one.merchant_id : null, merchant: one ? one.name : null, merchant_count: stores.length,
     stores: stores.map(st => ({ merchant_id: st.merchant_id, name: st.name, emoji: st.emoji, sector: st.sector, gross: st.gross, cashback: st.cashback,
       cashback_bp: st.cashback_bp, show_cashback: st.show_cashback, lines: st.lines.map(l => ({ product_id: l.product_id, name: l.name, qty: l.qty, line: l.line })) })),
-    lines, total, cashback: cb, show_cashback: stores.some(st => st.show_cashback) ? 1 : 0,
+    lines, counts: C.basketCounts(lines), total, cashback: cb, show_cashback: stores.some(st => st.show_cashback) ? 1 : 0,
     cashback_bp: one ? one.cashback_bp : 0 };
   // a line shows its share only where the store advertises cashback; elsewhere it is one amount on the invoice
   const shown = inv.lines.filter(l => {

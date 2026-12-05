@@ -45,6 +45,12 @@ module.exports = [
   // the medicine rule is hard: a named medicine is an order, a symptom never becomes a basket
   { id: 'symptom-never-a-basket', steps: [{ say: 'عندي برد', cart: [], has: ['سلامة'] }] },
   { id: 'named-medicine', steps: [{ say: 'عايز باراسيتامول', cart: [], noCrash: true }] },
+  // sugar is a grocery, not a diagnosis: the illness gate must not swallow a kilo of it
+  { id: 'sugar-is-sugar', why: 'a kilo of sugar is a grocery order, not the diabetes line', steps: [
+    { say: 'عايز سكر', asks: 'weight', has: ['سكر'], lacks: 'روشتة' },
+    { say: '٢ كيلو', cart: [{ name: 'سكر', qty: 2 }], lacks: 'روشتة' } ] },
+  { id: 'diabetes-still-gated', why: 'diabetes in the sentence is still left to the pharmacist', steps: [
+    { say: 'عندي سكر وعايز دوا', cart: [], has: ['الصيدلي'] } ] },
   { id: 'complaint', steps: [{ say: 'طلبي اتأخر', cart: [], noCrash: true }] },
   { id: 'out-of-scope', steps: [{ say: 'افتح اليوتيوب', cart: [], lacks: ['جنيه'] }] },
   { id: 'nonsense', steps: [{ say: 'زززززز', cart: [], lacks: ['جنيه'] }] },

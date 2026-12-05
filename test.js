@@ -3,6 +3,7 @@ const C = require('./src/core');
 const R = require('./src/reports');
 const I = require('./src/importer');
 const { runAll } = require('./src/examples');
+const T = require('./src/tools');
 const { seed } = require('./src/seed');
 const ok = t => assert(t.books_balanced && t.equation_ok && t.covered && t.spec_covered, 'treasury invariant');
 
@@ -386,5 +387,15 @@ const A = require('./src/assistant');
   assert.equal(e.prepare('SELECT COUNT(*) n FROM merchants').get().n, 0, 'no shops when demo is off');
   assert.equal(e.prepare('SELECT COUNT(*) n FROM orders').get().n, 0, 'no orders when demo is off');
   assert.equal(e.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").get().n, 1, 'the admin still exists');
-  console.log('shop tests passed');
+  
+  // the invoice counts in the unit the shelf uses: 2 kg of rice is not 2 pieces, and a mixed basket says both
+  assert.deepEqual(C.basketCounts([{ qty: 2, unit: 'كجم' }, { qty: 0.5, unit: 'كجم' }]), [{ unit: 'كجم', qty: 2.5 }], 'kilos add up as kilos');
+  assert.deepEqual(C.basketCounts([{ qty: 2, unit: 'كجم' }, { qty: 1, unit: 'علبة' }]), [{ unit: 'كجم', qty: 2 }, { unit: 'علبة', qty: 1 }], 'a mixed basket keeps both units');
+  assert.deepEqual(C.basketCounts([{ qty: 3, unit: null }, { qty: 1, unit: '1.5 لتر' }]), [{ unit: 'قطعة', qty: 4 }], 'no unit and a pack size both count as pieces');
+  const rice = db.prepare("SELECT p.id, sp.merchant_id FROM products p JOIN store_products sp ON sp.product_id=p.id WHERE p.unit='كجم' LIMIT 1").get();
+  const riceInv = T.invoice(db, cust.id, { items: [{ merchant_id: rice.merchant_id, product_id: rice.id, qty: 2 }] });
+  assert.deepEqual(riceInv.counts, [{ unit: 'كجم', qty: 2 }], 'the invoice carries the unit count, not a piece count');
+  assert.equal(T.invoice(db, cust.id, { items: [] }).counts.length, 0, 'an empty basket has no count');
+
+console.log('shop tests passed');
 }

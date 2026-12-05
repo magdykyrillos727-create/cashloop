@@ -849,7 +849,10 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   // Blood pressure, diabetes, heart, thyroid, mood: a request like this must never end with the
   // assistant choosing that medicine. It says what it is and leaves it to the pharmacist.
   const flatSaid = norm(said).replace(/(^|\s)(وال|بال|كال|لل|ال)/g, '$1');
-  if (/(^|\s)(ضغط|سكر|كوليسترول|قلب|غده|غدة|اكتئاب|نفسيه|نفسية)/.test(flatSaid) && /(حاجه|حاجة|دوا|علاج|عايز|محتاج|عندي)/.test(flatSaid)) {
+  // "سكر" is sugar on the shelf and diabetes in the clinic. It is an illness word only when the sentence puts
+  // it there (عندي سكر، مريض سكر، دوا السكر، الضغط والسكر); a kilo of it is a grocery order, not a diagnosis.
+  const sugarIll = /(عندي|مريض|مرض|دوا|علاج|ضغط|سكري|سكر في الدم)[^.]{0,14}سكر|سكر[^.]{0,10}(في الدم|سكري)/.test(flatSaid);
+  if ((/(^|\s)(ضغط|كوليسترول|قلب|غده|غدة|اكتئاب|نفسيه|نفسية)/.test(flatSaid) && /(حاجه|حاجة|دوا|علاج|عايز|محتاج|عندي)/.test(flatSaid)) || sugarIll) {
     return out({ spoken: 'أدوية الضغط والسكر والقلب مش حاجة أختارها لك من غير روشتة. كلّم الصيدلي في صيدلية الشفاء وهو يوصفلك الصح، وأنا أجهزلك اللي يكتبه.' });
   }
   const symptomHit = symNow;

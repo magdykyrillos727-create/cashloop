@@ -636,6 +636,19 @@ function saleQty(qty, unit) {
   return Math.floor(n);
 }
 const lineTotal = (unit_price, qty) => Math.round(unit_price * qty);
+// How much of what is in the basket, counted in the unit each line is sold in: rice counts in kilos, a box
+// counts as a box, and a line with no unit counts as a piece. The docked invoice reads this, so the summary
+// says "2 كجم" and never "2 قطعة" for something sold by weight.
+function basketCounts(lines = []) {
+  const by = new Map();
+  for (const l of lines) {
+    const u = String(l.unit || '').trim();
+    const key = isWeighed(u) ? 'كجم' : (u && !/\d/.test(u) ? u : 'قطعة');
+    const q = Math.round(((by.get(key) || 0) + (Number(l.qty) || 0)) * 1000) / 1000;
+    by.set(key, q);
+  }
+  return [...by].map(([unit, qty]) => ({ unit, qty }));
+}
 const qtyLabel = (qty, unit) => {
   if (!isWeighed(unit)) return String(qty);
   const n = Math.round(qty * 1000) / 1000;
@@ -1788,7 +1801,7 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, merchantDashboard, merchantDrilldown, DASH_METRICS, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
-  isWeighed, saleQty, lineTotal, qtyLabel, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
+  isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
   logVoiceConfirm, voiceConfirmations,
   OFFER_STATUS_AR, offerDiscount, offerCommission, createOffer, getOffer, publishOffer, setOfferStatus, listOffers,
   offerCodes, issueOfferCode, redeemOfferCode, settleOfferCommission, offerAccount };
