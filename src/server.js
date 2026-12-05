@@ -45,6 +45,19 @@ function ensureBudget() {
   // "بقري ولا ضاني؟" followed by "ضاني" lands even if the phone was closed in between.
   budgetReady = true;
 }
+// Admin access to a case is a real power, so it leaves a line behind: who opened what, and when.
+function ensureAudit() {
+  db.exec(`CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor_id INTEGER,
+    actor_role TEXT, actor_name TEXT, action TEXT NOT NULL, target TEXT, target_id INTEGER, detail TEXT)`);
+}
+function audit(req, action, target, target_id, detail = '') {
+  try {
+    ensureAudit();
+    db.prepare('INSERT INTO audit_log(ts,actor_id,actor_role,actor_name,action,target,target_id,detail) VALUES(?,?,?,?,?,?,?,?)')
+      .run(new Date().toISOString(), req.staff ? req.staff.id : null, req.staff ? req.staff.role : null,
+        req.staff ? req.staff.username : null, action, target, target_id == null ? null : +target_id, String(detail).slice(0, 300));
+  } catch (e) { /* an audit write must never break the request it records */ }
+}
 function budgetUsed(kind) {
   ensureBudget();
   const day = new Date().toISOString().slice(0, 10);
@@ -250,7 +263,7 @@ app.post('/api/consult', auth, wrap(req => ({ id: C.requestConsultation(db, req.
 app.get('/api/consult/:id', auth, wrap(req => C.consultThread(db, req.params.id, req.customer.id)));
 app.post('/api/consult/:id/message', auth, wrap(req => {
   C.consultMessage(db, req.params.id, 'customer', req.body.text, { customer_id: req.customer.id }); return { ok: true }; }));
-app.post('/api/consult/:id/cancel', auth, wrap(req => { C.cancelConsultation(db, +req.params.id); return { ok: true }; }));
+app.post('/api/consult/:id/cancel', auth, wrap(req => { C.cancelConsultation(db, +req.params.id, { customer_id: req.customer.id }); return { ok: true }; }));
 
 app.get('/api/wallet', auth, wrap(req => {
   const rows = db.prepare(`SELECT id,order_id,type,amount,ts,memo FROM wallet_transactions WHERE customer_id=? ORDER BY id`).all(req.customer.id);
@@ -348,16 +361,23 @@ app.post('/api/staff/login', wrap(req => C.userLogin(db, { identifier: String(re
 const both = staff(['merchant', 'admin']), adminOnly = staff(['admin']);
 
 // The doctor's desk: the queue of open consultations, the thread, and the money states that need a human.
-app.get('/api/staff/consults', both, wrap(req => ({ open: C.openConsults(db),
+app.get('/api/staff/consults', adminOnly, wrap(req => ({ open: C.openConsults(db),
   specialties: req.staff.role === 'admin' ? C.listSpecialties(db, { includeHidden: true }).map(effectiveFee(db)) : [],
   wallet_of: null })));
-app.get('/api/staff/consults/:id', both, wrap(req => C.consultThread(db, req.params.id)));
-app.post('/api/staff/consults/:id/accept', both, wrap(req => { C.acceptConsultation(db, +req.params.id, req.body.doctor); return { ok: true }; }));
-app.post('/api/staff/consults/:id/reply', both, wrap(req => {
-  C.consultMessage(db, +req.params.id, 'doctor', req.body.text); return { ok: true }; }));
-app.post('/api/staff/consults/:id/close', both, wrap(req => { C.closeConsultation(db, +req.params.id); return { ok: true }; }));
-app.post('/api/staff/consults/:id/cash', adminOnly, wrap(req => { C.collectConsultCash(db, +req.params.id); return { ok: true }; }));
-app.post('/api/staff/consults/:id/cancel', adminOnly, wrap(req => { C.cancelConsultation(db, +req.params.id); return { ok: true }; }));
+app.get('/api/staff/consults/:id', adminOnly, wrap(req => {
+  audit(req, 'consult.read', 'consultation', req.params.id); return C.consultThread(db, req.params.id); }));
+app.post('/api/staff/consults/:id/accept', adminOnly, wrap(req => {
+  C.acceptConsultation(db, +req.params.id, req.body.doctor, req.body.doctor_id || null);
+  audit(req, 'consult.accept', 'consultation', req.params.id, req.body.doctor || ''); return { ok: true }; }));
+app.post('/api/staff/consults/:id/reply', adminOnly, wrap(req => {
+  C.consultMessage(db, +req.params.id, 'doctor', req.body.text);
+  audit(req, 'consult.reply', 'consultation', req.params.id); return { ok: true }; }));
+app.post('/api/staff/consults/:id/close', adminOnly, wrap(req => {
+  C.closeConsultation(db, +req.params.id); audit(req, 'consult.close', 'consultation', req.params.id); return { ok: true }; }));
+app.post('/api/staff/consults/:id/cash', adminOnly, wrap(req => {
+  C.collectConsultCash(db, +req.params.id); audit(req, 'consult.cash', 'consultation', req.params.id); return { ok: true }; }));
+app.post('/api/staff/consults/:id/cancel', adminOnly, wrap(req => {
+  C.cancelConsultation(db, +req.params.id); audit(req, 'consult.cancel', 'consultation', req.params.id); return { ok: true }; }));
 
 // ---------- the doctor's own desk ----------
 // A doctor sees his own cases and his own money, nothing else. The admin sees every desk.
@@ -377,14 +397,16 @@ app.get('/api/doctor/board', doctorDesk, wrap(req => {
   return {
     doctor: me,
     mine: id ? C.doctorConsultations(db, id) : [],
-    queue: C.openConsults(db).filter(c => !c.doctor_id),
+    queue: C.queueConsults(db),
     owed: id ? C.doctorOwed(db, id) : { v: 0, n: 0 },
     settlements: id ? C.doctorSettlements(db, id) : [],
     fee: C.setting(db, 'consult_fee'),
     share: C.setting(db, 'consult_cashback_payout'),
   };
 }));
-app.get('/api/doctor/consults/:id', doctorDesk, wrap(req => { ownConsult(req, req.params.id); return C.consultThread(db, +req.params.id); }));
+app.get('/api/doctor/consults/:id', doctorDesk, wrap(req => { ownConsult(req, req.params.id);
+  if (req.staff.role === 'admin') audit(req, 'consult.read', 'consultation', req.params.id, 'via doctor desk');
+  return C.consultThread(db, +req.params.id); }));
 // Taking a case from the queue puts the doctor's name on it and shows the customer who is answering.
 app.post('/api/doctor/consults/:id/take', doctorDesk, wrap(req => {
   const id = myDoctorId(req);

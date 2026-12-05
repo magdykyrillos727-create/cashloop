@@ -978,16 +978,17 @@ function listConsultations(db, customer_id) {
       (SELECT COUNT(*) FROM consult_messages m WHERE m.consultation_id=c.id) messages
     FROM consultations c WHERE c.customer_id=? ORDER BY c.id DESC`).all(customer_id);
 }
+const notMine = () => Object.assign(new Error('الاستشارة مش موجودة'), { status: 404 });
 const consultThread = (db, id, customer_id = null) => {
   const c = consultRow(db, id);
-  if (!c || (customer_id && c.customer_id !== customer_id)) throw new Error('الاستشارة مش موجودة');
+  if (!c || (customer_id && c.customer_id !== customer_id)) throw notMine();
   c.messages = db.prepare('SELECT id,role,text,ts FROM consult_messages WHERE consultation_id=? ORDER BY id').all(c.id);
   return c;
 };
 function consultMessage(db, id, role, text, { customer_id = null } = {}) {
   return db.transaction(() => {
     const c = consultRow(db, id);
-    if (!c || (customer_id && c.customer_id !== customer_id)) throw new Error('الاستشارة مش موجودة');
+    if (!c || (customer_id && c.customer_id !== customer_id)) throw notMine();
     if (c.status === 'closed' || c.status === 'cancelled') throw new Error('الاستشارة مقفولة');
     const t = String(text || '').trim();
     if (!t) throw new Error('اكتب رسالة');
@@ -1027,10 +1028,10 @@ function collectConsultCash(db, id) {
   })();
 }
 // Cancelling gives the money back the way it came: wallet back to the wallet, collected cash back out of the till.
-function cancelConsultation(db, id) {
+function cancelConsultation(db, id, { customer_id = null } = {}) {
   return db.transaction(() => {
     const c = consultRow(db, id);
-    if (!c) throw new Error('الاستشارة مش موجودة');
+    if (!c || (customer_id && c.customer_id !== customer_id)) throw notMine();
     if (c.status === 'cancelled') throw new Error('الاستشارة ملغية بالفعل');
     if (c.wallet_used) {
       post(db, 'consult_refund', null, `consultation #${c.id}: cancelled, wallet refunded`, [
@@ -1045,6 +1046,12 @@ function cancelConsultation(db, id) {
     db.prepare("UPDATE consultations SET status='cancelled', closed_at=? WHERE id=?").run(now(), c.id);
   })();
 }
+// What a doctor sees before a case is his: which specialty, what it costs, how long it has waited, and the
+// customer's first name. The case text stays with the customer until a doctor has taken it.
+const queueConsults = db => db.prepare(`SELECT c.id, c.specialty, c.status, c.method, c.fee, c.created_at, cu.name customer_name,
+    (SELECT COUNT(*) FROM consult_messages m WHERE m.consultation_id=c.id) messages
+  FROM consultations c JOIN customers cu ON cu.id=c.customer_id WHERE c.status='requested' ORDER BY c.id`).all()
+  .map(c => ({ ...c, customer_name: String(c.customer_name || '').trim().split(/\s+/)[0] }));
 const openConsults = db => db.prepare(`SELECT c.*, cu.name customer_name, cu.phone customer_phone,
     (SELECT COUNT(*) FROM consult_messages m WHERE m.consultation_id=c.id) messages
   FROM consultations c JOIN customers cu ON cu.id=c.customer_id
@@ -1080,6 +1087,6 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   settlementView, settleMerchant, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
-  acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, SPECIALTY_FEE,
+  acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
   logVoiceConfirm, voiceConfirmations };

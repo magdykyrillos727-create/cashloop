@@ -400,6 +400,9 @@ function shape({ intent, meal, basket, answer, mode, note }) {
 // Strict JSON out; any failure just returns null and the caller falls back to plain search.
 async function expandWithModel(q, { key, models }) {
   if (!key) return null;
+  // A health question never leaves the phone: no symptom, no medicine and no consultation text goes into a
+  // model request, free tier or otherwise. The rule path answers those without the model.
+  if (detectSymptom(q) || /(الم|صداع|سخون|حرار|برد|كحه|كحة|زور|بطن|اسهال|إسهال|ترجيح|ترجيع|دوخ|ضغط|سكر|التهاب|حساسي|حمل|حامل|دورة|دوره|طفل|رضيع|ابني|بنتي)/.test(mnorm(q))) return null;
   const prompt = `انت مساعد مشتريات في Cash Loop، متجر مصري. اتكلم عامية مصرية دافية وبسيطة، زي صاحب بقالة بيساعد جاره، مش كول سنتر.
 قواعد الكلام:
 - لو العميل قال إنه تعبان أو مريض أو عنده حد مريض في البيت: ابدأ بسطر واحد دافي زي "ألف سلامة عليك" أو "ألف سلامة على اللي تعبان عندك"، وبعدين كمّل على طول. ممنوع تبالغ أو تطول.
