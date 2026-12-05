@@ -13,6 +13,27 @@ const EXAMPLES = [
     expect: { cash_from_customer: 350, merchant_due: 360, commission: 40, new_cashback: 21, net_profit: 19 } },
   { n: 5, title: 'فاتورة ١٥٠ ج مدفوعة كلها من المحفظة (عمولة ١٠٪، كاش باك ٥٪)', sector: 'restaurant', c: 1000, b: 500, invoice: 150, opening: 150,
     expect: { cash_from_customer: 0, merchant_due: 135, commission: 15, new_cashback: 0, net_profit: 15 } },
+  // ---- the lab: 25% commission, 15% cashback, and the cashback follows the cash that was really paid ----
+  { n: 6, title: 'معمل ١٬٠٠٠ ج كاش في المعمل (عمولة ٢٥٪، كاش باك ١٥٪)', sector: 'lab', c: 2500, b: 1500, invoice: 1000, opening: 0,
+    expect: { cash_from_customer: 1000, merchant_due: 750, commission: 250, new_cashback: 150, net_profit: 100 } },
+  { n: 7, title: 'معمل ٤٠٠ ج، رصيد ١٥٠ ج (عمولة ٢٥٪، كاش باك ١٥٪ على المدفوع)', sector: 'lab', c: 2500, b: 1500, invoice: 400, opening: 150,
+    expect: { cash_from_customer: 250, merchant_due: 300, commission: 100, new_cashback: 37.5, net_profit: 62.5 } },
+  { n: 8, title: 'معمل ٢٠٠ ج مدفوعة كلها من المحفظة (عمولة ٢٥٪، كاش باك ١٥٪)', sector: 'lab', c: 2500, b: 1500, invoice: 200, opening: 200,
+    expect: { cash_from_customer: 0, merchant_due: 150, commission: 50, new_cashback: 0, net_profit: 50 } },
+  { n: 9, title: 'معمل ٣٠٠ ج بإنستاباي، اتأكد التحويل بعدين (عمولة ٢٥٪، كاش باك ١٥٪)', sector: 'lab', c: 2500, b: 1500, invoice: 300, opening: 0,
+    method: 'instapay', reference: 'IP-2026-00417',
+    expect: { cash_from_customer: 300, merchant_due: 225, commission: 75, new_cashback: 45, net_profit: 30 } },
+];
+
+// Two stores, one checkout, two different rate pairs. The wallet is split across the stores by their share
+// of the invoice, and each store's cashback is worked out on the cash that store actually received.
+const MIXED = [
+  { n: 10, title: 'معمل ٦٠٠ ج + هايبر ٤٠٠ ج في فاتورة واحدة، كاش', opening: 0,
+    lines: [{ sector: 'lab', c: 2500, b: 1500, amount: 600 }, { sector: 'hyper', c: 500, b: 300, amount: 400 }],
+    expect: { gross: 1000, cash_from_customer: 1000, commission: 170, new_cashback: 102, net_profit: 68, merchant_due: 830 } },
+  { n: 11, title: 'نفس الفاتورة، ٥٠٠ ج من المحفظة (المعمل ٣٠٠ كاش والهايبر ٢٠٠)', opening: 500,
+    lines: [{ sector: 'lab', c: 2500, b: 1500, amount: 600 }, { sector: 'hyper', c: 500, b: 300, amount: 400 }],
+    expect: { gross: 1000, cash_from_customer: 500, commission: 170, new_cashback: 51, net_profit: 119, merchant_due: 830 } },
 ];
 
 function runExample(ex) {
@@ -22,7 +43,13 @@ function runExample(ex) {
   const p = C.addProduct(db, m, 'فاتورة', q(ex.invoice));
   if (ex.opening) C.openingWallet(db, cust.id, q(ex.opening));
   db.prepare('UPDATE customers SET remaining_deliveries=1 WHERE id=?').run(cust.id); // fixture: active pass, so delivery fees stay out of the invoice figures
-  const oid = C.placeOrder(db, cust.id, { merchant_id: m, items: [{ product_id: p, qty: 1 }], use_wallet: true });
+  const oid = C.placeOrder(db, cust.id, { merchant_id: m, items: [{ product_id: p, qty: 1 }], use_wallet: true, method: ex.method || 'cash', reference: ex.reference || null });
+  if (ex.method && ex.method !== 'cash') {
+    // nothing moves until a human confirms the transfer
+    let blocked = null; try { C.deliverOrder(db, oid); } catch (e) { blocked = e.message; }
+    if (!blocked) throw new Error('example ' + ex.n + ': transfer settled without confirmation');
+    C.verifyOrderPayment(db, oid);
+  }
   C.deliverOrder(db, oid);
   C.settleMerchant(db, m);
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(oid);
@@ -34,13 +61,37 @@ function runExample(ex) {
   const closing = { cash: t.cash / 100, wallet, profit: t.profit / 100, ok: t.cash === t.wallets + t.profit && t.covered && t.books_balanced };
   return { n: ex.n, title: ex.title, invoice: ex.invoice, wallet_used: o.wallet_used / 100, checks, closing, ok: checks.every(c => c.ok) && closing.ok };
 }
-const runAll = () => EXAMPLES.map(runExample);
-module.exports = { runAll, EXAMPLES };
+function runMixed(ex) {
+  const db = C.open(':memory:');
+  const cust = C.addCustomer(db, '01000000000', 'عميل');
+  if (ex.opening) C.openingWallet(db, cust.id, q(ex.opening));
+  db.prepare('UPDATE customers SET remaining_deliveries=1 WHERE id=?').run(cust.id);
+  const ids = [], mids = [];
+  for (const l of ex.lines) {
+    const m = C.addMerchant(db, { name: 'تاجر ' + l.sector, sector: l.sector, commission_bp: l.c, cashback_bp: l.b });
+    const p = C.addProduct(db, m, 'بند ' + l.sector, q(l.amount));
+    mids.push(m); ids.push({ merchant_id: m, product_id: p, qty: 1 });
+  }
+  const g = C.createGroupOrder(db, cust.id, { lines: ids, use_wallet: true });
+  for (const id of g.order_ids) C.deliverOrder(db, id);
+  for (const m of mids) C.settleMerchant(db, m);
+  const rows = g.order_ids.map(id => db.prepare('SELECT * FROM orders WHERE id=?').get(id));
+  const sum = k => rows.reduce((a, r) => a + r[k], 0);
+  const actual = { gross: sum('gross') / 100, cash_from_customer: sum('cash_due') / 100, commission: sum('commission') / 100,
+    new_cashback: sum('cashback') / 100, net_profit: (sum('commission') - sum('cashback')) / 100, merchant_due: sum('merchant_due') / 100 };
+  const t = C.treasury(db);
+  const checks = Object.keys(ex.expect).map(k => ({ k, expected: ex.expect[k], actual: actual[k], ok: Math.abs(actual[k] - ex.expect[k]) < 1e-9 }));
+  const closing = { cash: t.cash / 100, wallet: C.walletBalance(db, cust.id) / 100, profit: t.profit / 100, ok: t.cash === t.wallets + t.profit && t.covered && t.books_balanced };
+  return { n: ex.n, title: ex.title, invoice: ex.gross, wallet_used: sum('wallet_used') / 100, per_store: rows.map(r => ({ sector: r.commission_bp + '/' + r.cashback_bp, gross: r.gross / 100, wallet: r.wallet_used / 100, commission: r.commission / 100, cashback: r.cashback / 100, due: r.merchant_due / 100 })), checks, closing, ok: checks.every(c => c.ok) && closing.ok };
+}
+const runAll = () => EXAMPLES.map(runExample).concat(MIXED.map(runMixed));
+module.exports = { runAll, EXAMPLES, MIXED };
 if (require.main === module) {
   const r = runAll();
   for (const e of r) {
     console.log(`\n#${e.n} ${e.title}  ${e.ok ? 'OK' : 'FAIL'}`);
     for (const c of e.checks) console.log(`  ${c.ok ? '✓' : '✗'} ${c.k}: expected ${c.expected}, got ${c.actual}`);
+    if (e.per_store) for (const s2 of e.per_store) console.log(`  store ${s2.sector}: gross ${s2.gross}, wallet ${s2.wallet}, commission ${s2.commission}, cashback ${s2.cashback}, due ${s2.due}`);
     console.log(`  treasury: cash ${e.closing.cash} = wallet ${e.closing.wallet} + profit ${e.closing.profit}  ${e.closing.ok ? '✓' : '✗'}`);
   }
   process.exit(r.every(e => e.ok) ? 0 : 1);

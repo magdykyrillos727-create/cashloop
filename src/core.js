@@ -10,7 +10,7 @@ const SECTORS = {
   restaurant: { ar: 'مطاعم',        commission_bp: 1000, cashback_bp: 600 },
   // A lab sells a test, not a product: the customer books a visit, there is no cart quantity, no weight and
   // no delivery slot. The rate below is the default for a new lab and the owner edits it per lab.
-  lab:        { ar: 'معمل تحاليل',  commission_bp: 2000, cashback_bp: 1500 },
+  lab:        { ar: 'معمل تحاليل',  commission_bp: 2500, cashback_bp: 1500 },
 };
 const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 2000, default_assistant_name: 'كاشلوب',
   consult_fee: 5000, consult_cashback_payout: 2000,
@@ -188,6 +188,12 @@ function open(file = ':memory:') {
     // storefront, the cards or the cart - only as an invoice line after the order is confirmed.
     db.prepare("UPDATE merchants SET show_cashback=0 WHERE sector='pharmacy'").run();
   }
+  // Paying from the app: InstaPay or Vodafone Cash. The transfer carries a reference, and until a human
+  // confirms that the money arrived the order is not settled and no cashback is credited. Cash needs none
+  // of this: it is counted at the counter.
+  if (!has('orders', 'payment_method')) db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  if (!has('orders', 'payment_ref')) db.exec('ALTER TABLE orders ADD COLUMN payment_ref TEXT');
+  if (!has('orders', 'payment_verified')) db.exec('ALTER TABLE orders ADD COLUMN payment_verified INTEGER NOT NULL DEFAULT 1');
   // Labs arrived after the first stores, and the sector list lives in a CHECK, so the table is rebuilt once.
   const mSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='merchants'").get() || {}).sql || '';
   if (mSql && !mSql.includes("'lab'")) {
@@ -508,7 +514,16 @@ function setStoreRx(db, merchant_id, product_id, rx) {
   return storeProduct(db, merchant_id, product_id).rx;
 }
 
-function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null }) {
+const PAY_METHODS = ['cash', 'instapay', 'vodafone_cash'];
+function payMethod({ method = 'cash', reference = null } = {}) {
+  if (!PAY_METHODS.includes(method)) throw new Error('طريقة الدفع غير معروفة');
+  if (method === 'cash') return { method, ref: null, verified: 1 };
+  const ref = String(reference || '').trim();
+  if (ref.length < 4) throw new Error('اكتب رقم عملية التحويل عشان نتأكد منه');
+  return { method, ref, verified: 0 };      // money claimed, not yet seen
+}
+function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null }) {
+  const pay = payMethod({ method, reference });
   return db.transaction(() => {
     const m = db.prepare('SELECT * FROM merchants WHERE id=?').get(merchant_id);
     if (!m || !m.active) throw new Error('المتجر غير متاح');
@@ -554,8 +569,8 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     let delivery_fee = 0, pass_used = 0;
     if (cust.r > 0) { pass_used = 1; db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id); }
     else delivery_fee = setting(db, 'fallback_delivery_fee');
-    const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required).lastInsertRowid;
+    const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,payment_method,payment_ref,payment_verified)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required, pay.method, pay.ref, pay.verified).lastInsertRowid;
     const insPr = db.prepare("INSERT INTO prescriptions(customer_id,order_id,merchant_id,product_id,data,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)");
     for (const r of rxData) insPr.run(customer_id, id, merchant_id, r.product_id, r.data, now());
     if (prescription_id && rx_required) db.prepare("UPDATE prescriptions SET order_id=?, merchant_id=?, status='confirmed' WHERE id=?").run(id, merchant_id, prescription_id);
@@ -582,6 +597,8 @@ function completeOrderAndSettle(db, orderId) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
     if (!o || !['placed', 'preparing', 'ready'].includes(o.status)) throw new Error('الأوردر لا يمكن تسليمه');
+    // A transfer that no one has confirmed yet is not money: no cashback on it, no payout to the store.
+    if (o.payment_method !== 'cash' && !o.payment_verified) throw new Error('التحويل لسه مش متأكد: أكّد رقم العملية الأول');
     post(db, 'order_delivered', o.id, `order #${o.id}: delivered`, [
       { account: 'CASH', debit: o.cash_due + o.delivery_fee },
       { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used },
@@ -606,7 +623,8 @@ function completeOrderAndSettle(db, orderId) {
 // Wallet spend is split in proportion to each store's share of the invoice (remainder to the largest store),
 // because cashback is earned on the cash a store actually received. The delivery pass or fee is charged once,
 // on the first store's sub-order, so the invoice never pays two delivery fees.
-function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null }) {
+function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, address = '', prescriptions = [], prescription_id = null, method = 'cash', reference = null }) {
+  const pay = payMethod({ method, reference });
   const raw = (lines && lines.length ? lines : items) || [];
   if (!raw.length) throw new Error('السلة فاضية');
   return db.transaction(() => {
@@ -656,10 +674,10 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
       const cashback = pct(storeCash, st.m.cashback_bp);
       const fee = i === 0 ? delivery_fee : 0;
       const rx_required = st.rows.some(r => r.p.rx) ? 1 : 0;
-      const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,group_id)
-        VALUES(?,?,'placed',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,group_id,payment_method,payment_ref,payment_verified)
+        VALUES(?,?,'placed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(customer_id, st.m.id, storeGross, storeWallet, storeCash, commission, cashback, storeGross - commission,
-          st.m.commission_bp, st.m.cashback_bp, fee, i === 0 ? pass_used : 0, address, ts, rx_required, gid).lastInsertRowid;
+          st.m.commission_bp, st.m.cashback_bp, fee, i === 0 ? pass_used : 0, address, ts, rx_required, gid, pay.method, pay.ref, pay.verified).lastInsertRowid;
       for (const { p: prod, qty, v } of st.rows) {
         insItem.run(id, prod.id, prod.name, qty, unitPrice(prod, v), v ? v.id : null, v ? variantLabel(v) : null);
         if (v) dec.run(qty, v.id, qty);
@@ -669,6 +687,21 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
     if (wallet_used) post(db, 'wallet_hold', ids[0], `invoice #${gid}: wallet reserved across ${stores.length} store(s)`, [
       { account: 'WALLET_LIAB', customer_id, debit: wallet_used }, { account: 'ORDER_HOLD', customer_id, credit: wallet_used }]);
     return { group_id: gid, order_ids: ids };
+  })();
+}
+
+// A human checks the transfer against the wallet/statement, then marks it seen. Only then can the order
+// be delivered and settled, and only then is cashback credited.
+function verifyOrderPayment(db, orderId, { by = 'admin' } = {}) {
+  return db.transaction(() => {
+    const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
+    if (!o) throw new Error('الأوردر غير موجود');
+    if (o.payment_method === 'cash') return { already: true };
+    if (o.payment_verified) return { already: true };
+    db.prepare('UPDATE orders SET payment_verified=1 WHERE id=?').run(orderId);
+    try { db.prepare('INSERT INTO audit_log(ts,actor_id,actor_role,actor_name,action,target,target_id,detail) VALUES(?,?,?,?,?,?,?,?)')
+      .run(now(), null, 'admin', String(by), 'payment_verified', 'order', orderId, `${o.payment_method} ${o.payment_ref || ''}`); } catch (e) { /* never break the confirmation */ }
+    return { verified: true };
   })();
 }
 
@@ -1104,7 +1137,7 @@ function walletConsistency(db) {
 
 module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   splitName, backfillNames, addUser, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
-  openingWallet, createOrder, placeOrder: createOrder, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
+  openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   settlementView, settleMerchant, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
