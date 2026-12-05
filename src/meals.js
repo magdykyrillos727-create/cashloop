@@ -122,10 +122,13 @@ const MEALS = [
 // Health questions: the assistant greets warmly first, then suggests what fits.
 // `child` items are the children's versions (syrup, suppositories, drops) used when a child is mentioned.
 const SYMPTOMS = [
-  { name: 'برد وسخونة', triggers: ['برد', 'زكام', 'سخونه', 'سخونة', 'حراره', 'حرارة', 'رشح', 'كحه', 'كحة', 'زور', 'حلق'], ingredients: [
+  // A fever gets the fever medicine, one item. It used to add a vitamin, an antihistamine and a throat
+  // gargle on its own, which is four things nobody asked for and three of them not for a fever.
+  { name: 'برد وسخونة', triggers: ['برد', 'زكام', 'سخونه', 'سخونة', 'حراره', 'حرارة', 'رشح'], ingredients: [
     { ar: 'خافض حرارة', terms: ['باراسيتامول', 'بنادول', 'بارامول', 'سيتامول'], en: ['paracetamol', 'panadol'], child: ['شراب', 'اطفال', 'أطفال', 'نقط', 'لبوس', 'تحاميل'], qty: 1 },
-    { ar: 'فيتامين سي', terms: ['فيتامين سي', 'فيتامين ج', 'فيتاسيد'], en: ['vitamin c'], require: /فيتامين سي|فيتامين ج|فيتاسيد/, avoid: /(د٣|د3|ب12|مركب|اوميجا)/, child: ['شراب', 'اطفال', 'أطفال', 'نقط'], qty: 1 },
-    { ar: 'مضاد هيستامين', terms: ['كلاريتين', 'زيرتك', 'لوراتادين', 'سيتريزين', 'هيستامين'], en: ['loratadine', 'cetirizine'], child: ['شراب', 'اطفال', 'أطفال', 'نقط'], qty: 1 },
+  ] },
+  // A sore throat is the throat, so it gets the gargle and nothing else.
+  { name: 'التهاب الحلق', triggers: ['زور', 'حلق', 'كحه', 'كحة'], ingredients: [
     { ar: 'غرغرة للحلق', terms: ['غرغرة', 'استحلاب', 'اقراص استحلاب'], en: ['throat lozenge'], require: /غرغرة|استحلاب/, avoid: /(منظف|جراحي|مطهر|لتر|سائل|غسول)/, qty: 1 },
   ] },
   { name: 'مغص أو إسهال', triggers: ['مغص', 'اسهال', 'إسهال', 'بطن', 'قولون', 'ترجيع', 'قيء'], ingredients: [
@@ -136,6 +139,10 @@ const SYMPTOMS = [
   { name: 'صداع أو وجع', triggers: ['صداع', 'وجع', 'الم', 'ألم', 'مفاصل', 'ظهر'], ingredients: [
     { ar: 'مسكن', terms: ['باراسيتامول', 'بنادول', 'بروفين', 'ايبوبروفين'], en: ['paracetamol', 'ibuprofen'], child: ['شراب', 'اطفال', 'أطفال'], qty: 1 },
     { ar: 'مرهم للعضلات', terms: ['فولتارين', 'ديكلوفيناك', 'مرهم', 'جل'], en: ['diclofenac', 'gel'], require: /مرهم|جل/, avoid: /(شعر|واقي شمس|ترطيب|وجه)/, qty: 1 },
+  ] },
+  // Heartburn: the antacids that are actually on the shelf, and nothing else.
+  { name: 'حرقان أو حموضة', triggers: ['حرقان', 'حرقه', 'حموضه', 'حمضيه', 'ارتجاع'], ingredients: [
+    { ar: 'دواء للحموضة', terms: ['جافيسكون', 'مالوكس', 'انتاسيد', 'اوميبرازول', 'نيمالوكس'], en: ['antacid', 'omeprazole'], avoid: /(غسول|شامبو|منظف)/, qty: 1 },
   ] },
   { name: 'حساسية', triggers: ['حساسيه', 'حساسية', 'هرش', 'حكه', 'حكة', 'طفح'], ingredients: [
     { ar: 'مضاد هيستامين', terms: ['كلاريتين', 'زيرتك', 'لوراتادين'], en: ['loratadine', 'cetirizine'], child: ['شراب', 'اطفال', 'أطفال', 'نقط'], qty: 1 },
@@ -148,18 +155,14 @@ const CHILD_WORDS = ['ابني', 'ابنى', 'بنتي', 'بنتى', 'طفل', '
 function detectSymptom(q) {
   const n = norm(q);
   let best = null, bestLen = 0;
-  // A short trigger has to be a word, or a word with a short ending ("وجعني"): "ألم" must not fire on
-  // "المحطة" (the station), which is an address, not a symptom.
+  // A symptom word has to be a word of the sentence, after its own prefixes: "للألم" and "للبرد" are
+  // ألم and برد, while "المحطة" (the station) is neither, and an address is never a symptom.
+  const stripPre = w => w.replace(/^(وال|بال|كال|فال|لل|ال)/, '');
+  const toks = n.split(/\s+/).map(stripPre).filter(Boolean);
   const hit = nt => {
     if (!nt) return false;
     if (nt.length > 4) return n.includes(nt);
-    let i = -1;
-    while ((i = n.indexOf(nt, i + 1)) !== -1) {
-      const before = i === 0 ? ' ' : n[i - 1], after = n.slice(i + nt.length);
-      const endOk = after.length === 0 || after[0] === ' ' || after.split(' ')[0].length <= 2;
-      if (before === ' ' && endOk) return true;
-    }
-    return false;
+    return toks.some(tok => tok === nt || (tok.startsWith(nt) && tok.length - nt.length <= 2));
   };
   for (const s of SYMPTOMS) for (const t of s.triggers) { const nt = norm(t); if (hit(nt) && nt.length > bestLen) { best = s; bestLen = nt.length; } }
   return best;

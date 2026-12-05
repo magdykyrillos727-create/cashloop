@@ -266,13 +266,19 @@ function basketFromQuery(db, q) {
 const SYMPTOM_WORDS = new Set(SYMPTOMS.flatMap(s => s.triggers).map(mnorm));
 // Words that describe who is ill or how, never which product: "عندي برد عايز بنادول" names بنادول.
 const SYMPTOM_NOISE = new Set(['عندي', 'عندنا', 'عنده', 'عندها', 'معايا', 'محتاج', 'محتاجه', 'عايز', 'عايزه', 'حاجه', 'دوا', 'علاج',
+  'من', 'غير', 'بدون', 'من غير', 'كمان', 'شويه', 'بسبب', 'بخصوص', 'مش', 'بلاش',
   'ابني', 'ابنى', 'بنتي', 'بنتى', 'ولدي', 'ولدى', 'طفل', 'طفله', 'طفلة', 'رضيع', 'بيبي', 'عيل', 'عيلي', 'انا', 'هو', 'هي', 'فيه', 'في']);
 function namedProductBasket(db, query) {
-  const rest = queryTokens(query).filter(t => !SYMPTOM_WORDS.has(mnorm(t)) && !SYMPTOM_NOISE.has(mnorm(t))).join(' ');
+  // The symptom word arrives with its own prefix ("للبرد", "للألم"): strip it before deciding whether a
+  // product was actually named, or a symptom request turns into a search for a product called برد.
+  const bare = w => mnorm(w).replace(/^(وال|بال|كال|فال|لل|ال)/, '');
+  const rest = queryTokens(query).filter(t => !SYMPTOM_WORDS.has(mnorm(t)) && !SYMPTOM_WORDS.has(bare(t))
+    && !SYMPTOM_NOISE.has(mnorm(t)) && !SYMPTOM_NOISE.has(bare(t))).join(' ');
   if (!rest) return null;
   const basket = basketFromQuery(db, rest);
   if (!basket || !basket.items.length) return null;
-  const words = rest.split(' ').filter(Boolean);
+  // Only a real word can name a product: "من غير دوا" is not a product called غير.
+  const words = rest.split(' ').filter(w => w.length >= 3);
   const top = basket.items[0];
   const name = mnorm([top.name_ar, top.name].filter(Boolean).join(' '));
   const nameWords = name.split(' ').map(canonWord);

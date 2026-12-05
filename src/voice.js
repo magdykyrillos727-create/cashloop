@@ -97,6 +97,7 @@ function maxPriceIn(t) {
 const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'هات', 'هاتلي', 'هات لي', 'ضيف', 'زود', 'اضف', 'محتاج', 'جيبي', 'جيب', 'ممكن', 'لو',
   'سمحت', 'يا', 'كاشلوب', 'من', 'في', 'علي', 'عن', 'بكام', 'سعر', 'اسعار', 'فين', 'عندكم', 'عندك', 'موجود', 'فيه', 'هل', 'ايه', 'اي',
   'ال', 'و', 'بس', 'كده', 'لي', 'انا', 'محتاج', 'نفس', 'حاجه', 'حاجة', 'كمان', 'تحت', 'اقل', 'اكتر', 'اكثر', 'ارخص', 'اغلي', 'جنيه',
+  'علبه', 'علبة', 'علب', 'كيس', 'اكياس', 'أكياس', 'كرتونه', 'كرتونة', 'زجاجه', 'زجاجة', 'انبوبه', 'انبوبة', 'عبوه', 'عبوة', 'باكو', 'برطمان', 'قطعه', 'قطعة',
   'الجنيه', 'دلوقتي', 'النهارده', 'عندنا', 'قولي', 'وريني', 'شوف', 'ابعت', 'رقم', 'كام', 'قد', 'ايه؟', 'عشان', 'خلي', 'خليه', 'خليها',
   'رشحلي', 'رشح', 'ترشح', 'اقترح', 'اقتراح', 'نصيحه', 'نصيحة', 'افضل', 'أفضل', 'اجيب', 'أجيب', 'مع', 'حلوه', 'حلوة', 'شي', 'شئ']);
 // A weight is a quantity, not a product: "نص كيلو لحمة" asks for لحمة, weighed. These words are taken out
@@ -237,6 +238,8 @@ async function handle(db, args) {
 async function handleInner(db, { customer_id, text, cart, confirm_token, address, use_wallet }) {
   const ctx = { db, customer_id, cart: normCart(cart), address, confirm_token };
   const said = String(text || '').trim();
+  // "تحت 50 جنيه" is a price ceiling, never a quantity: without this the 50 became 50 pieces of rice.
+  const saidNoPrice = said.replace(/(تحت|اقل من|أقل من|ارخص من|أرخص من|مش اكتر من|مش أكثر من|مش اغلي من|في حدود)\s*\d+/g, ' ');
   const calls = [];
   const run = (name, args) => { const r = runTool(name, args, { ...ctx, cart: ctx.cart }); calls.push({ name, args, ...r }); if (r.cart) ctx.cart = r.cart; return r; };
   const row = db.prepare('SELECT assistant_name FROM customers WHERE id=?').get(customer_id);
@@ -252,6 +255,9 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       cashback_preview: cb, ...extra }; };
 
   if (!said) return out({ spoken: '' });
+  // A phone number, a PIN, a price on its own: digits are not a product. Without this the number was
+  // searched as words and came back with whatever cheap item it fuzzy-matched.
+  if (/^[\d\s\-+()]{5,}$/.test(said)) return out({ spoken: 'ده رقم مش طلب يا فندم. قولي عايز إيه وأنا أجهزه.' });
 
   if (isConfirm(said)) {
     const inv = invoice(db, customer_id, ctx.cart);
@@ -503,6 +509,10 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     }
   }
 
+  // One verdict for the whole turn: is this a symptom, and if so nothing on a shelf answers it. Every
+  // branch below that would search products checks it, so "فيه حاجة للألم" cannot find a painkiller by name.
+  const symNow = require('./meals').detectSymptom(said);
+
   if (/(العنوان|عنواني|بتوصلوا فين|بتوصل فين)/.test(T)) {
     const saved = (db.prepare('SELECT address FROM customers WHERE id=?').get(customer_id) || {}).address;
     const a = String(address || saved || '').trim();
@@ -560,7 +570,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       : `الأسعار من ${money(lo.price)} لـ ${money(hi.price)}. أرخصهم ${lo.name_ar || lo.name} بـ ${money(lo.price)} من ${lo.merchant_name}.`, suggestions: items.slice(0, 6) });
   }
 
-  if (/(فيه|عندكم|موجود|متوفر)/.test(T) && pq && !wantsAdd(said) && !isConfirm(said)) {
+  if (/(فيه|عندكم|موجود|متوفر)/.test(T) && pq && !wantsAdd(said) && !isConfirm(said) && !symNow) {
     const s = run('search_products', { query: pq, sectors: sector ? [sector] : null });
     const items = (s.result && s.result.items) || [];
     const total = (s.result && s.result.count) || 0;
@@ -632,7 +642,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       const words = norm(said).split(/\s+/).filter(Boolean);
       if (opt && pend.kind === 'product') {
         pendingClear(db, customer_id);
-        run('add_to_cart', { product_id: opt.product_id, variant_id: opt.variant_id || null, qty: qtyFor(said, opt.unit) || 1, merchant_id: opt.merchant_id });
+        run('add_to_cart', { product_id: opt.product_id, variant_id: opt.variant_id || null, qty: qtyFor(saidNoPrice, opt.unit) || 1, merchant_id: opt.merchant_id });
         const inv = invoice(db, customer_id, ctx.cart);
         return out({ spoken: `تمام، ضفت ${opt.label} بـ ${money(opt.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv });
       }
@@ -689,7 +699,16 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
 
   // a bare pick ("نستله", "الكبير") answers the assistant's own question, so it goes straight into the cart
   const addMode = wantsAdd(said) || (isBarePick(said) && !wantsSearch(said));
-  if (wantsAdd(said) || wantsSearch(said) || isBarePick(said)) {
+  // "فيه حاجة للألم" is a symptom, not a product called ألم: it goes to the health path, which knows
+  // the difference between a symptom and a medicine, instead of finding a painkiller by name.
+  // Blood pressure, diabetes, heart, thyroid, mood: a request like this must never end with the
+  // assistant choosing that medicine. It says what it is and leaves it to the pharmacist.
+  const flatSaid = norm(said).replace(/(^|\s)(وال|بال|كال|لل|ال)/g, '$1');
+  if (/(^|\s)(ضغط|سكر|كوليسترول|قلب|غده|غدة|اكتئاب|نفسيه|نفسية)/.test(flatSaid) && /(حاجه|حاجة|دوا|علاج|عايز|محتاج|عندي)/.test(flatSaid)) {
+    return out({ spoken: 'أدوية الضغط والسكر والقلب مش حاجة أختارها لك من غير روشتة. كلّم الصيدلي في صيدلية الشفاء وهو يوصفلك الصح، وأنا أجهزلك اللي يكتبه.' });
+  }
+  const symptomHit = symNow;
+  if ((wantsAdd(said) || wantsSearch(said) || isBarePick(said)) && !symptomHit) {
     const query = productQueryNoSector(said) || '';
     const cap = maxPriceIn(said);
     // A meal word picks the restaurant shelf, and a meal with no dish named asks which restaurant.
@@ -715,8 +734,12 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
         pendingSet(db, customer_id, { kind: 'product', query, options: [a, b].map(r => ({ label: r.name_ar || r.name, product_id: r.product_id, merchant_id: r.merchant_id, unit: r.unit, price: r.price })) });
         return out({ spoken: `قصدك ${a.name_ar || a.name} ولا ${b.name_ar || b.name}؟`, suggestions: items.slice(0, 3) });
       }
+      // A kilo product needs a weight: "3 علب تونة" must not quietly become three kilos at 350 a kilo.
+      if (C.isWeighed(best.unit) && !weightIn(saidNoPrice)) {
+        return out({ spoken: `${best.name_ar || best.name} بيتوزن. عايز كام كيلو؟`, suggestions: items.slice(0, 4) });
+      }
       const variant = (best.matching_variants || [])[0];
-      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyFor(said, best.unit), merchant_id: best.merchant_id });
+      run('add_to_cart', { product_id: best.product_id, variant_id: variant ? variant.id : null, qty: qtyFor(saidNoPrice, best.unit), merchant_id: best.merchant_id });
       const inv = invoice(db, customer_id, ctx.cart);
       const vtxt = variant ? ` مقاس ${variant.size || ''} لون ${variant.colour_ar || variant.colour || ''}` : '';
       return out({ spoken: `ضفت ${best.name_ar || best.name}${vtxt} بـ ${money(best.price)}. الفاتورة بقت ${money(inv.total)}.${cbLine(cashbackFor(db, customer_id, inv, use_wallet))} أقرألك الفاتورة؟`, invoice: inv, suggestions: items.slice(0, 6) });
