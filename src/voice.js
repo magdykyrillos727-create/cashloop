@@ -17,6 +17,9 @@ const NUM = { 'واحد': 1, 'اتنين': 2, 'اثنين': 2, 'تلاته': 3, 
 const CONFIRM_WORDS = ['تأكيد', 'تاكيد', 'اكد', 'أكد', 'اكد الطلب', 'أكد الطلب', 'تمام ابعت', 'ابعت الطلب', 'خلص ابعت', 'نفذ الطلب'];
 const NEGATIONS = ['مش', 'بلاش', 'لا ', 'مات', 'استنى', 'لأ'];
 // prices are piasters: a price that is not a whole pound keeps its piasters (4.50 must never read as 5)
+// A cart line or an order row sometimes carries the whole variant row: the tool takes the id, so read it here
+// rather than handing over an object (which used to become NaN and pick the first size in stock).
+const vidOf = x => { const v = x && x.variant_id; return v && typeof v === 'object' ? (v.id != null ? v.id : null) : (v == null ? null : v); };
 const money = p => `${T.moneyNum(p)} جنيه`;
 // Latin digits everywhere in the spoken text, same rule as the money: he chose them and Arabic-Indic ones
 // read as a different product. Thousands are grouped so a long order number stays readable.
@@ -609,7 +612,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     if (!items.length) return out({ spoken: 'الطلب القديم مفيهوش أصناف تتكرر.' });
     // one order belongs to one store, so the repeat lands in that store's cart, replacing whatever was there
     ctx.cart = { merchant_id: o.merchant_id, items: [] };
-    for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: it.variant_id || null, qty: it.qty || 1, merchant_id: o.merchant_id });
+    for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: vidOf(it), qty: it.qty || 1, merchant_id: o.merchant_id });
     const inv = invNow();
     return out({ spoken: `رجعت لك نفس طلب ${o.merchant_name}: ${AR(inv.lines.length)} صنف بإجمالي ${money(inv.total)}. أقرألك الفاتورة؟`, invoice: inv });
   }
@@ -782,7 +785,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       const words = norm(said).split(/\s+/).filter(Boolean);
       if (opt && pend.kind === 'product') {
         pendingClear(db, customer_id);
-        run('add_to_cart', { product_id: opt.product_id, variant_id: opt.variant_id || null, qty: qtyFor(saidNoPrice, opt.unit) || 1, merchant_id: opt.merchant_id });
+        run('add_to_cart', { product_id: opt.product_id, variant_id: vidOf(opt), qty: qtyFor(saidNoPrice, opt.unit) || 1, merchant_id: opt.merchant_id });
         const inv = invoice(db, customer_id, ctx.cart);
         const cbNow = cashbackFor(db, customer_id, inv, use_wallet);
         const conf = answer({ lead: `تمام، ضفت ${opt.label} بـ ${money(opt.price)}.`,
@@ -828,7 +831,7 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       if (items.length) {
         // A pharmacy or recipe basket joins the basket instead of replacing it: one order can hold a
         // hypermarket line and a pharmacy line, and wiping the cart here silently lost what was in it.
-        for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: it.variant_id || null, qty: it.qty || 1, merchant_id: it.merchant_id || items[0].merchant_id });
+        for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: vidOf(it), qty: it.qty || 1, merchant_id: it.merchant_id || items[0].merchant_id });
         const inv = invoice(db, customer_id, ctx.cart);
         return out({ spoken: r.answer, invoice: inv, suggestions: items.slice(0, 6), consult: r.consult || null });
       }

@@ -9,7 +9,7 @@ const IMG = require('./images');
 
 const TOOL_SPECS = [
   { name: 'search_products', description: 'Find products in the catalogue by words and attributes (colour, size, gender, price ceiling).',
-    parameters: { type: 'object', properties: { query: { type: 'string' }, colour: { type: 'string' }, size: { type: 'string' }, gender: { type: 'string' }, max_price: { type: 'number' } }, required: ['query'] } },
+    parameters: { type: 'object', properties: { query: { type: 'string' }, colour: { type: 'string' }, size: { type: 'string' }, gender: { type: 'string' }, max_price: { type: 'number' }, sectors: { type: 'array' } }, required: ['query'] } },
   { name: 'add_to_cart', description: 'Add a product (and variant) to the cart.', parameters: { type: 'object', properties: { product_id: { type: 'number' }, variant_id: { type: 'number' }, qty: { type: 'number' }, merchant_id: { type: 'number' } }, required: ['product_id'] } },
   { name: 'set_quantity', description: 'Set the quantity of a cart line by its 1-based number.', parameters: { type: 'object', properties: { line: { type: 'number' }, qty: { type: 'number' } }, required: ['line', 'qty'] } },
   { name: 'remove_line', description: 'Remove a cart line by its 1-based number.', parameters: { type: 'object', properties: { line: { type: 'number' } }, required: ['line'] } },
@@ -230,7 +230,10 @@ function runTool(name, args, ctx) {
         || db.prepare('SELECT merchant_id FROM store_products WHERE product_id=? LIMIT 1').get(pid);
       if (!p) return { name, error: 'المنتج مش موجود' };
       const vs = C.variantsFor(db, pid);
-      let vid = args.variant_id ? +args.variant_id : null;
+      // a caller sometimes hands the whole variant row instead of its id; taking +object gives NaN and the
+      // line silently falls back to the first size in stock, which is the wrong shoe. Read the id, or none.
+      const rawVid = args.variant_id && typeof args.variant_id === 'object' ? (args.variant_id.id != null ? args.variant_id.id : args.variant_id.variant_id) : args.variant_id;
+      let vid = rawVid != null && Number.isFinite(+rawVid) ? +rawVid : null;
       if (vs.length && !vid) { const pick = vs.find(v => v.stock > 0); if (!pick) return { name, error: 'مفيش مقاس متاح' }; vid = pick.id; }
       const line = cart.items.find(i => i.product_id === pid && (i.variant_id || null) === (vid || null) && i.merchant_id === p.merchant_id);
       if (line) line.qty += qty; else cart.items.push({ merchant_id: p.merchant_id, product_id: pid, variant_id: vid, qty });

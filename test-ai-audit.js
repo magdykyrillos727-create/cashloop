@@ -5,9 +5,18 @@
 //      and a phrasing it does not understand must ask, and must not fill the cart.
 const C = require('./src/core');
 const { seed } = require('./src/seed');
-const A = require('./src/voice');
+const T = require('./src/tools');
 const corpus = require('./src/corpus');
 const phrasings = require('./src/phrasings');
+
+// ---- every function call the assistant makes is checked against its own declared contract ----
+// The tool specs are the contract: an undeclared argument is a guessed field, and a missing required one is a
+// call that cannot mean what it says. This is the half of his complaint that is about arguments, not columns.
+const SPECS = new Map(T.TOOL_SPECS.map(s => [s.name, s]));
+const calls = [];
+const realRunTool = T.runTool;
+T.runTool = (name, args, ctx) => { calls.push({ name, args: args || {} }); return realRunTool(name, args, ctx); };
+const A = require('./src/voice');   // required after the patch, so the assistant uses the checked runner
 
 const db = C.open(); seed(db);
 
@@ -72,6 +81,27 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
     } catch (e) { bad.push(`"${ph.say}": ${e.message}`); }
   }
 
+  // ---- the call audit ----
+  const violations = [];
+  const usedTools = new Set();
+  for (const c of calls) {
+    const spec = SPECS.get(c.name);
+    if (!spec) { violations.push(`unknown tool ${c.name}`); continue; }
+    usedTools.add(c.name);
+    const props = (spec.parameters && spec.parameters.properties) || {};
+    for (const [k, v] of Object.entries(c.args)) {
+      if (k === 'db' || k === 'customer_id' || k === 'cart') continue;         // the runner's own context
+      if (!(k in props)) { violations.push(`${c.name}: undeclared argument ${k}`); continue; }
+      const want = props[k].type;
+      if (v === null || v === undefined) continue;                              // an optional argument left empty
+      if (want === 'number' && typeof v !== 'number') violations.push(`${c.name}.${k}: expected number, got ${typeof v} ${JSON.stringify(v).slice(0, 160)}`);
+      if (want === 'string' && typeof v !== 'string') violations.push(`${c.name}.${k}: expected string, got ${typeof v}`);
+    }
+    for (const req of (spec.parameters && spec.parameters.required) || []) {
+      if (!(req in c.args) || c.args[req] === undefined || c.args[req] === null) violations.push(`${c.name}: missing required ${req}`);
+    }
+  }
+
   const statements = seen.size;
   const broken = [...seen.entries()].filter(([, v]) => v.error);
   // coverage per capability: a capability with one phrasing is thin cover, and the report says so
@@ -83,6 +113,8 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
     corpus_cases: cases, steps_run: steps, phrasings: phrasings.length,
     asked_instead_of_guessing: askedOk, cart_filled_from_corpus: cartMoved,
     known_open_defects: phrasings.filter(p => p.known).length,
+    tool_calls: calls.length, tools_declared: SPECS.size, tools_used: usedTools.size,
+    call_contract_violations: violations.length,
     statements_checked_against_schema: statements,
     statements_not_matching_schema: broken.length,
     failures: bad.length,
@@ -90,5 +122,6 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
   console.log(JSON.stringify(report, null, 2));
   if (broken.length) console.error('schema mismatches:\n - ' + broken.map(([sql, v]) => `${v.error} :: ${sql.slice(0, 160)}`).join('\n - '));
   if (bad.length) console.error('behaviour failures:\n - ' + bad.join('\n - '));
-  if (bad.length || broken.length) process.exit(1);
+  if (violations.length) console.error('call contract violations:\n - ' + violations.join('\n - '));
+  if (bad.length || broken.length || violations.length) process.exit(1);
 })().catch(e => { console.error(e); process.exit(1); });
