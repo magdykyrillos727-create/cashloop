@@ -404,6 +404,9 @@ function open(file = ':memory:') {
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) ins.run(k, v);
   const insT = db.prepare('INSERT OR IGNORE INTO text_settings(key,value) VALUES(?,?)');
   for (const [k, v] of Object.entries(DEFAULT_TEXT_SETTINGS)) insT.run(k, v);
+  // The constraints the database itself enforces: unique codes, one cashback per order, whole piastres,
+  // a wallet that cannot be written negative. Idempotent, so every open applies them and changes nothing twice.
+  require('./schema-audit').enforce(db);
   return db;
 }
 const setting = (db, k) => db.prepare('SELECT value FROM settings WHERE key=?').get(k).value;
