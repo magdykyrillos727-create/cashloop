@@ -26,7 +26,7 @@ const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g
 
 // Filler words Egyptian customers type around the actual product ("عايز حليب", "عندكم باراسيتامول؟").
 const FILLER = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ممكن', 'عندكم', 'عندك', 'فين', 'هل', 'يا', 'لو', 'سمحت', 'من', 'في', 'ايه', 'بكام', 'كام', 'بكم',
-  'سعر', 'اسعار', 'انا', 'محتاج', 'محتاجه', 'اريد', 'و', 'علي', 'عن', 'بتاع', 'دي', 'ده', 'هو', 'هي', 'معايا', 'اكون', 'اجيب', 'بتاعك', 'عندكو', 'فيه', 'ال']);
+  'سعر', 'اسعار', 'انا', 'محتاج', 'محتاجه', 'اريد', 'و', 'علي', 'عن', 'بتاع', 'منك', 'دي', 'ده', 'هو', 'هي', 'معايا', 'اكون', 'اجيب', 'بتاعك', 'عندكو', 'فيه', 'ال']);
 
 const queryTokens = q => norm(q).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(' ').filter(t => t.length > 1 && !FILLER.has(t));
 
@@ -124,7 +124,7 @@ const pharmacyQuery = q => tokensOf(q).some(x => PHARMACY.has(x));
 // What is asked for decides the shelf. A meal is cooked food from a restaurant; the same word on a
 // grocery shelf ("فراخ" raw) is a different thing, so the intent word settles which shop answers.
 const RESTAURANT = new Set(('عشاء عشا غدا غداء فطار افطار فطور وجبه وجبات ساندوتش سندوتش ساندوتشات برجر برجرز بيتزا كشري شاورما شاورمه '
-  + 'فلافل طعميه طعمية كبده كبدة مشويات مشوي منيو دليفري بروست فرايد كوردن ستيك ريزوتو باستا نودلز تاكو شيش طاووق حمام فته فتة اكل').split(' ').map(norm));
+  + 'فلافل طعميه طعمية كبده كبدة مشويات مشوي منيو دليفري بروست فرايد كوردن ستيك ريزوتو باستا نودلز تاكو شيش طاووق حمام فته فتة اكل سلطه سلطات').split(' ').map(norm));
 const restaurantQuery = q => queryTokens(q).map(canonWord).some(w => RESTAURANT.has(w) || RESTAURANT.has(stripAl(w)));
 const matches = (p, q) => searchScore(p, q) > 0;
 const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);

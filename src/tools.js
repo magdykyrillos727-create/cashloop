@@ -100,10 +100,14 @@ function searchProducts(db, args) {
     // everyday groceries are looked for on the grocery shelf first; a pharmacy row that shares a word
     // ("سكر" as glucose, "ارز" inside a supplement name) must not answer a grocery question
     const TXT = require('./text');
+    const before = list;
     if (TXT.groceryQuery(q) && !TXT.pharmacyQuery(q)) { const g = list.filter(r => r.sector === 'hyper'); if (g.length) list = g; }
     else if (TXT.pharmacyQuery(q)) { const ph = list.filter(r => r.sector === 'pharmacy'); if (ph.length) list = ph; }
     // no match means no results - never fall back to the whole catalogue
     list = searchRanked(list, q);
+    // ...but the shelf hint must not hide the item: "بطاطس" is a grocery word and the only potatoes on the
+    // shelves are on a restaurant menu, so a narrowed search that finds nothing is retried on every shelf.
+    if (!list.length && before !== list) list = searchRanked(before, q);
     // if something matches the word as a whole word, drop items that only contain it inside another
     // word ("تونة" must not answer with a كرتونة)
     const TXT2 = require('./text');

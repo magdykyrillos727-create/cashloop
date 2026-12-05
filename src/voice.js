@@ -149,11 +149,15 @@ const STOP = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ها�
   'علبه', 'علبة', 'علب', 'كيس', 'اكياس', 'أكياس', 'كرتونه', 'كرتونة', 'زجاجه', 'زجاجة', 'انبوبه', 'انبوبة', 'عبوه', 'عبوة', 'باكو', 'برطمان', 'قطعه', 'قطعة',
   'الجنيه', 'دلوقتي', 'النهارده', 'عندنا', 'قولي', 'وريني', 'شوف', 'ابعت', 'رقم', 'كام', 'قد', 'ايه؟', 'عشان', 'خلي', 'خليه', 'خليها',
   'رشحلي', 'رشح', 'ترشح', 'اقترح', 'اقتراح', 'نصيحه', 'نصيحة', 'افضل', 'أفضل', 'اجيب', 'أجيب', 'مع', 'حلوه', 'حلوة', 'شي', 'شئ',
-  'جيبلي', 'هاتي', 'هاتيلي', 'محتاجه', 'محتاجة', 'عايزه', 'عاوزة', 'عايزة', 'من فضلك', 'بليز',
+  'جيبلي', 'تجيبلي', 'تجيب', 'اجيبلي', 'أجيبلي', 'هاتي', 'هاتيلي', 'محتاجه', 'محتاجة', 'عايزه', 'عاوزة', 'عايزة', 'من فضلك', 'بليز',
+  // politeness is not a product word: "بعد إذنك" and "منك" were being searched for by name
+  'بعد', 'اذنك', 'ازنك', 'تكرمت', 'منك', 'فضلك', 'بعداذنك',
   'اريد', 'أريد', 'احتاج', 'أحتاج', 'اطلب', 'أطلب', 'ارغب', 'أرغب', 'فضلك', 'سمحت']);
 // A weight is a quantity, not a product: "نص كيلو لحمة" asks for لحمة, weighed. These words are taken out
 // of the search text and read by weightIn instead.
-const QTY_WORDS = new Set(['نص', 'نصف', 'ربع', 'تلات', 'تربع', 'كيلو', 'كجم', 'كج', 'كيلوجرام', 'جرام', 'جرامات', 'جم', 'غرام',
+// a spoken quantity is a number, not part of the name ("واحد لبن" searched for a milk called "واحد")
+const QTY_WORDS = new Set(['واحد', 'اتنين', 'اثنين', 'تلاته', 'ثلاثه', 'اربعه', 'خمسه', 'سته', 'سبعه', 'تمانيه', 'تسعه', 'عشره',
+  'نص', 'نصف', 'ربع', 'تلات', 'تربع', 'كيلو', 'كجم', 'كج', 'كيلوجرام', 'جرام', 'جرامات', 'جم', 'غرام',
   'كيلوو', 'ونص', 'وربع', 'لتر', 'ملي', 'مل']);
 function productQuery(t) {
   const words = norm(t)
@@ -821,6 +825,24 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
   }
 
   // ---------- a cooking, meal or health request is a basket, not a product word ----------
+  // A word that is a dish on a menu and also a recipe ("سلطة") is never settled by the assistant: it names
+  // both and asks which one, because picking one silently is a guess about what the customer wants to eat.
+  {
+    const M0 = require('./meals');
+    const TXT0 = require('./text');
+    const w0 = productQueryNoSector(said);
+    // Only a word that is genuinely both a menu dish and a recipe the assistant cooks from ingredients.
+    // "كشري كبير" is a dish with a price, not a recipe question, so it never comes here.
+    const AMBIGUOUS = new Set(['سلطه', 'سلطات']);
+    if (w0 && AMBIGUOUS.has(norm(w0)) && M0.detectMeal(said) && TXT0.restaurantQuery(said)) {
+      const r0 = run('search_products', { query: w0 });
+      const dish = (((r0.result || {}).items) || []).find(i => i.sector === 'restaurant');
+      if (dish) {
+        pendingSet(db, customer_id, { kind: 'product', query: w0, options: [{ label: dish.name_ar || dish.name, product_id: dish.product_id, merchant_id: dish.merchant_id, unit: dish.unit, price: dish.price }] });
+        return out({ spoken: `${cleanName(dish.name_ar || dish.name)} موجودة جاهزة في ${dish.merchant_name} بـ${money(dish.price)}، وممكن أجهزلك مكوناتها تعملها في البيت. تحب أنهي؟` });
+      }
+    }
+  }
   // "عايز أعمل مكرونة بشاميل" or "عندي برد" go through the same brain the chat uses, so the voice
   // assistant builds the same basket instead of searching the sentence as a product name.
   {
@@ -837,6 +859,14 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
       try { r = await A.respond(db, said, {}); } catch (e) { r = null; }
       const items = (r && r.items) || [];
       if (items.length) {
+        // A medicine named by its symptom never enters the basket on the assistant's own decision: the
+        // pharmacist hands it over. This path builds its basket in the chat brain, so the rule is applied
+        // here too, or a drug the customer never chose ends up in an order.
+        const DRUG = /كحة|كحه|ألم|الم|سخون|حساسي|مغص|إسهال|اسهال|سعال|التهاب|مسكن|مضاد|دوا|دواء|فيتامين/;
+        const safe = items.filter(it => !DRUG.test(String(it.name_ar || it.name || '')));
+        if (safe.length !== items.length) {
+          return out({ spoken: `${items.filter(it => DRUG.test(String(it.name_ar || it.name || ''))).map(it => it.name_ar || it.name).join(' و')} بيتصرف من الصيدلية. كلّم الصيدلي وهو يقولك الأنسب، وأنا أطلبلك اللي يكتبه.` });
+        }
         // A pharmacy or recipe basket joins the basket instead of replacing it: one order can hold a
         // hypermarket line and a pharmacy line, and wiping the cart here silently lost what was in it.
         for (const it of items) run('add_to_cart', { product_id: it.product_id, variant_id: vidOf(it), qty: it.qty || 1, merchant_id: it.merchant_id || items[0].merchant_id });
@@ -892,22 +922,31 @@ async function handleInner(db, { customer_id, text, cart, confirm_token, address
     const useSectors = wantsMeal ? ['restaurant'] : (sector ? [sector] : null);
     // "عايز لبن وشاي" is two items, not one product called "لبن وشاي": split on the conjunction and add each.
     // A weighed item is left to the single path below, because it needs its own "how many kilos" question.
-    const parts = addMode ? query.split(/\s+و\s*|\s*و\s+/).map(x => x.trim()).filter(x => x && !VAGUE.has(x)) : [];
+    // A quantity written after the last item ("عايز شاي وزيت 2") belongs to that item, not to its name.
+    // The conjunction is gone from `query` by now (it is a stop word), so the sentence itself is what splits.
+    const parts = addMode ? norm(said).split(/\s+و\s*|\s*و\s+/).map(x => x.trim())
+      .map(x => productQueryNoSector(x).replace(/\s+[0-9]+\s*$/, '').trim())
+      .filter(x => x && !VAGUE.has(x) && x !== query.trim()) : [];
     if (parts.length >= 2) {
-      const picked = [];
+      const picked = [], weighedOut = [];
       for (const part of parts) {
         const s1 = run('search_products', { query: part, sectors: useSectors, ...(cap ? { max_price: cap / 100 } : {}) });
         const b = ((s1.result && s1.result.items) || [])[0];
-        if (b && !C.isWeighed(b.unit)) picked.push(b);
+        if (b && C.isWeighed(b.unit)) weighedOut.push(b);          // it needs its own weight question
+        else if (b) picked.push(b);
       }
       if (picked.length >= 2) {
         for (const b of picked) run('add_to_cart', { product_id: b.product_id, variant_id: null, qty: qtyFor(saidNoPrice, b.unit), merchant_id: b.merchant_id });
         const inv2 = readInv();
         const cb2 = cashbackFor(db, customer_id, inv2, use_wallet);
         const names = picked.map(b => cleanName(b.name_ar || b.name));
+        // a weighed item in the same sentence is never dropped in silence: it is named and asked about
+        const wq = weighedOut.length
+          ? `\n${weighedOut.map(b => cleanName(b.name_ar || b.name)).join(' و')} بيتوزن، الكيلو بـ ${money(weighedOut[0].price)}. عايز كام كيلو؟`
+          : '';
         const conf2 = answer({ lead: `ضفت ${names.slice(0, -1).join('، ')} و${names[names.length - 1]}.`,
-          note: `الفاتورة بقت ${money(inv2.total)}.` + (cb2 > 0 ? `\nهيرجعلك ${moneyS(cb2)} كاش باك على المحفظة.` : ''),
-          ask: 'أقرألك الفاتورة؟' });
+          note: `الفاتورة بقت ${money(inv2.total)}.` + (cb2 > 0 ? `\nهيرجعلك ${moneyS(cb2)} كاش باك على المحفظة.` : '') + wq,
+          ask: wq ? null : 'أقرألك الفاتورة؟' });
         return out({ ...conf2, invoice: inv2 });
       }
     }
