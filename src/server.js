@@ -246,8 +246,14 @@ app.get('/api/merchants/:id', wrap(req => {
     const vs = vmap.get(p.id);
     return vs && vs.length ? { ...card, variants: vs } : card;
   });
+  // A placeholder photo shared by several products is not a photo of any of them: those cards show the item's
+  // own emoji instead, and a real photo is kept when it belongs to one product only.
+  const photoed = IMG.withPhotos(cards, m.sector);
+  const shared = new Map();
+  for (const c of photoed) if (c.image_url === c.image_fallback) shared.set(c.image_url, (shared.get(c.image_url) || 0) + 1);
+  const productsOut = photoed.map(c => (c.image_url === c.image_fallback && shared.get(c.image_url) > 1) ? { ...c, no_photo: 1 } : c);
   return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections: C.storeSections(db, m.id), total, shown, offset, limit,
-    has_more: offset + shown < total, products: IMG.withPhotos(cards, m.sector) };
+    has_more: offset + shown < total, products: productsOut };
 }));
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return [];

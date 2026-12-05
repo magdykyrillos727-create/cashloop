@@ -1,5 +1,6 @@
 // The HTTP contract: one shop cannot reach another shop's data, and the quote and the order agree on money.
 const assert = require('assert');
+const C = require('./src/core');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const DB = '/tmp/cashloop-http-' + process.pid + '.db';
@@ -118,6 +119,13 @@ const refused = async (path, o) => { const r = await call(path, o); assert(!r.ok
     assert.equal(shopLogin.role, 'merchant', 'the new shop can sign in');
     await refused('/api/admin/applications/' + app.id + '/decide', { token: admin, body: { action: 'approve' } });
     // the shelf is paged: a phone gets one screenful and asks for the next, never the whole catalogue
+    // A placeholder photo shared by more than one card is not a photo of either: those cards fall back to their emoji.
+    const sharedShelf = await must('/api/merchants/1?limit=40');
+    const noPhoto = sharedShelf.products.filter(p => p.no_photo);
+    const dupUrl = sharedShelf.products.map(p => p.image_url).filter((u, i, a) => a.indexOf(u) !== i);
+    assert.ok(noPhoto.length === 0 || noPhoto.every(p => dupUrl.includes(p.image_url)),
+      'a card only loses its photo when that photo is shared with another card on the page');
+    assert.ok(sharedShelf.products.every(p => !C.junkName(p.name)), 'no scraped junk names on the shelf');
     const shelf = await must('/api/merchants/1');
     assert(shelf.total >= 3, 'the seeded hypermarket has a shelf');
     const pg1 = await must('/api/merchants/1?limit=2&offset=0');

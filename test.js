@@ -389,6 +389,13 @@ const A = require('./src/assistant');
   assert.equal(e.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").get().n, 1, 'the admin still exists');
   
   // the invoice counts in the unit the shelf uses: 2 kg of rice is not 2 pieces, and a mixed basket says both
+  // Scraped junk never reaches his shop window; a real product name always does.
+  assert.equal(C.junkName('99999999999RR'), true, 'digits with no words is junk');
+  assert.equal(C.junkName('ر 9999999999'), true, 'one letter and a barcode is junk');
+  assert.equal(C.junkName('اااااا'), true, 'the same letter six times is junk');
+  assert.equal(C.junkName(''), true, 'no name is junk');
+  assert.equal(C.junkName('شراب كحة للأطفال'), false, 'a real medicine stays');
+  assert.equal(C.junkName('5-HT 200 MG 60 CAPS.'), false, 'a real import label stays');
   assert.deepEqual(C.basketCounts([{ name: 'أرز', qty: 2, unit: 'كجم' }, { name: 'أرز', qty: 0.5, unit: 'كجم' }]), [{ name: 'أرز', unit: 'كجم', qty: 2.5 }], 'the same product adds up as kilos');
   assert.deepEqual(C.basketCounts([{ name: 'أرز', qty: 1, unit: 'كجم' }, { name: 'سكر', qty: 1, unit: 'كجم' }]),
     [{ name: 'أرز', unit: 'كجم', qty: 1 }, { name: 'سكر', unit: 'كجم', qty: 1 }], 'two weighed products stay two lines, never one "2 كجم"');

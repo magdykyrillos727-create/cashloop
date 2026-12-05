@@ -18,7 +18,7 @@ const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delive
 function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
- :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
+ :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['returns','المرتجعات'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
  $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':S.role==='doctor'?'بوابة الدكتور':'بوابة التاجر'):''}
 window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
 const T={};
@@ -239,6 +239,32 @@ window.offerCreate=async()=>{
 };
 window.offerPublish=async id=>{try{await api('/staff/offers/'+id+'/publish',{method:'POST',body:{}});toast('العرض اتنشر');route()}catch(e){toast(e.message)}};
 window.offerStatus=async(id,st)=>{try{await api('/staff/offers/'+id+'/status',{method:'POST',body:{status:st}});toast('اتغيّر');route()}catch(e){toast(e.message)}};
+// المرتجعات: المحل بيشوف كل مرتجع على أوردراته، والعمولة اللي رجعت، والكاش اللي لسه عليه يرجّعه.
+T.returns=async()=>{
+  const rows=await api('/staff/returns');
+  const open=rows.filter(r=>r.merchant_cash_refund_due>0&&!r.cleared_at);
+  const due=open.reduce((a,r)=>a+r.merchant_cash_refund_due,0);
+  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0);
+  const cards=rows.map(r=>`<div class="card"><div class="row"><b>مرتجع #${AR(r.id)} · أوردر #${AR(r.order_id)}</b>
+    <span class="${r.cleared_at?'ok':'warn'}">${r.cleared_at?'اتسدّد':'مستني'}</span></div>
+    <div class="tot"><span>التاريخ</span><span>${dt(r.created_at)}</span></div>
+    ${r.customer_name?`<div class="tot"><span>العميل</span><span>${esc(r.customer_name)}</span></div>`:''}
+    <div class="tot"><span>قيمة المرتجع</span><span>${fmt(r.amount)}</span></div>
+    <div class="tot"><span>عمولة رجعت لك</span><span>${fmt(r.commission)}</span></div>
+    <div class="tot"><span>رصيد رجع للمحفظة</span><span>${fmt(r.wallet_credit)}</span></div>
+    ${r.merchant_cash_refund_due?`<div class="tot b"><span>كاش لازم ترجّعه</span><span class="${r.cleared_at?'':'warn'}">${fmt(r.merchant_cash_refund_due)}</span></div>`:''}
+    ${r.reason?`<div class="hint">${esc(r.reason)}</div>`:''}</div>`).join('');
+  return `<div class="card"><h3>المرتجعات</h3>
+    <div class="tot"><span>عدد المرتجعات</span><span>${AR(rows.length)}</span></div>
+    <div class="tot"><span>إجمالي المرتجع</span><span>${fmt(sum('amount'))}</span></div>
+    <div class="tot"><span>عمولة رجعت لك</span><span>${fmt(sum('commission'))}</span></div>
+    <div class="tot b"><span>كاش لازم ترجّعه لـ Cashloop</span><span class="${due?'warn':'ok'}">${fmt(due)}</span></div>
+    ${due?`<button class="btn" onclick="clearReturnCash()">سدّد الكاش المرتجع (${fmt(due)})</button>`:'<div class="hint">مفيش كاش مرتجع مستحق عليك دلوقتي.</div>'}
+    <div class="hint">الكاش المرتجع بيتحسب من الأوردرات اللي حصّلت كاشها بنفسك. لو حصّلتها Cashloop، مفيش عليك حاجة.</div></div>`
+    + (cards||'<div class="card"><div class="sub">مفيش مرتجعات لسه.</div></div>');
+};
+window.clearReturnCash=async()=>{if(!confirm('تأكيد تسديد الكاش المرتجع؟'))return;
+  try{await api('/staff/returns/clear',{method:'POST',body:{}});toast('اتسدّد');route()}catch(e){toast(e.message)}};
 // طلبات المحلات: المحل بيقدم من صفحة عامة، والإدارة بس اللي بتوافق أو ترفض. الموافقة بتعمل المحل
 // وباسورد واحد يتسلّم له مرة واحدة.
 let APPLOGIN=null;

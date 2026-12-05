@@ -611,10 +611,24 @@ function setVariants(db, product_id, list) {
 function variantLabel(v) { return [v.colour_ar || v.colour, v.size].filter(Boolean).join(' · '); }
 // What a line actually costs: the size's own price when it has one, otherwise the product price.
 function unitPrice(p, v) { return (v && v.price > 0) ? v.price : p.price; }
+// A scraped name that is only digits, punctuation, or the same letter over and over is not a product: it is
+// noise from a second-hand feed, and it makes his shop window look broken. The rule lives here so the shelf,
+// the search and the assistant all drop the same rows.
+function junkName(name) {
+  const s = String(name || '').trim();
+  if (!s) return true;
+  const letters = (s.match(/[\p{L}]/gu) || []).length;
+  const digits = (s.match(/\d/g) || []).length;
+  if (letters < 2) return true;
+  if (digits >= 6 && letters <= 2) return true;
+  if (/(.)\1{4,}/u.test(s)) return true;
+  return false;
+}
 function storeProducts(db, merchant_id) {
   // products follow the merchant's own section order, then the category, then the name
   return db.prepare(`${STORE_SELECT} WHERE sp.merchant_id=? AND p.active=1 AND p.controlled=0
-    ORDER BY COALESCE(ss.position,1000), p.category, p.name`).all(merchant_id);
+    ORDER BY COALESCE(ss.position,1000), p.category, p.name`).all(merchant_id)
+    .filter(p => !junkName(p.name_ar || p.name));
 }
 function storeProduct(db, merchant_id, product_id) {
   return db.prepare(`${STORE_SELECT} WHERE sp.merchant_id=? AND p.id=? AND p.active=1 AND p.controlled=0`).get(merchant_id, product_id);
@@ -1887,7 +1901,7 @@ module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, lo
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
-  isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
+  isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, junkName, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
   logVoiceConfirm, voiceConfirmations,
   OFFER_STATUS_AR, offerDiscount, offerCommission, createOffer, getOffer, publishOffer, setOfferStatus, listOffers,
   offerCodes, issueOfferCode, redeemOfferCode, settleOfferCommission, offerAccount };
