@@ -113,7 +113,7 @@ const nameOf = it => { const p = db.prepare('SELECT name_ar, name FROM products 
     corpus_cases: cases, steps_run: steps, phrasings: phrasings.length,
     asked_instead_of_guessing: askedOk, cart_filled_from_corpus: cartMoved,
     known_open_defects: phrasings.filter(p => p.known).length,
-    tool_calls: calls.length, tools_declared: SPECS.size, tools_used: usedTools.size,
+    tool_calls: calls.length, tools_declared: SPECS.size, tools_used: usedTools.size, tools_not_exercised: [...SPECS.keys()].filter(k => !usedTools.has(k)),
     call_contract_violations: violations.length,
     statements_checked_against_schema: statements,
     statements_not_matching_schema: broken.length,

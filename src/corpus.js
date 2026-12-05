@@ -54,4 +54,23 @@ module.exports = [
   { id: 'complaint', steps: [{ say: 'طلبي اتأخر', cart: [], noCrash: true }] },
   { id: 'out-of-scope', steps: [{ say: 'افتح اليوتيوب', cart: [], lacks: ['جنيه'] }] },
   { id: 'nonsense', steps: [{ say: 'زززززز', cart: [], lacks: ['جنيه'] }] },
+  // ---- the rest of the function surface: change a line, remove a line, read it back, place it ----
+  { id: 'set-quantity', why: 'a quantity change goes through set_quantity, not a second add', steps: [
+    { say: 'عايز أرز', asks: 'weight' },
+    { say: '١ كيلو', cart: [{ name: 'أرز', qty: 1 }] },
+    { say: 'خليها ٢ كيلو', cart: [{ name: 'أرز', qty: 2 }] } ] },
+  { id: 'remove-line', why: 'removing a line takes it out of the basket', steps: [
+    { say: 'عايز أرز', asks: 'weight' },
+    { say: '١ كيلو', cart: [{ name: 'أرز', qty: 1 }] },
+    { say: 'شيل الأرز', cart: [] } ] },
+  { id: 'read-invoice', why: 'reading the invoice back names the total', steps: [
+    { say: 'عايز أرز', asks: 'weight' },
+    { say: '١ كيلو', cart: [{ name: 'أرز', qty: 1 }] },
+    { say: 'اقرا الفاتورة', has: ['الإجمالي'], noCrash: true } ] },
+  { id: 'place-order', why: 'placing the order needs the confirmation, and the order lands', steps: [
+    { say: 'عايز أرز', asks: 'weight' },
+    { say: '١ كيلو', cart: [{ name: 'أرز', qty: 1 }] },
+    { say: 'العنوان شارع الجمهورية بني مزار', noCrash: true },
+    { say: 'أكد الطلب', noCrash: true },
+    { say: 'تأكيد', noCrash: true } ] },
 ];

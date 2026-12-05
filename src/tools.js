@@ -14,7 +14,11 @@ const TOOL_SPECS = [
   { name: 'set_quantity', description: 'Set the quantity of a cart line by its 1-based number.', parameters: { type: 'object', properties: { line: { type: 'number' }, qty: { type: 'number' } }, required: ['line', 'qty'] } },
   { name: 'remove_line', description: 'Remove a cart line by its 1-based number.', parameters: { type: 'object', properties: { line: { type: 'number' } }, required: ['line'] } },
   { name: 'read_invoice', description: 'Read the current invoice back: lines, quantities, total.', parameters: { type: 'object', properties: {} } },
-  { name: 'place_order', description: 'Place the order. Only after the customer confirms the invoice they can see.', parameters: { type: 'object', properties: { confirm_token: { type: 'string' } }, required: ['confirm_token'] } },
+  // The token is not declared required because the first attempt is made without one on purpose: the runner
+  // answers needs_readback and the assistant reads the invoice before asking for the confirmation. The token
+  // itself is still checked in the runner, against the read-back token by voice and the cart token on screen.
+  { name: 'place_order', description: 'Place the order. Only after the customer confirms the invoice they can see.',
+    parameters: { type: 'object', properties: { confirm_token: { type: 'string' }, address: { type: 'string' }, use_wallet: { type: 'boolean' }, voice: { type: 'boolean' } } } },
 ];
 
 // --- attribute vocabulary: Egyptian words -> catalogue attributes -----------------------------
