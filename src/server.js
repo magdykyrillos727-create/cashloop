@@ -385,9 +385,17 @@ app.post('/api/orders', auth, wrap(req => {
   return { id: r.group_id, group_id: r.group_id, order_ids: r.order_ids,
     orders: r.order_ids.map(id => db.prepare('SELECT o.*, m.name merchant_name FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE o.id=?').get(id)) };
 }));
-app.get('/api/orders', auth, wrap(req => db.prepare('SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
-  .map(o => ({ ...o, items: db.prepare('SELECT id,name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
-    rx_photos: db.prepare('SELECT COUNT(*) n FROM prescriptions WHERE order_id=?').get(o.id).n }))));
+// A returned item belongs on the customer's order too: what came back, what went to the wallet, and how much
+// of the cashback was taken off. One grouped read for the whole list, so the page stays a fixed number of queries.
+app.get('/api/orders', auth, wrap(req => {
+  const ret = new Map(db.prepare(`SELECT r.order_id, SUM(r.amount) amount, SUM(r.wallet_credit) wallet_credit, SUM(r.clawback) clawback
+    FROM returns r JOIN orders o ON o.id=r.order_id WHERE o.customer_id=? GROUP BY r.order_id`).all(req.customer.id)
+    .map(r => [r.order_id, r]));
+  return db.prepare('SELECT o.*, m.name merchant_name, m.emoji FROM orders o JOIN merchants m ON m.id=o.merchant_id WHERE customer_id=? ORDER BY o.id DESC').all(req.customer.id)
+    .map(o => ({ ...o, items: db.prepare('SELECT id,name,qty,unit_price FROM order_items WHERE order_id=?').all(o.id),
+      returned: ret.get(o.id) || null,
+      rx_photos: db.prepare('SELECT COUNT(*) n FROM prescriptions WHERE order_id=?').get(o.id).n }));
+}));
 // ---- prescriptions ----
 app.post('/api/prescriptions', auth, wrap(req => ({ id: C.addPrescription(db, req.customer.id, req.body.image, { merchant_id: req.body.merchant_id ? +req.body.merchant_id : null, note: req.body.note }) })));
 app.get('/api/prescriptions', auth, wrap(req => C.listPrescriptions(db, req.customer.id)));

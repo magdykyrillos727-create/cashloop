@@ -322,6 +322,10 @@ R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  <div class="tot"><span>${o.status==='delivered'?t('دفعت كاش','Cash paid'):t('تدفع كاش','Cash due')}</span><span>${fmt(o.cash_due+o.delivery_fee)}</span></div>
  ${o.rx_required?`<div class="sub">${t('📋 فيه أصناف بروشتة','📋 Contains prescription items')}${o.rx_photos?' · '+t('الصورة مرفوعة','photo uploaded'):''}</div>`:''}
  ${o.cashback?`<div class="tot green"><span>${t('كاش باك على المعاملة','Cashback on this order')}</span><span class="green">${fmt(o.cashback)}</span></div>`:''}
+ ${o.returned?`<div class="tot"><span>${t('اترجّع من الطلب','Returned from this order')}</span><span>−${fmt(o.returned.amount)}</span></div>
+ <div class="tot"><span>${t('رجع رصيد للمحفظة','Back to your wallet')}</span><span>+${fmt(o.returned.wallet_credit)}</span></div>
+ ${o.returned.clawback?`<div class="sub">${t('منها','of which')} ${fmt(o.returned.clawback)} ${t('كاش باك اتخصم مع الاسترجاع','cashback was taken back with the return')}</div>`:''}`:''}
+
  ${o.status==='placed'?`<button class="btn sm alt" onclick="cancelO(${o.id})">${t('إلغاء الطلب','Cancel order')}</button>`:''}</div>`).join('')||`<div class="card">${t('لسه مفيش طلبات','No orders yet')}</div>`) };
 window.bookingLabel=iso=>{try{const [d,h]=String(iso).split('T');const dt=new Date(d+'T00:00:00');const today=new Date();
  const same=(a,b)=>a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
