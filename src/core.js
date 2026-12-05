@@ -10,7 +10,7 @@ const SECTORS = {
   restaurant: { ar: 'مطاعم',        commission_bp: 1000, cashback_bp: 600 },
 };
 const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 2000, default_assistant_name: 'كاشلوب',
-  consult_fee: 3000, consult_cashback_payout: 2000,
+  consult_fee: 5000, consult_cashback_payout: 2000,
   driver_fee_per_order: 100, delivery_saving: 2000, delivery_saving_pass: 2500 };   // owner sets driver pay and the shown delivery saving
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
 // symptom_basket decides whether a symptom request may become a pharmacy basket at all.
