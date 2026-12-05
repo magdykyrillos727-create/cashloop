@@ -12,7 +12,12 @@ const SECTORS = {
 const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_delivery_fee: 2000, default_assistant_name: 'كاشلوب',
   driver_fee_per_order: 100, delivery_saving: 2000, delivery_saving_pass: 2500 };   // owner sets driver pay and the shown delivery saving
 // Where the customer sends the 30 EGP for a delivery pack. Empty until the owner adds his numbers in the admin panel.
-const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up' };   // customer may cancel until the driver picks up
+// symptom_basket decides whether a symptom request may become a pharmacy basket at all.
+// 'off'      = never: the assistant answers with guidance and names no medicine (the safe default)
+// 'children' = a child request gets children's forms only, plus a line telling the parent to ask the
+//              pharmacist about the dose; an adult request keeps the normal basket.
+// Named-product lookup is unaffected by this setting.
+const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up', symptom_basket: 'off' };   // customer may cancel until the driver picks up
 
 // Schedule / controlled drugs (ادوية الجدول) are never sellable in the app.
 const CONTROLLED_CAT = /جدول|مخدر|منوم|مهدئ/;

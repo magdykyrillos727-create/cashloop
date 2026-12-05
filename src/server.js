@@ -130,7 +130,8 @@ app.post('/api/login', wrap(req => {
   return { token: r.token, name: c.name, role: 'customer' };
 }));
 app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), pack_deliveries: C.setting(db, 'pack_deliveries'), fallback_delivery_fee: C.setting(db, 'fallback_delivery_fee'),
-  instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number') })));
+  instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number'),
+  symptom_basket: C.tsetting(db, 'symptom_basket') })));
 app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji,open,show_cashback FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
 app.get('/api/merchants/:id', wrap(req => {
   const m = db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,cashback_bp,emoji,open,show_cashback FROM merchants WHERE id=? AND active=1').get(req.params.id);

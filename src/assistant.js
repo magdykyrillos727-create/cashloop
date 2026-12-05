@@ -1,10 +1,10 @@
 // The shopping assistant: turns "عايز أعمل مكرونة بشاميل" (or a plain product question) into a
 // ready basket from one store, priced from the live catalog, with a one-line answer in Egyptian
 // Arabic. Prices always come from the catalog, never from the model.
-const { norm, searchRanked } = require('./text');
+const { norm, canonWord, queryTokens, searchRanked } = require('./text');
 const IMG = require('./images');
 const C = require('./core');
-const { MEALS, detectMeal, looksLikeCooking, detectSymptom, mentionsSick, mentionsChild } = require('./meals');
+const { MEALS, SYMPTOMS, detectMeal, looksLikeCooking, detectSymptom, mentionsSick, mentionsChild, norm: mnorm } = require('./meals');
 
 const FOOD_SECTORS = ['hyper', 'restaurant'];
 // One short line of warmth, then straight to the answer. Never more than a line, never a delay.
@@ -13,6 +13,9 @@ const EMPATHY_OTHER = ['ألف سلامة على اللي تعبان عندك', 
 const pick = (arr, seed) => arr[Math.abs(String(seed).length) % arr.length];
 // Every basket suggestion ends with this ask. The assistant never orders; the customer confirms in the cart.
 const CONFIRM_LINE = 'راجع السلة واضغط تأكيد';
+// Said instead of a medicine basket when the pharmacy mode is off: no drug, no dose, no cart.
+const PHARMACIST_LINE = 'الحاجات دي الصيدلي يساعدك فيها. اكتب اسم الدوا اللي بتاخده أو اللي الدكتور كتبه، وأنا أدوّر عليه في الصيدلية وأجيبه ببياناته وسعره.';
+const DOSE_LINE = 'الجرعة مش من شغلي: اسأل الصيدلي عن الجرعة المناسبة.';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تاكيد', 'اتمم', 'أتمم', 'خلص', 'confirm', 'ok', 'تمام كده'];
 const money = p => `${Math.round((p || 0) / 100).toLocaleString('ar-EG')} جنيه`;
 const AR_NUM = n => Number(n || 0).toLocaleString('ar-EG');
@@ -42,7 +45,9 @@ function ingredientScore(row, terms, avoid, require, spec_max, ownLen) {
   const hay = norm([row.name, row.name_ar, row.name_en, row.category, row.subcategory].join(' '));
   const words = arName.split(' ').filter(Boolean);
   const arabic = /[\u0600-\u06FF]/.test(arName);
-  if (arabic && PREPARED.test(arName)) return 0;              // a ready dish is never the ingredient
+  // A ready dish is never the ingredient. The pharmacy is the exception: there شراب is a syrup and
+  // جاهز is a pack, not a cooked meal.
+  if (arabic && row.sector !== 'pharmacy' && PREPARED.test(arName)) return 0;
   const hit = re => re.test(arName) || re.test(rawName);      // the regexes are written the way the shop writes, with ة
   if (avoid && hit(avoid)) return 0;                          // the wrong form of the right thing: green fava for dried, date milk for milk
   if (require && !hit(require)) return 0;                     // cheese is not eggplant just because both can be رومي
@@ -94,12 +99,20 @@ function gramsOf(row) {
   const n = parseFloat(m[1]);
   return /كجم|كيلو|كيلوجرام|لتر/.test(m[2]) ? n * 1000 : n;
 }
-function bestIn(rows, spec, child = false) {
+const childForm = (row, terms) => {
+  const n = mnorm([row.name_ar, row.name].filter(Boolean).join(' '));
+  return (terms || []).some(t => n.includes(mnorm(t)));
+};
+function bestIn(rows, spec, child = false, childOnly = false) {
   const cands = [];
   for (const r of rows) {
     let sc = ingredientScore(r, [...(spec.terms || []), ...(spec.en || [])], spec.avoid, spec.require, spec.maxGrams, (spec.terms || []).length);
     if (sc && child && Array.isArray(spec.child)) {
-      const childHit = ingredientScore(r, spec.child);
+      // The child form is a pack type, not the subject of the name: شراب and لبوس can sit anywhere
+      // in "بارامول ١٢٠ مجم/٥ مل شراب", so this test reads the whole name.
+      const childHit = childForm(r, spec.child);
+      // child-only: a child never gets the adult pack, not even when nothing else matches
+      if (childOnly && !childHit) continue;
       sc += childHit ? 30 : -20;   // a child at home: the children's version wins, the adult one only as a last resort
     }
     if (sc) cands.push({ r, sc });
@@ -150,7 +163,7 @@ function pickMerchant(rows, specs, opts = {}) {
     const found = [];
     let total = 0;
     for (const spec of specs) {
-      const p = bestIn(m.rows, spec, opts.child);
+      const p = bestIn(m.rows, spec, opts.child, opts.childOnly);
       if (!p) continue;
       found.push({ spec, product: p });
       total += p.price * (spec.qty || 1);
@@ -191,6 +204,29 @@ function basketFromQuery(db, q) {
     if (!best || cand.items.length > best.items.length || (cand.items.length === best.items.length && cand.total < best.total)) best = cand;
   }
   return best;
+}
+
+// A symptom request that also names a product ("عندي برد عايز بنادول") is a product lookup: the
+// symptom words are taken out and what is left has to name a product, word for word.
+const SYMPTOM_WORDS = new Set(SYMPTOMS.flatMap(s => s.triggers).map(mnorm));
+// Words that describe who is ill or how, never which product: "عندي برد عايز بنادول" names بنادول.
+const SYMPTOM_NOISE = new Set(['عندي', 'عندنا', 'عنده', 'عندها', 'معايا', 'محتاج', 'محتاجه', 'عايز', 'عايزه', 'حاجه', 'دوا', 'علاج',
+  'ابني', 'ابنى', 'بنتي', 'بنتى', 'ولدي', 'ولدى', 'طفل', 'طفله', 'طفلة', 'رضيع', 'بيبي', 'عيل', 'عيلي', 'انا', 'هو', 'هي', 'فيه', 'في']);
+function namedProductBasket(db, query) {
+  const rest = queryTokens(query).filter(t => !SYMPTOM_WORDS.has(mnorm(t)) && !SYMPTOM_NOISE.has(mnorm(t))).join(' ');
+  if (!rest) return null;
+  const basket = basketFromQuery(db, rest);
+  if (!basket || !basket.items.length) return null;
+  const words = rest.split(' ').filter(Boolean);
+  const top = basket.items[0];
+  const name = mnorm([top.name_ar, top.name].filter(Boolean).join(' '));
+  const nameWords = name.split(' ').map(canonWord);
+  // A brand the catalogue spells differently still names the product: "بنادول" is باراسيتامول on the shelf.
+  const named = words.every(w => {
+    const c = canonWord(mnorm(w));
+    return nameWords.includes(c) || name.includes(c) || name.includes(mnorm(w));
+  });
+  return named ? basket : null;
 }
 
 // What the customer will earn back on this basket. Regulated stores (the pharmacy) never say it.
@@ -323,19 +359,33 @@ async function respond(db, q, { key = '', models = [] } = {}) {
       needs_confirm: false, meal: null, serves: null, merchant: null, items: [], total: 0, missing: [], results: [] };
   }
 
-  // Clothing, shoes and anything with attributes: the whole catalogue answers, not just food.
-  const attr = attributeAnswer(db, query);
-  if (attr) return attr;
-
   const empathy = mentionsSick(query) ? pick(mentionsChild(query) ? EMPATHY_OTHER : EMPATHY_SELF, query) : '';
   const withWarmth = text => (empathy ? `${empathy}. ${text}` : text);
 
-  // Health questions: warm line first, then the items that fit (children's versions when a child is involved).
+  // Health questions. A symptom is never turned into a medicine basket on the assistant's own
+  // authority: the admin setting symptom_basket decides, and the safe default answers with guidance
+  // only. Asking for a product by name is a lookup and stays a lookup, symptom word or not.
   const symptom = detectSymptom(query);
   if (symptom) {
-    const basket = basketFromSpecs(db, symptom.ingredients, ['pharmacy'], { child: mentionsChild(query) });
-    return shape({ intent: 'recommend', meal: null, basket, answer: withWarmth(answerFor({ meal: null, basket, intent: 'recommend' })), mode: 'recipe' });
+    const named = namedProductBasket(db, query);
+    if (named) return shape({ intent: 'search', meal: null, basket: named, answer: withWarmth(answerFor({ meal: null, basket: named, intent: 'search' })), mode: 'search' });
+    const mode = C.tsetting(db, 'symptom_basket') === 'children' ? 'children' : 'off';
+    const child = mentionsChild(query);
+    if (mode === 'off') {
+      const none = { merchant_id: null, merchant_name: '', items: [], total: 0, missing: [] };
+      return shape({ intent: 'guidance', meal: null, basket: none, answer: withWarmth(PHARMACIST_LINE), mode: 'pharmacy-guidance' });
+    }
+    const basket = basketFromSpecs(db, symptom.ingredients, ['pharmacy'], { child, childOnly: child });
+    // Nothing suitable on the shelf is not a reason to fall back to an adult pack: say so, and leave
+    // the choice to the pharmacist.
+    if (!basket.items.length) return shape({ intent: 'guidance', meal: null, basket, answer: withWarmth(PHARMACIST_LINE), mode: 'pharmacy-guidance' });
+    const line = child ? `${answerFor({ meal: null, basket, intent: 'recommend' })} ${DOSE_LINE}` : answerFor({ meal: null, basket, intent: 'recommend' });
+    return shape({ intent: 'recommend', meal: null, basket, answer: withWarmth(line), mode: 'recipe' });
   }
+
+  // Clothing, shoes and anything with attributes: the whole catalogue answers, not just food.
+  const attr = attributeAnswer(db, query);
+  if (attr) return attr;
 
   const known = detectMeal(query);
   if (known) {
