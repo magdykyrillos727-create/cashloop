@@ -84,18 +84,41 @@ window.homeAsk = async () => {
       + (cards ? '' : `<div class="card sub">${t('مفيش حاجة طلعت من البحث، جرّب كلمة تانية.','Nothing came back, try another word.')}</div>`);
   } catch (e) { out.innerHTML = `<div class="card sub">${t('المساعد مش راد دلوقتي، جرّب تاني','The assistant is not answering, try again')}</div>`; }
 };
+// Typing must not fire a request per keystroke, a slow old answer must never overwrite a newer one, and
+// a search the customer already made must come back instantly. Three small things, one place:
+//  - 280 ms of quiet before the request goes out;
+//  - the previous request is aborted when the query changes (and anything under two letters is skipped);
+//  - the last 30 answers are kept on the phone, so going back to a search is instant.
+const SEARCH_CACHE=new Map();let searchCtl=null,searchSeq=0;
 let st;window.doSearch=v=>{clearTimeout(st);const el=$('#results');if(!el)return;
- if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
- el.innerHTML=`<div class="card sub" id="searchwait">🔎 ${t('بيدور…','Searching…')}</div>`;$('#stores').style.display='none';
+ const q=v.trim();
+ if(!q){el.innerHTML='';$('#stores').style.display='';return}
+ if(q.length<2){el.innerHTML='';$('#stores').style.display='none';return}
+ if(SEARCH_CACHE.has(q)){renderSearch(q,SEARCH_CACHE.get(q));}
+ else{el.innerHTML=`<div class="card sub" id="searchwait">🔎 ${t('بيدور…','Searching…')}</div>`;$('#stores').style.display='none';}
  st=setTimeout(async()=>{try{
-   const res=await api('/search?q='+encodeURIComponent(v));
-   if(document.getElementById('q').value.trim()!==v.trim())return;
+   if(searchCtl)searchCtl.abort();
+   searchCtl=typeof AbortController!=='undefined'?new AbortController():null;
+   const seq=++searchSeq;
+   const res=await api('/search?q='+encodeURIComponent(q),searchCtl?{signal:searchCtl.signal}:{});
+   if(seq!==searchSeq)return;
+   if(document.getElementById('q').value.trim()!==q)return;
+   SEARCH_CACHE.set(q,res);if(SEARCH_CACHE.size>30)SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);
+   renderSearch(q,res);
+   return;
    const r=Array.isArray(res)?res:(res.products||[]);
    const shops=Array.isArray(res)?[]:(res.stores||[]);
    // A shop answers to its own name: searching "صدلية" has to reach صيدلية الشفاء, not only products.
    const shopCards=shops.map(m=>`<a href="#/s/${m.id}" class="card row"><span class="emoji">${esc(m.emoji||'🏪')}</span><div class="grow"><b>${esc(m.name)}</b><div class="sub">${esc(m.sector_ar||'')}${m.cashback_bp&&m.show_cashback?` · ${pc(m.cashback_bp)} ${t('كاش باك','cashback')}`:''}</div></div></a>`).join('');
    el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+shopCards+(r.map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||(shops.length?'':`<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`))
- }catch(e){el.innerHTML=`<div class="card">${t('البحث وقع، جرّب تاني','Search failed, try again')}</div>`}},250)};
+ }catch(e){if(e&&e.name==='AbortError')return;el.innerHTML=`<div class="card">${t('البحث وقع، جرّب تاني','Search failed, try again')}</div>`}},280)};
+function renderSearch(v,res){const el=$('#results');if(!el)return;
+   const r=Array.isArray(res)?res:(res.products||[]);
+   const shops=Array.isArray(res)?[]:(res.stores||[]);
+   const shopCards=shops.map(m=>`<a href="#/s/${m.id}" class="card row"><span class="emoji">${esc(m.emoji||'🏪')}</span><div class="grow"><b>${esc(m.name)}</b><div class="sub">${esc(m.sector_ar||'')}${m.cashback_bp&&m.show_cashback?` · ${pc(m.cashback_bp)} ${t('كاش باك','cashback')}`:''}</div></div></a>`).join('');
+   el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+shopCards+(r.map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||(shops.length?'':`<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`));
+   $('#stores').style.display='none';
+};
 // Every way in (the search box, a deep link) lands in the one assistant conversation, not a second copy of it.
 window.askAI=v=>{const q=String(v||'').trim();if(!q)return;window.__askPending=q;
  if(location.hash==='#/voice'){window.__askPending=null;if(typeof ai2Say==='function')ai2Say(q)}else location.hash='#/voice'};

@@ -20,7 +20,7 @@ async function apiCall(p,o={},hdr={}){
  const ctl=typeof AbortController!=='undefined'?new AbortController():null;
  const to=ctl?setTimeout(()=>ctl.abort(),75000):null;
  let r;
- try{ r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined,...(ctl?{signal:ctl.signal}:{})}); }
+ try{ r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined,...(o.signal?{signal:o.signal}:(ctl?{signal:ctl.signal}:{}))}); }
  catch(e){ const slow=e&&e.name==='AbortError'; throw Object.assign(new Error(slow?'الشبكة بطيئة، قولي تاني':'مش قادر أوصل للسيرفر، جرب تاني'),{status:0,timeout:slow}); }
  finally{ if(to)clearTimeout(to); }
  const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code});return j}
