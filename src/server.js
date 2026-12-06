@@ -79,6 +79,15 @@ const db = C.open(DB_FILE);
 for (const col of ['form', 'image_source', 'image_kind', 'category_grid', 'rx_guess']) {
   try { db.exec(`ALTER TABLE products ADD COLUMN ${col} TEXT`); } catch (e) {}
 }
+// The catalogue is in the repo, so a fresh host must not need a manual import: if this database has no
+// products yet, the seed files load the whole catalogue before the first request is answered.
+try {
+  const empty = db.prepare('SELECT count(*) c FROM products').get().c === 0;
+  if (empty) {
+    const { loadInto } = require('./seed-from-files');
+    console.log('startup: loading the catalogue from data/seed', JSON.stringify(loadInto(db, { force: true })));
+  }
+} catch (e) { console.log('startup: seed load failed', e.message); }
 // The store's tiles need a category per row. If the database has none yet, classify once at startup
 // rather than leave the shelf without its tiles; the pass is idempotent and writes nothing but that column.
 try {
