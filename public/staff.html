@@ -736,8 +736,8 @@ function renderSheetReport(r,dry){const el=document.getElementById('sheetreport'
  const row=x=>`<div style="border-top:1px solid var(--line,#e6e1d8);padding:8px 0">
    <div class="row"><b>${esc(x.name||x.sku||'')}</b><span class="hint">صف ${AR(x.line)}</span></div>
    <div class="hint" style="direction:ltr;text-align:right">${esc(x.barcode||'بدون باركود')}</div>
-   <div style="margin-top:4px">${SHEET_ACT[x.action]||x.action}${x.action==='registered'?' ✅':''}
-     <span class="hint">${money(x.old_price)} ← ${money(x.new_price)}</span></div>
+   <div style="margin-top:4px">${x.action==='registered'?(dry?'باركود جديد هيتسجل':'باركود جديد اتسجل ✅'):(SHEET_ACT[x.action]||x.action)}
+     ${(x.new_price!=null||x.old_price!=null)?`<span class="hint">${money(x.old_price)} ← ${money(x.new_price)}</span>`:''}</div>
    ${x.reason?`<div style="color:var(--warn,#b45309);margin-top:2px">${esc(x.reason)}</div>`:''}</div>`;
  const tbl=(list,title)=>list.length?`<h3 style="margin-top:12px">${title} (${AR(list.length)})</h3>
    <div class="card">${list.map(row).join('')}</div>`:'';
