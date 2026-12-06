@@ -21,6 +21,7 @@
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 18px 40px rgba(0,0,0,.35)}
   .char .ph b{font-size:clamp(30px,8vw,54px);font-weight:800;letter-spacing:-.04em;color:#fff;opacity:.92}
   .char.noart .ph{display:grid}
+  .char.noart .lid,.char.noart .coin{display:none}
   .char.noart img{display:none}
   .char.mini.noart::after{content:'cl.';font-weight:800;color:#fff;font-size:18px;display:grid;place-items:center;height:100%;letter-spacing:-.04em}
   #v2,#v3{transition:opacity .45s ease}
