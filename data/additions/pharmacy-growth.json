@@ -10,10 +10,90 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/augmacillin-2285-syrup-jixh",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Bottle/ 75 ml ; 93.00",
+    "note": "generic CLAVULANIC; registry pack: 1 Bottle/ 75 ml; chefaa listing: 21.75",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Bottle/ 75 ml ; 93.00"
+    "registry_pack": "1 Bottle/ 75 ml"
+  },
+  {
+    "sku": "GRW-CLAVIMOX-642-9-MG-5ML",
+    "name_ar": "كلافيموكس 642.9مج/5مل شراب معلق 75مل",
+    "name_en": "Clavimox 642.9 mg/5ml",
+    "form": "powder for oral suspension",
+    "unit": "",
+    "price_egp": 89.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/clavimox-6429mg5ml-susp-75ml-urna-01683492469.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clavimox-6429mg5ml-susp-75ml-5lhm",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Pack/ 1 Bottle/ 75 ml; chefaa listing: 89",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Pack/ 1 Bottle/ 75 ml"
+  },
+  {
+    "sku": "GRW-DELTACLAV-642-9-MG-5-ML",
+    "name_ar": "دلتاكلاف 642.9مج / 5مل 75مل",
+    "name_en": "Deltaclav 642.9 mg/5 ml",
+    "form": "powder for oral suspension",
+    "unit": "",
+    "price_egp": 108.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/deltaclav-6429mg5ml-pd-for-oral-susp-75mlvabg-01734895217.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/deltaclav-6429mg5ml-pd-for-oral-susp-75mlVABg",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Bottle/ 75 ml; chefaa listing: 108",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Bottle/ 75 ml"
+  },
+  {
+    "sku": "GRW-NEW-CLAV-1-GM",
+    "name_ar": "نيو كلاف 1جم 10أقراص",
+    "name_en": "New-Clav 1 gm",
+    "form": "dispersible tablet",
+    "unit": "",
+    "price_egp": 108.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/newclav-1-gm-10-disp-tabsandalous-3goen-01734307388.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/newclav-1-gm-10-disp-tabsandalous-3gOen",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Box/ 1 Strip/ 10 Tablet; chefaa listing: 57",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Box/ 1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-XICLAV-1-GM",
+    "name_ar": "شيسلاف 1 جرام 14 قرص مغلف",
+    "name_en": "Xiclav 1 gm",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 151.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/xiclav-1gm-14-coated-tabs-push-01730358813.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/xiclav-1gm-14-coated-tabs-c9qw",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Box/ 2 Strip/ 7 Tablet; chefaa listing: 151",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Box/ 2 Strip/ 7 Tablet"
+  },
+  {
+    "sku": "GRW-AUGRAM-1-GM",
+    "name_ar": "اوجرام 1جم 7 أقراص",
+    "name_en": "Augram 1 gm",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 76.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/augram-1gm-7-tab-sj4s-01755697969.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/augram-1gm-7-tab-SJ4S",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 7 Tablet; chefaa listing: 76",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 7 Tablet"
   },
   {
     "sku": "GRW-CLAVIMOX-312-50MG-60-ML",
@@ -26,10 +106,42 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clavimox-2285mg5ml-oral-susp-70ml-caen",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Bottle/ 60 ml ; 64.00; Arabic disambiguated by strength because chefaa's title does not carry it",
+    "note": "generic CLAVULANIC; registry pack: 1 Bottle/ 60 ml; chefaa listing: 47",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Bottle/ 60 ml ; 64.00"
+    "registry_pack": "1 Bottle/ 60 ml"
+  },
+  {
+    "sku": "GRW-ULTRAMOX-1GM",
+    "name_ar": "التراموكس 1جم 12أقراص",
+    "name_en": "ULTRAMOX 1gm",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 128.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/ultramox-1gm-12tab-pyjt-01686139414.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/ultramox-1gm-12tab-qm1a",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Pack/ 2 Strip/ 6 Tablet; chefaa listing: 46.25",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Pack/ 2 Strip/ 6 Tablet"
+  },
+  {
+    "sku": "GRW-CLAVIMOX-625-MG",
+    "name_ar": "كلافيموكس مضاد حيوي 625مج 12 قرص",
+    "name_en": "Clavimox 625 mg",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 107.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/clavimox-antibiotic-625mg-12tab-vlkt-01671102501.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clavimox-antibiotic-625mg-12tab-vlkt",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Box/ 3 Strip/ 4 Tablet; chefaa listing: 73.5",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Box/ 3 Strip/ 4 Tablet"
   },
   {
     "sku": "GRW-CLAVIMOX-228-5MG-70-ML",
@@ -42,10 +154,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clavimox-2285mg5ml-oral-susp-70ml-caen",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 70 ml ; 47.00; Arabic disambiguated by strength because chefaa's title does not carry it",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 70 ml; chefaa listing: 47",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml ; 47.00"
+    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml"
   },
   {
     "sku": "GRW-CLAVIMOX-457MG-75-ML",
@@ -58,10 +170,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clavimox-2285mg5ml-oral-susp-70ml-caen",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 75 ml ; 73.00; Arabic disambiguated by strength because chefaa's title does not carry it",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 75 ml; chefaa listing: 47",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 1 Bottle/ 75 ml ; 73.00"
+    "registry_pack": "1 Pack/ 1 Bottle/ 75 ml"
+  },
+  {
+    "sku": "GRW-GARDINOVA-457-MG-5-ML",
+    "name_ar": "جاردينوفا 457مجم/5مل بودره لعمل معلق 70مل",
+    "name_en": "Gardinova 457 mg / 5 ml",
+    "form": "powder for oral suspension",
+    "unit": "",
+    "price_egp": 87.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/gardinova-457mg5ml-powder-for-oral-suspension-70ml-bc20-01778677726.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/gardinova-457mg5ml-powder-for-oral-suspension-70ml-csuc",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Bottle/ 70 ml; chefaa listing: 87",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Bottle/ 70 ml"
   },
   {
     "sku": "GRW-CURAM-228-5MG-5ML-100-ML",
@@ -74,10 +202,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/curam-antibiotic-2285mg-75ml-susp-drnq",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Bottle/ 100 ml ; 20.00 1 Pack/ 1 Bottle/ 75 ml ; 30.75",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 75 ml; chefaa listing: 30.75",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Bottle/ 100 ml ; 20.00 1 Pack/ 1 Bottle/ 75 ml ; 30.75"
+    "registry_pack": "1 Pack/ 1 Bottle/ 75 ml"
   },
   {
     "sku": "GRW-CURAM-642-9-MG-5-ML-75-ML",
@@ -90,10 +218,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/curam-antibiotic-2285mg-75ml-susp-drnq",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Bottle/ 75 ml ; 113.00",
+    "note": "generic CLAVULANIC; registry pack: 1 Bottle/ 75 ml; chefaa listing: 30.75",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Bottle/ 75 ml ; 113.00"
+    "registry_pack": "1 Bottle/ 75 ml"
   },
   {
     "sku": "GRW-E-MOXCLAV-457-MG-5ML-70-ML",
@@ -106,10 +234,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/e-moxclav-312mg-60mlsusp-sddw",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 70 ml ; 67.00",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 70 ml; chefaa listing: 56",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml ; 67.00"
+    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml"
   },
   {
     "sku": "GRW-E-MOXCLAV-228-5MG-5ML-75-ML",
@@ -122,10 +250,58 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/e-moxclav-312mg-60mlsusp-sddw",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 75 ml ; 49.00",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 75 ml; chefaa listing: 56",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 1 Bottle/ 75 ml ; 49.00"
+    "registry_pack": "1 Pack/ 1 Bottle/ 75 ml"
+  },
+  {
+    "sku": "GRW-AUGMACILLIN-457MG-5ML",
+    "name_ar": "اوجماسيللين 457 مجم\\5مل 60مل",
+    "name_en": "AUGMACILLIN 457mg/5ml",
+    "form": "powder for oral suspension",
+    "unit": "",
+    "price_egp": 68.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/augmacillin-457-mg-jboc-01730104796.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/augmacillin-457-mg-jboc",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Pack/ 1 Bottle/ 60 ml; chefaa listing: 47.5",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Pack/ 1 Bottle/ 60 ml"
+  },
+  {
+    "sku": "GRW-AUGMENTIN-457-MG-5-ML",
+    "name_ar": "اوجمنتين مضاد حيوي 457 مج 70 مل شراب",
+    "name_en": "Augmentin 457 mg/5 ml",
+    "form": "powder for oral suspension",
+    "unit": "",
+    "price_egp": 137.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/augmentin-antibiotic-457mg-70ml-susp-yi56-1641685423.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/augmentin-antibiotic-457mg-70ml-susp-yi56",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Pack/ 1 Bottle/ 70 ml; chefaa listing: 137",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml"
+  },
+  {
+    "sku": "GRW-E-MOXCLAV-1GM",
+    "name_ar": "ايموكسكلاف مضاد حيوي 1جم 10 اقراص",
+    "name_en": "E-Moxclav 1gm",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 96.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/e-moxclav-antibiotic-1g-10tab-mjgy-01720941428.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/e-moxclav-antibiotic-1g-10tab-mjgy",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Bottle/ 10 Tablet; chefaa listing: 96",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Bottle/ 10 Tablet"
   },
   {
     "sku": "GRW-MEGAMOX-457MG-70-ML",
@@ -138,10 +314,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/megamox-antibiotic-228mg-70ml-susp-6l4p",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 70 ml ; 100.00",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 70 ml; chefaa listing: 70",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml ; 100.00"
+    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml"
   },
   {
     "sku": "GRW-MEGAMOX-228MG-70-ML",
@@ -154,10 +330,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/megamox-antibiotic-228mg-70ml-susp-6l4p",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 70 ml ; 70.00",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 70 ml; chefaa listing: 70",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml ; 70.00"
+    "registry_pack": "1 Pack/ 1 Bottle/ 70 ml"
+  },
+  {
+    "sku": "GRW-HIBIOTIC-312-MG",
+    "name_ar": "هيبيوتك 312مل شراب 60مل",
+    "name_en": "HIBIOTIC 312 mg",
+    "form": "powder for oral suspension",
+    "unit": "",
+    "price_egp": 53.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/hibiotic-312mg-susp4ha9-01733848542.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/hibiotic-312mg-susp4HA9",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Pack/ 1 Bottle/ 60 ml; chefaa listing: 53",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Pack/ 1 Bottle/ 60 ml"
   },
   {
     "sku": "GRW-AUGMENTIN-312-MG-5ML-SUSPENSION-60-ML",
@@ -170,10 +362,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/augmentin-antibiotic-312mg-per-5ml-80ml-ztig",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Bottle/ 60 ml ; 28.00 1 Pack/ 1 Bottle/ 80 ml ; 120.00",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 80 ml; chefaa listing: 120",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Bottle/ 60 ml ; 28.00 1 Pack/ 1 Bottle/ 80 ml ; 120.00"
+    "registry_pack": "1 Pack/ 1 Bottle/ 80 ml"
   },
   {
     "sku": "GRW-AUGMENTIN-80-ML",
@@ -186,10 +378,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/augmentin-antibiotic-312mg-per-5ml-80ml-ztig",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 80 ml ; 99.00",
+    "note": "generic CLAVULANIC; registry pack: 1 Pack/ 1 Bottle/ 80 ml; chefaa listing: 120",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 1 Bottle/ 80 ml ; 99.00"
+    "registry_pack": "1 Pack/ 1 Bottle/ 80 ml"
+  },
+  {
+    "sku": "GRW-HIBIOTIC-625-MG",
+    "name_ar": "هاى بيوتك مضاد حيوي 625 مج 16 قرص",
+    "name_en": "HIBIOTIC 625 mg",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 143.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/hibiotic-antibiotic-625mg-16tab-sbxu-1644284494.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/hibiotic-antibiotic-625mg-16tab-sbxu",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Pack/ 2 Strip/ 8 Tablet; chefaa listing: 143",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Pack/ 2 Strip/ 8 Tablet"
   },
   {
     "sku": "GRW-BRUFEN-COLD",
@@ -202,10 +410,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/brufen-cold-tab",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic PSEUDOEPHEDRINE; pack 1 Strip/ 10 Tablet ; 27.00",
+    "note": "generic PSEUDOEPHEDRINE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 54",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 27.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-RHINOMOL-S-120-ML",
@@ -218,10 +426,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/rhinomol-s-syrup-120ml-m4a5",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic PSEUDOEPHEDRINE; pack 1 Bottle/ 120 ml ; 40.00",
+    "note": "generic PSEUDOEPHEDRINE; registry pack: 1 Bottle/ 120 ml; chefaa listing: 40",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Bottle/ 120 ml ; 40.00"
+    "registry_pack": "1 Bottle/ 120 ml"
   },
   {
     "sku": "GRW-FLIXOTIDE-DISKUS-100-MCG",
@@ -234,10 +442,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/combivent-unit-dose-20-vial-2-5-ml-23o6",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic FLIX; pack 1 Pack/ 60 Dose ; 107.00",
+    "note": "generic FLIX; registry pack: 1 Pack/ 60 Dose; chefaa listing: 60",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 60 Dose ; 107.00"
+    "registry_pack": "1 Pack/ 60 Dose"
   },
   {
     "sku": "GRW-FLIXOTIDE-125-MCG",
@@ -250,10 +458,90 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/flixotide-125-eyqc",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic FLIX; pack 1 Pack/ 60 Actuation ; 182.00",
+    "note": "generic FLIX; registry pack: 1 Pack/ 60 Actuation; chefaa listing: 141",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 60 Actuation ; 182.00"
+    "registry_pack": "1 Pack/ 60 Actuation"
+  },
+  {
+    "sku": "GRW-CLEAR-AIR-10-MG",
+    "name_ar": "كلير اير 10مجم 14قرص",
+    "name_en": "Clear air 10 mg",
+    "form": "tablets",
+    "unit": "",
+    "price_egp": 50.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/clear-air-10mg-14tab-jm7e-01683496326.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clear-air-10mg-14tab-lvhy",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 7 Tablet; chefaa listing: 100",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 7 Tablet"
+  },
+  {
+    "sku": "GRW-DICLOPRO-SR-75-MG",
+    "name_ar": "ديكلو برو اس ار 75مجم 20 قرص",
+    "name_en": "Diclopro SR 75 mg",
+    "form": "sustained release film coated tablets",
+    "unit": "",
+    "price_egp": 29.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/diclopro-sr-75mg-20-tabs-ncvv-01780846892.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/diclopro-sr-75mg-20-tabs-mup2",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 58",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-DICLOFLAM-50MG",
+    "name_ar": "ديكلوفلام 50مجم 10 اقراص",
+    "name_en": "Dicloflam 50mg",
+    "form": "sugar coated tablets",
+    "unit": "",
+    "price_egp": 14.5,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/dicloflam-50mg-10-tabs-gjpg-01740155714.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/dicloflam-50mg-10-tabs-w31u",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 8",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-EPIFENAC-100-MG",
+    "name_ar": "ابيفيناك 100 مجم اس آر 10 كبسول",
+    "name_en": "Epifenac 100 mg",
+    "form": "sustained release film coated tablets",
+    "unit": "",
+    "price_egp": 33.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/epifenac-100-mg-sr-10cap-lul3-01672570640.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/epifenac-100-mg-sr-10cap-frmo",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Blister/ 10 Tablet; chefaa listing: 22",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Blister/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-EPIFENAC-75-MG",
+    "name_ar": "ابيفيناك اس ار 75مجم 10أقراص",
+    "name_en": "EPIFENAC 75 mg",
+    "form": "sustained release film coated tablets",
+    "unit": "",
+    "price_egp": 29.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/epifenac-75mg-sr-10-tab-eipico-3dtbu-01733862602.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/epifenac-75mg-sr-10-tab-eipico-3DtbU",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Blister/ 10 Tablet; chefaa listing: 13.5",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-RHEUMARENE",
@@ -266,10 +554,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/rheumarene-100-6-supp-h4ly",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 6 suppositories ; 26.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 6 suppositories; chefaa listing: 10.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 6 suppositories ; 26.00"
+    "registry_pack": "1 Strip/ 6 suppositories"
+  },
+  {
+    "sku": "GRW-DICLOFERAZ-50-MG",
+    "name_ar": "ديكلوفيراز 50مجم 30 قرص",
+    "name_en": "DICLOFERAZ 50 mg",
+    "form": "enteric coated tablet",
+    "unit": "",
+    "price_egp": 11.5,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/dicloferaz-50-mg-30-dispersible-tab-md9l-01757931133.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/dicloferaz-50-mg-30-dispersible-tab-md9l",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 31.5",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-VOLTINAC-2-ML",
@@ -282,10 +586,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/voltinac-75mg20mg2ml-3-amps-lwdm",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Ampoule/ 2 ml ; 7.50",
+    "note": "generic DICLOFENAC; registry pack: 1 Ampoule/ 2 ml; chefaa listing: 22.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Ampoule/ 2 ml ; 7.50"
+    "registry_pack": "1 Ampoule/ 2 ml"
   },
   {
     "sku": "GRW-DICLOFERAZ",
@@ -298,10 +602,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/dicloferaz-50-mg-30-dispersible-tab-md9l",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 21.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 31.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 21.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-ACTIFAST-50-MG",
+    "name_ar": "اكتى فاست 50مجم 30قرص",
+    "name_en": "ACTIFAST 50 mg",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 13.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/actifast-50mg-30tab-uevd-01680645946.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/actifast-50mg-30tab-m1xr",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 39",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-ACTIFAST",
@@ -314,10 +634,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/actifast-pain-reliever-50mg-6sach-nhlp",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 sachets ; 3.50",
+    "note": "generic DICLOFENAC; registry pack: 1 sachets; chefaa listing: 9.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 sachets ; 3.50"
+    "registry_pack": "1 sachets"
   },
   {
     "sku": "GRW-METHOQUICK",
@@ -330,10 +650,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/methoquick-50-500-mg-20-tab-7c8m",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 33.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 30",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 33.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-DICLAC-3-ML",
@@ -346,10 +666,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/diclac-general-pain-reliever-75mg3ml-5amp-wdpx",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Ampoule/ 3 ml ; 11.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Ampoule/ 3 ml; chefaa listing: 55",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Ampoule/ 3 ml ; 11.00"
+    "registry_pack": "1 Ampoule/ 3 ml"
   },
   {
     "sku": "GRW-DECLOPHEN-25-MG",
@@ -362,10 +682,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/declophen-antipyretic-25mg-5supp-vqqu",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 5 suppositories ; 15.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 5 suppositories; chefaa listing: 15",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 5 suppositories ; 15.00"
+    "registry_pack": "1 Strip/ 5 suppositories"
   },
   {
     "sku": "GRW-DICLASIUM",
@@ -378,10 +698,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/diclasium-50-mg-30-tab-a1PGu",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 18.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 24",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 18.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-DICLOTAZEN-2-GM",
@@ -394,26 +714,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/diclotazen-10-sach-lez5",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Sachet/ 2 Gm ; 3.50",
+    "note": "generic DICLOFENAC; registry pack: 1 Sachet/ 2 Gm; chefaa listing: 25",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Sachet/ 2 Gm ; 3.50"
+    "registry_pack": "1 Sachet/ 2 Gm"
   },
   {
-    "sku": "GRW-ADWIFLAM-2-GM",
-    "name_ar": "ادويفلام 50مج 10 اكياس 2 gm",
-    "name_en": "Adwiflam",
-    "form": "granules in sachet for o",
+    "sku": "GRW-ADWIFLAM-3-ML",
+    "name_ar": "ادويفلام 75 مجم أكياس",
+    "name_en": "Adwiflam 75mg sachet",
+    "form": "solution for i.m injecti",
     "unit": "",
     "price_egp": 5.0,
-    "image_url": "https://cdn.chefaa.com/public/uploads/products/adwiflam-50-mg-10-sachets-elac-01695638314.png",
-    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/adwiflam-50-mg-10-sachets-elac",
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/adwiflam-75mg3ml-6-ampoules-tzhi-01721555119.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/adwiflam-75mg3ml-6-ampoules-tzhi",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Sachet/ 2 Gm ; 5.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Sachet/ 2 Gm; chefaa listing: 22.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Sachet/ 2 Gm ; 5.00"
+    "registry_pack": "1 Sachet/ 2 Gm"
   },
   {
     "sku": "GRW-DECLOPHEN-12-5-MG",
@@ -426,10 +746,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/declophen-125mg-5-infantile-supp-xlwf",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 5 suppositories ; 14.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 5 suppositories; chefaa listing: 14",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 5 suppositories ; 14.00"
+    "registry_pack": "1 Strip/ 5 suppositories"
   },
   {
     "sku": "GRW-EPIFENAC-25-MG",
@@ -442,10 +762,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/epifenac-25-mg-5-supp-pljg",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 5 suppositories ; 15.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 5 suppositories; chefaa listing: 9",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 5 suppositories ; 15.00"
+    "registry_pack": "1 Strip/ 5 suppositories"
   },
   {
     "sku": "GRW-EPIFENAC-12-5-MG",
@@ -458,10 +778,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/epifenac-125-mg-5-supp-z55v",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 5 Suppository ; 15.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 5 Suppository; chefaa listing: 9",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 5 Suppository ; 15.00"
+    "registry_pack": "1 Strip/ 5 Suppository"
   },
   {
     "sku": "GRW-DOLPHIN-K-50-MG",
@@ -474,10 +794,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/dolphin-k-anti-inflammatory-50mg-20tab-bgbq",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 21.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 42",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 21.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-EPIFENAC-25MG",
@@ -490,10 +810,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/epifenac-anti-inflammatory-25mg-20tab-xaxd",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Pack/ 1 Strip/ 10 Tablet ; 11.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Pack/ 1 Strip/ 10 Tablet; chefaa listing: 12",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 1 Strip/ 10 Tablet ; 11.00"
+    "registry_pack": "1 Pack/ 1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-DOLPHIN-50-MG",
@@ -506,10 +826,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/dolphin-antirheumatic-50mg-10supp-5p5q",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 5 Suppository ; 24.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 5 Suppository; chefaa listing: 48",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 5 Suppository ; 24.00"
+    "registry_pack": "1 Strip/ 5 Suppository"
   },
   {
     "sku": "GRW-DOLPHIN-K-75-SR",
@@ -522,10 +842,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/dolphin-k-sr-75mg-20-caps-f4pc",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Capsules ; 32.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Capsules; chefaa listing: 64",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Capsules ; 32.00"
+    "registry_pack": "1 Strip/ 10 Capsules"
+  },
+  {
+    "sku": "GRW-DECLOPHEN-50-MG",
+    "name_ar": "ديكلوفين 50مج 20 قرص",
+    "name_en": "DECLOPHEN 50 mg",
+    "form": "enteric coated tablet",
+    "unit": "",
+    "price_egp": 16.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/declophen-50mg-20tab-x4k8-01722453880.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/declophen-50mg-20tab-x4k8",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 32",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-VOLTAREN-75-MG-3ML-3-ML",
@@ -538,10 +874,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/voltaren-75mg3ml-3amp-ub62",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Ampoule/ 3 ml ; 17.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Ampoule/ 3 ml; chefaa listing: 51",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Ampoule/ 3 ml ; 17.00"
+    "registry_pack": "1 Ampoule/ 3 ml"
   },
   {
     "sku": "GRW-VOLTAREN-SR-100-MG",
@@ -554,10 +890,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/voltaren-sr-100mg-20tab-hrub",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 66.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 132",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 66.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-FLAMIFAST",
@@ -570,10 +906,42 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/flamifast-pain-reliever-50mg-30tab-k1dp",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 17.50",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 52.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 17.50"
+    "registry_pack": "1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-ADWIFLAM-25-MG",
+    "name_ar": "ادويفلام 25مجم 5اقماع",
+    "name_en": "Adwiflam 25 mg",
+    "form": "rectal suppositories",
+    "unit": "",
+    "price_egp": 15.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/adwiflam-25mg-5-suppositories-rz8i-01729437835.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/adwiflam-25mg-5-suppositories-mg5y",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 5 suppositories; chefaa listing: 8",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 5 suppositories"
+  },
+  {
+    "sku": "GRW-ADWIFLAM-75-MG",
+    "name_ar": "ادويفلام 75 ملجم 6 أمبولات",
+    "name_en": "Adwiflam 75 mg",
+    "form": "rectal suppositories",
+    "unit": "",
+    "price_egp": 20.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/adwiflam-75mg3ml-6-ampoules-tzhi-01721555119.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/adwiflam-75mg3ml-6-ampoules-tzhi",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 5 suppositories; chefaa listing: 72",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 5 suppositories"
   },
   {
     "sku": "GRW-RHEUMARENE-50-MG",
@@ -586,10 +954,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/rheumarene-50mg-20tab-xwov",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 13.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 13.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 13.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-CATAFAST-50-MG",
@@ -602,10 +970,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/catafast-50-mg-sachets",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 3 Sachet ; 24.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 3 Sachet; chefaa listing: 72",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 3 Sachet ; 24.00"
+    "registry_pack": "1 Strip/ 3 Sachet"
+  },
+  {
+    "sku": "GRW-POTAFEN-75MG-3ML-AMP",
+    "name_ar": "بوتافين 75مجم/3مل 3 أمبولات",
+    "name_en": "POTAFEN 75mg/3ml amp.",
+    "form": "solution for i.m injection",
+    "unit": "",
+    "price_egp": 8.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/potafen-75mg3ml-3ampysra-01733640136.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/potafen-75mg3ml-3ampysra",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Ampoule/ 3 ml; chefaa listing: 24",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Ampoule/ 3 ml"
   },
   {
     "sku": "GRW-BABY-RELIEF-25-MG",
@@ -618,10 +1002,26 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/baby-relief-25-5-suppositories-fvcc",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 5 suppositories ; 19.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 5 suppositories; chefaa listing: 38",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 5 suppositories ; 19.00"
+    "registry_pack": "1 Strip/ 5 suppositories"
+  },
+  {
+    "sku": "GRW-VOLTAREN-25-MG",
+    "name_ar": "فولتارين 25مجم 5اقماع",
+    "name_en": "VOLTAREN 25 mg",
+    "form": "rectal suppositories",
+    "unit": "",
+    "price_egp": 15.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/voltaren-25mg-5supp-5fc0-01686072757.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/voltaren-25mg-5supp-npdm",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Pack/ 5 Suppository; chefaa listing: 15",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Pack/ 5 Suppository"
   },
   {
     "sku": "GRW-RAPIFLAM-50-MG",
@@ -634,10 +1034,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/rapiflam-50mg-10tab-0kcp",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Pack/ 10 Tablet ; 8.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Pack/ 10 Tablet; chefaa listing: 8",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 10 Tablet ; 8.00"
+    "registry_pack": "1 Pack/ 10 Tablet"
   },
   {
     "sku": "GRW-CATAFLAM-50-MG",
@@ -650,13 +1050,13 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/cataflam-50-mg-tab",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Blister/ 10 Tablet ; 43.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 86",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 43.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
-    "sku": "GRW-ADWIFLAM-3-ML",
+    "sku": "GRW-ADWIFLAM-3-ML-B",
     "name_ar": "ادويفلام 75 ملجم 6 أمبولات",
     "name_en": "Adwiflam",
     "form": "solution for i.m injecti",
@@ -666,10 +1066,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/adwiflam-75mg3ml-6-ampoules-tzhi",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Ampoule/ 3 ml ; 12.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Ampoule/ 3 ml; chefaa listing: 72",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Ampoule/ 3 ml ; 12.00"
+    "registry_pack": "1 Ampoule/ 3 ml"
   },
   {
     "sku": "GRW-DOLPHIN-25MG",
@@ -682,10 +1082,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/dolphin-antirheumatic-25mg-10supp-ecto",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 5 suppositories ; 19.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 5 suppositories; chefaa listing: 38",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 5 suppositories ; 19.00"
+    "registry_pack": "1 Strip/ 5 suppositories"
   },
   {
     "sku": "GRW-DOLPHIN-12-5MG",
@@ -698,10 +1098,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/dolphin-antirheumatic-125mg-10supp-vhpg",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 5 suppositories ; 18.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 5 suppositories; chefaa listing: 36",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 5 suppositories ; 18.00"
+    "registry_pack": "1 Strip/ 5 suppositories"
   },
   {
     "sku": "GRW-FLOTAC",
@@ -714,10 +1114,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/flotac-75mg-capsule",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Blister/ 10 Capsules ; 45.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Blister/ 10 Capsules; chefaa listing: 90",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Capsules ; 45.00"
+    "registry_pack": "1 Blister/ 10 Capsules"
   },
   {
     "sku": "GRW-CATAFLAM-3-ML",
@@ -730,10 +1130,42 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/cataflam-75mg-3-ml-6-amp",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Tray/ 3 Ampoule/ 3 ml ; 60.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Tray/ 3 Ampoule/ 3 ml; chefaa listing: 120",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Tray/ 3 Ampoule/ 3 ml ; 60.00"
+    "registry_pack": "1 Tray/ 3 Ampoule/ 3 ml"
+  },
+  {
+    "sku": "GRW-OFLAM-50MG",
+    "name_ar": "اوفلام 50مجم 30 قرص",
+    "name_en": "Oflam 50mg",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 24.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/oflam-50mg-30-tabs-mzxy-01777463937.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/oflam-50mg-30-tabs-em0t",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 72",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-ANTIFLAM-50-MG",
+    "name_ar": "انتيفلام 50مج 20 قرص",
+    "name_en": "Antiflam 50 mg",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 22.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/antiflam-50-mg-20-tabs-kjnp-01692180111.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/antiflam-50-mg-20-tabs-kjnp",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 44",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-OLFEN-2-ML",
@@ -746,10 +1178,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/olfen-relieve-pain-75mg2ml-6amp-7ub2",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Ampoule/ 2 ml ; 11.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Ampoule/ 2 ml; chefaa listing: 39",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Ampoule/ 2 ml ; 11.00"
+    "registry_pack": "1 Ampoule/ 2 ml"
   },
   {
     "sku": "GRW-OLFEN-50-MG",
@@ -762,10 +1194,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/olfen-50mg-20-lactab-h2g3",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 6.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 24",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 6.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-EPIFENAC-50MG",
@@ -778,10 +1210,74 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/epifenac-50-mg-20-tab-4ycr",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic DICLOFENAC; pack 1 Strip/ 10 Tablet ; 15.00",
+    "note": "generic DICLOFENAC; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 18",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 15.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-EPIFENAC-100MG",
+    "name_ar": "إبيفيناك 100 مجم 5 أقماع",
+    "name_en": "Epifenac® 100mg",
+    "form": "rectal suppositories",
+    "unit": "",
+    "price_egp": 21.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/epifenac-100-mg-5-rectal-supp-8h7f-01730720185.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/epifenac-100-mg-5-rectal-supp-vaqk",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 5 Suppository; chefaa listing: 13.5",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 5 Suppository"
+  },
+  {
+    "sku": "GRW-POTAFEN-50MG-F-C-TAB",
+    "name_ar": "بوتافين 50مجم 20 قرص",
+    "name_en": "POTAFEN 50mg f.c.tab.",
+    "form": "film coated tablets",
+    "unit": "",
+    "price_egp": 14.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/butafen-50-mg-20-tablets-4zse-01759753537.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/butafen-50-mg-20-tablets-4zse",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 28",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-CLARITINE",
+    "name_ar": "كلاريتين 5مجم للاطفال 30 قرص استحلاب",
+    "name_en": "Claritine",
+    "form": "chewable tablets",
+    "unit": "",
+    "price_egp": 34.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/claritine-5mg-children-30-chewable-tabs-i5xz-01769515794.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/claritine-5mg-children-30-chewable-tabs-upo1",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 102",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
+  },
+  {
+    "sku": "GRW-ALLERGETONE",
+    "name_ar": "الليرجيتون 10مجم 20 قرص",
+    "name_en": "Allergetone",
+    "form": "tablets",
+    "unit": "",
+    "price_egp": 33.0,
+    "image_url": "https://cdn.chefaa.com/public/uploads/products/allergetone-10mg-20-tabs-hi7d-01768735881.png",
+    "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/allergetone-10mg-20-tabs-tzpq",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "registry pack: 1 Strip/ 10 Tablet; chefaa listing: 66",
+    "price_source": "eda_registry",
+    "price_verified": true,
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-NOUVONASE",
@@ -794,10 +1290,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/nouvonase-5mg-30-tabs-qmbc",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic LORATADINE; pack 1 Strip/ 10 Tablet ; 15.00",
+    "note": "generic LORATADINE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 45",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 15.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-DESLORAT-100-ML",
@@ -810,10 +1306,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/deslorat20tabVZwC",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic LORATADINE; pack 1 Bottle/ 100 ml ; 26.00",
+    "note": "generic LORATADINE; registry pack: 1 Bottle/ 100 ml; chefaa listing: 20",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Bottle/ 100 ml ; 26.00"
+    "registry_pack": "1 Bottle/ 100 ml"
   },
   {
     "sku": "GRW-DELAREX",
@@ -826,10 +1322,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/delarex-anti-allergic-5mg-20tab-d0hb",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic LORATADINE; pack 1 Blister/ 10 Tablet ; 24.00",
+    "note": "generic LORATADINE; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 30",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 24.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-LORATAN",
@@ -842,10 +1338,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/loratan-10mg-10-tabs-hkng",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic LORATADINE; pack 1 Strip/ 10 Tablet ; 25.50",
+    "note": "generic LORATADINE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 15",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 25.50"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-LORATADINE",
@@ -858,10 +1354,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/loratadine-10-mg-10-tabs-lcun",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic LORATADINE; pack 1 Strip/ 10 Tablet ; 25.50",
+    "note": "generic LORATADINE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 15",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 25.50"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-LORANO",
@@ -874,10 +1370,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/lorano-allergies-10mg-20tab-nksd",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic LORATADINE; pack 1 Pack/ 2 Strip/ 10 Tablet ; 23.00",
+    "note": "generic LORATADINE; registry pack: 1 Pack/ 2 Strip/ 10 Tablet; chefaa listing: 23",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 2 Strip/ 10 Tablet ; 23.00"
+    "registry_pack": "1 Pack/ 2 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-CENTALIFY-15MG",
@@ -890,10 +1386,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/centalify-schizophrenia-15mg-10tab-qdkn",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic ARIPIPRAZOLE; pack 1 Strip/ 10 Tablet ; 104.00",
+    "note": "generic ARIPIPRAZOLE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 52.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 104.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-ARIPIPRAZOLE-15-MG",
@@ -906,10 +1402,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/aripiprazole-antipsychotic-15mg-20tab-33fi",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic ARIPIPRAZOLE; pack 1 Strip/ 10 Tablet ; 58.50",
+    "note": "generic ARIPIPRAZOLE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 117",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 58.50"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-ARIPIPRAZOLE-10-MG",
@@ -922,10 +1418,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/aripiprazole-antipsychotic-10mg-20tab-zung",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic ARIPIPRAZOLE; pack 1 Strip/ 10 Tablet ; 49.50",
+    "note": "generic ARIPIPRAZOLE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 99",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 49.50"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-BREXPIPRAZOLE-CLAVITA-PHARMA-2-MG",
@@ -938,10 +1434,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/brexpiprazole-clavita-pharma-2-mg-30-tabs-j7it",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic BREXPIPRAZOLE; pack 1 Blister/ 10 Tablet ; 72.00",
+    "note": "generic BREXPIPRAZOLE; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 145.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 72.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-NEOPRESSION-1-MG",
@@ -954,10 +1450,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/neopression-1mg-10tabzid3",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic BREXPIPRAZOLE; pack 1 Strip/ 10 Tablet ; 65.00",
+    "note": "generic BREXPIPRAZOLE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 65",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 65.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-NEOPRESSION-4MG",
@@ -970,10 +1466,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/neopression-4mg-20-tabs-3kr4",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic BREXPIPRAZOLE; pack 1 Strip/ 10 Tablet ; 65.00",
+    "note": "generic BREXPIPRAZOLE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 97",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 65.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-NEOPRESSION-2MG",
@@ -986,10 +1482,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/neopression-2-mg-20-fctabs-a6uh",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic BREXPIPRAZOLE; pack 1 Strip/ 10 Tablet ; 65.00",
+    "note": "generic BREXPIPRAZOLE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 130",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 65.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-CARDILOL-6-25-MG",
@@ -1002,10 +1498,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/cardilol-cs-625mg-30tab-f0ia",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CARVEDILOL; pack 1 Pack/ 3 Strip/ 10 Tablet ; 29.00",
+    "note": "generic CARVEDILOL; registry pack: 1 Pack/ 3 Strip/ 10 Tablet; chefaa listing: 39",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Pack/ 3 Strip/ 10 Tablet ; 29.00"
+    "registry_pack": "1 Pack/ 3 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-CARVIPRESS-6-25MG",
@@ -1018,10 +1514,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/carvipress-high-blood-pressure-6-25mg-20tab-f9sk",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CARVEDILOL; pack 1 Blister/ 10 Tablet ; 13.00",
+    "note": "generic CARVEDILOL; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 13",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 13.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-CARVIPRESS-25-MG",
@@ -1034,10 +1530,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/carvipress-high-blood-pressure-25mg-20tab-b2h0",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CARVEDILOL; pack 1 Blister/ 10 Tablet ; 28.00",
+    "note": "generic CARVEDILOL; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 23",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 28.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-DILATROL-25-MG",
@@ -1050,10 +1546,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/co-dilatrol-30tab-dmbu",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CARVEDILOL; pack 1 Strip/ 10 Tablet ; 25.00",
+    "note": "generic CARVEDILOL; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 75",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 25.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-NIGHT-CALM-2-MG",
@@ -1066,10 +1562,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/night-calm-2mg-30-tabs-4158",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic ESZOPICLONE; pack 1 Blister/ 10 Tablet ; 20.00",
+    "note": "generic ESZOPICLONE; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 60",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 20.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-SNOOZIPAX-3-MG",
@@ -1082,10 +1578,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/snoozipax-3mg-20-tabs-a4c0",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic ESZOPICLONE; pack 1 Blister/ 10 Tablet ; 27.00",
+    "note": "generic ESZOPICLONE; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 54",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 27.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-SNOOZIPAX-2-MG",
@@ -1098,10 +1594,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/snoozipax-2-mg-20-tab-BjQL",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic ESZOPICLONE; pack 1 Blister/ 10 Tablet ; 21.50",
+    "note": "generic ESZOPICLONE; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 43",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 21.50"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-SNOOZIPAX-1-MG",
@@ -1114,10 +1610,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/snoozipax-1-mg-20-tab-AMKa",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic ESZOPICLONE; pack 1 Blister/ 10 Tablet ; 15.50",
+    "note": "generic ESZOPICLONE; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 31",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 15.50"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-WESTSLEEP",
@@ -1130,10 +1626,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/westsleep-3-mg-30-tabs-4wjq",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic ESZOPICLONE; pack 1 Strip/ 10 Tablet ; 27.00",
+    "note": "generic ESZOPICLONE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 81",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 27.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-FOLICINAD",
@@ -1146,10 +1642,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/folicinad-5-mg-50-tab-uNxD",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic FOLIC ACID; pack 1 Strip/ 10 Tablet ; 10.00",
+    "note": "generic FOLIC ACID; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 230",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 10.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-LIVABION-2-ML",
@@ -1162,10 +1658,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/livabion-6amp-2ml-rhsw",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic FOLIC ACID; pack 1 Ampoule/ 2 ml ; 16.00",
+    "note": "generic FOLIC ACID; registry pack: 1 Ampoule/ 2 ml; chefaa listing: 96",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Ampoule/ 2 ml ; 16.00"
+    "registry_pack": "1 Ampoule/ 2 ml"
   },
   {
     "sku": "GRW-SPIRAQUET-25MG",
@@ -1178,10 +1674,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/spiraquet-25-mg-20-tablets-d1yd",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic QUETIAPINE; pack 1 Strip/ 10 Tablet ; 19.00",
+    "note": "generic QUETIAPINE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 26.5",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 19.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-QUITIADEL-200-MG",
@@ -1194,10 +1690,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/quitiadel-200mg-10-tab-aV6aP",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic QUETIAPINE; pack 1 Strip/ 10 Tablet ; 80.00",
+    "note": "generic QUETIAPINE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 60",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 80.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-QUITIADEL-25-MG",
@@ -1210,10 +1706,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/quitiadel-25mg-10tab-mz7h",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic QUETIAPINE; pack 1 Strip/ 10 Tablet ; 19.00",
+    "note": "generic QUETIAPINE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 39",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 19.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-PSYQUEL-25MG",
@@ -1226,10 +1722,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/psyquel-25mg-10tab-wmkc",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic QUETIAPINE; pack 1 Strip/ 10 Tablet ; 21.00",
+    "note": "generic QUETIAPINE; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 14.4",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 21.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-RIVABEDAX-15-MG",
@@ -1242,10 +1738,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/rivabedax-15mg-30-tabs-incw",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic RIVAROXABAN; pack 1 Strip/ 14 Tablet ; 184.00",
+    "note": "generic RIVAROXABAN; registry pack: 1 Strip/ 14 Tablet; chefaa listing: 390",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 14 Tablet ; 184.00"
+    "registry_pack": "1 Strip/ 14 Tablet"
   },
   {
     "sku": "GRW-VAXATO-2-5-MG",
@@ -1258,10 +1754,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/vaxato-25mg-30tab-vupd",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic RIVAROXABAN; pack 1 Strip/ 10 Tablet ; 32.25",
+    "note": "generic RIVAROXABAN; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 96.75",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 32.25"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-XANOXIBAN-2-5-MG",
@@ -1274,10 +1770,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/xanoxiban-treats-blood-clots-25mg-10-tabs-m8gj",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic RIVAROXABAN; pack 1 Strip/ 10 Tablet ; 44.00",
+    "note": "generic RIVAROXABAN; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 32.25",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 44.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-VAXATO-15MG",
@@ -1290,10 +1786,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/vaksato-15-mg-30-tablet-x8ko",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic RIVAROXABAN; pack 1 Blister/ 10 Tablet ; 130.00",
+    "note": "generic RIVAROXABAN; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 390",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 130.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   },
   {
     "sku": "GRW-ANDORIVABAN-20-MG",
@@ -1306,10 +1802,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/andorivaban-prevention-of-blood-clots-20mg-20tab-vxot",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic RIVAROXABAN; pack 1 Strip/ 10 Tablet ; 130.00",
+    "note": "generic RIVAROXABAN; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 260",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 130.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-ANDORIVABAN-15-MG",
@@ -1322,10 +1818,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/endorivaban-15-mg-ntbx",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic RIVAROXABAN; pack 1 Strip/ 10 Tablet ; 130.00",
+    "note": "generic RIVAROXABAN; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 260",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 130.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-ANDORIVABAN-2-5-MG",
@@ -1338,10 +1834,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/andorivaban-prevention-of-blood-clots-2-5mg-20tab-gcld",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic RIVAROXABAN; pack 1 Strip/ 10 Tablet ; 32.00",
+    "note": "generic RIVAROXABAN; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 64",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 32.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-ORGOROXABAN-10-MG",
@@ -1354,10 +1850,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/orgoroxaban-anticoagulant-10mg-20tab-uct3",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic RIVAROXABAN; pack 1 Strip/ 10 Tablet ; 139.00",
+    "note": "generic RIVAROXABAN; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 152",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 139.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-THIOTACID-COMPOUND-600-MG",
@@ -1370,10 +1866,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/thiotacid-600mg-compound-20-tab-ttjr",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic THIOCTIC ACID; pack 1 Blister/ 10 Caplets ; 83.00",
+    "note": "generic THIOCTIC ACID; registry pack: 1 Blister/ 10 Caplets; chefaa listing: 249",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Caplets ; 83.00"
+    "registry_pack": "1 Blister/ 10 Caplets"
   },
   {
     "sku": "GRW-THIONERV",
@@ -1386,10 +1882,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/thionerv-300mg-20tab-etej",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic THIOCTIC ACID; pack 1 Strip/ 10 Tablet ; 40.00",
+    "note": "generic THIOCTIC ACID; registry pack: 1 Strip/ 10 Tablet; chefaa listing: 80",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 10 Tablet ; 40.00"
+    "registry_pack": "1 Strip/ 10 Tablet"
   },
   {
     "sku": "GRW-EFFEGAD-150-MG",
@@ -1402,10 +1898,10 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/effegad-er-150-mg-set3",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic VENLAFAXINE; pack 1 Strip/ 7 Capsules ; 64.00",
+    "note": "generic VENLAFAXINE; registry pack: 1 Strip/ 7 Capsules; chefaa listing: 192",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Strip/ 7 Capsules ; 64.00"
+    "registry_pack": "1 Strip/ 7 Capsules"
   },
   {
     "sku": "GRW-VENLATROPE-100-MG",
@@ -1418,9 +1914,9 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/venlatrope-100mg-30tab-bh77",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic VENLAFAXINE; pack 1 Blister/ 10 Tablet ; 68.00",
+    "note": "generic VENLAFAXINE; registry pack: 1 Blister/ 10 Tablet; chefaa listing: 204",
     "price_source": "eda_registry",
     "price_verified": true,
-    "registry_pack": "1 Blister/ 10 Tablet ; 68.00"
+    "registry_pack": "1 Blister/ 10 Tablet"
   }
 ]
