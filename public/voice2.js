@@ -25,39 +25,54 @@ function ai2Voice() {
   const vs = synth.getVoices() || [];
   return vs.find(v => /ar[-_]EG/i.test(v.lang)) || vs.find(v => /^ar/i.test(v.lang)) || null;
 }
-async function ai2Speak(text, onend) {
-  if (!text) { onend && onend(); return; }
-  // The character reacts to the voice, not to the request for it: she waits (thinking) while the audio is
-  // fetched, and only enters the speaking state on the frame the audio actually starts.
-  AI2.speaking = true; orbSet('thinking');
-  let ended = false;
-  const finish = () => { if (ended) return; ended = true; AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
-  // 1) Gemini's voice, generated on our server (the key never reaches the phone)
-  try {
-    const r = await api('/tts', { method: 'POST', body: { text } });
-    if (r && r.audio) {
-      const bytes = Uint8Array.from(atob(r.audio), c => c.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'audio/wav' }));
-      const a = new Audio(url); AI2.audio = a; AI2.voiceSource = 'gemini';
-      a.addEventListener('playing', () => orbSet('speaking'), { once: true });
-      const done = () => { URL.revokeObjectURL(url); AI2.audio = null; finish(); };
-      a.onended = done; a.onerror = done;
-      await a.play().catch(done);
-      return;
-    }
-    AI2.voiceSource = 'phone';
-  } catch (e) { AI2.voiceSource = 'phone'; }
-  // 2) no Gemini key on this server: the phone speaks, and the app does not pretend otherwise
-  if (!window.speechSynthesis) { finish(); return; }
+// His ears come first. The phone's own ar-EG voice starts on the same frame the words appear and costs
+// nothing, so it is the default for a live reply. Gemini's voice sounds better but a fresh sentence takes
+// minutes on the free tier, so it sits behind a setting (localStorage.voiceEngine = 'gemini') and is meant
+// for pre-written text, never for a conversation.
+function ai2VoiceEngine() { try { return localStorage.voiceEngine === 'gemini' ? 'gemini' : 'device'; } catch (e) { return 'device'; } }
+function ai2SpeakDevice(text, finish) {
+  if (!window.speechSynthesis) return false;
   try {
     window.speechSynthesis.cancel();
     orbSet('speaking');
+    AI2.voiceSource = 'phone';
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ar-EG'; u.rate = 1; const v = ai2Voice(); if (v) u.voice = v;
     u.onend = finish; u.onerror = finish;
     setTimeout(finish, Math.max(3200, text.length * 88 + 2600));
     window.speechSynthesis.speak(u);
-  } catch (e) { finish(); }
+    return true;
+  } catch (e) { return false; }
+}
+async function ai2SpeakGemini(text, finish) {
+  const r = await api('/tts', { method: 'POST', body: { text } });
+  if (!r || !r.audio) return false;
+  const bytes = Uint8Array.from(atob(r.audio), c => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'audio/wav' }));
+  const a = new Audio(url); AI2.audio = a; AI2.voiceSource = 'gemini';
+  a.addEventListener('playing', () => orbSet('speaking'), { once: true });
+  const done = () => { URL.revokeObjectURL(url); AI2.audio = null; finish(); };
+  a.onended = done; a.onerror = done;
+  await a.play().catch(done);
+  return true;
+}
+async function ai2Speak(text, onend) {
+  if (!text) { onend && onend(); return; }
+  AI2.speaking = true;
+  let ended = false;
+  const finish = () => { if (ended) return; ended = true; AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
+  // default: speak now, on the phone
+  if (ai2VoiceEngine() !== 'gemini' && ai2SpeakDevice(text, finish)) return;
+  // the setting: Gemini's voice, generated on our server (the key never reaches the phone)
+  orbSet('thinking');
+  try { if (await ai2SpeakGemini(text, finish)) return; } catch (e) {}
+  // either way the phone speaks rather than leaving him in silence
+  if (!ai2SpeakDevice(text, finish)) finish();
+}
+function ai2ToggleVoice() {
+  try { localStorage.voiceEngine = ai2VoiceEngine() === 'gemini' ? 'device' : 'gemini'; } catch (e) {}
+  toast(ai2VoiceEngine() === 'gemini' ? 'الصوت: جيميني (أبطأ وأحلى)' : 'الصوت: الموبايل (فوري)');
+  ai2Render();
 }
 function ai2BargeIn() { if (AI2.speaking) { try { AI2.audio && AI2.audio.pause(); } catch (e) {} try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }
 
@@ -188,7 +203,7 @@ function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
   el.innerHTML = `
-   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}</div>
+   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}<button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
    <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
      const cb = p.show_cashback && p.cashback_bp ? Math.floor(p.price * p.cashback_bp / 10000) : 0;
