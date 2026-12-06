@@ -1,0 +1,39 @@
+{
+ "replaced": [
+  {
+   "sku": "M1-001",
+   "name_ar": "أرز مصري",
+   "matched": 0.9
+  },
+  {
+   "sku": "M1-003",
+   "name_ar": "سكر",
+   "matched": 0.9
+  },
+  {
+   "sku": "M1-004",
+   "name_ar": "لبن كامل الدسم",
+   "matched": 0.9
+  },
+  {
+   "sku": "M1-005",
+   "name_ar": "مكرونة",
+   "matched": 0.9
+  },
+  {
+   "sku": "M1-006",
+   "name_ar": "شاي",
+   "matched": 0.9
+  },
+  {
+   "sku": "M2-001",
+   "name_ar": "بيض",
+   "matched": 0.9
+  },
+  {
+   "sku": "M2-004",
+   "name_ar": "منظف أرضيات",
+   "matched": 0.9
+  }
+ ]
+}

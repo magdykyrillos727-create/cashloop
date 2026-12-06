@@ -991,6 +991,7 @@ app.listen(PORT, () => {
   try { require('./apply-image-manifest').applyImageManifest(db); } catch (e) { console.log('images: manifest failed ' + e.message); }
   try { require('./apply-atc-map').applyAtcMap(db); } catch (e) { console.log('atc: map failed ' + e.message); }
   try { require('./apply-price-on-request').applyPriceOnRequest(db); } catch (e) { console.log('por: flag failed ' + e.message); }
+  try { require('./apply-replaced').applyReplaced(db); } catch (e) { console.log('replaced: failed ' + e.message); }
   // the index is built at boot, not on the first customer's search
   try { searchRows(); } catch (e) { console.log('search: index build deferred', e.message); }
 });
