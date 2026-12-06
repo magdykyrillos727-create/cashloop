@@ -20,6 +20,8 @@ if [ "${SKIP_PULL:-0}" != "1" ]; then
     | tar xz --strip-components=1 --exclude='data/cashloop.db*' --exclude='.git/*' || echo "boot: pull failed, starting what is on disk"
 fi
 npm install --omit=dev --no-audit --no-fund || echo "boot: npm install failed, starting what is on disk"
+# a copy of the database before anything touches the catalogue: a bad load can always be undone
+node src/backup-db.js 2>&1 | tail -1 || echo "boot: backup skipped"
 # every catalogue is merged, never replaced: the importers insert by sku and only fill empty fields
 if [ -f data/pharmacy_second_source_clean.csv ]; then
   node src/import-catalogue.js --clean data/pharmacy_second_source_clean.csv --merchant 3 --apply 2>&1 | tail -2 || echo "boot: pharmacy import skipped"
