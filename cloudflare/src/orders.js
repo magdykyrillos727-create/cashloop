@@ -9,7 +9,7 @@
 //   4. close the cart
 // If any statement in the batch fails, none of it applies.
 
-import { creditCashback, spendFromWallet, balanceCents } from './wallet.js';
+import { creditCashback, spendFromWallet, balanceCents, keyFor } from './wallet.js';
 
 const DELIVERY_FEE_CENTS = 2000;   // fallback delivery fee, matching settings
 const PACK_PRICE_CENTS = 3000;
@@ -172,4 +172,33 @@ export async function markDelivered(env, { orderId, actor }) {
   ]);
   const credited = await creditCashback(env, order);
   return { order: { ...order, status: 'delivered' }, credited: credited.written };
+}
+
+// Cancelling before delivery. Only an order the shop has not packed yet can be cancelled, and a
+// wallet-paid order gets its money back through the same ledger: one REFUND entry, keyed so a
+// second cancel cannot refund twice. Nothing here edits a balance directly.
+export async function cancelOrder(env, { publicId, userId, actor }) {
+  const order = await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(publicId).first();
+  if (!order) return { error: 'الطلب مش موجود', code: 404 };
+  if (order.user_id !== userId) return { error: 'الطلب مش بتاعك', code: 403 };
+  if (order.status === 'cancelled') return { order, already: true };
+  if (!['placed', 'confirmed'].includes(order.status)) {
+    return { error: 'الطلب بدأ يتجهز، مينفعش يتلغي من هنا', code: 409 };
+  }
+  const spend = await env.DB.prepare("SELECT * FROM wallet_entries WHERE order_id=? AND type='SPEND'").bind(order.id).first();
+  const stmts = [
+    env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE id=?").bind(order.id),
+    env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
+      .bind(order.id, order.status, 'cancelled', actor || 'customer', 'اتلغي قبل التسليم'),
+  ];
+  if (spend) {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
+       VALUES (?,?, 'REFUND', ?, ?, 'رجع المبلغ بعد الإلغاء')
+       ON CONFLICT(idem_key) DO NOTHING`
+    ).bind(order.user_id, order.id, -spend.amount_cents, keyFor.refund(order.id, 1)));
+  }
+  await env.DB.batch(stmts);
+  return { order: { ...order, status: 'cancelled' }, refunded_cents: spend ? -spend.amount_cents : 0,
+    balance_cents: await balanceCents(env, order.user_id) };
 }

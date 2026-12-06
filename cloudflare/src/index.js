@@ -1,4 +1,4 @@
-import { placeOrder, markDelivered } from './orders.js';
+import { placeOrder, markDelivered, cancelOrder } from './orders.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -249,6 +249,13 @@ async function handle(req, env, url) {
           }
         }
         return json(list);
+      }
+      const oc = path.match(/^\/orders\/([A-Za-z0-9-]+)\/cancel$/);
+      if (oc && req.method === 'POST') {
+        const r = await cancelOrder(env, {
+          publicId: oc[1], userId: who.userId || ('guest:' + who.deviceId), actor: 'customer',
+        });
+        return r.error ? bad(r.error, r.code || 400) : json(r);
       }
       const od = path.match(/^\/orders\/(\d+)\/deliver$/);
       if (od && req.method === 'POST') {

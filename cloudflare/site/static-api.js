@@ -128,7 +128,7 @@ async function worker(path, method, body){
 }
 const STATUS_AR = {placed:'placed', confirmed:'preparing', packed:'preparing', out_for_delivery:'ready', delivered:'delivered', cancelled:'cancelled', returned:'delivered'};
 const orderOut = o => ({
-  id: o.public_id || o.id, status: STATUS_AR[o.status] || o.status,
+  id: o.id, code: o.public_id, status: STATUS_AR[o.status] || o.status,
   emoji: o.emoji || '🛒', merchant_name: o.merchant_name || '',
   items: (o.items || []).map(i => ({name: i.name_snapshot, qty: i.qty, unit_price: i.unit_price_cents, line: i.line_total_cents})),
   gross: o.subtotal_cents, total: o.total_cents, subtotal: o.subtotal_cents,
@@ -203,6 +203,9 @@ window.fetch = async function(u, o){
           savings:{total:0,cashback:0,delivery:0,this_month:0,this_year:0},
           entries:(w.entries||[]).map(e=>({amount:e.amount_cents, note:e.note, at:e.created_at}))});
       } catch(e){ return resp({available:0,held:0,savings:{total:0,cashback:0,delivery:0,this_month:0,this_year:0},entries:[]}); }
+    }
+    if(/^orders\/[A-Za-z0-9-]+\/cancel$/.test(path) && method==='POST'){
+      return resp(await worker('/api/' + path, 'POST', body));
     }
     if(path==='orders' && method==='GET'){
       try { return resp((await worker('/api/orders')).map(orderOut)); } catch(e){ return resp([]); }

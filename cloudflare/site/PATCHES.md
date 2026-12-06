@@ -9,7 +9,11 @@ belong to the checkout and are made to the built `index.html`:
 2. A spinner style is added to the page CSS:
    `.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:sp .7s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}.btn[disabled]{opacity:.75;cursor:progress}`
 
-3. `place()` takes the tap before it does anything else: it refuses a second call, disables the
+3. The order card shows the public order code and cancels by it:
+   `#${esc(o.code||o.id)}` and `onclick="cancelO('${o.code||o.id}')"` (the numeric id cannot be
+   passed as a bare string in an onclick).
+
+4. `place()` takes the tap before it does anything else: it refuses a second call, disables the
    button and shows `بيتحمّل…`, and sends the order to the Worker in one request with an
    `idem_key` that is created once per basket. The button comes back only on a real failure.
 
