@@ -210,7 +210,7 @@ function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
   el.innerHTML = `
-   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد واقف'}<button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
+   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد جاهز'}<button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
    <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
      const cb = p.show_cashback && p.cashback_bp ? Math.floor(p.price * p.cashback_bp / 10000) : 0;

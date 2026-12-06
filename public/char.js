@@ -13,7 +13,11 @@
     + '<img id="v2" src="/img/char/v2.png" alt="">'
     + '<img id="v3" src="/img/char/v3.png" alt="">'
     + '</span></span>'
-    + '<span class="ph" aria-hidden="true"><b>cl.</b></span>'
+    + '<span class="ph" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none">'
+    + '<circle cx="60" cy="60" r="31" fill="#ffffff" fill-opacity="0.13" stroke="#ffffff" stroke-opacity="0.5" stroke-width="2.4"/>'
+    + '<circle cx="50" cy="55" r="3.8" fill="#ffffff" fill-opacity="0.92"/><circle cx="70" cy="55" r="3.8" fill="#ffffff" fill-opacity="0.92"/>'
+    + '<path d="M50 69c3.4 3.8 6.5 5.4 10 5.4s6.6-1.6 10-5.4" stroke="#ffffff" stroke-opacity="0.9" stroke-width="2.6" stroke-linecap="round"/>'
+    + '</svg></span>'
     + '<span class="lid l"></span><span class="lid r"></span><span class="coin"></span>';
   var cur = 'idle', cashOn = false, cashTimer = null, compact = false;
 

@@ -48,10 +48,11 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
   // the assistant wakes on her name: a typed query or a deep link is addressed to her, so she gets it said
   if(typeof ai2Say==='function')ai2Say(String(q).includes(AI2.name)?q:AI2.name+' '+q)}},0);
  return `<h2>${t('مساعد','Assistant')} ${esc(AI2.name)}</h2>
+ <div class="card"><b>${t('اكتب طلبك','Type your request')}</b><div class="row"><input class="search" id="a2q" placeholder="${t('مثال: عايز تيشيرت ابيض','Example: I want a white t-shirt')}" onkeydown="if(event.key==='Enter')ai2Say(takeAndClear(this),null,true)"><button class="btn sm alt" onclick="ai2Say(takeAndClear(document.getElementById('a2q')),null,true)">${t('ابعت','Send')}</button></div></div>
  <div class="orbwrap"><div class="char" id="ai2char" style="width:min(46vw,200px)"></div><div class="orbstate" id="aiorbstate">${esc(orbLabel(ORB.state))}</div></div><div id="ai2"></div>
  <div class="card"><b>${t('اسم المساعد','Assistant name')}</b><div class="sub">${t('تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم','You can give it any name, and the word you call it by is that same name')}</div>
  <div class="row"><input class="search" id="aname" value="${esc(AI2.name)}" placeholder="${t('مثال: علي، هدى، سارة','Example: Ali, Hoda, Sara')}"><button class="btn sm" onclick="saveName()">${t('غيّر','Change')}</button></div></div>
- <div class="card"><b>${t('اكتب بدل ما تتكلم','Type instead of talking')}</b><input class="search" id="a2q" placeholder="${t('مثال: عايز تيشيرت ابيض','Example: I want a white t-shirt')}" onkeydown="if(event.key==='Enter')ai2Say(takeAndClear(this),null,true)"><button class="btn sm alt" onclick="ai2Say(takeAndClear(document.getElementById('a2q')),null,true)">${t('ابعت','Send')}</button></div>`};
+`};
 window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
  try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast(t('تمام، اسمي بقى ','Done, my name is now ')+AI2.name);ai2Speak(t('تمام، ناديني '+AI2.name,'Done, call me '+AI2.name));route()}catch(e){toast(e.message)}};
 R['/ai']=async q=>{window.__askPending=decodeURIComponent(q||'');return R['/voice']()};
