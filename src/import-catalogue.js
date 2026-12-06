@@ -16,6 +16,7 @@ const Database = require('better-sqlite3');
 const args = process.argv.slice(2);
 const arg = (name, def = null) => { const i = args.indexOf('--' + name); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : def; };
 const APPLY = args.includes('--apply');
+const REFRESH = args.includes('--refresh');
 const CLEAN_CSV = arg('clean');
 const MERCHANT = +(arg('merchant', 3)) || 3;
 const LIMIT = +arg('limit', 0) || 0;
@@ -87,7 +88,12 @@ const run = db.transaction(() => {
     let id;
     if (existing) {
       st.already++;
-      updP.run({ id: existing.id, name_ar: nameAr, name_en: nameEn, image_url: img, form: form || null });
+      if (REFRESH) db.prepare(`UPDATE products SET name=COALESCE(NULLIF(TRIM(COALESCE(?,'')),''),name),
+        name_ar=COALESCE(NULLIF(TRIM(COALESCE(?,'')),''),name_ar), name_en=COALESCE(NULLIF(TRIM(COALESCE(?,'')),''),name_en),
+        image_url=COALESCE(NULLIF(TRIM(COALESCE(?,'')),''),image_url), form=COALESCE(NULLIF(TRIM(COALESCE(?,'')),''),form) WHERE id=?`)
+        .run(nameAr||nameEn, nameAr, nameEn, img, form||null, existing.id);
+      else updP.run({ id: existing.id, name_ar: nameAr, name_en: nameEn, image_url: img, form: form || null });
+      if (REFRESH && piastres > 0) db.prepare('UPDATE store_products SET price=? WHERE merchant_id=? AND product_id=?').run(piastres, MERCHANT, existing.id);
       id = existing.id;
       if (nameAr || nameEn || img) st.updated++;
     } else {

@@ -693,6 +693,7 @@ const GRID_TILES = [
   ['other_med', 'أدوية أخرى', '💉'], ['supplies', 'مستلزمات طبية', '🩹'], ['hair', 'عناية بالشعر', '🧴'],
   ['face_body', 'عناية بالوجه والجسم', '🧼'], ['mother_baby', 'عناية بالأم والطفل', '🍼'], ['women', 'عناية بالمرأة', '🌸'],
   ['men', 'عناية بالرجل', '🪒'], ['elderly', 'كبار السن', '🦯'], ['antiinfective', 'مكافحة العدوى', '🧽'],
+  ['latin_only', 'أسماء لاتينية فقط (سجل الدواء)', '🔤'],
 ];
 // The tiles this store actually stocks, in his order, each with a count and one photo to show on it.
 function storeGrid(db, merchant_id) {
