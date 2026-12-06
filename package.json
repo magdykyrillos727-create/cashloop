@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node test.js && node test-schema.js && node test-http.js && node test-corpus.js && node test-rx.js && node test-units.js && node test-ai-audit.js && CASES=3000 SHARDS=2 node test-phrasings.js",
     "hooks": "git config core.hooksPath .githooks && echo hooks installed",
-    "start": "node --max-old-space-size=72 --max-semi-space-size=4 src/server.js",
+    "start": "node --max-old-space-size=56 --max-semi-space-size=2 src/server.js",
     "examples": "node src/examples.js"
   },
   "keywords": [],
