@@ -35,3 +35,22 @@ The order request itself:
 
 Two taps on a 3s link made one order (CL-DUYTU1FB2), and the second tap found the button
 disabled. The server side holds the same line: the same idem_key can only ever make one order.
+
+## 2026-12-07 - store page weight
+
+1. Character video is lazy and home only. The markup is
+   `<video data-src="/img/char/cl-idle-sm.mp4" poster="/img/char/cl-idle.jpg" muted loop playsinline preload="none">`
+   and a small IntersectionObserver in `index.html` sets `src` when the element is on screen.
+   The store page no longer loads it at all. The two character files are now part of the
+   deployment (they were missing, so the page was fetching the SPA fallback HTML, 81 KB per miss).
+2. Data chunks are 40 products, not 200: `build_static.py` writes `data/m/<merchant>/<n>.json`
+   with one screen of products and only the fields a card reads. `data/m/3/0.json` went from
+   12,427 bytes to 2,555 bytes. The client reads `chunkSize` from `data/manifest.json`, so the
+   shelf still fetches exactly the chunk it needs.
+3. Deploy with `deploy_pages.py <project> <root>`, or `npx wrangler@3.114.0 pages deploy <root>
+   --project-name <project>`. The hand-rolled asset upload in `pagesup2.py`/`finalize2.py` now
+   produces deployments that answer 500 even for a single file, while existing deployments keep
+   serving; wrangler's upload works. Do not trust a `success` deployment status without fetching
+   the deployment URL.
+4. `not_found_handling` is the SPA fallback, so a missing asset answers 200 with the app HTML.
+   Check a missing asset by content type, not by status code.
