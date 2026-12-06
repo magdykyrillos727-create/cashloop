@@ -340,10 +340,19 @@ function storeHits(q) {
   }).filter(([h, m]) => h > 0 && h === ts.length).slice(0, 4)
     .map(([, m]) => ({ ...m, sector_ar: C.SECTORS[m.sector] ? C.SECTORS[m.sector].ar : null }));
 }
+// The card shows a name, a price, a shop and a photo. Anything else is bytes on a phone connection, so
+// the response carries only what is drawn, and twenty rows by default instead of forty.
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return { products: [], stores: [] };
+  const cap = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 40);
   const rows = searchRows();
-  return { products: searchRanked(rows, q).slice(0, 40).map(r => ({ ...IMG.withPhoto(r, r.sector), name_en: cleanEn(r.name_en) })), stores: storeHits(q) };
+  const products = searchRanked(rows, q).slice(0, cap).map(r => {
+    const c = IMG.withPhoto(r, r.sector);
+    return { id: c.id, name: c.name, name_en: cleanEn(c.name_en), price: c.price, emoji: c.emoji,
+      merchant_id: c.merchant_id, merchant_name: c.merchant_name, cashback_bp: c.cashback_bp,
+      image_url: c.image_url, image_fallback: c.image_fallback, no_photo: c.no_photo || 0 };
+  });
+  return { products, stores: storeHits(q) };
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',
@@ -961,10 +970,15 @@ app.get('/api/health', wrap(() => {
   const m = process.memoryUsage();
   const idx = T.indexStats();
   return { ok: true, uptime_s: Math.round(process.uptime()), rows: idx.rows, tokens: idx.tokens,
-    heap_mb: +(m.heapUsed / 1048576).toFixed(1), rss_mb: +(m.rss / 1048576).toFixed(1) };
+    heap_mb: +(m.heapUsed / 1048576).toFixed(1), rss_mb: +(m.rss / 1048576).toFixed(1),
+    additions: ADDITIONS };
 }));
+let ADDITIONS = { created: 0, existed: 0 };
 app.listen(PORT, () => {
   console.log(`Cashloop on http://localhost:${PORT}`);
+  // products the owner names by hand are merged here, not only in the shell boot script: a deploy that
+  // starts the app another way must still put them on the shelf
+  try { ADDITIONS = require('./additions').applyAdditions(db); } catch (e) { console.log('additions failed: ' + e.message); }
   // the index is built at boot, not on the first customer's search
   try { searchRows(); } catch (e) { console.log('search: index build deferred', e.message); }
 });
