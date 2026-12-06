@@ -48,6 +48,15 @@ const hayCanon = p => {
   const h = words.map(canonWord).join(' ');
   HAY_CACHE.set(p, h); return h;
 };
+// The product's own name, normalized and split into words once per row: this fires on every keystroke,
+// so the work is done at load, not per request.
+const NAME_WORDS = new WeakMap();
+const nameWords = p => {
+  if (NAME_WORDS.has(p)) return NAME_WORDS.get(p);
+  const enName = /[a-z]/i.test(p.name_en || '') ? p.name_en : '';
+  const w = norm([p.name_ar, p.name, enName].filter(Boolean).join(' ')).split(' ').filter(Boolean).map(canonWord);
+  NAME_WORDS.set(p, w); return w;
+};
 const stripAl = w => (w.length > 4 && w.startsWith('ال')) ? w.slice(2) : (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w;
 const wholeWord = (hay, t) => new RegExp('(^|\\s)' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)').test(hay);
 // Words that turn a query word into a flavour when they open a product name.
@@ -82,7 +91,27 @@ const searchScore = (p, q) => {
     // no near spelling, no nearest name: the product is there or it is not.
     else missed++;
   }
-  if (!hits) return 0;
+  if (!hits) {
+    // Suggestion path. The customer is still typing: "بارا" must reach باراسيتامول and "بر" must reach
+    // بروفين. Every query word has to be a prefix of a word in the product's own name - a fragment in
+    // the middle of a word is still not a hit, so "شطة" never suggests قشطة.
+    const words = nameWords(p);
+    if (!words.length) return 0;
+    let firstPos = 99, ok = true;
+    for (const t0 of ts) {
+      const t = stripAl(t0);
+      let best = -1;
+      for (let i = 0; i < words.length; i++) {
+        const w = stripAl(words[i]);
+        if (w.startsWith(t) || words[i].startsWith(t0)) { best = i; break; }
+      }
+      if (best < 0) { ok = false; break; }
+      if (best < firstPos) firstPos = best;
+    }
+    if (!ok) return 0;
+    const wordCount = words.length;
+    return (0.55 + 0.45 / (1 + firstPos)) * (1 / (1 + Math.max(0, wordCount - 3) * 0.12));
+  }
   // A two-word query needs most of its words: "خافض حرارة" must not surface a glass mug because it
   // happens to contain "حراري".
   // Strict: every word the customer said must be on the product. A medicine asked with two words is not the
