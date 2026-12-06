@@ -183,4 +183,11 @@ h3{font-size:17px;font-weight:700}
   #app .card.row .qty .qn { font-size: 18px; }
   #app .card.prodvar .row .emoji { width: 88px; height: 88px; }
   #app .card.srv .emoji { width: 88px; height: 88px; }
+  /* A big card is only big if the words fit: the weight control was 196px wide on a 390px phone and left
+     the product name 24px, so every word sat on its own line. The text column keeps its room now. */
+  #app .card.row .grow { min-width: 0; flex: 1 1 auto; }
+  #app .card.row .emoji, #app .row .emoji { width: 72px; height: 72px; font-size: 32px; }
+  #app .card.row .qty.w { max-width: 132px; flex: 0 0 auto; }
+  #app .card.row .qty.w .wqin { width: 44px; }
+  #app .card.row .qty.w button { width: 36px; height: 36px; font-size: 18px; }
 }
