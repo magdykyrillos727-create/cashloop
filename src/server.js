@@ -73,6 +73,12 @@ function budgetTake(kind) {
 const budgetLeft = kind => Math.max(0, BUDGET[kind].limit - BUDGET[kind].keep - budgetUsed(kind));
 require('fs').mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const db = C.open(DB_FILE);
+// The catalogue columns belong to the schema now: add them here so an older database on the host can never
+// answer a shelf request with "no such column". Adding a column that already exists is the only error, so
+// each one is guarded on its own.
+for (const col of ['form', 'image_source', 'image_kind', 'category_grid', 'rx_guess']) {
+  try { db.exec(`ALTER TABLE products ADD COLUMN ${col} TEXT`); } catch (e) {}
+}
 T.setSynonyms(C.loadSynonymMap(db));   // the search layer takes the synonym list as data
 seed(db, { demo: process.env.CASHLOOP_SEED !== '0' });
 // The assistant reads from its own read-only connection, so no code path in it can place an order,
