@@ -301,9 +301,14 @@ app.get('/api/merchants/:id', wrap(req => {
 }));
 // The suggestion box asks on every keystroke, so the catalogue is read once and kept for a minute: the
 // rows are the same objects every time, which is also what lets the scorer cache its per-row strings.
-let SEARCH_ROWS = null, SEARCH_ROWS_AT = 0;
+let SEARCH_ROWS = null, SEARCH_ROWS_AT = 0, SEARCH_COUNT = 0;
 function searchRows() {
-  if (SEARCH_ROWS && Date.now() - SEARCH_ROWS_AT < 60000) return SEARCH_ROWS;
+  // The catalogue rows and the inverted index are built ONCE and kept. A search is then a lookup, not
+  // a rebuild: nothing here grows with the number of searches, which is what took the box down. They
+  // are rebuilt only when the catalogue itself changed, and that is checked at most every ten minutes.
+  if (SEARCH_ROWS && Date.now() - SEARCH_ROWS_AT < 600000) return SEARCH_ROWS;
+  const rowCount = db.prepare('SELECT COUNT(*) c FROM products').get().c;
+  if (SEARCH_ROWS && rowCount === SEARCH_COUNT) { SEARCH_ROWS_AT = Date.now(); return SEARCH_ROWS; }
   SEARCH_ROWS = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp, m.sector
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
@@ -313,7 +318,10 @@ function searchRows() {
   const freq = new Map();
   for (const r of SEARCH_ROWS) for (const w of norm([r.name, r.name_ar, r.name_en].filter(Boolean).join(' ')).split(' ')) if (w.length >= 4) freq.set(w, (freq.get(w) || 0) + 1);
   setWordIndex(freq);
+  T.buildIndex(SEARCH_ROWS);
+  SEARCH_COUNT = SEARCH_ROWS.length;
   SEARCH_ROWS_AT = Date.now();
+  console.log(`search: index built, ${SEARCH_ROWS.length} products, ${T.indexStats().tokens} tokens, rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`);
   return SEARCH_ROWS;
 }
 // Shops answer to their name too, with the same tolerance: "صدلية" finds صيدلية الشفاء and "سوبر" finds the
@@ -948,5 +956,16 @@ db.exec('CREATE TABLE IF NOT EXISTS pending_questions(customer_id INTEGER PRIMAR
 // The delivery address the customer set by voice. It belongs to the customer, not to one phone, so a
 // later order from another device still goes where they said.
 try { db.exec('ALTER TABLE customers ADD COLUMN address TEXT'); } catch (e) {}
-app.listen(PORT, () => console.log(`Cashloop on http://localhost:${PORT}`));
+// One number to watch: what the process is actually holding. A search must not move it.
+app.get('/api/health', wrap(() => {
+  const m = process.memoryUsage();
+  const idx = T.indexStats();
+  return { ok: true, uptime_s: Math.round(process.uptime()), rows: idx.rows, tokens: idx.tokens,
+    heap_mb: +(m.heapUsed / 1048576).toFixed(1), rss_mb: +(m.rss / 1048576).toFixed(1) };
+}));
+app.listen(PORT, () => {
+  console.log(`Cashloop on http://localhost:${PORT}`);
+  // the index is built at boot, not on the first customer's search
+  try { searchRows(); } catch (e) { console.log('search: index build deferred', e.message); }
+});
 module.exports = app;

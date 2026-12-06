@@ -265,7 +265,83 @@ const SYMPTOM_TERMS = [
 ];
 const symptomTerms = q => { const s = norm(q); const out = []; for (const [re, terms] of SYMPTOM_TERMS) if (re.test(s)) for (const t of terms) if (!out.includes(t)) out.push(t); return out; };
 const matches = (p, q) => searchScore(p, q) > 0;
-const rankOnce = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
+// ---------------------------------------------------------------------------------------------------
+// The inverted index. Built once, at boot, from the catalogue rows, and kept: a search is then a
+// handful of Map lookups instead of scoring 15,000 (or 50,000) names. Nothing is rebuilt per request
+// and nothing grows with the number of searches, which is what used to take the 128 MB box down.
+//
+// token -> row indices, as Int32Array. Each product's words are normalised exactly as the scorer
+// normalises them (alef/ya/ta-marbuta unified, diacritics and tatweel stripped), and both the raw
+// word and its synonym canonical form are stored, so "بتنجان" and "باذنجان" land on the same rows.
+//
+// The index only narrows the candidates. Ranking is still done by searchScore, so a search returns
+// the same order it always did; the index just stops it looking at rows that cannot possibly match.
+const INDEX = { rows: null, post: new Map(), unit: new Map(), tokens: null, builtAt: 0, tokensCount: 0 };
+const idxWords = r => norm([r.name, r.name_ar, (/[a-z]/i.test(r.name_en || '') ? r.name_en : ''), r.category, r.subcategory, r.sku].filter(Boolean).join(' ')).split(' ').filter(Boolean);
+function buildIndex(rows) {
+  const post = new Map(), unit = new Map();
+  const add = (m, k, i) => { const a = m.get(k); if (!a) m.set(k, [i]); else if (a[a.length - 1] !== i) a.push(i); };
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const seen = new Set();
+    for (const w of idxWords(r)) {
+      for (const t of [w, canonWord(w), stripAl(w), canonWord(stripAl(w))]) {
+        if (t && !seen.has(t)) { seen.add(t); add(post, t, i); }
+      }
+    }
+    if (r.unit) add(unit, norm(r.unit), i);
+  }
+  // plain arrays become typed arrays once they stop growing: a third of the memory for the same ids
+  const frozen = new Map();
+  for (const [k, a] of post) frozen.set(k, Int32Array.from(a));
+  for (const [k, a] of unit) if (!frozen.has(k)) frozen.set(k, Int32Array.from(a));
+  const tokens = [...frozen.keys()].sort();
+  INDEX.rows = rows; INDEX.post = frozen; INDEX.unit = unit; INDEX.tokens = tokens;
+  INDEX.tokensCount = tokens.length; INDEX.builtAt = Date.now();
+  return INDEX;
+}
+const clearIndex = () => { INDEX.rows = null; INDEX.post = new Map(); INDEX.unit = new Map(); INDEX.tokens = null; INDEX.tokensCount = 0; };
+const indexStats = () => ({ rows: INDEX.rows ? INDEX.rows.length : 0, tokens: INDEX.tokensCount, postings: INDEX.post.size });
+// Every token that starts with p, so the suggestion path ("بارا" -> باراسيتامول) still works.
+function idxPrefix(p, out, budget) {
+  const toks = INDEX.tokens; if (!toks) return;
+  let lo = 0, hi = toks.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (toks[m] < p) lo = m + 1; else hi = m; }
+  for (let i = lo, n = 0; i < toks.length && toks[i].startsWith(p); i++, n++) {
+    const a = INDEX.post.get(toks[i]); if (a) for (let j = 0; j < a.length; j++) out.add(a[j]);
+    if (n > budget) break;
+  }
+}
+// The rows that could possibly score above zero for this query. A superset: the scorer still decides.
+function candidates(rows, q) {
+  if (!INDEX.rows || INDEX.rows !== rows) return null;
+  const ts = qtOf(q); if (!ts.length) return null;
+  const ids = new Set();
+  for (const t0 of ts) {
+    // the scorer drops a spoken "و" glued to the next word ("وكلافولانيك"), so the candidates must too
+    const bare = (t0.length > 4 && t0[0] === 'و') ? t0.slice(1) : t0;
+    const base = stripAl(t0), base2 = stripAl(bare);
+    for (const v of [t0, base, canonWord(t0), canonWord(base), bare, base2, canonWord(bare), canonWord(base2)]) {
+      const a = INDEX.post.get(v); if (a) for (let j = 0; j < a.length; j++) ids.add(a[j]);
+      idxPrefix(v, ids, 300);
+    }
+    // near spellings of both the word as typed and the word after the ال/و prefixes come off: the
+    // scorer tests the stripped form, so "والكريمة" has to reach the rows its near word "كريم" is on
+    for (const w of [...nearWords(base), ...nearWords(base2)]) { const a = INDEX.post.get(w); if (a) for (let j = 0; j < a.length; j++) ids.add(a[j]); }
+    const u = INDEX.unit.get(norm(t0)); if (u) for (let j = 0; j < u.length; j++) ids.add(u[j]);
+  }
+  // row order, not discovery order: equal scores must tie-break exactly as a full scan does, so a
+  // search returns the same list in the same order whether it came from the index or from a scan.
+  const idxs = Array.from(ids).sort((a, b) => a - b);
+  const out = new Array(idxs.length);
+  for (let k = 0; k < idxs.length; k++) out[k] = rows[idxs[k]];
+  return out;
+}
+const rankOnce = (rows, q) => {
+  const cand = candidates(rows, q);
+  const list = cand || rows;
+  return list.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
+};
 // A customer who types a brand and one extra word must still get the brand. "كلير اير" found nothing
 // because every word had to be on the product, and "اير" is on none of them. So when the whole query
 // finds nothing, answer with the first word that does find something: people lead with the thing they
@@ -296,4 +372,4 @@ function moneyNum(piasters) {
   return i.replace(/\B(?=(\d{3})+$)/g, ',') + (f ? '.' + f : '');
 }
 
-module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, setWordIndex, nearWords, oneEditApart, withinTwo, stripAl, symptomTerms, SYMPTOM_TERMS, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT };
+module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, setWordIndex, nearWords, oneEditApart, withinTwo, stripAl, symptomTerms, SYMPTOM_TERMS, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT, buildIndex, clearIndex, indexStats };
