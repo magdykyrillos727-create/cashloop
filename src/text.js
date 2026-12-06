@@ -119,16 +119,22 @@ const nearWords = t => {
 const stripAl = w => (w.length > 4 && w.startsWith('ال')) ? w.slice(2) : (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w;
 // A Set per haystack, cached: the suggestion box fires on every keystroke, and building a RegExp per
 // word per product was the whole cost of a search.
-const WORD_SET = new Map();
-const WORD_SET_MAX = 40000;
-const wordSet = hay => {
-  let set = WORD_SET.get(hay);
-  if (set) return set;
-  if (WORD_SET.size > WORD_SET_MAX) WORD_SET.clear();
-  set = new Set(String(hay).split(' ').filter(Boolean));
-  WORD_SET.set(hay, set); return set;
+// A word test that allocates nothing per product. It used to keep a Set of words for every haystack
+// it scored, which on the 128 MB box climbed past 80 MB over a few searches and got the whole process
+// killed: the site answered 404 until it restarted, which a customer sees as "the search does nothing".
+// One RegExp per distinct query word, kept in a small bounded map, tests the same thing with no
+// per-row allocation at all.
+const WHOLE_RE = new Map();
+const WHOLE_RE_MAX = 300;
+const wordRe = t => {
+  let re = WHOLE_RE.get(t);
+  if (re) return re;
+  if (WHOLE_RE.size > WHOLE_RE_MAX) WHOLE_RE.clear();
+  re = new RegExp('(?:^| )' + String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?: |$)');
+  WHOLE_RE.set(t, re);
+  return re;
 };
-const wholeWord = (hay, t) => wordSet(hay).has(t);
+const wholeWord = (hay, t) => wordRe(t).test(String(hay));
 // Words that turn a query word into a flavour when they open a product name.
 const FLAVOUR_HOST = new Set(['جبنه', 'جبن', 'توست', 'كيك', 'بسكويت', 'بسكوت', 'شيبسي', 'شيبس', 'عصير', 'زبادي', 'صابون', 'صابونه',
   'شامبو', 'شوكولاته', 'مربي', 'حلاوه', 'ايس', 'ساندوتش', 'سندوتش', 'بيتزا', 'برجر', 'نودلز', 'فليكس', 'جيلي', 'مهلبيه', 'بسبوسه', 'طحينيه', 'لبن', 'حليب'].filter(w => w !== 'لبن' && w !== 'حليب'));
@@ -139,6 +145,18 @@ const latin = p => (/[a-z]/i.test(p.name_en || '') ? p.name_en : '');
 const ownNorm = p => { let v = OWN_N.get(p); if (v === undefined) { v = norm([p.name_ar, p.name, latin(p), p.category, p.subcategory].filter(Boolean).join(' ')); OWN_N.set(p, v); } return v; };
 const nameNorm = p => { let v = NAME_N.get(p); if (v === undefined) { v = norm([p.name_ar, p.name, latin(p)].filter(Boolean).join(' ')); NAME_N.set(p, v); } return v; };
 const hayNorm = p => { let v = HAY_N.get(p); if (v === undefined) { v = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' ')); HAY_N.set(p, v); } return v; };
+// The same query is tokenised once per product otherwise, which is 15,000 allocations for one search
+// and most of the garbage the box was making. A bounded map keeps it to one per keystroke.
+const QT_CACHE = new Map();
+const QT_MAX = 200;
+const qtOf = q => {
+  let ts = QT_CACHE.get(q);
+  if (ts) return ts;
+  if (QT_CACHE.size > QT_MAX) QT_CACHE.clear();
+  ts = queryTokens(q).map(canonWord);
+  QT_CACHE.set(q, ts);
+  return ts;
+};
 const searchScore = (p, q) => {
   const enName = /[a-z]/i.test(p.name_en || '') ? p.name_en : '';   // an Arabic name_en is an ingredient label, never a name the customer can order by
   const own = ownNorm(p);
@@ -146,7 +164,7 @@ const searchScore = (p, q) => {
   // word that only appears in the category must not outrank a bottle of water that says مياه in its name.
   const nameOwn = nameNorm(p);
   const n = hayNorm(p) + ' ' + hayCanon(p);
-  const ts = queryTokens(q).map(canonWord); if (!ts.length) return 0;
+  const ts = qtOf(q); if (!ts.length) return 0;
   // The pack form (the unit: أقراص, شراب, حقن) is a word the product carries: "بيسوبرولول اقراص" finds the tablet.
   const unitN = /^(أقراص|اقراص|شراب|حقن|كبسولات|لبوس|مرهم|كريم|قطرة|نقط|بخاخ|فوار)$/.test(p.unit || '') ? norm(p.unit) : '';
   let hits = 0, whole = 0, missed = 0;
@@ -200,7 +218,7 @@ const searchScore = (p, q) => {
   if (ts.length > 1 && missed > 0) return 0;
   // The customer's own word, unmapped, still counts for more than its synonym: "لبن" prefers a shelf
   // that actually spells it لبن over one that says حليب الشوفان.
-  const rawBonus = queryTokens(q).some(t => wholeWord(own, t)) ? 0.35 : 0;
+  const rawBonus = ts.some(t => wholeWord(own, t)) ? 0.35 : 0;
   // Concise names rank first: a five-word product name that happens to contain the word is weaker evidence.
   const brevity = 1 / (1 + Math.max(0, own.split(' ').length - 3) * 0.12);
   let score = (hits / ts.length + (whole >= ts.length ? 1 : 0) + whole * 0.25 + rawBonus) * brevity;
@@ -247,7 +265,19 @@ const SYMPTOM_TERMS = [
 ];
 const symptomTerms = q => { const s = norm(q); const out = []; for (const [re, terms] of SYMPTOM_TERMS) if (re.test(s)) for (const t of terms) if (!out.includes(t)) out.push(t); return out; };
 const matches = (p, q) => searchScore(p, q) > 0;
-const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
+const rankOnce = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
+// A customer who types a brand and one extra word must still get the brand. "كلير اير" found nothing
+// because every word had to be on the product, and "اير" is on none of them. So when the whole query
+// finds nothing, answer with the first word that does find something: people lead with the thing they
+// want and trail the word that describes it.
+const searchRanked = (rows, q) => {
+  const full = rankOnce(rows, q);
+  if (full.length) return full;
+  const ts = qtOf(q);
+  if (ts.length < 2) return full;
+  for (const t of ts) { const r = rankOnce(rows, t); if (r.length) return r; }
+  return full;
+};
 
 // Source files carry markers the shop should never show: "(N/A)", "(CANCELLED)", stray spacing.
 const cleanEn = s => String(s || '')

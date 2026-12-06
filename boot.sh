@@ -54,4 +54,7 @@ if [ -f data/catalog/clothes.csv ] && [ "$(node src/db-ready.js clothes 2>/dev/n
 else
   echo "boot: clothes and shoes already loaded, skipped"
 fi
-exec node src/server.js
+# 128 MB container: tell V8 the ceiling instead of letting it discover the wall by being killed.
+# Without this the process grows its heap past the cgroup limit on a burst of searches and the host
+# restarts it, which a customer sees as the whole site going down.
+exec node --max-old-space-size=72 --max-semi-space-size=4 src/server.js
