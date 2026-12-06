@@ -24,7 +24,6 @@
   .char.noart .ph{display:grid}
   .char.noart .lid,.char.noart .coin{display:none}
   .char.noart img{display:none}
-  .char.mini.noart::after{content:'cl.';font-weight:800;color:#fff;font-size:18px;display:grid;place-items:center;height:100%;letter-spacing:-.04em}
   #v2,#v3{transition:opacity .45s ease}
   /* v3 carries its own navy background, so its edges are feathered into ours and it is scaled to
      match the size of the character in v2 before the crossfade */

@@ -33,7 +33,7 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  <input class="search p-search" id="q" placeholder="${t('ابحث عن منتج في كل المتاجر...','Search a product in every store...')}" oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><div id="results"></div>
  <div class="p-name">${t('كل طلب بيرجعلك فلوس','Every order pays you back')}</div>
  <div class="p-city">📍 ${t('بني مزار والمنيا','Beni Mazar and Minya')} · ${t('توصيل لحد باب البيت','delivered to your door')}</div>
- <a class="p-mic" href="#/voice" onclick="orbSet('listening')"><div><b>${t('كلّم Cash Loop','Talk to Cash Loop')}</b><span>${t('قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.','Say what you want: it recommends, orders, and shows the invoice. Your money comes back.')}</span></div><span class="char mini"><img src="/img/char/v3.png" alt="" onerror="this.style.display='none';this.parentNode.classList.add('noart')"></span></a>
+ <a class="p-mic" href="#/voice" onclick="orbSet('listening')"><div><b>${t('كلّم Cash Loop','Talk to Cash Loop')}</b><span>${t('قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.','Say what you want: it recommends, orders, and shows the invoice. Your money comes back.')}</span></div><span class="char mini"><img src="/img/char/cl.svg" alt=""></span></a>
  <div class="card" id="hask"><div class="row"><input class="search" id="hq" placeholder="${t('اكتب اللي محتاجه وأنا أرشحلك','Type what you need and I will pick it')}" onkeydown="if(event.key==='Enter')homeAsk()"><button class="btn sm alt" onclick="homeAsk()">${t('ابعت','Send')}</button></div><div id="hans"></div></div>
  <a class="p-consult" href="#/consult"><div>🩺</div><div><b>${t('استشارة دكتور متخصص','A specialist consultation')}</b><span>${t('ابعت الحالة، والدكتور يرد عليك في التطبيق · تتحاسب من المحفظة أو كاش','Send your case and a doctor answers in the app · pay from the wallet or cash')}</span></div></a>
  <div class="p-card"><small>${t('رصيد الكاش باك · يتصرف في المحلات الشريكة','Cashback balance · spend it at partner stores')}</small><div class="p-bal">${me?fmt(me.wallet):t('سجّل دخول','Log in')}</div>
@@ -70,7 +70,7 @@ window.homeAsk = async () => {
   out.innerHTML = `<div class="card sub">🤖 ${t('بفكر…','Thinking…')}</div>`;
   try {
     const r = await api('/assistant', { method: 'POST', body: { q: v } });
-    const cards = (r.results || []).slice(0, 6).map(p => prodRow(p, p.merchant_name)).join('');
+    const cards = (r.results || []).slice(0, 6).map(p => prodRow(cardOf(p), p.merchant_name)).join('');
     out.innerHTML = `<div class="card"><div class="sub">${esc(r.answer || r.spoken || '')}</div></div>` + cards
       + (cards ? '' : `<div class="card sub">${t('مفيش حاجة طلعت من البحث، جرّب كلمة تانية.','Nothing came back, try another word.')}</div>`);
   } catch (e) { out.innerHTML = `<div class="card sub">${t('المساعد مش راد دلوقتي، جرّب تاني','The assistant is not answering, try again')}</div>`; }
@@ -79,9 +79,13 @@ let st;window.doSearch=v=>{clearTimeout(st);const el=$('#results');if(!el)return
  if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
  el.innerHTML=`<div class="card sub" id="searchwait">🔎 ${t('بيدور…','Searching…')}</div>`;$('#stores').style.display='none';
  st=setTimeout(async()=>{try{
-   const r=await api('/search?q='+encodeURIComponent(v));
+   const res=await api('/search?q='+encodeURIComponent(v));
    if(document.getElementById('q').value.trim()!==v.trim())return;
-   el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+(r.map(p=>prodRow(p,p.merchant_name)).join('')||`<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`)
+   const r=Array.isArray(res)?res:(res.products||[]);
+   const shops=Array.isArray(res)?[]:(res.stores||[]);
+   // A shop answers to its own name: searching "صدلية" has to reach صيدلية الشفاء, not only products.
+   const shopCards=shops.map(m=>`<a href="#/s/${m.id}" class="card row"><span class="emoji">${esc(m.emoji||'🏪')}</span><div class="grow"><b>${esc(m.name)}</b><div class="sub">${esc(m.sector_ar||'')}${m.cashback_bp&&m.show_cashback?` · ${pc(m.cashback_bp)} ${t('كاش باك','cashback')}`:''}</div></div></a>`).join('');
+   el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+shopCards+(r.map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||(shops.length?'':`<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`))
  }catch(e){el.innerHTML=`<div class="card">${t('البحث وقع، جرّب تاني','Search failed, try again')}</div>`}},250)};
 // Every way in (the search box, a deep link) lands in the one assistant conversation, not a second copy of it.
 window.askAI=v=>{const q=String(v||'').trim();if(!q)return;window.__askPending=q;
@@ -132,6 +136,9 @@ let storeQ='',storeCat='';
 // as the customer scrolls, so a 24k item pharmacy does not stall the phone while it paints.
 const SHELF_STEP = 40;
 let SP = [], SPi = 0, IO = null;
+// A product card has to say the same thing wherever it appears: the shop name under it, and the cashback
+// badge only where the merchant allows cashback to be advertised (pharmacies do not).
+const cardOf = p => ({ ...p, cashback_bp: p.show_cashback === 0 ? 0 : p.cashback_bp });
 const shelfSub = p => [p.category, p.subcategory].filter(x => x && /[\u0600-\u06FF]/.test(x)).join(' · ');
 // الرف بيوصل من السيرفر شحنة شحنة: أول ٤٠ منتج، وأول ما العميل ينزل لآخرهم بنجيب اللي بعدهم.
 let SPM = { id: null, cb: 0, showcb: 1, sector: null, more: false, off: 0, loading: false };
@@ -209,10 +216,11 @@ window.storeSearch = (el, now) => {
       if (storeQ.trim() !== q0) return;
       (m.products || []).forEach(p => { p.service = m.sector === 'lab'; });
       SPM = { ...SPM, more: !!m.has_more, off: (m.products || []).length };
-      SP = (m.products || []).map(shelfCard); SPi = Math.min(SHELF_STEP, SP.length);
+      SP = (m.products || []).map(p => cardOf({ ...shelfCard(p), cashback_bp: m.show_cashback ? (m.cashback_bp || 0) : 0, merchant_name: m.name }));
+      SPi = Math.min(SHELF_STEP, SP.length);
       const box = document.getElementById('shelf');
       if (!box) return;
-      box.innerHTML = SP.slice(0, SHELF_STEP).map(p => prodRow(p, shelfSub(p))).join('')
+      box.innerHTML = SP.slice(0, SHELF_STEP).map(p => prodRow(p, p.merchant_name || m.name)).join('')
         || `<div class="card"><b>${t('مفيش نتايج','No results')}</b><div class="sub">${storeQ ? t('مفيش حاجة بالاسم ده في المحل. جرّب اسم تاني أو امسح البحث.','Nothing in this shop matches that. Try another word or clear the search.') : t('مفيش منتجات','No products yet')}</div></div>`;
       const more = document.getElementById('shelfmore'); if (more) more.innerHTML = '';
       if (now) el.focus();

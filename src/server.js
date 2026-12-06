@@ -186,7 +186,7 @@ const midOf = (req) => req.staff.role === 'merchant' ? req.staff.merchant_id : (
 const ownsOrder = (req, o) => { if (!o) throw fail('الأوردر غير موجود', 404); if (req.staff.role === 'merchant' && o.merchant_id !== req.staff.merchant_id) throw fail('غير مصرح', 403); };
 
 // Arabic-aware search lives in src/text.js so the assistant and the store search agree.
-const { norm, matches, searchRanked } = T;
+const { norm, matches, searchRanked, queryTokens, canonWord, setWordIndex, stripAl, oneEditApart } = T;
 
 // catalog helpers
 function catalogCategories(db, mid) {
@@ -299,13 +299,34 @@ function searchRows() {
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp, m.sector
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1`).all();
+  // The catalogue's own vocabulary becomes the spell checker: every word a product name carries, counted,
+  // so a typo can resolve to the word the shop actually uses instead of to nothing.
+  const freq = new Map();
+  for (const r of SEARCH_ROWS) for (const w of norm([r.name, r.name_ar, r.name_en].filter(Boolean).join(' ')).split(' ')) if (w.length >= 4) freq.set(w, (freq.get(w) || 0) + 1);
+  setWordIndex(freq);
   SEARCH_ROWS_AT = Date.now();
   return SEARCH_ROWS;
 }
+// Shops answer to their name too, with the same tolerance: "صدلية" finds صيدلية الشفاء and "سوبر" finds the
+// hypermarket. A shop is only offered when every word the customer said is on its name.
+function storeHits(q) {
+  const ts = queryTokens(q).map(canonWord); if (!ts.length) return [];
+  const rows = db.prepare('SELECT id,name,sector,emoji,cashback_bp,show_cashback FROM merchants WHERE active=1').all();
+  return rows.map(m => {
+    const words = norm(m.name).split(' ').filter(Boolean);
+    let hit = 0;
+    for (const t of ts) {
+      const v = stripAl(t);
+      if (words.some(w => w === v || w.startsWith(v) || oneEditApart(v, w))) hit++;
+    }
+    return [hit, m];
+  }).filter(([h, m]) => h > 0 && h === ts.length).slice(0, 4)
+    .map(([, m]) => ({ ...m, sector_ar: C.SECTORS[m.sector] ? C.SECTORS[m.sector].ar : null }));
+}
 app.get('/api/search', wrap(req => {
-  const q = req.query.q || ''; if (!norm(q)) return [];
+  const q = req.query.q || ''; if (!norm(q)) return { products: [], stores: [] };
   const rows = searchRows();
-  return searchRanked(rows, q).slice(0, 40).map(r => ({ ...IMG.withPhoto(r, r.sector), name_en: cleanEn(r.name_en) }));
+  return { products: searchRanked(rows, q).slice(0, 40).map(r => ({ ...IMG.withPhoto(r, r.sector), name_en: cleanEn(r.name_en) })), stores: storeHits(q) };
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',

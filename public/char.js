@@ -10,8 +10,8 @@
 (function () {
   var HTML = '<span class="glow"></span>'
     + '<span class="art"><span class="artin">'
-    + '<img id="v2" src="/img/char/v2.png" alt="">'
-    + '<img id="v3" src="/img/char/v3.png" alt="">'
+    + '<img id="v2" src="/img/char/cl.svg" alt="">'
+    + '<img id="v3" src="/img/char/cl.svg" alt="">'
     + '</span></span>'
     + '<span class="ph" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none">'
     + '<circle cx="60" cy="60" r="31" fill="#ffffff" fill-opacity="0.13" stroke="#ffffff" stroke-opacity="0.5" stroke-width="2.4"/>'

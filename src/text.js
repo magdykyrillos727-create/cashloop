@@ -57,6 +57,65 @@ const nameWords = p => {
   const w = norm([p.name_ar, p.name, enName].filter(Boolean).join(' ')).split(' ').filter(Boolean).map(canonWord);
   NAME_WORDS.set(p, w); return w;
 };
+// One edit apart: insertion, deletion, substitution or a swapped pair. The catalogue's own vocabulary is the
+// dictionary, so a near word is only ever offered when the shelf really carries it.
+const oneEditApart = (a, b) => {
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true;
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+  }
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+};
+// Every word the catalogue carries, with how often it appears, so a misspelling resolves to the word the
+// shop actually uses: بنادل and بانادول both land on بنادول.
+// Two edits apart, for the long words where a customer drops a letter and a vowel: بارستامول for
+// باراسيتامول. Only used when nothing one edit away was found, so it never widens an easy match.
+const withinTwo = (a, b) => {
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 2) return false;
+  let prev = new Array(lb + 1), cur = new Array(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
+  for (let i = 1; i <= la; i++) {
+    cur[0] = i;
+    let rowMin = cur[0];
+    for (let j = 1; j <= lb; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < rowMin) rowMin = cur[j];
+    }
+    if (rowMin > 2) return false;
+    const tmp = prev; prev = cur; cur = tmp;
+  }
+  return prev[lb] <= 2;
+};
+let WORD_FREQ = null;
+const setWordIndex = words => { WORD_FREQ = words; NEAR_CACHE.clear(); };
+const NEAR_CACHE = new Map();
+const nearWords = t => {
+  if (!WORD_FREQ || !t || t.length < 4) return [];
+  const hit = NEAR_CACHE.get(t); if (hit) return hit;
+  const out = [];
+  for (const [w, f] of WORD_FREQ) {
+    if (w === t || Math.abs(w.length - t.length) > 1) continue;
+    if (w.length >= 6 && t.length >= 6 && w[0] !== t[0] && w[1] !== t[1] && w[w.length - 1] !== t[t.length - 1]) continue;
+    if (oneEditApart(t, w)) out.push([w, f]);
+  }
+  if (!out.length && t.length >= 7) {
+    for (const [w, f] of WORD_FREQ) {
+      if (w === t || Math.abs(w.length - t.length) > 2) continue;
+      if (withinTwo(t, w)) out.push([w, f]);
+    }
+  }
+  out.sort((a, b) => b[1] - a[1]);
+  const res = out.slice(0, 4).map(x => x[0]);
+  if (NEAR_CACHE.size > 4000) NEAR_CACHE.clear();
+  NEAR_CACHE.set(t, res);
+  return res;
+};
 const stripAl = w => (w.length > 4 && w.startsWith('ال')) ? w.slice(2) : (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w;
 // A Set per haystack, cached: the suggestion box fires on every keystroke, and building a RegExp per
 // word per product was the whole cost of a search.
@@ -100,9 +159,12 @@ const searchScore = (p, q) => {
     // A synonym counts exactly like the customer's own word: "لبن" must treat a shelf labelled حليب as
     // a whole-word hit, not a fragment, or "توست حليب" outranks the milk itself.
     const t2 = stripAl(t);
-    const inName = wholeWord(nameOwn, t) || (t2 !== t && wholeWord(nameOwn, t2));
+    // a near spelling of a word the shelf really carries counts like the word itself: بنادل, بانادول and
+    // بنادول are one product to the customer, and he should not have to spell it right to find it.
+    const near = nearWords(t2);
+    const inName = wholeWord(nameOwn, t) || (t2 !== t && wholeWord(nameOwn, t2)) || near.some(w => wholeWord(nameOwn, w));
     if (inName) { hits++; whole++; }
-    else if (wholeWord(own, t) || wholeWord(ownCanon(p), t) || (t2 !== t && (wholeWord(own, t2) || wholeWord(ownCanon(p), t2)))) hits += 0.6;
+    else if (wholeWord(own, t) || wholeWord(ownCanon(p), t) || (t2 !== t && (wholeWord(own, t2) || wholeWord(ownCanon(p), t2))) || near.some(w => wholeWord(own, w) || wholeWord(ownCanon(p), w))) hits += 0.6;
     // A short word buried inside another word is usually a different thing: "شطة" (chili) is not
     // "قشطة" (cream), and "زيت" (oil) is not "زيتون" (olives). It still counts, but far below a real hit.
     // Strict: a word that is not on the shelf under its own name is not a hit. No fragment inside another word,
@@ -119,6 +181,7 @@ const searchScore = (p, q) => {
     for (const t0 of ts) {
       const t = stripAl(t0);
       let best = -1;
+      if (nearWords(t).some(w => words.includes(w))) { if (firstPos > 0) firstPos = 0; continue; }
       for (let i = 0; i < words.length; i++) {
         const w = stripAl(words[i]);
         if (w.startsWith(t) || words[i].startsWith(t0)) { best = i; break; }
@@ -185,4 +248,4 @@ function moneyNum(piasters) {
   return i.replace(/\B(?=(\d{3})+$)/g, ',') + (f ? '.' + f : '');
 }
 
-module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT };
+module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, setWordIndex, nearWords, oneEditApart, withinTwo, stripAl, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT };
