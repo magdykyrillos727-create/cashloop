@@ -32,7 +32,8 @@ h3{font-size:17px;font-weight:700}
 .p-logo span{color:var(--red)}
 .p-mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,var(--deep),var(--red));display:grid;place-items:center;color:var(--white);font:800 15px/1 system-ui;direction:ltr}
 .p-hi{font-size:14px;color:var(--mut);padding:0 16px}
-.p-name{font-size:22px;font-weight:700;padding:2px 16px 14px}
+.p-name{font-size:22px;font-weight:700;padding:2px 16px 6px}
+.p-city{font-size:13px;color:var(--c60);padding:0 16px 14px;font-weight:600}
 .p-mic{display:flex;align-items:center;gap:12px;margin:0 16px 12px;padding:14px;border-radius:18px;background:var(--s1);border:1px dashed var(--c62);text-decoration:none;color:var(--white)}
 .p-mic b{display:block;font-size:14px;font-weight:700}.p-mic span{font-size:12px;color:var(--mut);line-height:1.6}
 .p-mic i{width:52px;height:52px;border-radius:50%;background:var(--red);display:grid;place-items:center;font-size:24px;flex:none;font-style:normal}
