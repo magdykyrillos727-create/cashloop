@@ -731,11 +731,16 @@ function renderSheetReport(r,dry){const el=document.getElementById('sheetreport'
  const isConflict=x=>/متكرر|أكتر من|مسجل بباركود/.test(x.reason||'');
  const conflicts=bad.filter(isConflict),unknown=bad.filter(x=>!isConflict(x));
  const money=p=>p==null?'—':(p/100).toFixed(2);
- const row=x=>`<tr><td>${AR(x.line)}</td><td>${esc(x.name||x.sku||'')}</td><td>${esc(x.barcode||'—')}</td>
-   <td>${SHEET_ACT[x.action]||x.action}${x.action==='registered'?' ✅':''}</td>
-   <td>${money(x.old_price)} ← ${money(x.new_price)}</td><td>${x.reason?esc(x.reason):''}</td></tr>`;
+ // On a phone a six-column table clips the barcode, which is the one thing the merchant must read. So each
+ // row is a small block: the item and its barcode on top, then the action, the price move and the reason.
+ const row=x=>`<div style="border-top:1px solid var(--line,#e6e1d8);padding:8px 0">
+   <div class="row"><b>${esc(x.name||x.sku||'')}</b><span class="hint">صف ${AR(x.line)}</span></div>
+   <div class="hint" style="direction:ltr;text-align:right">${esc(x.barcode||'بدون باركود')}</div>
+   <div style="margin-top:4px">${SHEET_ACT[x.action]||x.action}${x.action==='registered'?' ✅':''}
+     <span class="hint">${money(x.old_price)} ← ${money(x.new_price)}</span></div>
+   ${x.reason?`<div style="color:var(--warn,#b45309);margin-top:2px">${esc(x.reason)}</div>`:''}</div>`;
  const tbl=(list,title)=>list.length?`<h3 style="margin-top:12px">${title} (${AR(list.length)})</h3>
-   <div class="card" style="overflow-x:auto"><table><tr><th>صف</th><th>الصنف</th><th>الباركود</th><th>الحالة</th><th>السعر</th><th>السبب</th></tr>${list.map(row).join('')}</table></div>`:'';
+   <div class="card">${list.map(row).join('')}</div>`:'';
  el.innerHTML=`<div class="grid2">
    <div class="card"><b>${AR((c.matched_barcode||0)+(c.matched_sku||0)+(c.registered||0))}</b><div class="hint">صفوف هتتظبط</div></div>
    <div class="card"><b>${AR(c.registered||0)}</b><div class="hint">باركود جديد هيتسجل (أول رفع بيعمل كده)</div></div>
