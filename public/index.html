@@ -96,22 +96,33 @@ let st;window.doSearch=v=>{clearTimeout(st);const el=$('#results');if(!el)return
  if(q.length<2){el.innerHTML='';$('#stores').style.display='none';return}
  if(SEARCH_CACHE.has(q)){renderSearch(q,SEARCH_CACHE.get(q));}
  else{el.innerHTML=`<div class="card sub" id="searchwait">🔎 ${t('بيدور…','Searching…')}</div>`;$('#stores').style.display='none';}
- st=setTimeout(async()=>{try{
-   if(searchCtl)searchCtl.abort();
-   searchCtl=typeof AbortController!=='undefined'?new AbortController():null;
-   const seq=++searchSeq;
-   const res=await api('/search?q='+encodeURIComponent(q),searchCtl?{signal:searchCtl.signal}:{});
-   if(seq!==searchSeq)return;
-   if(document.getElementById('q').value.trim()!==q)return;
-   SEARCH_CACHE.set(q,res);if(SEARCH_CACHE.size>30)SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);
-   renderSearch(q,res);
-   return;
-   const r=Array.isArray(res)?res:(res.products||[]);
-   const shops=Array.isArray(res)?[]:(res.stores||[]);
-   // A shop answers to its own name: searching "صدلية" has to reach صيدلية الشفاء, not only products.
-   const shopCards=shops.map(m=>`<a href="#/s/${m.id}" class="card row"><span class="emoji">${esc(m.emoji||'🏪')}</span><div class="grow"><b>${esc(m.name)}</b><div class="sub">${esc(m.sector_ar||'')}${m.cashback_bp&&m.show_cashback?` · ${pc(m.cashback_bp)} ${t('كاش باك','cashback')}`:''}</div></div></a>`).join('');
-   el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+shopCards+(r.map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||(shops.length?'':`<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`))
- }catch(e){if(e&&e.name==='AbortError')return;el.innerHTML=`<div class="card">${t('البحث وقع، جرّب تاني','Search failed, try again')}</div>`}},280)};
+ st=setTimeout(async()=>{
+   // A request that hangs is a failure, not a spinner: the box restarts in a few seconds, and a
+   // customer watching "بيدور…" for a minute has no way to know the search already died. Six
+   // seconds is past any answer this app gives, so a hang here means the container is restarting.
+   let settled=false, seq=0;
+   const showFail=()=>{ if(settled)return; settled=true; if(seq!==searchSeq)return;
+     el.innerHTML=`<div class="card" id="searchfail"><b>${t('حصل خطأ، جرّب تاني','Something went wrong, try again')}</b><div class="sub">${esc(q)}</div><button class="btn" id="searchretry">${t('جرّب تاني','Try again')}</button></div>`;
+     $('#stores').style.display='none';
+     const b=document.getElementById('searchretry'); if(b)b.onclick=()=>{SEARCH_CACHE.delete(q);doSearch(q)};
+   };
+   let failTimer=null;
+   try{
+     if(searchCtl)searchCtl.abort();
+     searchCtl=typeof AbortController!=='undefined'?new AbortController():null;
+     seq=++searchSeq;
+     failTimer=setTimeout(()=>{ try{ if(searchCtl)searchCtl.abort() }catch(_){} showFail() },6000);
+     const res=await api('/search?q='+encodeURIComponent(q),searchCtl?{signal:searchCtl.signal}:{});
+     if(seq!==searchSeq)return;
+     if(document.getElementById('q').value.trim()!==q)return;
+     settled=true;
+     SEARCH_CACHE.set(q,res);if(SEARCH_CACHE.size>30)SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);
+     renderSearch(q,res);
+   }catch(e){
+     if(e&&e.name==='AbortError'&&seq!==searchSeq)return;
+     showFail();
+   }finally{ if(failTimer)clearTimeout(failTimer) }
+ },280)};
 function renderSearch(v,res){const el=$('#results');if(!el)return;
    const r=Array.isArray(res)?res:(res.products||[]);
    const shops=Array.isArray(res)?[]:(res.stores||[]);
