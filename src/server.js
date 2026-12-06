@@ -81,12 +81,15 @@ for (const col of ['form', 'image_source', 'image_kind', 'category_grid', 'rx_gu
 }
 // The store's tiles need a category per row. If the database has none yet, classify once at startup
 // rather than leave the shelf without its tiles; the pass is idempotent and writes nothing but that column.
+// The test is "does any row have a grid", not "are some rows unclassified": products that fit no tile stay
+// NULL on purpose, so counting NULLs re-ran the whole 5,902-row pass on every boot - seconds of CPU the
+// free host counts against us.
 try {
-  const missing = db.prepare('SELECT count(*) c FROM products WHERE category_grid IS NULL').get().c;
-  if (missing > 100) {
+  const missing = db.prepare('SELECT count(*) c FROM products WHERE category_grid IS NOT NULL').get().c;
+  if (missing === 0) {
     const { classify } = require('./classify-catalogue');
     const csv = require('path').join(__dirname, '..', 'data', 'pharmacy_second_source_clean.csv');
-    if (require('fs').existsSync(csv)) console.log('startup: classifying the catalogue (' + missing + ' rows)', JSON.stringify(classify(db, csv)));
+    if (require('fs').existsSync(csv)) console.log('startup: classifying the catalogue', JSON.stringify(classify(db, csv)));
   }
 } catch (e) { console.log('startup: classification skipped - ' + e.message); }
 T.setSynonyms(C.loadSynonymMap(db));   // the search layer takes the synonym list as data

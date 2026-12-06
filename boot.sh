@@ -19,7 +19,13 @@ if [ "${SKIP_PULL:-0}" != "1" ]; then
   curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/$REPO/tarball/$BRANCH" \
     | tar xz --strip-components=1 --exclude='data/cashloop.db*' --exclude='.git/*' || echo "boot: pull failed, starting what is on disk"
 fi
-npm install --omit=dev --no-audit --no-fund || echo "boot: npm install failed, starting what is on disk"
+# Dependencies only when the lock file changed: a reinstall on every restart is CPU the free host counts.
+LOCK_SUM=$(sha256sum package-lock.json 2>/dev/null | cut -d' ' -f1)
+if [ -d node_modules ] && [ -f node_modules/.lock-sum ] && [ "$(cat node_modules/.lock-sum)" = "$LOCK_SUM" ]; then
+  echo "boot: dependencies already installed, npm skipped"
+else
+  npm install --omit=dev --no-audit --no-fund && printf '%s' "$LOCK_SUM" > node_modules/.lock-sum || echo "boot: npm install failed, starting what is on disk"
+fi
 # a copy of the database before anything touches the catalogue: a bad load can always be undone
 node src/backup-db.js 2>&1 | tail -1 || echo "boot: backup skipped"
 # every catalogue is merged, never replaced: the importers insert by sku and only fill empty fields.
