@@ -782,6 +782,11 @@ app.get('/api/staff/statement{/:mid}', both, wrap((req, res) => {
   return st;
 }));
 // products (merchant: own; admin: any)
+// The merchant's price sheet: download the pre-filled one, upload it back, see a dry run first.
+const MS = require('./merchant-sheet');
+app.get('/api/staff/sheet{/:mid}', both, wrap(req => MS.sheetForStore(db, scopeMerchant(req))));
+app.post('/api/staff/sheet/dry{/:mid}', both, wrap(req => MS.applySheet(db, scopeMerchant(req), String(req.body.csv || ''), { dryRun: true, source: String(req.body.filename || 'merchant sheet') })));
+app.post('/api/staff/sheet/apply{/:mid}', both, wrap(req => MS.applySheet(db, scopeMerchant(req), String(req.body.csv || ''), { dryRun: false, source: String(req.body.filename || 'merchant sheet') })));
 app.get('/api/staff/products{/:mid}', both, wrap(req => C.storeProducts(db, scopeMerchant(req))));
 // master catalog: search it, then pick what this store sells
 app.get('/api/staff/catalog{/:mid}', both, wrap(req => {
