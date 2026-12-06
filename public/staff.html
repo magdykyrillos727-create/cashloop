@@ -741,10 +741,14 @@ function renderSheetReport(r,dry){const el=document.getElementById('sheetreport'
    ${x.reason?`<div style="color:var(--warn,#b45309);margin-top:2px">${esc(x.reason)}</div>`:''}</div>`;
  const tbl=(list,title)=>list.length?`<h3 style="margin-top:12px">${title} (${AR(list.length)})</h3>
    <div class="card">${list.map(row).join('')}</div>`:'';
+ // Arabic agreement: 0 has its own wording, 1 is singular, 2 is the dual, 3-10 takes the plural,
+ // 11 and up goes back to the singular noun. A digit with the wrong noun form reads as broken Arabic.
+ const cnt=(n,one,two,few,many,zero)=>n===0?zero:n===1?one:n===2?two:(n<=10?AR(n)+' '+few:AR(n)+' '+many);
+ const nOk=(c.matched_barcode||0)+(c.matched_sku||0)+(c.registered||0);
  el.innerHTML=`<div class="grid2">
-   <div class="card"><b>${AR((c.matched_barcode||0)+(c.matched_sku||0)+(c.registered||0))}</b><div class="hint">صفوف هتتظبط</div></div>
-   <div class="card"><b>${AR(c.registered||0)}</b><div class="hint">باركود جديد هيتسجل (أول رفع بيعمل كده)</div></div>
-   <div class="card"><b>${AR(c.refused||0)}</b><div class="hint">صفوف مرفوضة</div></div></div>
+   <div class="card"><b>${cnt(nOk,'صف واحد هيتظبط','صفين هيتظبطوا','صفوف هتتظبط','صف هيتظبط','مفيش صفوف هتتظبط')}</b></div>
+   <div class="card"><b>${cnt(c.registered||0,'باركود واحد هيتسجل','باركودين هيتسجلوا','باركودات هتتسجل','باركود هيتسجل','مفيش باركود جديد')}</b><div class="hint">أول رفع بيعمل كده</div></div>
+   <div class="card"><b>${cnt(c.refused||0,'صف واحد مرفوض','صفين مرفوضين','صفوف مرفوضة','صف مرفوض','مفيش صفوف مرفوضة')}</b></div></div>
   ${tbl(okRows,'الصفوف اللي هتتطبق')}${tbl(unknown,'صفوف مرفوضة')}${tbl(conflicts,'تعارضات')}
   <div style="margin-top:12px">${dry&&okRows.length?`<button class="btn" onclick="sheetApply()">أكّد التطبيق</button>`:''}
   <div class="hint" style="margin-top:6px">${dry?'ده عرض تجريبي، مفيش حاجة اتغيرت لحد ما تأكّد.':'اتطبق على المتجر.'}</div></div>`;
