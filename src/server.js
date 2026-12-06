@@ -79,6 +79,16 @@ const db = C.open(DB_FILE);
 for (const col of ['form', 'image_source', 'image_kind', 'category_grid', 'rx_guess']) {
   try { db.exec(`ALTER TABLE products ADD COLUMN ${col} TEXT`); } catch (e) {}
 }
+// The store's tiles need a category per row. If the database has none yet, classify once at startup
+// rather than leave the shelf without its tiles; the pass is idempotent and writes nothing but that column.
+try {
+  const missing = db.prepare('SELECT count(*) c FROM products WHERE category_grid IS NULL').get().c;
+  if (missing > 100) {
+    const { classify } = require('./classify-catalogue');
+    const csv = require('path').join(__dirname, '..', 'data', 'pharmacy_second_source_clean.csv');
+    if (require('fs').existsSync(csv)) console.log('startup: classifying the catalogue (' + missing + ' rows)', JSON.stringify(classify(db, csv)));
+  }
+} catch (e) { console.log('startup: classification skipped - ' + e.message); }
 T.setSynonyms(C.loadSynonymMap(db));   // the search layer takes the synonym list as data
 seed(db, { demo: process.env.CASHLOOP_SEED !== '0' });
 // The assistant reads from its own read-only connection, so no code path in it can place an order,
