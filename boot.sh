@@ -15,8 +15,10 @@ REPO="magdykyrillos727-create/cashloop"
 AUTH=()
 [ -n "${GHT:-}" ] && AUTH=(-H "Authorization: token $GHT")
 echo "boot: branch=$BRANCH"
-curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/$REPO/tarball/$BRANCH" \
-  | tar xz --strip-components=1 --exclude='data/*' --exclude='.git/*' || echo "boot: pull failed, starting what is on disk"
+if [ "${SKIP_PULL:-0}" != "1" ]; then
+  curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/$REPO/tarball/$BRANCH" \
+    | tar xz --strip-components=1 --exclude='data/cashloop.db*' --exclude='.git/*' || echo "boot: pull failed, starting what is on disk"
+fi
 npm install --omit=dev --no-audit --no-fund || echo "boot: npm install failed, starting what is on disk"
 # every catalogue is merged, never replaced: the importers insert by sku and only fill empty fields
 if [ -f data/pharmacy_second_source_clean.csv ]; then
