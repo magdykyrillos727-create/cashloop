@@ -260,19 +260,28 @@ app.get('/api/merchants/:id', wrap(req => {
   if (!m) throw fail('المتجر غير موجود', 404);
   // prescription medicine is off the public shelf and in a section of its own: the rule lives in core
   const gridSel = req.query.grid || null;
-  const shelf = C.storeShelf(db, m.id, req.query.category || null, gridSel);
-  const sensitiveCount = shelf.sensitive_count;
-  let products = shelf.products;
-  const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
-  if (req.query.q) products = searchRanked(products, req.query.q);
-  // the count the customer reads is about the shelf in front of them, so it is counted after the
-  // category and search filters: "120 من 352" for shoes, not the whole 594 item catalogue.
-  const total = products.length;
   // The shelf is paged: a phone gets one screenful and asks for the next as it scrolls, so a 24k item
   // pharmacy never ships 24k cards over the wire. Variants are one query for the page, not one per product.
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 60, 1), 200);
   const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
-  const page = products.slice(offset, offset + limit);
+  // Without a search the page and its total come from the database: the process no longer holds the whole
+  // shelf to answer the first screen. A search still ranks in memory, because the scorer needs the rows.
+  let shelf, page, total, categories;
+  if (req.query.q) {
+    shelf = C.storeShelf(db, m.id, req.query.category || null, gridSel);
+    const hits = searchRanked(shelf.products, req.query.q);
+    // the count the customer reads is about the shelf in front of them, so it is counted after the
+    // category and search filters: "120 من 352" for shoes, not the whole 594 item catalogue.
+    total = hits.length;
+    page = hits.slice(offset, offset + limit);
+    categories = [...new Set(shelf.products.map(p => p.category).filter(Boolean))];
+  } else {
+    shelf = C.storeShelfPage(db, m.id, { category: req.query.category || null, grid: gridSel, limit, offset });
+    page = shelf.products;
+    total = shelf.total;
+    categories = shelf.sections.map(x => x.category).filter(Boolean);
+  }
+  const sensitiveCount = shelf.sensitive_count;
   const shown = page.length;
   const vmap = new Map();
   const ids = page.map(p => p.id);

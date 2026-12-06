@@ -732,25 +732,38 @@ function atcTiles() {
   return ATC_TILES;
 }
 function storeGrid(db, merchant_id) {
-  const all = storeProducts(db, merchant_id).filter(p => !SENSITIVE(p));
   const mrow = db.prepare('SELECT sector FROM merchants WHERE id=?').get(merchant_id);
   const atc = mrow && mrow.sector === 'pharmacy' ? atcTiles() : [];
+  // The tiles are counted by the database, not by loading the whole shelf into the process: one GROUP BY
+  // for the counts and one row per tile for the photo. The shelf the customer opens is the same shelf,
+  // because both queries carry the same filters (junk names out, prescription rows out).
+  const counts = new Map(db.prepare(`SELECT p.category_grid g, COUNT(*) c
+      FROM products p JOIN store_products sp ON sp.product_id=p.id
+      WHERE sp.merchant_id=? AND p.active=1 AND p.controlled=0 AND COALESCE(p.junk,0)=0
+        AND COALESCE(sp.rx,p.rx)=0 AND p.category_grid IS NOT NULL
+      GROUP BY p.category_grid`).all(merchant_id).map(r => [r.g, r.c]));
+  const samples = new Map(db.prepare(`SELECT g, image_url, emoji FROM (
+        SELECT p.category_grid g, p.image_url, p.emoji,
+          ROW_NUMBER() OVER (PARTITION BY p.category_grid
+            ORDER BY CASE WHEN p.image_url LIKE 'http%' OR p.image_url LIKE '/img/%' THEN 0 ELSE 1 END, p.id) rn
+        FROM products p JOIN store_products sp ON sp.product_id=p.id
+        WHERE sp.merchant_id=? AND p.active=1 AND p.controlled=0 AND COALESCE(p.junk,0)=0
+          AND COALESCE(sp.rx,p.rx)=0 AND p.category_grid IS NOT NULL) WHERE rn=1`).all(merchant_id).map(r => [r.g, r]));
   let defs = GRID_TILES;
   if (atc.length) {
     const atcKeys = new Set(atc.map(t => t.key));
-    const retail = GRID_TILES.filter(([key]) => !atcKeys.has(key) && all.some(p => p.grid === key));
+    const retail = GRID_TILES.filter(([key]) => !atcKeys.has(key) && (counts.get(key) || 0) > 0);
     defs = atc.map(t => [t.key, t.label, null]).concat(retail);
   }
   const byTile = defs.map(([key, label, emoji]) => {
-    const rows = all.filter(p => p.grid === key);
-    const photo = rows.find(p => p.image_url && /^https?:|^\/img\//.test(p.image_url));
-    return { key, label, count: rows.length, image: photo ? photo.image_url : null, emoji: (rows[0] && rows[0].emoji) || emoji || null };
+    const n = counts.get(key) || 0;
+    const sample = samples.get(key);
+    return { key, label, count: n, image: sample && sample.image_url ? sample.image_url : null, emoji: (sample && sample.emoji) || emoji || null };
   });
-  // A store with nothing classified gets no grid at all; once it has a grid, every tile in his order stays.
   if (!byTile.some(t => t.count > 0)) return [];
-  // ATC tiles no row carries would be empty squares; drop them and keep the rest in his order.
   return atc.length ? byTile.filter(t => t.count > 0) : byTile;
 }
+
 function storeShelf(db, merchant_id, category = null, grid = null) {
   const all = storeProducts(db, merchant_id);
   const sensitive_count = all.filter(SENSITIVE).length;
@@ -762,6 +775,34 @@ function storeShelf(db, merchant_id, category = null, grid = null) {
   const sections = storeSections(db, merchant_id);
   if (sensitive_count) sections.push({ category: '__rx', label: 'أدوية بروشتة', count: sensitive_count, sensitive: 1 });
   return { products, sections, sensitive_count };
+}
+// The same shelf, paged by the database. The order is the one storeProducts uses, so page 1 is the same
+// sixty rows it always was; the difference is that the process no longer holds the whole shelf to answer it.
+const SHELF_ORDER = `ORDER BY COALESCE(ss.position,1000),
+      CASE WHEN p.sku GLOB ? THEN 0
+           WHEN sp.price IS NOT NULL AND sp.price>0 AND p.image_url IS NOT NULL AND p.image_url<>'' THEN 1
+           ELSE 2 END,
+      CASE WHEN p.name GLOB '[0-9]*' THEN 1 ELSE 0 END,
+      CASE WHEN p.name_ar GLOB '*[ء-ي]*' THEN 0 ELSE 1 END,
+      p.name`;
+function storeShelfPage(db, merchant_id, { category = null, grid = null, limit = 60, offset = 0 } = {}) {
+  const rx = 'COALESCE(sp.rx,p.rx)';
+  const where = ['sp.merchant_id=?', 'p.active=1', 'p.controlled=0', 'COALESCE(p.junk,0)=0'];
+  const args = [merchant_id];
+  if (grid) { where.push('p.category_grid=?'); args.push(grid); where.push(rx + '=0'); }
+  else if (category === '__rx') where.push(rx + '=1');
+  else if (category) { where.push('p.category=?'); args.push(category); where.push(rx + '=0'); }
+  else where.push(rx + '=0');
+  const w = where.join(' AND ');
+  const seeded = 'M' + merchant_id + '-*';
+  const total = db.prepare(`SELECT COUNT(*) c FROM products p JOIN store_products sp ON sp.product_id=p.id
+      LEFT JOIN store_sections ss ON ss.merchant_id=sp.merchant_id AND ss.category=p.category WHERE ${w}`).get(...args).c;
+  const products = db.prepare(`${STORE_SELECT} WHERE ${w} ${SHELF_ORDER} LIMIT ? OFFSET ?`).all(...args, seeded, limit, offset);
+  const sections = storeSections(db, merchant_id);
+  const sensitive_count = db.prepare(`SELECT COUNT(*) c FROM products p JOIN store_products sp ON sp.product_id=p.id
+      WHERE sp.merchant_id=? AND p.active=1 AND p.controlled=0 AND COALESCE(p.junk,0)=0 AND ${rx}=1`).get(merchant_id).c;
+  if (sensitive_count) sections.push({ category: '__rx', label: 'أدوية بروشتة', count: sensitive_count, sensitive: 1 });
+  return { products, sections, sensitive_count, total };
 }
 function storeProduct(db, merchant_id, product_id) {
   return db.prepare(`${STORE_SELECT} WHERE sp.merchant_id=? AND p.id=? AND p.active=1 AND p.controlled=0`).get(merchant_id, product_id);
@@ -2095,7 +2136,7 @@ function walletConsistency(db) {
   });
 }
 
-module.exports = { storeGrid, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+module.exports = { storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
