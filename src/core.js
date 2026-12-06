@@ -678,6 +678,7 @@ function storeProducts(db, merchant_id) {
            WHEN sp.price IS NOT NULL AND sp.price>0 AND p.image_url IS NOT NULL AND p.image_url<>'' THEN 1
            ELSE 2 END,
       CASE WHEN p.name GLOB '[0-9]*' THEN 1 ELSE 0 END,
+      CASE WHEN COALESCE(p.name_ar,'')<>'' THEN 0 ELSE 1 END,
       p.name`).all(merchant_id, seeded)
     .filter(p => !junkName(p.name_ar || p.name));
 }
