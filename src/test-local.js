@@ -10,6 +10,11 @@
 const path = require('path');
 const Database = require('better-sqlite3');
 const A = require('./assistant');
+const fs = require('fs');
+const CACHE_FILE = process.env.RANK_CACHE || '/tmp/cashloop-rank-cache.json';
+try { const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); for (const [k, v] of Object.entries(raw)) A.RANK_CACHE.set(k, v); } catch (e) {}
+const saveCache = () => { try { fs.writeFileSync(CACHE_FILE, JSON.stringify(Object.fromEntries(A.RANK_CACHE))); } catch (e) {} };
+process.on('exit', saveCache);
 
 const CASES = +(process.env.CASES || 4000);
 const SHARDS = +(process.env.SHARDS || 1);

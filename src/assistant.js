@@ -216,14 +216,28 @@ const termsOf = q => {
 //  1. where the word belongs, so "سكر" is sugar in the hypermarket and not glucose in the pharmacy;
 //  2. how well each row really answers the word, so a weak look-alike never rides along with a real hit;
 //  3. which store can answer the most of what was asked, so one invoice comes from one shop.
+
+// One word is ranked once. The shelf does not change inside a few minutes, so the ranking of a word is
+// the same for the next hundred questions: the answer is kept, by word and by shelf, and reused.
+const RANK_CACHE = new Map();
+const RANK_TTL_MS = 3600000;
+function rankedCached(rows, term, sectors, byId) {
+  const key = (sectors ? sectors.join(',') : '*') + '|' + term;
+  const hit = RANK_CACHE.get(key);
+  if (hit && Date.now() - hit.at < RANK_TTL_MS) return hit.ids.map(id => byId.get(id)).filter(Boolean);
+  const ranked = searchRanked(rows, term);
+  RANK_CACHE.set(key, { at: Date.now(), ids: ranked.map(r => r.product_id) });
+  return ranked;
+}
 function basketFromQuery(db, q) {
   const grocery = TXT.groceryQuery(q), pharm = TXT.pharmacyQuery(q), meal = TXT.restaurantQuery(q);
   // A meal word wins: "عايز برجر" is a restaurant order, not a frozen patty on a hypermarket shelf.
   const sectors = meal ? ['restaurant'] : grocery && !pharm ? ['hyper'] : pharm && !grocery ? ['pharmacy'] : null;
   const rows = catalog(db, sectors);
   const terms = termsOf(q);
+  const byId = new Map(rows.map(r => [r.product_id, r]));
   const per = terms.map(t => {
-    const ranked = searchRanked(rows, t);
+    const ranked = rankedCached(rows, t, sectors, byId);
     if (!ranked.length) return [];
     const top = TXT.searchScore(ranked[0], t);
     // only rows that answer the word nearly as well as the best one: everything else is a different thing
@@ -579,4 +593,4 @@ async function respond(db, q, { key = '', models = [] } = {}) {
   return shape({ intent, meal: null, basket, answer: withWarmth(answerFor({ meal: null, basket, intent })), mode: basket.items.length ? 'search' : 'fallback' });
 }
 
-module.exports = { respond, catalog, basketFromSpecs, basketFromQuery, answerFor, money, MEALS };
+module.exports = { respond, catalog, basketFromSpecs, basketFromQuery, answerFor, money, MEALS, RANK_CACHE };
