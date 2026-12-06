@@ -142,6 +142,9 @@ const orderOut = o => ({
 // basket never waits on the backend. The rules match the Worker's order path exactly: one delivery
 // charge for the whole basket, cashback per store at that store's own rate, nothing for a basket
 // that is all collection-only.
+async function balanceNow(){
+  try { const w = await worker('/api/wallet'); return w.balance_cents || 0; } catch(e){ return 0; }
+}
 async function doQuote(items, useWallet){
   const man = await manifestP;
   const byM = new Map(man.merchants.map(m=>[m.id,m]));
@@ -172,11 +175,17 @@ async function doQuote(items, useWallet){
   const allCollectOnly = stores.length>0 && stores.every(s=>s.sector==='lab' || s.pickup===1);
   const delivery = allCollectOnly ? 0 : ((man.settings||{}).fallback_delivery_fee || 2000);
   const cashback = stores.reduce((a,s)=>a+s.cashback, 0);
+  const total = subtotal + delivery;
+  const balance = await balanceNow();
+  // The wallet pays a whole order or nothing: a part-payment would need a second settlement rule,
+  // and a customer should never read two numbers for where the money comes from.
+  const walletAllowed = balance >= total && total > 0 ? 1 : 0;
+  const walletUsed = (useWallet && walletAllowed) ? total : 0;
   return {
     stores, subtotal,
     delivery_fee: delivery, pass_active: false, remaining_deliveries: 0,
-    wallet_allowed: 0, wallet_balance: 0, wallet_used: 0,
-    cash_to_pay: subtotal + delivery,
+    wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
+    cash_to_pay: total - walletUsed,
     new_cashback: cashback, delivery_saving: 0,
     has_price_on_request: por,
   };

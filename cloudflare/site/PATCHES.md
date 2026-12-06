@@ -13,7 +13,12 @@ belong to the checkout and are made to the built `index.html`:
    `#${esc(o.code||o.id)}` and `onclick="cancelO('${o.code||o.id}')"` (the numeric id cannot be
    passed as a bare string in an onclick).
 
-4. `place()` takes the tap before it does anything else: it refuses a second call, disables the
+4. Paying from the wallet is on by default when the balance covers the whole order, and it says so
+   in one line the customer can undo with one tap:
+   `هتدفع من المحفظة، رصيدك X · اضغط للتحويل لكاش عند الاستلام`
+   The cash line reads `مدفوع بالكامل من المحفظة` when nothing is due on delivery.
+
+5. `place()` takes the tap before it does anything else: it refuses a second call, disables the
    button and shows `بيتحمّل…`, and sends the order to the Worker in one request with an
    `idem_key` that is created once per basket. The button comes back only on a real failure.
 
