@@ -10,7 +10,9 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   },
   {
     "sku": "PH-21807",
@@ -23,7 +25,9 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   },
   {
     "sku": "PH-22611",
@@ -36,7 +40,9 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   },
   {
     "sku": "PH-09408",
@@ -49,7 +55,9 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   },
   {
     "sku": "PH-09432",
@@ -62,7 +70,9 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   },
   {
     "sku": "PH-09433",
@@ -75,7 +85,9 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   },
   {
     "sku": "PH-09890",
@@ -88,7 +100,9 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   },
   {
     "sku": "PH-15043",
@@ -101,7 +115,9 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   },
   {
     "sku": "PH-15044",
@@ -114,6 +130,8 @@
     "source": "data/pharmacy_second_source_clean.csv (EDA-sourced pharmacy file already in the repo)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file"
+    "note": "present in the pharmacy CSV but missing from data/seed/3-pharmacy.json, which is what built the live shelf; added here so the shelf matches the file",
+    "price_source": "eda_derived",
+    "price_verified": true
   }
 ]

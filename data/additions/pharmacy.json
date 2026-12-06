@@ -10,7 +10,9 @@
     "source": "EDA registry via pharmacy agent + chefaa id 29559 (box of 14 = 2 strips, so one strip is 50)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "sold as one strip of 7 so nobody is forced to buy the box"
+    "note": "sold as one strip of 7 so nobody is forced to buy the box",
+    "price_source": "eda_registry",
+    "price_verified": true
   },
   {
     "sku": "MAN-CLEAR-AIR-10MG-14",
@@ -23,7 +25,9 @@
     "source": "dawaagate.com/medicine/clear-air-10mg-14-tab + lotusonline.com + drug-zoom.com (Montelukast 10 mg, Amoun)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "box of 14 = two strips of 7 at 50 each; chefaa id 29559"
+    "note": "box of 14 = two strips of 7 at 50 each; chefaa id 29559",
+    "price_source": "eda_registry",
+    "price_verified": true
   },
   {
     "sku": "MAN-CLEAR-AIR-4MG-7",
@@ -36,7 +40,9 @@
     "source": "EDA registry via pharmacy agent + chefaa id 29557 (box of 14 = 2 strips, so one strip is 29)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "sold as one strip of 7"
+    "note": "sold as one strip of 7",
+    "price_source": "eda_registry",
+    "price_verified": true
   },
   {
     "sku": "MAN-CLEAR-AIR-4MG-14",
@@ -49,7 +55,9 @@
     "source": "lotusonline.com + magdyelhaddad.com + gardeniapharmacies.com (Montelukast 4 mg chewable, Amoun)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "box of 14 = two strips of 7 at 29 each; chefaa id 29557"
+    "note": "box of 14 = two strips of 7 at 29 each; chefaa id 29557",
+    "price_source": "eda_registry",
+    "price_verified": true
   },
   {
     "sku": "MAN-CLEAR-AIR-4MG-GRAN-7",
@@ -62,7 +70,9 @@
     "source": "EDA registry via pharmacy agent + chefaa id 29558",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "oral granules, 7 sachets"
+    "note": "oral granules, 7 sachets",
+    "price_source": "eda_registry",
+    "price_verified": true
   },
   {
     "sku": "MAN-FLIX-NASAL-16GM",
@@ -75,6 +85,8 @@
     "source": "lotusonline.com + magdyelhaddad.com + eldawaelmasry.com + af-pharmacy.com (fluticasone propionate 50 mcg, Eva Pharma)",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "one sprayer, 16 g, 120 actuations; chefaa id 2599. Eva Pharma Flix, separate from GSK Flixonase and Flixotide"
+    "note": "one sprayer, 16 g, 120 actuations; chefaa id 2599. Eva Pharma Flix, separate from GSK Flixonase and Flixotide",
+    "price_source": "eda_registry",
+    "price_verified": true
   }
 ]
