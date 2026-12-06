@@ -871,11 +871,16 @@ app.post('/api/assistant', wrap(async req => {
   const canUseModel = Boolean(GEMINI_KEY) && Date.now() >= geminiState.blockedUntil;
   // the allowance is the whole day for the whole app, so a model with nothing left is simply not offered
   const models = canUseModel ? GEMINI_MODELS.filter(m => budgetLeft(budgetKind(m)) > 0) : [];
+  // The model is on a short leash. The platform proxy cuts a request at about 60 s and a customer sees
+  // that as a 502 with no answer at all, so the model gets twelve seconds and then the assistant answers
+  // from the catalogue instead of hanging. An answer that is slightly plainer beats no answer.
+  const withBudget = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('assistant: model budget spent'), { budget: true })), ms))]);
   let out;
   try {
-    out = await AI.respond(dbRO, req.body.q, { key: models.length ? GEMINI_KEY : '', models });
+    out = await withBudget(AI.respond(dbRO, req.body.q, { key: models.length ? GEMINI_KEY : '', models }), 12000);
   } catch (e) {
     if (e && e.status) throw e;
+    if (e && e.budget) console.log('assistant: model took too long, answering from the catalogue');
     out = await AI.respond(dbRO, req.body.q, { key: '', models: [] });
   }
   if (out.note && out.note.startsWith('model:')) { geminiState.calls++; budgetTake(budgetKind(out.note.slice(6).split(' ')[0])); }
