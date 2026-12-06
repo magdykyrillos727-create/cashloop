@@ -92,12 +92,13 @@ function ai2SetCart(c) {
   if (typeof cartBar === 'function') cartBar();   // the cart bar must follow the voice cart too
 }
 
-async function ai2Say(text, pick) {
+async function ai2Say(text, pick, typed) {
   if (AI2.busy) return;
   const said = ai2Norm(text); if (!said) return;
   const name = ai2Norm(AI2.name);
   const woke = said.includes(name) || said.includes('يا ' + name);
-  if (!AI2.awake && !woke) return;
+  // Typing is always meant for her: only the microphone waits for her name or an open session.
+  if (!AI2.awake && !woke && !typed) return;
   const clean = said.replace('يا ' + name, '').replace(name, '').trim();
   AI2.awake = true;
   if (!clean) { ai2Speak(`أيوه يا فندم، معاك ${AI2.name}.`); ai2Render(); ai2KeepAwake(); return; }
@@ -109,6 +110,9 @@ async function ai2Say(text, pick) {
   }
   const before = JSON.stringify(cart);
   AI2.busy = true; orbSet('thinking');
+  // say she is working the moment he sends: a 12 second wait with a frozen screen reads as broken
+  const thinkingAt = AI2.log.length;
+  AI2.log.push({ me: true, t: clean }, { me: false, t: 'بفكر...', thinking: true }); ai2Render();
   try {
     const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, ...(pick || {}) } });
     AI2.name = r.assistant_name || AI2.name;
@@ -119,6 +123,7 @@ async function ai2Say(text, pick) {
     AI2.newIds = AI2.sug.map(p => p.product_id).filter(id => !AI2.seen.has(id));
     AI2.sug.forEach(p => AI2.seen.add(p.product_id));
     if (before !== JSON.stringify(cart)) { AI2.history.push(before); if (AI2.history.length > 12) AI2.history.shift(); }
+    AI2.log = AI2.log.slice(0, thinkingAt);
     AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken, ui: r.ui || null });
     AI2.lastVoice = r.voice || r.spoken;   // the ear gets the sentence form, the eye gets the lines
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
@@ -129,8 +134,10 @@ async function ai2Say(text, pick) {
     // the assistant can open the screen its answer is about (wallet, orders, the pass)
     if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes
   } catch (e) {
-    const msg = e && e.status === 401 ? 'سجّل دخول الأول يا فندم.' : 'حصلت مشكلة في الشبكة، قولي تاني.';
-    AI2.log.push({ me: false, t: msg }); ai2Render(); ai2Speak(msg);
+    const msg = e && e.status === 401 ? 'سجّل دخول الأول يا فندم.'
+      : (e && e.timeout ? 'الشبكة بطيئة يا فندم، قولي تاني كمان شوية.' : 'حصلت مشكلة في الشبكة، قولي تاني.');
+    AI2.log = AI2.log.slice(0, thinkingAt);
+    AI2.log.push({ me: true, t: clean }, { me: false, t: msg }); ai2Render(); ai2Speak(msg);
   } finally { AI2.busy = false; ai2KeepAwake(); }
 }
 function ai2KeepAwake() { clearTimeout(AI2.quiet); AI2.quiet = setTimeout(() => { AI2.awake = false; ai2Render(); }, 30000); }

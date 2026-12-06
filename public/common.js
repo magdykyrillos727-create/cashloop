@@ -14,8 +14,15 @@ const dday=s=>s?new Date(s).toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'}
 // A date the customer reads, not a machine date: "السبت 5 ديسمبر", never 05-12-2026.
 const dlong=s=>{if(!s)return '';try{return new Date(s).toLocaleDateString(LANG==='en'?'en-GB':'ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long'})}catch(e){return ''}};
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)}
-async function apiCall(p,o={},hdr={}){const h={'content-type':'application/json',...hdr};
- const r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined});
+async function apiCall(p,o={},hdr={}){
+ const h={'content-type':'application/json',...hdr};
+ // A request that never answers must not leave a screen spinning forever: the assistant would go silent for good.
+ const ctl=typeof AbortController!=='undefined'?new AbortController():null;
+ const to=ctl?setTimeout(()=>ctl.abort(),30000):null;
+ let r;
+ try{ r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined,...(ctl?{signal:ctl.signal}:{})}); }
+ catch(e){ const slow=e&&e.name==='AbortError'; throw Object.assign(new Error(slow?'الشبكة بطيئة، قولي تاني':'مش قادر أوصل للسيرفر، جرب تاني'),{status:0,timeout:slow}); }
+ finally{ if(to)clearTimeout(to); }
  const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code});return j}
 async function download(p,hdr,name){const r=await fetch('/api'+p,{headers:hdr});if(!r.ok)return toast('تعذر التنزيل');const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
