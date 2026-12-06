@@ -151,6 +151,10 @@ function markControlled(db) {
 function open(file = ':memory:') {
   const db = new Database(file);
   db.pragma('journal_mode = WAL'); db.pragma('foreign_keys = ON');
+  // 128 MB container: SQLite's default page cache and memory map are sized for a server, not for this
+  // box, and they were the difference between staying under the limit and being killed. 4 MB of cache
+  // and no mmap keeps the database's footprint small; the queries here are indexed and stay fast.
+  db.pragma('cache_size = -4000'); db.pragma('mmap_size = 0'); db.pragma('temp_store = MEMORY');
   db.exec(SCHEMA);
   migrateCatalog(db);
   // columns added after the first release
