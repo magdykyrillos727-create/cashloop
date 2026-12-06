@@ -13,7 +13,16 @@ function applyReplaced(db, file) {
   const off = db.prepare('UPDATE products SET active=0 WHERE sku=? AND active=1');
   let n = 0;
   db.transaction(() => { for (const r of replaced || []) if (r && r.sku) n += off.run(r.sku).changes; })();
-  console.log('replaced: ' + n + ' sample rows retired');
-  return { retired: n };
+  // The same spelling under two categories shows two tiles for one shelf (البان and ألبان). One list of
+  // renames, applied to the rows already in the database, fixes the shelf without re-importing anything.
+  let renamed = 0;
+  const cf = path.join(__dirname, '..', 'data', 'category-fixes.json');
+  if (fs.existsSync(cf)) {
+    const fixes = JSON.parse(fs.readFileSync(cf, 'utf8'));
+    const up = db.prepare('UPDATE products SET category=? WHERE category=?');
+    db.transaction(() => { for (const f of fixes) renamed += up.run(f.to, f.from).changes; })();
+  }
+  console.log('replaced: ' + n + ' sample rows retired, ' + renamed + ' category rows renamed');
+  return { retired: n, renamed };
 }
 module.exports = { applyReplaced };

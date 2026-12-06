@@ -34,6 +34,11 @@
    "sku": "M2-004",
    "name_ar": "منظف أرضيات",
    "matched": 0.9
+  },
+  {
+   "sku": "M1-002",
+   "name_ar": "زيت عباد الشمس",
+   "matched": "no photo, wave 1 has no cooking oil"
   }
  ]
 }

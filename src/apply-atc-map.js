@@ -32,7 +32,7 @@ function applyAtcMap(db, file) {
       WHERE m.sector = 'pharmacy'`).all();
     for (const r of rows) {
       if (keys.has(r.category_grid)) continue;
-      if (r.category_grid && !DRUG_KEYS.includes(r.category_grid)) continue;  // a retail tile keeps its own
+      if (r.category_grid && !DRUG_KEYS.includes(r.category_grid) && !/^atc-/.test(r.category_grid)) continue;  // a retail tile keeps its own
       if (setOther.run(otherKey, r.id).changes) st.other++;
     }
   })();
