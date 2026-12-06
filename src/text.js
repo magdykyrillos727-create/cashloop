@@ -228,6 +228,24 @@ const pharmacyQuery = q => tokensOf(q).some(x => PHARMACY.has(x));
 const RESTAURANT = new Set(('عشاء عشا غدا غداء فطار افطار فطور وجبه وجبات ساندوتش سندوتش ساندوتشات برجر برجرز بيتزا كشري شاورما شاورمه '
   + 'فلافل طعميه طعمية كبده كبدة مشويات مشوي منيو دليفري بروست فرايد كوردن ستيك ريزوتو باستا نودلز تاكو شيش طاووق حمام فته فتة اكل سلطه سلطات').split(' ').map(norm));
 const restaurantQuery = q => queryTokens(q).map(canonWord).some(w => RESTAURANT.has(w) || RESTAURANT.has(stripAl(w)));
+// A symptom is not a product name. "عايز حاجة للصداع" has to come back with painkillers, not with a sentence
+// telling the customer to ask the pharmacist. Each row is [how he says it, what the shelf calls it].
+const SYMPTOM_TERMS = [
+  [/صداع|صدع|شقيقه|وجع راس|الم في الراس|الراس|راسي/, ['مسكن', 'مسكنات', 'باراسيتامول', 'ايبوبروفين', 'صداع']],
+  [/برد|زكام|زكمه|رشح|انفلونزا|نزله/, ['برد', 'زكام', 'رشح', 'فيتامين سي']],
+  [/كحه|سعال|حلق|زور|بلع/, ['كحه', 'شراب كحه', 'استحلاب', 'حلق']],
+  [/مغص|اسهال|قولون|امساك|بطن|معدة|معده|حموضه/, ['مغص', 'اسهال', 'قولون', 'امساك', 'حموضه']],
+  [/حرقان|بول|مسالك/, ['حرقان', 'مسالك', 'بول']],
+  [/حساسيه|هرش|حكه|طفح/, ['حساسيه', 'مضاد هيستامين', 'لوراتادين']],
+  [/ضغط/, ['ضغط', 'ضغط الدم']],
+  [/سكر|سكري/, ['سكر', 'سكري', 'جلوكوز']],
+  [/فيتامين|مناعه|تعب|ارهاق|ضعف/, ['فيتامين', 'فيتامينات', 'مكملات']],
+  [/ضرس|اسنان|سن|لثه|تسوس/, ['اسنان', 'ضرس', 'معجون اسنان', 'غسول فم']],
+  [/ترمس/, ['ترمس']],
+  [/حراره|سخونيه|سخونه/, ['خافض حراره', 'ترمومتر', 'كمامه']],
+  [/عين|نظر/, ['قطرة عين', 'عدسات', 'محلول عدسات']],
+];
+const symptomTerms = q => { const s = norm(q); const out = []; for (const [re, terms] of SYMPTOM_TERMS) if (re.test(s)) for (const t of terms) if (!out.includes(t)) out.push(t); return out; };
 const matches = (p, q) => searchScore(p, q) > 0;
 const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
 
@@ -248,4 +266,4 @@ function moneyNum(piasters) {
   return i.replace(/\B(?=(\d{3})+$)/g, ',') + (f ? '.' + f : '');
 }
 
-module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, setWordIndex, nearWords, oneEditApart, withinTwo, stripAl, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT };
+module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, setWordIndex, nearWords, oneEditApart, withinTwo, stripAl, symptomTerms, SYMPTOM_TERMS, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT };

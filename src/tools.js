@@ -115,6 +115,11 @@ function searchProducts(db, args) {
     // ...but the shelf hint must not hide the item: "بطاطس" is a grocery word and the only potatoes on the
     // shelves are on a restaurant menu, so a narrowed search that finds nothing is retried on every shelf.
     if (!list.length && before !== list) list = searchRanked(before, q);
+    // A need said as a symptom finds the shelf that treats it: "حاجة للصداع" answers with painkillers, and
+    // only when the shelf really has nothing does the assistant say so.
+    if (!list.length) {
+      for (const term of TXT.symptomTerms(q)) { const hit = searchRanked(before, term); if (hit.length) { list = hit; break; } }
+    }
     // Strict shelf rule: no form-word retry, no drug word on its own. If the phrase is not on the shelf, there is no result.
     // if something matches the word as a whole word, drop items that only contain it inside another
     // word ("تونة" must not answer with a كرتونة)
