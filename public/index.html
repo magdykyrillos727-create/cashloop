@@ -58,9 +58,16 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
 window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
  try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast(t('تمام، اسمي بقى ','Done, my name is now ')+AI2.name);ai2Speak(t('تمام، ناديني '+AI2.name,'Done, call me '+AI2.name));route()}catch(e){toast(e.message)}};
 R['/ai']=async q=>{window.__askPending=decodeURIComponent(q||'');return R['/voice']()};
-let st;window.doSearch=v=>{clearTimeout(st);st=setTimeout(async()=>{const el=$('#results');if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
- const r=await api('/search?q='+encodeURIComponent(v));$('#stores').style.display='none';
- el.innerHTML=`<h2>نتائج البحث</h2>`+(r.map(p=>prodRow(p,p.merchant_name)).join('')||'<div class="card">مفيش نتائج</div>')},250)};
+// The search answer takes a few seconds on this box, so the screen says it is working the instant he types.
+// Without that the app looks dead and he gives up before the results arrive.
+let st;window.doSearch=v=>{clearTimeout(st);const el=$('#results');if(!el)return;
+ if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
+ el.innerHTML=`<div class="card sub" id="searchwait">🔎 ${t('بيدور…','Searching…')}</div>`;$('#stores').style.display='none';
+ st=setTimeout(async()=>{try{
+   const r=await api('/search?q='+encodeURIComponent(v));
+   if(document.getElementById('q').value.trim()!==v.trim())return;
+   el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+(r.map(p=>prodRow(p,p.merchant_name)).join('')||`<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`)
+ }catch(e){el.innerHTML=`<div class="card">${t('البحث وقع، جرّب تاني','Search failed, try again')}</div>`}},250)};
 // Every way in (the search box, a deep link) lands in the one assistant conversation, not a second copy of it.
 window.askAI=v=>{const q=String(v||'').trim();if(!q)return;window.__askPending=q;
  if(location.hash==='#/voice'){window.__askPending=null;if(typeof ai2Say==='function')ai2Say(q)}else location.hash='#/voice'};
