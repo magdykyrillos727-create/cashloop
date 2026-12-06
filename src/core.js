@@ -700,16 +700,35 @@ const GRID_TILES = [
   ['latin_only', 'أسماء لاتينية فقط (سجل الدواء)', '🔤'],
 ];
 // The tiles this store actually stocks, in his order, each with a count and one photo to show on it.
+// A pharmacy's tiles are its drug shelf groups, not the twelve retail categories: the ATC map names one
+// group per drug SKU (data/atc-map.json, built from the registry file), and the tiles are those groups.
+// The retail tiles it already had stay for the things that are not drugs (hair, supplies, mother and baby).
+const ATC_PATH = require('path').join(__dirname, '..', 'data', 'atc-map.json');
+let ATC_TILES = null;
+function atcTiles() {
+  if (ATC_TILES !== null) return ATC_TILES;
+  try { ATC_TILES = JSON.parse(require('fs').readFileSync(ATC_PATH, 'utf8')).tiles || []; } catch (e) { ATC_TILES = []; }
+  return ATC_TILES;
+}
 function storeGrid(db, merchant_id) {
   const all = storeProducts(db, merchant_id).filter(p => !SENSITIVE(p));
-  const byTile = GRID_TILES.map(([key, label, emoji]) => {
+  const mrow = db.prepare('SELECT sector FROM merchants WHERE id=?').get(merchant_id);
+  const atc = mrow && mrow.sector === 'pharmacy' ? atcTiles() : [];
+  let defs = GRID_TILES;
+  if (atc.length) {
+    const atcKeys = new Set(atc.map(t => t.key));
+    const retail = GRID_TILES.filter(([key]) => !atcKeys.has(key) && all.some(p => p.grid === key));
+    defs = atc.map(t => [t.key, t.label, null]).concat(retail);
+  }
+  const byTile = defs.map(([key, label, emoji]) => {
     const rows = all.filter(p => p.grid === key);
     const photo = rows.find(p => p.image_url && /^https?:|^\/img\//.test(p.image_url));
     return { key, label, count: rows.length, image: photo ? photo.image_url : null, emoji: (rows[0] && rows[0].emoji) || emoji || null };
   });
   // A store with nothing classified gets no grid at all; once it has a grid, every tile in his order stays.
   if (!byTile.some(t => t.count > 0)) return [];
-  return byTile;
+  // ATC tiles no row carries would be empty squares; drop them and keep the rest in his order.
+  return atc.length ? byTile.filter(t => t.count > 0) : byTile;
 }
 function storeShelf(db, merchant_id, category = null, grid = null) {
   const all = storeProducts(db, merchant_id);

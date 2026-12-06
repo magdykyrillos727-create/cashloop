@@ -988,6 +988,7 @@ app.listen(PORT, () => {
   // starts the app another way must still put them on the shelf
   try { ADDITIONS = require('./additions').applyAdditions(db); } catch (e) { console.log('additions failed: ' + e.message); }
   try { require('./apply-image-manifest').applyImageManifest(db); } catch (e) { console.log('images: manifest failed ' + e.message); }
+  try { require('./apply-atc-map').applyAtcMap(db); } catch (e) { console.log('atc: map failed ' + e.message); }
   // the index is built at boot, not on the first customer's search
   try { searchRows(); } catch (e) { console.log('search: index build deferred', e.message); }
 });
