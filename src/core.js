@@ -668,8 +668,17 @@ function junkName(name) {
 }
 function storeProducts(db, merchant_id) {
   // products follow the merchant's own section order, then the category, then the name
+  // What the shelf opens on is the shop window: the store's own seeded rows first (they carry the strip/box
+  // demo), then real rows that have both a price and a photo, and only then the rest. "Price on request" never
+  // sits at the top, and inside each group the order is the Arabic name.
+  const seeded = 'M' + merchant_id + '-*';   // GLOB wildcard is *, not %
   return db.prepare(`${STORE_SELECT} WHERE sp.merchant_id=? AND p.active=1 AND p.controlled=0
-    ORDER BY COALESCE(ss.position,1000), p.category, p.name`).all(merchant_id)
+    ORDER BY COALESCE(ss.position,1000),
+      CASE WHEN p.sku GLOB ? THEN 0
+           WHEN sp.price IS NOT NULL AND sp.price>0 AND p.image_url IS NOT NULL AND p.image_url<>'' THEN 1
+           ELSE 2 END,
+      CASE WHEN p.name GLOB '[0-9]*' THEN 1 ELSE 0 END,
+      p.name`).all(merchant_id, seeded)
     .filter(p => !junkName(p.name_ar || p.name));
 }
 // The public shelf. His rule: a medicine that needs a prescription is never on it next to the groceries;
