@@ -1,0 +1,179 @@
+/* Cashloop static preview API: serves the catalogue, shelves and instant search from static files.
+   The app's own screens run unchanged; only its /api calls are answered here. */
+(function(){
+const IMG_BASE = window.__IMG_BASE || '';   // '' = images served from this site, or an absolute origin
+const origFetch = window.fetch.bind(window);
+const cache = new Map();
+const j = async u => { if(cache.has(u)) return cache.get(u); const p = origFetch(u).then(r=>{ if(!r.ok) throw new Error(u+' '+r.status); return r.json(); }); cache.set(u,p); return p; };
+const manifestP = j('/data/manifest.json');
+const norm = s => String(s||'').toLowerCase()
+  .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
+  .replace(/[\u0623\u0625\u0622\u0671]/g,'\u0627')
+  .replace(/\u0649/g,'\u064A').replace(/\u0629/g,'\u0647')
+  .replace(/\u0624/g,'\u0648').replace(/\u0626/g,'\u064A')
+  .replace(/[^\w\u0621-\u064A0-9]+/g,' ').trim();
+const resp = (body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
+const img = u => { if(!u) return u; return (IMG_BASE && u.startsWith('/img/')) ? IMG_BASE+u : u; };
+const fix = p => { const q=Object.assign({},p); q.image_url=img(p.image_url); q.image_fallback=img(p.image_fallback); return q; };
+
+async function idxChar(mid, ch){
+  const hex = ch.codePointAt(0).toString(16);
+  try { return await j(`/data/idx/${mid}/${hex}.json`); } catch(e){ return null; }
+}
+async function searchIds(tokens){
+  const man = await manifestP;
+  const chars = [...new Set(tokens.map(t=>t[0]))];
+  let acc = null;
+  for(const tok of tokens){
+    const set = new Set();
+    for(const m of man.merchants){
+      const mp = await idxChar(m.id, tok[0]);
+      if(!mp) continue;
+      for(const k in mp) if(k.startsWith(tok)) for(const id of mp[k]) set.add(id);
+    }
+    acc = acc===null ? set : new Set([...acc].filter(x=>set.has(x)));
+    if(!acc.size) break;
+  }
+  return acc ? [...acc] : [];
+}
+async function loadProds(ids, limit){
+  const man = await manifestP; const NB = man.buckets;
+  const take = ids.slice(0, limit);
+  const buckets = [...new Set(take.map(i=>i%NB))];
+  const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`)));
+  const all = Object.assign({}, ...maps);
+  return take.map(i=>all[String(i)]).filter(Boolean);
+}
+async function doSearch(q){
+  const man = await manifestP;
+  const tokens = norm(q).split(' ').filter(t=>t.length>=1);
+  const stores = man.merchants.filter(m=>norm(m.name).includes(norm(q)) || norm(m.sector_ar||'').includes(norm(q)));
+  if(!tokens.length) return {products:[],stores};
+  const ids = await searchIds(tokens);
+  const ranked = ids.slice(0,400);
+  const prods = await loadProds(ranked, 40);
+  const nq = norm(q);
+  prods.sort((a,b)=>{
+    const sa = norm(a.name_ar||a.name), sb = norm(b.name_ar||b.name);
+    const sc = x => (x.startsWith(nq)?0:(x.includes(nq)?1:2));
+    return sc(sa)-sc(sb) || sa.length-sb.length;
+  });
+  const byId = {}; man.merchants.forEach(m=>byId[m.id]=m);
+  return {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores};
+}
+async function shelf(mid, q, cat, grid, limit, offset){
+  const man = await manifestP;
+  const m = man.merchants.find(x=>x.id===mid);
+  if(!m) throw new Error('no merchant');
+  const out = { ...m, products:[] };
+  delete out.idxChars;
+  if(out.grid) out.grid = out.grid.map(g=>Object.assign({}, g, {image: img(g.image)}));
+  if(q || cat || grid){
+    // filtered shelf: walk this merchant's own index (q) or its chunks (category / tile)
+    let rows = [];
+    if(q){
+      const toks = norm(q).split(' ').filter(Boolean);
+      let acc=null;
+      for(const tok of toks){
+        const set=new Set(); const mp=await idxChar(mid, tok[0]);
+        if(mp) for(const k in mp) if(k.startsWith(tok)) for(const id of mp[k]) set.add(id);
+        acc = acc===null?set:new Set([...acc].filter(x=>set.has(x)));
+      }
+      rows = await loadProds([...(acc||[])], 2000);
+    } else {
+      for(let i=0;i<m.chunks;i++){
+        const arr = await j(`/data/m/${mid}/${i}.json`);
+        rows = rows.concat(arr);
+      }
+    }
+    if(cat) rows = rows.filter(p=>p.category===cat);
+    if(grid) rows = rows.filter(p=> (p.grid||'')===grid);
+    out.total = rows.length;
+    out.products = rows.slice(offset, offset+limit).map(fix);
+    out.has_more = offset+limit < rows.length;
+    out.shown = out.products.length; out.offset=offset; out.limit=limit;
+    return out;
+  }
+  const first = Math.floor(offset/m.chunkSize), last = Math.floor((offset+limit-1)/m.chunkSize);
+  let rows=[];
+  for(let c=first;c<=last && c<m.chunks;c++){ rows = rows.concat(await j(`/data/m/${mid}/${c}.json`)); }
+  const start = offset - first*m.chunkSize;
+  const page = rows.slice(start, start+limit).map(fix);
+  out.products=page; out.shown=page.length; out.offset=offset; out.limit=limit;
+  out.total=m.total; out.has_more = offset+page.length < m.total;
+  return out;
+}
+const EMPTY_ME = {id:0,name:'',wallet:0,remaining_deliveries:0,assistant_name:null,phone:''};
+
+// The invoice is computed here, from the same catalogue the shelf is drawn from, so opening the
+// basket never waits on the backend. The rules match the Worker's order path exactly: one delivery
+// charge for the whole basket, cashback per store at that store's own rate, nothing for a basket
+// that is all collection-only.
+async function doQuote(items, useWallet){
+  const man = await manifestP;
+  const byM = new Map(man.merchants.map(m=>[m.id,m]));
+  const ids = items.map(i=>i.product_id);
+  const prods = await loadProds(ids, ids.length);
+  const byId = new Map(prods.map(p=>[p.id,p]));
+  const groups = new Map();
+  let por = false;
+  for(const it of items){
+    const p = byId.get(it.product_id); if(!p) continue;
+    const qty = Math.max(1, Number(it.qty)||1);
+    const g = groups.get(p.merchant_id) || {id:p.merchant_id, name:(byM.get(p.merchant_id)||{}).name||'',
+      emoji:(byM.get(p.merchant_id)||{}).emoji||'🛒', sector:(byM.get(p.merchant_id)||{}).sector||'', lines:[], gross:0};
+    const line = p.price*qty;
+    if(p.price_on_request) por = true;
+    g.gross += line;
+    g.lines.push({product_id:p.id, name:p.name_ar||p.name, price:p.price, qty, line, unit:p.unit, price_on_request:!!p.price_on_request});
+    groups.set(p.merchant_id, g);
+  }
+  const stores = [...groups.values()].map(g=>{
+    const m = byM.get(g.id) || {};
+    return Object.assign(g, {
+      cashback: Math.floor((g.gross * (m.cashback_bp||0)) / 10000),
+      cash: g.gross,
+    });
+  });
+  const subtotal = stores.reduce((a,s)=>a+s.gross, 0);
+  const allCollectOnly = stores.length>0 && stores.every(s=>s.sector==='lab' || s.pickup===1);
+  const delivery = allCollectOnly ? 0 : ((man.settings||{}).fallback_delivery_fee || 2000);
+  const cashback = stores.reduce((a,s)=>a+s.cashback, 0);
+  return {
+    stores, subtotal,
+    delivery_fee: delivery, pass_active: false, remaining_deliveries: 0,
+    wallet_allowed: 0, wallet_balance: 0, wallet_used: 0,
+    cash_to_pay: subtotal + delivery,
+    new_cashback: cashback, delivery_saving: 0,
+    has_price_on_request: por,
+  };
+}
+window.fetch = async function(u, o){
+  const url = typeof u==='string' ? u : (u && u.url) || '';
+  const method = ((o && o.method) || 'GET').toUpperCase();
+  const body = o && typeof o.body === 'string' ? JSON.parse(o.body) : (o && o.body) || null;
+  if(!url.startsWith('/api/')) return origFetch(u,o);
+  const [path, qs] = url.slice(5).split('?');
+  const params = new URLSearchParams(qs||'');
+  const man = await manifestP;
+  try{
+    if(path==='merchants') return resp(man.merchants.map(m=>{const c=Object.assign({},m); delete c.chunks; delete c.chunkSize; delete c.idxChars; return c;}));
+    if(path==='settings') return resp(man.settings);
+    if(path==='me') return resp(EMPTY_ME);
+    if(path==='wallet') return resp({available:0,held:0,savings:{total:0,cashback:0,delivery:0,this_month:0,this_year:0},entries:[]});
+    if(path==='pack') return resp({purchases:[],summary:{bought:0,remaining:0,used:0,last_used_at:null}});
+    if(path==='offers'||path==='orders'||path==='prescriptions') return resp([]);
+    if(path==='consult/specialties') return resp([]);
+    if(path==='search') return resp(await doSearch(params.get('q')||''));
+    if(path==='quote' && method==='POST') return resp(await doQuote((body&&body.items)||[], !!(body&&body.use_wallet)));
+    const clean = v => { v = String(v||'').trim(); return (v==='undefined'||v==='null'||v==='all'||v==='false') ? '' : v; };
+    const mm = path.match(/^merchants\/(\d+)$/);
+    if(mm) return resp(await shelf(+mm[1], clean(params.get('q')), clean(params.get('category')), clean(params.get('grid')),
+        Math.min(+(params.get('limit')||24)||24, 120), Math.max(+(params.get('offset')||0)||0, 0)));
+    return resp({error:'النسخة التجريبية الثابتة: الخدمة دي مش متاحة هنا'}, 503);
+  }catch(e){
+    return resp({error:'تعذر تحميل البيانات: '+e.message}, 500);
+  }
+};
+window.__PREVIEW = true;
+})();
