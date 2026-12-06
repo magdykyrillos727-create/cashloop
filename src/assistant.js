@@ -558,7 +558,23 @@ async function respond(db, q, { key = '', models = [] } = {}) {
     ], query), mode: 'fallback' });
   }
 
-  const basket = basketFromQuery(db, query);
+  let basket = basketFromQuery(db, query);
+  // A customer says the strength with the name: "بينتوكسال 10مجم/5مل". The shelf has the product, the
+  // dose is not part of its name, so a second pass without the dose finds what the first pass missed.
+  if (!basket.items.length) {
+    const plain = query.replace(/\d+(?:[.,]\d+)?\s*(?:مجم|ملجم|مج|جم|ميكروجرام|ميكروغرام|مليجرام|%|مل)(?:\s*\/\s*\d+(?:[.,]\d+)?\s*(?:مل|مجم|جم|%))?/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (plain && plain !== query) {
+      const retry = basketFromQuery(db, plain);
+      // the dose the customer said has to be the dose on the box: 75جم is not answered with 3.75جم
+      const nums = t => (String(t).match(/\d+(?:[.,]\d+)?/g) || []).map(x => parseFloat(x.replace(',', '.')));
+      const asked = nums(query);
+      const sameDose = !asked.length || retry.items.some(i => {
+        const onBox = nums(i.name || '');
+        return asked.some(n => onBox.some(m => Math.abs(m - n) < 1e-9));
+      });
+      if (retry.items.length && sameDose) basket = retry;
+    }
+  }
   const intent = basket.items.length ? 'search' : 'search';
   return shape({ intent, meal: null, basket, answer: withWarmth(answerFor({ meal: null, basket, intent })), mode: basket.items.length ? 'search' : 'fallback' });
 }
