@@ -110,7 +110,8 @@ let SP = [], SPi = 0, IO = null;
 const shelfSub = p => [p.category, p.subcategory].filter(x => x && /[\u0600-\u06FF]/.test(x)).join(' · ');
 // الرف بيوصل من السيرفر شحنة شحنة: أول ٤٠ منتج، وأول ما العميل ينزل لآخرهم بنجيب اللي بعدهم.
 let SPM = { id: null, cb: 0, showcb: 1, sector: null, more: false, off: 0, loading: false };
-const storeUrl = (id, off) => `/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}&limit=${SHELF_STEP}&offset=${off}`;
+let storeGridSel = '';
+const storeUrl = (id, off) => `/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}&grid=${encodeURIComponent(storeGridSel)}&limit=${SHELF_STEP}&offset=${off}`;
 const shelfCard = p => ({ ...p, merchant_id: p.merchant_id ?? SPM.id, cashback_bp: SPM.showcb ? SPM.cb : 0, service: SPM.sector === 'lab' });
 window.shelfFill = n => {
   const box = document.getElementById('shelf'); if (!box) return;
@@ -149,9 +150,15 @@ R['/s']=async id=>{const m=await api(storeUrl(id,0));
  return `<h2>${m.emoji} ${esc(m.name)} ${m.cashback_bp?`<span class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${t('كاش باك','cashback')} ${pc(m.cashback_bp)}`:t('بدون كاش باك','no cashback')}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
+ ${storeGridSel ? `<div class="gridback"><button class="chip on" onclick="setGrid('')">‹ ${t('كل الأقسام','All sections')}</button></div>`
+   : (m.grid && m.grid.length > 1 ? `<div class="tilegrid">${m.grid.map(g => `<button class="tile" onclick="setGrid('${esc(g.key)}')">
+       <span class="tileimg">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()">` : `<em>${esc(g.emoji || '🩺')}</em>`}</span>
+       <span class="tilelabel">${esc(g.label)}</span><span class="tilecount">${AR(g.count)}</span>
+     </button>`).join('')}</div>` : '')}
  <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">${t('الكل','All')}</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
  <div id="shelf">${SP.slice(0,SHELF_STEP).map(p=>prodRow(p,shelfSub(p))).join('')||`<div class="card">${t('مفيش منتجات','No products yet')}</div>`}</div>
  <div id="shelfmore"></div>`};
+window.setGrid = k => { storeGridSel = k; storeCat = ''; const y = scrollY; route(true).then(() => scrollTo(0, y)); };
 window.bookTest=(m,k)=>{if(cart.i[k])delete cart.i[k];else{cart.m=m;cart.i[k]=1}if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.chg=(m,k,d)=>{cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();
  const y=scrollY;route(true).then(()=>scrollTo(0,y))};

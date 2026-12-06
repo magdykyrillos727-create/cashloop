@@ -26,6 +26,9 @@ node src/backup-db.js 2>&1 | tail -1 || echo "boot: backup skipped"
 if [ -f data/pharmacy_second_source_clean.csv ]; then
   node src/import-catalogue.js --clean data/pharmacy_second_source_clean.csv --merchant 3 --apply 2>&1 | tail -2 || echo "boot: pharmacy import skipped"
 fi
+if [ -f data/pharmacy_second_source_clean.csv ]; then
+  node src/classify-catalogue.js --clean data/pharmacy_second_source_clean.csv --apply 2>&1 | tail -2 || echo "boot: classification skipped"
+fi
 if [ -f data/catalog/hyper1.csv ]; then
   node src/import-catalog-file.js --file data/catalog/hyper1.csv,data/catalog/hyper2.csv,data/catalog/hyper3.csv,data/catalog/hyper4.csv --names data/catalog/hyper_names.csv --merchant 1 2>&1 | tail -2 || echo "boot: hyper import skipped"
   node src/import-catalog-file.js --file data/catalog/fresh.csv --merchant 2 2>&1 | tail -2 || echo "boot: fresh import skipped"

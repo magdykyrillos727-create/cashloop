@@ -244,3 +244,13 @@ body.wide .card .warn{color:var(--c42)}
 /* sign-up card: lighter navy than the page, so it reads as a card */
 #app .card.authcard{background:#1f3556;color:#fff;border:1px solid #34507a;box-shadow:0 8px 28px rgba(0,0,0,.35)}
 #app .card.authcard .sub{color:#c3d0e4}
+
+/* The store's tiles: three across, a photo on each, his order. A tap filters the shelf to that tile. */
+.tilegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 6px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:0;border-radius:14px;background:var(--card,#141a22);color:inherit;cursor:pointer;font:inherit}
+.tileimg{width:100%;aspect-ratio:1/1;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0d1218}
+.tileimg img{width:100%;height:100%;object-fit:cover}
+.tileimg em{font-size:30px;font-style:normal}
+.tilelabel{font-size:11.5px;line-height:1.25;text-align:center;min-height:2.5em;display:flex;align-items:center;justify-content:center}
+.tilecount{font-size:10px;opacity:.6}
+.gridback{margin:6px 0}

@@ -214,11 +214,20 @@ app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), 
   instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number'),
   symptom_basket: C.tsetting(db, 'symptom_basket') })));
 app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji,open,show_cashback FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
+const GRID_CACHE = new Map();
+function gridTiles(merchantId) {
+  const hit = GRID_CACHE.get(merchantId);
+  if (hit && Date.now() - hit.at < 60000) return hit.tiles;
+  const tiles = C.storeGrid(db, merchantId);
+  GRID_CACHE.set(merchantId, { at: Date.now(), tiles });
+  return tiles;
+}
 app.get('/api/merchants/:id', wrap(req => {
   const m = db.prepare('SELECT id,name,name_en,address,phone,phone2,note,sector,cashback_bp,emoji,open,show_cashback FROM merchants WHERE id=? AND active=1').get(req.params.id);
   if (!m) throw fail('المتجر غير موجود', 404);
   // prescription medicine is off the public shelf and in a section of its own: the rule lives in core
-  const shelf = C.storeShelf(db, m.id, req.query.category || null);
+  const gridSel = req.query.grid || null;
+  const shelf = C.storeShelf(db, m.id, req.query.category || null, gridSel);
   const sensitiveCount = shelf.sensitive_count;
   let products = shelf.products;
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
@@ -255,7 +264,9 @@ app.get('/api/merchants/:id', wrap(req => {
   for (const c of photoed) if (c.image_url === c.image_fallback) shared.set(c.image_url, (shared.get(c.image_url) || 0) + 1);
   const productsOut = photoed.map(c => (c.image_url === c.image_fallback && shared.get(c.image_url) > 1) ? { ...c, no_photo: 1 } : c);
   const sections = shelf.sections;
-  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections, sensitive_count: sensitiveCount, total, shown, offset, limit,
+  // the tiles are computed once per store and kept for a minute: the shelf screen asks on every tap
+  const grid = gridSel ? null : gridTiles(m.id);
+  return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections, grid, sensitive_count: sensitiveCount, total, shown, offset, limit,
     has_more: offset + shown < total, products: productsOut };
 }));
 // The suggestion box asks on every keystroke, so the catalogue is read once and kept for a minute: the

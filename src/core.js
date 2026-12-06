@@ -594,7 +594,7 @@ function addProduct(db, merchant_id, name, price, emoji = '📦', extra = {}) {
 const STORE_SELECT = `SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.description,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
   COALESCE(sp.price,p.price) AS price, sp.in_stock, CASE WHEN sp.price IS NOT NULL THEN 1 ELSE 0 END AS price_override,
   COALESCE(p.price_on_request,0) AS price_on_request,
-  COALESCE(sp.rx,p.rx) AS rx, p.rx AS rx_catalog, sp.rx AS rx_override
+  COALESCE(sp.rx,p.rx) AS rx, p.rx AS rx_catalog, sp.rx AS rx_override, p.category_grid AS grid
   FROM products p JOIN store_products sp ON sp.product_id=p.id
   LEFT JOIN store_sections ss ON ss.merchant_id=sp.merchant_id AND ss.category=p.category`;
 // The store's sections: exactly the categories this store stocks, in the merchant's own order.
@@ -685,11 +685,31 @@ function storeProducts(db, merchant_id) {
 // The public shelf. His rule: a medicine that needs a prescription is never on it next to the groceries;
 // it sits in a section of its own, which the customer opens on purpose.
 const SENSITIVE = p => !!p.rx;
-function storeShelf(db, merchant_id, category = null) {
+// His tiles, in his order. The keys are what the classifier writes to products.category_grid.
+const GRID_TILES = [
+  ['vitamins', 'فيتامينات وتغذية'], ['analgesic', 'مسكنات وخوافض حرارة'], ['antibiotic', 'مضادات حيوية'],
+  ['other_med', 'أدوية أخرى'], ['supplies', 'مستلزمات طبية'], ['hair', 'عناية بالشعر'],
+  ['face_body', 'عناية بالوجه والجسم'], ['mother_baby', 'عناية بالأم والطفل'], ['women', 'عناية بالمرأة'],
+  ['men', 'عناية بالرجل'], ['elderly', 'كبار السن'], ['antiinfective', 'مكافحة العدوى'],
+];
+// The tiles this store actually stocks, in his order, each with a count and one photo to show on it.
+function storeGrid(db, merchant_id) {
+  const all = storeProducts(db, merchant_id).filter(p => !SENSITIVE(p));
+  const out = [];
+  for (const [key, label] of GRID_TILES) {
+    const rows = all.filter(p => p.grid === key);
+    if (!rows.length) continue;
+    const photo = rows.find(p => p.image_url && /^https?:|^\/img\//.test(p.image_url));
+    out.push({ key, label, count: rows.length, image: photo ? photo.image_url : null, emoji: rows[0].emoji || null });
+  }
+  return out;
+}
+function storeShelf(db, merchant_id, category = null, grid = null) {
   const all = storeProducts(db, merchant_id);
   const sensitive_count = all.filter(SENSITIVE).length;
   let products;
-  if (category === '__rx') products = all.filter(SENSITIVE);
+  if (grid) products = all.filter(p => p.grid === grid && !SENSITIVE(p));
+  else if (category === '__rx') products = all.filter(SENSITIVE);
   else if (category) products = all.filter(p => p.category === category && !SENSITIVE(p));
   else products = all.filter(p => !SENSITIVE(p));
   const sections = storeSections(db, merchant_id);
@@ -2028,7 +2048,7 @@ function walletConsistency(db) {
   });
 }
 
-module.exports = { SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+module.exports = { storeGrid, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
