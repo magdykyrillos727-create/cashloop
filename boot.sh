@@ -19,7 +19,14 @@ if [ "${SKIP_PULL:-0}" != "1" ]; then
   curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/$REPO/tarball/$BRANCH" \
     | tar xz --strip-components=1 --exclude='data/cashloop.db*' --exclude='.git/*' || echo "boot: pull failed, starting what is on disk"
 fi
-npm install --omit=dev --no-audit --no-fund || echo "boot: npm install failed, starting what is on disk"
+# Dependencies only change when the lock file does. Reinstalling on every restart was minutes of CPU on
+# a box the host stops for burning CPU, and it is the same tree every time.
+LOCK_SUM=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
+if [ -d node_modules ] && [ -f .lock-sum ] && [ "$(cat .lock-sum 2>/dev/null)" = "$LOCK_SUM" ]; then
+  echo "boot: dependencies unchanged, install skipped"
+else
+  npm install --omit=dev --no-audit --no-fund && echo "$LOCK_SUM" > .lock-sum || echo "boot: npm install failed, starting what is on disk"
+fi
 # a copy of the database before anything touches the catalogue: a bad load can always be undone
 node src/backup-db.js 2>&1 | tail -1 || echo "boot: backup skipped"
 # every catalogue is merged, never replaced: the importers insert by sku and only fill empty fields.
