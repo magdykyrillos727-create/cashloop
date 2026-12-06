@@ -581,6 +581,20 @@ async function respond(db, q, { key = '', models = [] } = {}) {
   }
 
   if (looksLikeCooking(query)) {
+    // A recipe word is not proof of a recipe: "محتاج وصفة إيفا" is a shampoo called وصفة إيفا, and the shelf
+    // has it. When every word that is left after the asking words sits in one product's name, that product
+    // answers and the meal builder stays out of it. The recipe words stay in the search on purpose: taking
+    // them out leaves only the brand ("إيفا"), and a brand alone is not the thing the customer named.
+    const named = String(query).replace(/^(?:عايز|عاوز|عايزه|عايزة|محتاج|محتاجه|محتاجة|ممكن|هاتلي|هات|ضيف|زود|ابعت|عندك|عندكم|لو سمحت)\s+/, '').trim();
+    if (named.length >= 4) {
+      const direct = basketFromQuery(db, named);
+      const tokens = mnorm(named).split(/\s+/).filter(w => w.length >= 2);
+      const hit = direct.items.filter(i => { const n = mnorm(i.name_ar || i.name || ''); return tokens.length > 0 && tokens.every(t => n.includes(t)); });
+      if (hit.length) {
+        const only = { ...direct, items: hit, total: hit.reduce((a, i) => a + i.line_total, 0) };
+        return shape({ intent: 'search', meal: null, basket: only, answer: withWarmth(answerFor({ meal: null, basket: only, intent: 'search' })), mode: 'search' });
+      }
+    }
     const plan = await expandWithModel(query, { key, models });
     if (plan && plan.ingredients.length) {
       const meal = { name: plan.meal || 'الأكلة', serves: plan.serves, ingredients: plan.ingredients };
