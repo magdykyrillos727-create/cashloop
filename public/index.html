@@ -175,12 +175,13 @@ R['/s']=async id=>{const m=await api(storeUrl(id,0));
  return `<h2>${m.emoji} ${esc(m.name)} ${m.cashback_bp?`<span class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${t('كاش باك','cashback')} ${pc(m.cashback_bp)}`:t('بدون كاش باك','no cashback')}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" oninput="storeSearch(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();storeSearch(this,true)}">
- ${storeGridSel ? `<div class="gridback"><button class="chip on" onclick="setGrid('')">‹ ${t('كل الأقسام','All sections')}</button></div>`
+ <div id="storebrowse"${storeQ?' style="display:none"':''}> ${storeGridSel ? `<div class="gridback"><button class="chip on" onclick="setGrid('')">‹ ${t('كل الأقسام','All sections')}</button></div>`
    : (m.grid && m.grid.length > 1 ? `<div class="tilegrid">${m.grid.map(g => `<button class="tile" onclick="setGrid('${esc(g.key)}')">
        <span class="tileimg">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()">` : `<em>${esc(g.emoji || '🩺')}</em>`}</span>
        <span class="tilelabel">${esc(g.label)}</span><span class="tilecount">${AR(g.count)}</span>
      </button>`).join('')}</div>` : '')}
  <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">${t('الكل','All')}</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
+</div>
  <div id="shelf">${SP.slice(0,SHELF_STEP).map(p=>prodRow(p,shelfSub(p))).join('')||`<div class="card">${t('مفيش منتجات','No products yet')}</div>`}</div>
  <div id="shelfmore"></div>`};
 // Typing in a store search filters the shelf as he types. It used to listen on "change", which on a phone only
@@ -189,11 +190,23 @@ let sqTimer = null;
 window.storeSearch = (el, now) => {
   storeQ = el.value;
   clearTimeout(sqTimer);
+  const q0 = storeQ.trim();
+  // The store search answers in 15-20 seconds on this box. Say it is working the instant he types, right
+  // under the box, and take the category tiles away so the answer is the first thing on the screen.
+  const browse = document.getElementById('storebrowse');
+  const shelf0 = document.getElementById('shelf');
+  const more0 = document.getElementById('shelfmore');
+  if (q0) {
+    if (browse) browse.style.display = 'none';
+    if (more0) more0.innerHTML = '';
+    if (shelf0) shelf0.innerHTML = `<div class="card sub" id="shelfwait">🔎 ${t('بيدور…','Searching…')}</div>`;
+  } else if (browse) browse.style.display = '';
   const run = async () => {
     const shelf = document.getElementById('shelf');
     if (!shelf || !SPM || !SPM.id) return;
     try {
       const m = await api(storeUrl(SPM.id, 0));
+      if (storeQ.trim() !== q0) return;
       (m.products || []).forEach(p => { p.service = m.sector === 'lab'; });
       SPM = { ...SPM, more: !!m.has_more, off: (m.products || []).length };
       SP = (m.products || []).map(shelfCard); SPi = Math.min(SHELF_STEP, SP.length);
