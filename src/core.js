@@ -686,23 +686,25 @@ function storeProducts(db, merchant_id) {
 // it sits in a section of its own, which the customer opens on purpose.
 const SENSITIVE = p => !!p.rx;
 // His tiles, in his order. The keys are what the classifier writes to products.category_grid.
+// His order, and the whole twelve every time: a tile with nothing behind it still shows, at zero,
+// because the grid is his catalogue map and an empty shelf is information, not a reason to hide it.
 const GRID_TILES = [
-  ['vitamins', 'فيتامينات وتغذية'], ['analgesic', 'مسكنات وخوافض حرارة'], ['antibiotic', 'مضادات حيوية'],
-  ['other_med', 'أدوية أخرى'], ['supplies', 'مستلزمات طبية'], ['hair', 'عناية بالشعر'],
-  ['face_body', 'عناية بالوجه والجسم'], ['mother_baby', 'عناية بالأم والطفل'], ['women', 'عناية بالمرأة'],
-  ['men', 'عناية بالرجل'], ['elderly', 'كبار السن'], ['antiinfective', 'مكافحة العدوى'],
+  ['vitamins', 'فيتامينات وتغذية', '💊'], ['analgesic', 'مسكنات وخوافض حرارة', '🌡️'], ['antibiotic', 'مضادات حيوية', '🧫'],
+  ['other_med', 'أدوية أخرى', '💉'], ['supplies', 'مستلزمات طبية', '🩹'], ['hair', 'عناية بالشعر', '🧴'],
+  ['face_body', 'عناية بالوجه والجسم', '🧼'], ['mother_baby', 'عناية بالأم والطفل', '🍼'], ['women', 'عناية بالمرأة', '🌸'],
+  ['men', 'عناية بالرجل', '🪒'], ['elderly', 'كبار السن', '🦯'], ['antiinfective', 'مكافحة العدوى', '🧽'],
 ];
 // The tiles this store actually stocks, in his order, each with a count and one photo to show on it.
 function storeGrid(db, merchant_id) {
   const all = storeProducts(db, merchant_id).filter(p => !SENSITIVE(p));
-  const out = [];
-  for (const [key, label] of GRID_TILES) {
+  const byTile = GRID_TILES.map(([key, label, emoji]) => {
     const rows = all.filter(p => p.grid === key);
-    if (!rows.length) continue;
     const photo = rows.find(p => p.image_url && /^https?:|^\/img\//.test(p.image_url));
-    out.push({ key, label, count: rows.length, image: photo ? photo.image_url : null, emoji: rows[0].emoji || null });
-  }
-  return out;
+    return { key, label, count: rows.length, image: photo ? photo.image_url : null, emoji: (rows[0] && rows[0].emoji) || emoji || null };
+  });
+  // A store with nothing classified gets no grid at all; once it has a grid, every tile in his order stays.
+  if (!byTile.some(t => t.count > 0)) return [];
+  return byTile;
 }
 function storeShelf(db, merchant_id, category = null, grid = null) {
   const all = storeProducts(db, merchant_id);
