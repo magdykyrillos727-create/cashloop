@@ -8,10 +8,14 @@
    - while the invoice is on screen she shrinks into the corner so the invoice is what you watch
    The assistant re-renders its page, so the character re-mounts itself and keeps its state. */
 (function () {
+  // The character is the owner's own clip, served by this app so it cannot 404 elsewhere. The name is the
+  // only thing that changes when a new clip arrives: /img/char/cl-<name>.mp4 with cl-<name>.jpg as its
+  // still. The still is also the fallback, so a phone that refuses the video still shows her, not a mark.
+  var CLIP = window.CHAR_CLIP || 'idle';
   var HTML = '<span class="glow"></span>'
     + '<span class="art"><span class="artin">'
-    + '<img id="v2" src="/img/char/cl.svg" alt="">'
-    + '<img id="v3" src="/img/char/cl.svg" alt="">'
+    + '<video id="v2" class="clip" src="/img/char/cl-' + CLIP + '.mp4" poster="/img/char/cl-' + CLIP + '.jpg" autoplay muted loop playsinline preload="auto"></video>'
+    + '<img id="v3" class="still" src="/img/char/cl-' + CLIP + '.jpg" alt="" hidden>'
     + '</span></span>'
     + '<span class="ph" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none">'
     + '<circle cx="60" cy="60" r="31" fill="#ffffff" fill-opacity="0.13" stroke="#ffffff" stroke-opacity="0.5" stroke-width="2.4"/>'
@@ -36,6 +40,14 @@
       if (!el.dataset.mounted) {
         el.innerHTML = HTML; el.dataset.mounted = '1'; el.classList.add('blink');
         // the stills are big image files: when they are missing the panel must show the mark, never a broken-image box
+        // A clip that will not play falls back to the still of the same character, never to a placeholder.
+        var vid = el.querySelector('video');
+        var still = el.querySelector('img.still');
+        if (vid) {
+          var noClip = function () { vid.hidden = true; if (still) still.hidden = false; };
+          vid.addEventListener('error', noClip);
+          if (vid.readyState === 0) setTimeout(function () { if (vid.readyState === 0 && vid.error) noClip(); }, 2500);
+        }
         el.querySelectorAll('img').forEach(function (im) {
           var miss = function () { el.classList.add('noart'); };
           im.addEventListener('error', miss);

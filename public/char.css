@@ -14,7 +14,7 @@
 .chardock{display:flex;justify-content:center;align-items:flex-end;padding:2px 0 6px;min-height:118px}
 .char.docked{position:relative;width:104px !important;filter:drop-shadow(0 8px 16px var(--shadow-45))}
 @media (max-height:640px){.chardock{min-height:92px}.char.docked{width:82px !important}}
-  .char img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+  .char img,.char video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
   /* no stills on this host: the panel falls back to the mark instead of a broken-image box */
   .char .ph{display:none;position:absolute;inset:4% 6%;place-items:center;border-radius:26px;
     background:radial-gradient(circle at 50% 34%,#2f4f9e 0%,#1b2a52 58%,#101a33 100%);
@@ -73,5 +73,5 @@
   @keyframes dotp{0%,100%{opacity:.25}50%{opacity:1}}
 
 .char.mini{width:56px;aspect-ratio:1;border-radius:50%;overflow:hidden;background:var(--c13);flex:0 0 auto}
-.char.mini img{object-fit:cover;object-position:50% 12%;transform:scale(1.05)}
+.char.mini img,.char.mini video{object-fit:cover;object-position:50% 8%;transform:scale(1.02)}
 .char.mini .lid,.char.mini .coin,.char.mini .glow{display:none}
