@@ -34,6 +34,7 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  <div class="p-name">${t('كل طلب بيرجعلك فلوس','Every order pays you back')}</div>
  <div class="p-city">📍 ${t('بني مزار والمنيا','Beni Mazar and Minya')} · ${t('توصيل لحد باب البيت','delivered to your door')}</div>
  <a class="p-mic" href="#/voice" onclick="orbSet('listening')"><div><b>${t('كلّم Cash Loop','Talk to Cash Loop')}</b><span>${t('قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.','Say what you want: it recommends, orders, and shows the invoice. Your money comes back.')}</span></div><span class="char mini"><img src="/img/char/v3.png" alt="" onerror="this.style.display='none';this.parentNode.classList.add('noart')"></span></a>
+ <div class="card" id="hask"><div class="row"><input class="search" id="hq" placeholder="${t('اكتب اللي محتاجه وأنا أرشحلك','Type what you need and I will pick it')}" onkeydown="if(event.key==='Enter')homeAsk()"><button class="btn sm alt" onclick="homeAsk()">${t('ابعت','Send')}</button></div><div id="hans"></div></div>
  <a class="p-consult" href="#/consult"><div>🩺</div><div><b>${t('استشارة دكتور متخصص','A specialist consultation')}</b><span>${t('ابعت الحالة، والدكتور يرد عليك في التطبيق · تتحاسب من المحفظة أو كاش','Send your case and a doctor answers in the app · pay from the wallet or cash')}</span></div></a>
  <div class="p-card"><small>${t('رصيد الكاش باك · يتصرف في المحلات الشريكة','Cashback balance · spend it at partner stores')}</small><div class="p-bal">${me?fmt(me.wallet):t('سجّل دخول','Log in')}</div>
   <div class="p-row"><a class="p-pill l" href="#/savings">${t('عداد التوفير','Savings meter')}</a><a class="p-pill" href="#/wallet">${t('ادفع بالرصيد','Pay with balance')}</a></div></div>
@@ -60,6 +61,20 @@ window.saveName=async()=>{const v=document.getElementById('aname').value.trim();
 R['/ai']=async q=>{window.__askPending=decodeURIComponent(q||'');return R['/voice']()};
 // The search answer takes a few seconds on this box, so the screen says it is working the instant he types.
 // Without that the app looks dead and he gives up before the results arrive.
+// The assistant answers on the home page itself: a sentence plus the products it picked, each with a price and a
+// +, so recommending something never means leaving the page he is on.
+window.homeAsk = async () => {
+  const inp = document.getElementById('hq'); const out = document.getElementById('hans');
+  if (!inp || !out) return;
+  const v = inp.value.trim(); if (!v) return;
+  out.innerHTML = `<div class="card sub">🤖 ${t('بفكر…','Thinking…')}</div>`;
+  try {
+    const r = await api('/assistant', { method: 'POST', body: { q: v } });
+    const cards = (r.results || []).slice(0, 6).map(p => prodRow(p, p.merchant_name)).join('');
+    out.innerHTML = `<div class="card"><div class="sub">${esc(r.answer || r.spoken || '')}</div></div>` + cards
+      + (cards ? '' : `<div class="card sub">${t('مفيش حاجة طلعت من البحث، جرّب كلمة تانية.','Nothing came back, try another word.')}</div>`);
+  } catch (e) { out.innerHTML = `<div class="card sub">${t('المساعد مش راد دلوقتي، جرّب تاني','The assistant is not answering, try again')}</div>`; }
+};
 let st;window.doSearch=v=>{clearTimeout(st);const el=$('#results');if(!el)return;
  if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
  el.innerHTML=`<div class="card sub" id="searchwait">🔎 ${t('بيدور…','Searching…')}</div>`;$('#stores').style.display='none';
