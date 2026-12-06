@@ -1,0 +1,41 @@
+[
+  {
+    "sku": "MAN-CLEAR-AIR-10MG-14",
+    "name_ar": "كلير اير 10 مجم 14 قرص",
+    "name_en": "CLEAR AIR 10MG 14 TAB",
+    "form": "tablet",
+    "unit": "أقراص",
+    "price_egp": 100.0,
+    "image_url": "https://lotus-catalog-media-production.fra1.cdn.digitaloceanspaces.com/catalog/77/77c69821a7307cb4df5690f85d410592b51755c538192dce532aaa39c6b4bc7e.jpg",
+    "source": "dawaagate.com/medicine/clear-air-10mg-14-tab + lotusonline.com + drug-zoom.com (Montelukast 10 mg, Amoun)",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "public price 100 EGP agreed by four sources on 2026-12-06"
+  },
+  {
+    "sku": "MAN-CLEAR-AIR-4MG-14",
+    "name_ar": "كلير اير 4 مجم 14 قرص (قابل للمضغ)",
+    "name_en": "CLEAR AIR 4MG 14 CHEWABLE TAB",
+    "form": "tablet",
+    "unit": "أقراص",
+    "price_egp": 58.0,
+    "image_url": "https://lotus-catalog-media-production.fra1.cdn.digitaloceanspaces.com/catalog/5b/5b6f2ce9639d872135d61a65e4e2130e47b46346b678d96f502962941dbbca79.jpg",
+    "source": "lotusonline.com + magdyelhaddad.com + gardeniapharmacies.com (Montelukast 4 mg chewable, Amoun)",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "public price 58 EGP agreed by three sources on 2026-12-06"
+  },
+  {
+    "sku": "MAN-FLIX-NASAL-16GM",
+    "name_ar": "فليكس بخاخ أنفي 50 مكجم/بخة 16 جم",
+    "name_en": "FLIX NASAL SPRAY 50MCG 16GM",
+    "form": "spray",
+    "unit": "بخاخ",
+    "price_egp": 76.0,
+    "image_url": "https://lotus-catalog-media-production.fra1.cdn.digitaloceanspaces.com/catalog/d8/d862486b8e5700794418954018b0f9615c8b3158ef66ed0e9473fe9af4dd834f.jpg",
+    "source": "lotusonline.com + magdyelhaddad.com + eldawaelmasry.com + af-pharmacy.com (fluticasone propionate 50 mcg, Eva Pharma)",
+    "source_date": "2026-12-06",
+    "merchant_id": 3,
+    "note": "public price 76 EGP agreed by six sources on 2026-12-06"
+  }
+]

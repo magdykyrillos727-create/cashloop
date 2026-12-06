@@ -57,4 +57,7 @@ fi
 # 128 MB container: tell V8 the ceiling instead of letting it discover the wall by being killed.
 # Without this the process grows its heap past the cgroup limit on a burst of searches and the host
 # restarts it, which a customer sees as the whole site going down.
+# Products the owner names by hand. Idempotent: a row already on the shelf is left alone, so this runs
+# on every boot and a batch of twenty medicines is one file and one deploy.
+for f in data/additions/*.json; do [ -f "$f" ] && node src/import-additions.js "$f" 2>&1 | tail -1; done
 exec node --max-old-space-size=72 --max-semi-space-size=4 src/server.js
