@@ -1,23 +1,478 @@
 [
  {
+  "sku": "PH-01005",
+  "name_ar": "ابل سيدر فينجار 600مجم 200 قرص - مستورد",
+  "name_en": "APPLE CIDER VINEGAR 600 MG 200 TABS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-01080",
+  "name_ar": "اريديا 15 جم 4 فيال",
+  "name_en": "AREDIA 15MG 4 VIALS (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-01137",
+  "name_ar": "اكومبليا 20 مجم 14 قرص",
+  "name_en": "ACOMPLIA 20MG 14F.C.TABLET (WITHDRAWAL)",
+  "reason": "WITHDRAWAL",
+  "note": "delisted WITHDRAWAL: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-01216",
+  "name_ar": "اندراكتيم 2.5% جل 80 جم",
+  "name_en": "ANDRACTIM 2.5% GEL 80 GM (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-01719",
+  "name_ar": "بلاك كوهوش 540مجم 100 كبسولة - مستورد",
+  "name_en": "BLACK COHOSH 540 MG 100 CAPS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02184",
+  "name_ar": "ديان-35 21 قرص",
+  "name_en": "DIANE 35 - 21 TABLETS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02270",
+  "name_ar": "ديوسيد 150 مجم 20 قرص",
+  "name_en": "DIOSED 150 MG 20 TABS.(CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02276",
+  "name_ar": "دهيا 50مجم 100 قرص",
+  "name_en": "DHEA 50 MG 100 TABLETS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02292",
+  "name_ar": "ار بي مور 10 اكياس",
+  "name_en": "R.P MORE 10 SACHETS (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02625",
+  "name_ar": "سوي ليسيثين 1200مجم 100 سوفت جل",
+  "name_en": "SOY LECITHIN 1200 MG 100 SOFTGELS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02657",
+  "name_ar": "سايتوتك 200 ميكروجرام 60 قرص",
+  "name_en": "CYTOTEC 200 MCG TABS.(ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02957",
+  "name_ar": "فيزوداين 15مجم فيال",
+  "name_en": "VISUDYNE 15MG VIAL(CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02978",
+  "name_ar": "فينبوسيتين 30 مجم",
+  "name_en": "VINPOCETINE 30 MG 60 SOFTGELS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-02990",
+  "name_ar": "فينوجريك 610 مجم 100 كبسولة",
+  "name_en": "FENUGREEK 610 MG 100 CAPS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-03020",
+  "name_ar": "كتالين نقط عين",
+  "name_en": "CATALIN 0.005% EYE DROPS 15 ML (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-03050",
+  "name_ar": "كافيين 200مجم اس ار 60 كبسولة",
+  "name_en": "CAFFEINE 200 MG S.R. 60 CAPS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-03253",
+  "name_ar": "ال-تاورين 1000مجم 50 كابليت",
+  "name_en": "L-TAURINE 1000 MG 50 CAPLETS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-03573",
+  "name_ar": "نورمونات 30مجم 7 اقراص",
+  "name_en": "NORMONAT 30 MG 7 TABS. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-05157",
+  "name_ar": "سبريسيل 70 مجم 60 قرص",
+  "name_en": "SPRYCEL 70 MG 60 TABS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-05224",
+  "name_ar": "كا اترا 10مجم 100 كبسولة",
+  "name_en": "CA ATRA 10 MG 100 S.G. CAPS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-05396",
+  "name_ar": "اوروفار بالليدوكايين 20 قطعة - ملغي",
+  "name_en": "OROFAR WITH LIDOCAINE 20 LOZENGE(CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
   "sku": "PH-05830",
   "name_ar": "اسيلوك 75 مجم 20قرص",
   "name_en": "ACILOC 75 MG 20 F.C. TABS. (CANCELLED)",
-  "reason": "ranitidine",
-  "note": "delisted from the EDA registry on 2026-12-06: ranitidine withdrawn (NDMA); kept for history, not orderable"
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
  },
  {
   "sku": "PH-05834",
-  "name_ar": "اسيلايت 150 مجم 30 قرص",
+  "name_ar": "اسيلايت 150 مجم 30 قرص - ألغي",
   "name_en": "ACILIGHT 150MG 30 FILM COATED TAB. (CANCELLED)",
-  "reason": "ranitidine",
-  "note": "delisted from the EDA registry on 2026-12-06: ranitidine withdrawn (NDMA); kept for history, not orderable"
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-06536",
+  "name_ar": "غاستروموتيل 10 ملغ 20 قرص",
+  "name_en": "GASTROMOTIL 10MG 5 SUPP. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-06539",
+  "name_ar": "جاستروموتيل 60مجم 5اقماع",
+  "name_en": "GASTROMOTIL 60MG SUPP. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
  },
  {
   "sku": "PH-06829",
   "name_ar": "زانتاك 150 مج 20 قرص فوار",
   "name_en": "ZANTAC 150MG 2*10 EFF. TAB. (CANCELLED)",
-  "reason": "ranitidine (Zantac)",
-  "note": "delisted from the EDA registry on 2026-12-06: ranitidine (Zantac) withdrawn (NDMA); kept for history, not orderable"
+  "reason": "ranitidine",
+  "note": "delisted: ranitidine (Zantac) withdrawn from the EDA registry (NDMA), off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-08932",
+  "name_ar": "بريكانيل 30مجم/100مل شراب 120 مل",
+  "name_en": "BRICANYL 30MG/100ML SYRUP 120ML(CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-08981",
+  "name_ar": "توسيجلوب 0.3% شراب 120مل",
+  "name_en": "TUSSIGLOBE 0.3% SYRUP 120 ML (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-09445",
+  "name_ar": "اوستيوبوز 2جم 7 اكياس",
+  "name_en": "OSTEOPAUSE 2GM 7 GR. IN SACHETS (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-09451",
+  "name_ar": "اوستيوسيجما 2جم 14 اكياس",
+  "name_en": "OSTEOSIGMA 2GM 14 SACH. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-09584",
+  "name_ar": "بروتيلوز 2جم 7 اكياس",
+  "name_en": "PROTELOS 2 GM 7 SACHET (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-09666",
+  "name_ar": "بيديكال شراب 100مل",
+  "name_en": "PEDICAL SYRUP 100 ML (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-10275",
+  "name_ar": "كالسي اوست 2 جم 7 اكياس",
+  "name_en": "CALCI-OST 2 GM 7 SACHETS (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-10920",
+  "name_ar": "اكنيتون 5مجم/مل 5 امبول",
+  "name_en": "AKINETON 5 MG/ML 5 AMPS.(CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-15777",
+  "name_ar": "بريمارين-إي 0.625 مجم 14 جم كريم",
+  "name_en": "PREMARIN VAGINAL CREAM 14 GM (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-16210",
+  "name_ar": "نيوميركازول 5مجم 100 قرص",
+  "name_en": "NEOMERCAZOLE(CARBIMAZOLE) 5 MG 100 TABS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-16222",
+  "name_ar": "هيدروكورتيزون روسيل 10 مجم 25 قرص",
+  "name_en": "HYDROCORTISONE ROUSSEL 10MG 25 TABS.(ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-16451",
+  "name_ar": "يونيكابتوبريل 50مجم 20 اقراص",
+  "name_en": "UNICAPTOPRIL 50 MG 20 TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-17257",
+  "name_ar": "كابتوبريل اتش 50/25 مجم 20 قرص",
+  "name_en": "CAPTOPRIL-H 50/25 MG 20 TABS. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-17470",
+  "name_ar": "لاسيبيل 4مجم 7اقراص",
+  "name_en": "LACIPIL 4 MG 7 TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-17779",
+  "name_ar": "نيموتوب 30مجم 30 قرص - استيراد",
+  "name_en": "NIMOTOP 30MG 30TABS.(ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-19347",
+  "name_ar": "ايميجران 50مجم 2 قرص",
+  "name_en": "IMIGRAN 2 AMP. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-20189",
+  "name_ar": "ميسوليد 100مجم 10قرص",
+  "name_en": "MESULID 100MG 10 TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-20261",
+  "name_ar": "نيمالوكس 100مجم 10اقراص",
+  "name_en": "NIMALOX 100MG 10 TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-20316",
+  "name_ar": "ازاكتام حقن 1 جم فيال",
+  "name_en": "AZACTAM 1 GM VIAL I.V./I.M. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-20462",
+  "name_ar": "انافلكس 10% مرهم",
+  "name_en": "ANAFLEX 10% OINT.(CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-20464",
+  "name_ar": "انثزون 320مجم 7 قرص",
+  "name_en": "ANTHZON 320 MG 7 F.C. TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-20720",
+  "name_ar": "بانيوسين باودر 6 جم",
+  "name_en": "BANEOCIN POWDER 6 GM(CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-21185",
+  "name_ar": "سبيكترودوكسيم 200مجم 10 اقراص",
+  "name_en": "SPECTRODOXIME 200MG 10 F.C. TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-21356",
+  "name_ar": "سيفوريسب 200 مجم 10 قرص",
+  "name_en": "CEFPORESP 200MG 10 F.C.TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-21758",
+  "name_ar": "كولوميسن حقن",
+  "name_en": "COLOMYCIN 1 M.I.U. PD FOR INJ./INF./INH. 10 VIALS(ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-21759",
+  "name_ar": "كولوميسين 2 وحدة دولية بودرة للحقن الاطفال او الاستنشاق 10 فيال",
+  "name_en": "COLOMYCIN 2 M.I.U. PD FOR INJ./INF./INH. 10 VIALS(ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-22626",
+  "name_ar": "فيرمول 100 مجم اقراص 6 اقراص",
+  "name_en": "VERM-ALL 100MG 6 TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-22794",
+  "name_ar": "ناتاميت 5% قطرة عين 5 مل مستورد",
+  "name_en": "NATAMET 5% EYE DROPS 5 ML (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-22851",
+  "name_ar": "ابسوربابل سيلينيوم 200 مكجم 100 كبسولة",
+  "name_en": "ABSORBABLE SELENIUM 200 MCG 100 CAPS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-23098",
+  "name_ar": "الترا كير كريم 30جم",
+  "name_en": "ULTRA CARE CREAM 30 GM (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-23100",
+  "name_ar": "الترا وومن 50 بلس 120 كابليتس",
+  "name_en": "ULTRA WOMAN 50 PLUS 60 COATED CAPLETS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-24766",
+  "name_ar": "فوليك اسيد 400 ميكروجرام 250 قرص",
+  "name_en": "FOLIC ACID 400 MCG 250 TABLETS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-24852",
+  "name_ar": "فيتامين ب 12 2500مكجم 60 قرص تحت اللسان",
+  "name_en": "VITAMIN B-12 2500 MCG 60 SUBLINGUAL MICROLOZENGES (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-24854",
+  "name_ar": "فيتامين بي-كومبلكس وفيتامين ب-12 90 قرص - مستورد",
+  "name_en": "VITAMIN B-COMPLEX AND VITAMIN B-12 180 TABLETS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-24982",
+  "name_ar": "فيروز 100مجم 30 قرص مضغ",
+  "name_en": "FEROSE 100MG 30 CHEWABLE TAB. (CANCELLED)",
+  "reason": "CANCELLED",
+  "note": "delisted CANCELLED: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-25320",
+  "name_ar": "ليكوبين 40مجم 60كبسول",
+  "name_en": "LYCOPENE 40 MG 60 SOFTGELS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-09493",
+  "name_ar": "ون دايلي مالتي فيتامين 100 كبسولة",
+  "name_en": "ONE DAILY MENS MULTIVITAMIN 100 CAPLETS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-18084",
+  "name_ar": "ثاليكس 100مجم 30 كبسولة - مستورد",
+  "name_en": "THALIX 100MG 30CAPS.(ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-18085",
+  "name_ar": "ثاليكس 50مجم 30 كبسول مستورد",
+  "name_en": "THALIX 50MG 30CAPS.(ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-23749",
+  "name_ar": "كروميوم بيكولينيت 200 ميكروجرام 100 قرص",
+  "name_en": "CHROMIUM PICOLINATE 200 MCG 100 TABS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-23852",
+  "name_ar": "جابا 750 مجم 90 كبسولة - استيراد",
+  "name_en": "GABA 750 MG 90 CAPS. (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
+ },
+ {
+  "sku": "PH-25815",
+  "name_ar": "كولاجين متحلل 1000 مجم 180 كبسولة",
+  "name_en": "HYDROLYZED COLLAGEN 1000 MG 180 CAPLETS (ILLEGAL IMPORT)",
+  "reason": "ILLEGAL IMPORT",
+  "note": "delisted ILLEGAL IMPORT: the registry name carries it, off the shelf 2026-12-06, kept for history"
  }
 ]
