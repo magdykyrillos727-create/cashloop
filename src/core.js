@@ -274,6 +274,12 @@ function open(file = ':memory:') {
   // only after the pharmacist confirms the price, never counted as zero.
   if (!db.prepare('PRAGMA table_info(products)').all().some(c => c.name === 'price_on_request'))
     db.exec('ALTER TABLE products ADD COLUMN price_on_request INTEGER NOT NULL DEFAULT 0');
+  // Whether a product's name is junk is a JavaScript rule (letter counts, a character repeated five times,
+  // a barcode used as a name). The shelf has to page in SQL, so the answer is computed once and stored:
+  // a predicate that lives only in JS cannot be part of a LIMIT/OFFSET, and filtering after the page is
+  // how a shelf shows rows the customer never sees while the count says otherwise.
+  if (!db.prepare('PRAGMA table_info(products)').all().some(c => c.name === 'junk'))
+    db.exec('ALTER TABLE products ADD COLUMN junk INTEGER NOT NULL DEFAULT 0');
   // Specialist consultations: a customer sends his case, pays from the wallet or cash, a doctor answers in
   // a thread and closes it. Money never passes through a store: it is consultation revenue, its own account.
   db.exec(`CREATE TABLE IF NOT EXISTS consult_specialties(id INTEGER PRIMARY KEY, name_ar TEXT NOT NULL, name_en TEXT,
@@ -660,6 +666,19 @@ function unitPrice(p, v) { return (v && v.price > 0) ? v.price : p.price; }
 // A scraped name that is only digits, punctuation, or the same letter over and over is not a product: it is
 // noise from a second-hand feed, and it makes his shop window look broken. The rule lives here so the shelf,
 // the search and the assistant all drop the same rows.
+// Recompute the stored junk flag. Runs at boot and after a catalogue write; 16k rows take a few ms.
+function refreshJunk(db) {
+  const rows = db.prepare('SELECT id,name,name_ar,junk FROM products').all();
+  const set = db.prepare('UPDATE products SET junk=? WHERE id=?');
+  let changed = 0;
+  db.transaction(() => {
+    for (const r of rows) {
+      const j = junkName(r.name_ar || r.name) ? 1 : 0;
+      if (j !== (r.junk || 0)) { set.run(j, r.id); changed++; }
+    }
+  })();
+  return changed;
+}
 function junkName(name) {
   const s = String(name || '').trim();
   if (!s) return true;
@@ -2080,7 +2099,7 @@ module.exports = { storeGrid, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroup
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
-  isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, junkName, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
+  isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, junkName, refreshJunk, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,
   logVoiceConfirm, voiceConfirmations,
   storeShelf, SENSITIVE, newPickupCode, attachPickupCode, verifyPickupCode, pickupValidUntil, PICKUP_CODE_DAYS,
   OFFER_STATUS_AR, offerDiscount, offerCommission, createOffer, getOffer, publishOffer, setOfferStatus, listOffers,

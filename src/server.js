@@ -1037,6 +1037,8 @@ app.listen(PORT, () => {
   // products the owner names by hand are merged here, not only in the shell boot script: a deploy that
   // starts the app another way must still put them on the shelf
   try { ADDITIONS = require('./additions').applyAdditions(db); } catch (e) { console.log('additions failed: ' + e.message); }
+  // The junk flag the paged shelf will filter on: computed once here, and again after any catalogue write.
+  try { const n = C.refreshJunk(db); console.log('junk: ' + n + ' flags set'); } catch (e) { console.log('junk refresh failed: ' + e.message); }
   try { require('./apply-image-manifest').applyImageManifest(db); } catch (e) { console.log('images: manifest failed ' + e.message); }
   try { require('./apply-atc-map').applyAtcMap(db); } catch (e) { console.log('atc: map failed ' + e.message); }
   try { require('./apply-price-on-request').applyPriceOnRequest(db); } catch (e) { console.log('por: flag failed ' + e.message); }
