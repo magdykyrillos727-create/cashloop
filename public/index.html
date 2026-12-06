@@ -69,7 +69,16 @@ window.homeAsk = async () => {
   const v = inp.value.trim(); if (!v) return;
   out.innerHTML = `<div class="card sub">🤖 ${t('بفكر…','Thinking…')}</div>`;
   try {
-    const r = await api('/assistant', { method: 'POST', body: { q: v } });
+    // A failed first attempt is worse than a slow one: if the box drops the request early, ask again
+    // inside the same tap instead of showing him an error he has to react to.
+    const t0 = Date.now();
+    let r;
+    try { r = await api('/assistant', { method: 'POST', body: { q: v } }); }
+    catch (e) {
+      if (Date.now() - t0 > 40000) throw e;
+      await new Promise(x => setTimeout(x, 1200));
+      r = await api('/assistant', { method: 'POST', body: { q: v } });
+    }
     const cards = (r.results || []).slice(0, 6).map(p => prodRow(cardOf(p), p.merchant_name)).join('');
     out.innerHTML = `<div class="card"><div class="sub">${esc(r.answer || r.spoken || '')}</div></div>` + cards
       + (cards ? '' : `<div class="card sub">${t('مفيش حاجة طلعت من البحث، جرّب كلمة تانية.','Nothing came back, try another word.')}</div>`);
