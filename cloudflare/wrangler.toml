@@ -1,0 +1,12 @@
+name = "cashloop-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# D1: one database per environment. Nothing here needs a card.
+[[d1_databases]]
+binding = "DB"
+database_name = "cashloop"
+database_id = "afba0d2c-0e03-4a5e-ac9c-9e137ff162ca"
+
+[observability]
+enabled = true
