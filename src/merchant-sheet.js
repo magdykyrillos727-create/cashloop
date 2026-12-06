@@ -186,7 +186,7 @@ function applySheet(db, merchant_id, text, { dryRun = true, source = 'merchant s
     if (out.old_price === out.new_price && (cur ? cur.in_stock : 1) === out.new_in_stock) report.counts.unchanged++;
     report.rows.push(out);
     if (r.barcode && !existing) write.push({ product_id: product.id, barcode: r.barcode });
-    write.push({ price: out.new_price, in_stock: out.new_in_stock, product_id: product.id });
+    write.push({ price: out.new_price, in_stock: out.new_in_stock, old_price: out.old_price, product_id: product.id });
   }
 
   if (!dryRun) {
