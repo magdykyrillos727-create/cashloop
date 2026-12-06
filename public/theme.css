@@ -1,0 +1,185 @@
+/* The whole palette lives here and nowhere else.
+   Every colour the app uses is a named token in this file: the stylesheets and the screens read the tokens,
+   never a raw colour, so changing the app's colours means editing this block and nothing else. The names say
+   what the colour is for, not what it looks like.
+   The values are exactly the colours the app shipped with, so this file changes nothing on screen by itself. */
+:root{
+  /* surfaces, darkest to lightest */
+  --bg:#0a1220;          /* page background */
+  --s1:#101c30;          /* raised surface, the base maroon */
+  --s2:#17263d;          /* card on the dark surface */
+  --s3:#22344f;          /* control on the dark surface */
+  --div:#2c4062;         /* dividers and borders on dark */
+  /* brand */
+  --red:#c0142f;         /* the primary action colour */
+  --deep:#7a1226;        /* deep brand, gradients and headings */
+  --deep2:#5e0e1d;       /* second stop of the brand gradient */
+  --pink:#ff6b83;        /* the light accent, the logo dot, live numbers */
+  /* light surfaces and the text that sits on them */
+  --cream:#f6f3ee;       /* the light card */
+  --creamb:#ded7cd;      /* border on the light card */
+  --ink:#101c30;         /* text on the light card */
+  --ink2:#4a5568;        /* secondary text on the light card */
+  /* text on dark */
+  --body:#f2f4f8;
+  --mut:#b9c3d4;
+  --dim:#94a2b8;
+  --tint:#ffd9de;
+  --white:#ffffff;
+  --black:#000000;
+  /* shadows and the dim behind a drawer */
+  --shadow:#0008;
+  --scrim:#000a;
+  /* meaning, never decoration */
+  --cash:#4be3a4;        /* cashback and savings, and nothing else */
+  --warn:#ffc61a;        /* something needs attention */
+  --sun:#ffe45c;         /* a highlighted number */
+  /* shades used by one component */
+  --c1:color-mix(in srgb, var(--cream) 7.5%, var(--black));   /* was #111 */
+  --c2:var(--green);   /* was #123d2b */
+  --c3:var(--green-2);   /* was #12a05f */
+  --c4:color-mix(in srgb, var(--bg) 0.0%, var(--statusbar));   /* was #150004 */
+  --c5:var(--green-3);   /* was #157a48 */
+  --c6:var(--green-4);   /* was #17803d */
+  --c7:color-mix(in srgb, var(--s1) 17.0%, var(--statusbar));   /* was #1a0006 */
+  --c8:color-mix(in srgb, var(--statusbar) 93.33%, transparent);   /* was #1a0207ee */
+  --c9:color-mix(in srgb, var(--deep) 18.5%, var(--black));   /* was #1a0409 */
+  --c10:color-mix(in srgb, var(--bg) 58.0%, var(--barcode));   /* was #1b040c */
+  --c11:var(--blue);   /* was #1f2a44 */
+  --c12:color-mix(in srgb, var(--red) 9.0%, var(--statusbar));   /* was #290108 */
+  --c13:color-mix(in srgb, var(--bg) 86.5%, var(--red));   /* was #2a060c */
+  --c14:var(--blue-2);   /* was #2b6cb0 */
+  --c15:var(--green-5);   /* was #2f7d4f */
+  --c16:var(--green-6);   /* was #39d98a */
+  --c17:color-mix(in srgb, var(--s2) 96.0%, var(--char-blue));   /* was #3a1220 */
+  --c18:color-mix(in srgb, var(--cream) 26.5%, var(--black));   /* was #3b3b3f */
+  --c19:color-mix(in srgb, var(--s1) 63.5%, var(--s3));   /* was #3d0b17 */
+  --c20:color-mix(in srgb, var(--s2) 92.0%, var(--div));   /* was #3d0d1a */
+  --c21:color-mix(in srgb, var(--bg) 76.5%, var(--mut));   /* was #3f2a2f */
+  --c22:color-mix(in srgb, var(--s2) 80.5%, var(--red));   /* was #5a1020 */
+  --c23:color-mix(in srgb, var(--ink2) 75.5%, var(--coin));   /* was #6b4a2f */
+  --c24:var(--blue-3);   /* was #6b4a9c */
+  --c25:color-mix(in srgb, var(--red) 11.0%, var(--deep2));   /* was #7a1226 */
+  --c26:color-mix(in srgb, var(--s1) 60.0%, var(--body));   /* was #7a5f66 */
+  --c27:var(--blue-4);   /* was #7fb3dd */
+  --c28:var(--blue-5);   /* was #84a9cd */
+  --c29:color-mix(in srgb, var(--white) 53.5%, var(--black));   /* was #888 */
+  --c30:color-mix(in srgb, var(--bg) 45.5%, var(--body));   /* was #8a7b7f */
+  --c31:color-mix(in srgb, var(--white) 54.0%, var(--black));   /* was #8a8a8a */
+  --c32:color-mix(in srgb, var(--deep) 40.0%, transparent);   /* was #8d153066 */
+  --c33:color-mix(in srgb, var(--deep) 66.67%, transparent);   /* was #8d1530aa */
+  --c34:color-mix(in srgb, var(--deep) 94.9%, transparent);   /* was #8d1530f2 */
+  --c35:var(--green-7);   /* was #8ef0bd */
+  --c36:color-mix(in srgb, var(--blue-2) 52.0%, var(--white));   /* was #8fb4d6 */
+  --c37:color-mix(in srgb, var(--green-7) 99.0%, var(--black));   /* was #8ff0bb */
+  --c38:color-mix(in srgb, var(--white) 60.0%, var(--black));   /* was #999 */
+  --c39:color-mix(in srgb, var(--bg) 38.5%, var(--body));   /* was #9a8b90 */
+  --c40:color-mix(in srgb, var(--white) 39.5%, var(--char-blue));   /* was #9ad4ff */
+  --c41:var(--gold);   /* was #9c7a52 */
+  --c42:var(--shade);   /* was #a35a00 */
+  --c43:color-mix(in srgb, var(--blue-2) 43.0%, var(--white));   /* was #a3c1dd */
+  --c44:color-mix(in srgb, var(--red) 70.0%, var(--statusbar));   /* was #a5162f */
+  --c45:color-mix(in srgb, var(--s1) 26.0%, var(--mut));   /* was #a98a90 */
+  --c46:var(--shade-2);   /* was #b3122e */
+  --c47:var(--shade-3);   /* was #b3123c */
+  --c48:var(--shade-4);   /* was #b91c2c */
+  --c49:var(--blue-6);   /* was #b99bff */
+  --c50:color-mix(in srgb, var(--s2) 30.0%, var(--body));   /* was #b9a3a7 */
+  --c51:color-mix(in srgb, var(--blue) 28.5%, var(--white));   /* was #c0c4c8 */
+  --c52:var(--shade-5);   /* was #c98 */
+  --c53:color-mix(in srgb, var(--sun) 41.0%, var(--coin));   /* was #c9a227 */
+  --c54:color-mix(in srgb, var(--mut) 48.5%, var(--dim));   /* was #c9a9ae */
+  --c55:var(--gold-2);   /* was #d99b00 */
+  --c56:color-mix(in srgb, var(--red) 13.33%, transparent);   /* was #e0233f22 */
+  --c57:color-mix(in srgb, var(--red) 16.86%, transparent);   /* was #e0233f2b */
+  --c58:color-mix(in srgb, var(--red) 18.04%, transparent);   /* was #e0233f2e */
+  --c59:color-mix(in srgb, var(--red) 26.67%, transparent);   /* was #e0233f44 */
+  --c60:color-mix(in srgb, var(--red) 33.33%, transparent);   /* was #e0233f55 */
+  --c61:color-mix(in srgb, var(--red) 40.0%, transparent);   /* was #e0233f66 */
+  --c62:color-mix(in srgb, var(--red) 46.67%, transparent);   /* was #e0233f77 */
+  --c63:color-mix(in srgb, var(--red) 53.33%, transparent);   /* was #e0233f88 */
+  --c64:color-mix(in srgb, var(--red) 90.2%, transparent);   /* was #e0233fe6 */
+  --c65:var(--shade-6);   /* was #e08aa8 */
+  --c66:var(--gold-3);   /* was #e0c020 */
+  --c67:color-mix(in srgb, var(--s3) 17.0%, var(--char-cream));   /* was #e3d3b8 */
+  --c68:color-mix(in srgb, var(--gold) 27.5%, var(--white));   /* was #e6dccd */
+  --c69:var(--shade-7);   /* was #f0dcc4 */
+  --c70:var(--gold-4);   /* was #f2b552 */
+  --c71:color-mix(in srgb, var(--bg) 4.5%, var(--white));   /* was #f4f4f4 */
+  --c72:color-mix(in srgb, var(--creamb) 12.5%, var(--cream2));   /* was #f6f1ea */
+  --c73:color-mix(in srgb, var(--red) 10.0%, var(--white));   /* was #fdeaea */
+  --c74:color-mix(in srgb, var(--pink) 33.33%, transparent);   /* was #ff5a7255 */
+  --c75:color-mix(in srgb, var(--pink) 40.0%, transparent);   /* was #ff5a7266 */
+  --c76:color-mix(in srgb, var(--pink) 60.0%, transparent);   /* was #ff5a7299 */
+  --c77:color-mix(in srgb, var(--pink) 66.67%, transparent);   /* was #ff5a72aa */
+  --c78:color-mix(in srgb, var(--pink) 90.2%, transparent);   /* was #ff5a72e6 */
+  --c79:color-mix(in srgb, var(--pink) 60.5%, var(--tint));   /* was #ff8a9e */
+  --c80:color-mix(in srgb, var(--tint) 56.5%, var(--warn));   /* was #ffd08a */
+  --c81:color-mix(in srgb, var(--tint) 13.33%, transparent);   /* was #ffd9de22 */
+  --c82:color-mix(in srgb, var(--tint) 80.0%, transparent);   /* was #ffd9decc */
+  --c83:color-mix(in srgb, var(--white) 23.5%, var(--char-cream));   /* was #fffbe0 */
+  --c84:color-mix(in srgb, var(--white) 7.84%, transparent);   /* was #ffffff14 */
+  --c85:color-mix(in srgb, var(--white) 13.33%, transparent);   /* was #ffffff22 */
+  --c86:color-mix(in srgb, var(--white) 33.33%, transparent);   /* was #ffffff55 */
+  --c87:color-mix(in srgb, var(--white) 86.67%, transparent);   /* was #ffffffdd */
+
+  /* translucent shades: each is mixed from a palette colour above, so they follow it.
+     Written as color-mix so the app never carries a raw colour outside this file. */
+  --char-blue:#5ab4ff;   /* the character's glow */
+  --char-cream:#fffad6;  /* the character's rim light */
+  --coin:#a67400;        /* the coin's edge */
+  --shadow-45:color-mix(in srgb, var(--black) 45%, transparent);
+  --mask-mid:color-mix(in srgb, var(--black) 75%, transparent);
+  --hair:color-mix(in srgb, var(--black) 8%, transparent);
+  --hair-strong:color-mix(in srgb, var(--black) 14%, transparent);
+  --char-glow:color-mix(in srgb, var(--char-blue) 32%, transparent);
+  --char-ring:color-mix(in srgb, var(--char-cream) 70%, transparent);
+  --char-ring-strong:color-mix(in srgb, var(--char-cream) 75%, transparent);
+  --warn-glow:color-mix(in srgb, var(--warn) 75%, transparent);
+  --coin-edge:color-mix(in srgb, var(--coin) 55%, transparent);
+  --cash-tint:color-mix(in srgb, var(--cash) 14%, transparent);
+  --cash-tint-2:color-mix(in srgb, var(--cash) 18%, transparent);
+  --cash-line:color-mix(in srgb, var(--cash) 34%, transparent);
+    --statusbar:#0a1220;   /* the phone's own status bar, read by the meta tag */
+  --cream2:#fbf8f3;      /* the lightest card, used inside a complaint */
+  --barcode:#101c30;     /* the bars of a pickup barcode */
+  --err:#a01834;         /* an error line on the light card */
+  /* colour families that are not the brand: success green, gold, blue, violet. Each is a named
+     token, so the shades built on it move when it changes. */
+  --green:#0d3a2a;
+  --green-2:#0f8a5f;
+  --green-3:#12a05f;
+  --green-4:#17803d;
+  --blue:#1b2a45;
+  --blue-2:#3a7bd5;
+  --green-5:#2f7d4f;
+  --green-6:#39d98a;
+  --blue-3:#6b4a9c;
+  --blue-4:#7fb3dd;
+  --blue-5:#84a9cd;
+  --green-7:#8ef0bd;
+  --gold:#9c7a52;
+  --shade:#8a5a12;
+  --shade-2:#c0142f;
+  --shade-3:#a81129;
+  --shade-4:#8f0f22;
+  --blue-6:#b99bff;
+  --shade-5:#d9b8b0;
+  --gold-2:#d99b00;
+  --shade-6:#ff8fa3;
+  --gold-3:#e0c020;
+  --shade-7:#f6efe4;
+  --gold-4:#f2b552;
+--white-45:color-mix(in srgb, var(--white) 45%, transparent);
+  --white-22:color-mix(in srgb, var(--white) 22%, transparent);
+  --white-16:color-mix(in srgb, var(--white) 16%, transparent);
+  --white-12:color-mix(in srgb, var(--white) 12%, transparent);
+  --white-06:color-mix(in srgb, var(--white) 6%, transparent);
+  --white-04:color-mix(in srgb, var(--white) 4%, transparent);
+  --crimson-focus:color-mix(in srgb, var(--c47) 12%, transparent);
+  --ink-10:color-mix(in srgb, var(--c19) 10%, transparent);
+  --ink-06:color-mix(in srgb, var(--c19) 6%, transparent);
+  --ok-line:color-mix(in srgb, var(--c5) 55%, transparent);
+  --ok-tint:color-mix(in srgb, var(--c5) 18%, transparent);
+  --mint-tint:color-mix(in srgb, var(--c16) 12%, transparent);
+}

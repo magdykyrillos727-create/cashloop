@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#150004"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<title>Cash Loop - الإدارة</title><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/style.css"><script>try{document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--statusbar').trim()}catch(e){}</script></head><body class="wide">
+<header><div class="logo">cash<i>loop</i> <span class="sub" id="role" style="color:var(--mut)"></span></div><button class="pill" id="out" onclick="logout()" style="display:none">خروج</button></header>
+<nav class="tabs" id="nav"></nav><main id="app"></main>
+<script src="/common.js"></script>
+<script>
+let S=JSON.parse(sessionStorage.staff||'null'),tab=null,MID=null,MERCHANTS=[],F={},VR=null,DQ={id:null},CUR_MODE=null,RT=null;
+const H=()=>({'x-staff-token':S&&S.token});
+const norm=s=>String(s??'').trim().toLowerCase();
+const api=(p,o)=>apiCall(p,o,H());
+const wk=()=>{const d=new Date(),dow=(d.getDay()+1)%7;const s=new Date(d);s.setDate(d.getDate()-dow);const e=new Date(s);e.setDate(s.getDate()+7);return [s.toLocaleDateString('en-CA'),e.toLocaleDateString('en-CA')]};
+function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${encodeURIComponent(new Date(f+'T00:00:00+02:00').toISOString())}&to=${encodeURIComponent(new Date(t+'T00:00:00+02:00').toISOString())}`}
+const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
+const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات',CONSULT_DOCTOR_EXPENSE:'نصيب الأطباء',DOCTOR_PAYABLE:'مستحق للأطباء'};
+const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
+function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+ :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
+ :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
+ :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['returns','المرتجعات'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
+ $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':S.role==='doctor'?'بوابة الدكتور':'بوابة التاجر'):''}
+window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
+const T={};
+T.login=()=>`<div class="card" style="max-width:380px;margin:30px auto"><h3>دخول الإدارة / التاجر</h3><input id="u" placeholder="اسم المستخدم"><input id="p" type="password" placeholder="كلمة المرور"><button class="btn" onclick="login()">دخول</button></div>`;
+window.login=async()=>{const u=$('#u').value,p=$('#p').value;
+ try{S=await apiCall('/staff/login',{method:'POST',body:{username:u,password:p}});try{const me=await apiCall('/staff/me');S.sector=me.merchant&&me.merchant.sector}catch(e){}sessionStorage.staff=JSON.stringify(S);tab=S.role==='admin'?'settlement':S.role==='merchant'?'dash':'orders';route();return}catch(e){}
+ try{const r=await apiCall('/auth/login',{method:'POST',body:{identifier:u,password:p}});
+  if(r.role==='driver'){S={role:'driver',name:r.name||u,token:r.token,driver_id:r.driver_id};sessionStorage.staff=JSON.stringify(S);tab='board';route();return}
+  if(r.role==='doctor'){S={role:'doctor',name:r.name||u,token:r.token,doctor_id:r.doctor_id};sessionStorage.staff=JSON.stringify(S);tab='desk';route();return}
+  throw new Error('not staff')}catch(e){toast('بيانات الدخول غير صحيحة')}};
+// merchant selector for admin-scoped pages
+const mSel=()=>S.role==='admin'?`<div class="admin-bar no-print"><div><label>المتجر</label><select onchange="MID=+this.value;route()">${MERCHANTS.map(m=>`<option value="${m.id}" ${MID===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div></div>`:'';
+const mid=()=>S.role==='admin'?'/'+MID:'';
+// ---- orders (merchant + admin)
+T.orders=async()=>{const os=await api('/staff/orders');
+ const act=o=>{const b=[];const s=(st,t,c='')=>b.push(`<button class="btn sm ${c}" onclick="setSt(${o.id},'${st}')">${t}</button>`);
+  if(o.status==='placed'){s('preparing','قبول وتجهيز');s('ready','جاهز')}if(o.status==='preparing')s('ready','جاهز للتوصيل');
+  if(S.role==='admin'&&['placed','preparing','ready'].includes(o.status))s('delivered','تم التسليم وتحصيل الكاش');
+  if(o.status==='placed'||(S.role==='admin'&&['preparing','ready'].includes(o.status)))s('cancelled',S.role==='admin'?'إلغاء':'رفض','alt');
+  // a prescription-only order waits for the pharmacist: the button records who confirmed it, and the
+  // handover button refuses until it is pressed
+  if(o.rx_required&&o.rx_confirm_on&&!o.rx_confirmed_at&&['placed','preparing','ready'].includes(o.status))b.push(`<button class="btn sm" onclick="rxConfirm(${o.id})">تأكيد الصرف</button>`);
+  if(o.status==='delivered'&&o.gross-o.returned_amount>0)b.push(`<button class="btn sm alt" onclick="RT={oid:${o.id},q:{},reason:''};route()">رجّع صنف</button>`);return b.join(' ')};
+ const pick=`<div class="card"><b>كود الاستلام</b><div class="sub">الكاشير بيكتب الستة أرقام اللي على موبايل العميل، والأوردر بيتسلّم ويتحصّل في نفس اللحظة.</div>
+  <div class="grid2" style="align-items:end"><div><label>الكود</label><input id="pkc" inputmode="numeric" maxlength="6" placeholder="٦ أرقام" dir="ltr"></div><div><button class="btn" onclick="pkVerify()">تسليم الأوردر</button></div></div><div id="pkres"></div></div>`;
+ return `<h2>الأوردرات</h2>`+pick+(os.map(o=>`<div class="card"><div class="row"><b>#${AR(o.id)} ${S.role==='admin'?esc(o.merchant_name)+' · ':''}${esc(o.customer_name)}</b><span class="st-${o.status}"><b>${stAr[o.status]}</b></span></div>
+ <div class="sub">${dt(o.created_at)} · ${esc(o.address)} · ${esc(o.customer_phone)}</div><div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' <bdi>×'+AR(i.qty)+'</bdi>').join('، ')}</div>
+ ${o.rx_required?`<div class="sub">📋 فيه أصناف روشتة · ${o.rx_confirmed_at?'<b>الصيدلي أكّد الصرف</b>':(o.rx_confirm_on?'<b>مستني تأكيد الصيدلي</b>':'تسليم عادي')} · ${o.rx_photos&&o.rx_photos.length?o.rx_photos.map(p=>`<button class="btn sm alt" onclick="showRxPhoto(${p.id})">عرض الروشتة</button>`).join(' '):'مفيش صورة مرفوعة'}</div>`:''}
+ <div class="tot"><span>الفاتورة ${fmt(o.gross)}</span><span>محفظة ${fmt(o.wallet_used)} · كاش ${fmt(o.cash_due)} · توصيل ${o.pass_used?'باقة':fmt(o.delivery_fee)}</span></div>${act(o)}${RT&&RT.oid===o.id?returnPanel(o):''}</div>`).join('')||'<div class="card">لا توجد أوردرات</div>')};
+window.pkVerify=async()=>{const el=$('#pkc'),out=$('#pkres');out.innerHTML='';
+ try{const r=await api('/staff/pickup/verify',{method:'POST',body:{code:el.value}});
+  out.innerHTML=`<div class="card" style="margin-top:10px"><b>تم تسليم أوردر #${AR(r.order_id)} لـ ${esc(r.merchant_name)}</b>
+   <div class="tot"><span>الفاتورة ${fmt(r.gross)}</span><span>محفظة ${fmt(r.wallet_used)} · كاش ${fmt(r.cash_due)}</span></div>
+   <div class="sub">الكاش باك اللي اتحسب للعميل: ${fmt(r.cashback)}</div>
+   <button class="btn sm alt" style="margin-top:8px" onclick="route()">حدّث قائمة الأوردرات</button></div>`;
+  el.value='';toast('تم التسليم');
+ }catch(e){out.innerHTML=`<div class="sub" style="color:var(--err);margin-top:8px">${esc(e.message)}</div>`}};
+// رجّع صنف: بنختار الكمية اللي رجعت من كل صنف، والفلوس بتتحسب على السيرفر مش هنا.
+const returnPanel=o=>{const left=o.gross-o.returned_amount;
+  return `<div class="card" id="rtp-${o.id}" style="border-color:var(--warn)"><h3>رجّع صنف من أوردر #${AR(o.id)}</h3>
+   <div class="hint">المتبقي اللي ممكن يترجع: ${fmt(left)} من ${fmt(o.gross)}. اللي بيرجع بيتحوّل رصيد للعميل، والعمولة بتترجع معاه.</div>
+   ${o.items.map(it=>`<div class="row"><span>${esc(splitName(it.name).ar||it.name)} <span class="sub">${fmt(it.unit_price)} × ${AR(it.qty)}</span></span>
+     <input type="number" inputmode="numeric" min="0" max="${it.qty}" value="${RT.q[it.id]||''}" data-item="${it.id}" data-p="${it.unit_price}" data-max="${it.qty}" style="width:80px" placeholder="0" oninput="rtPick(this)"></div>`).join('')}
+   <div class="row"><label>السبب (اختياري)</label><input value="${esc(RT.reason||'')}" placeholder="مثال: بايظ / العميل غيّر رأيه" oninput="RT.reason=this.value"></div>
+   <div class="tot b"><span>قيمة اللي بيرجع</span><span id="rtSum-${o.id}">${fmt(0)}</span></div>
+   <button class="btn" onclick="doReturn(${o.id})">سجّل المرتجع</button>
+   <button class="btn sm ghost" onclick="RT=null;route()">إلغاء</button></div>`};
+// الرقم بيتحدّث وإنت بتكتب، مش بعد ما تحفظ: عشان تشوف المبلغ قبل ما تأكّد.
+window.rtPick=inp=>{const id=+inp.dataset.item,max=+inp.dataset.max;
+  const q=Math.max(0,Math.min(max,Math.round(+inp.value||0)));RT.q[id]=q;
+  const card=inp.closest('.card');let sum=0;
+  card.querySelectorAll('input[data-p]').forEach(i=>{sum+=(+i.dataset.p)*(RT.q[+i.dataset.item]||0)});
+  const el=card.querySelector('[id^=rtSum-]');if(el)el.innerHTML=fmt(sum);};
+window.doReturn=async id=>{const items=Object.entries(RT.q).filter(([,q])=>q>0).map(([k,q])=>({order_item_id:+k,qty:q}));
+  if(!items.length)return toast('اختار كمية من صنف واحد على الأقل');
+  try{const r=await api(`/staff/orders/${id}/return`,{method:'POST',body:{items,reason:(RT.reason||'').trim()}});
+   toast('المرتجع اتسجّل: '+r.amount/100+' ج');RT=null;route()}catch(e){toast(e.message)}};
+window.setSt=async(id,status)=>{if(status==='delivered'&&!confirm('تأكيد التسليم وتحصيل الكاش؟ العملية تسجل العمولة والكاش باك ولا يمكن التراجع.'))return;
+ try{await api(`/staff/orders/${id}/status`,{method:'POST',body:{status}});toast('تم');route()}catch(e){toast(e.message)}};
+window.rxConfirm=async id=>{try{await api(`/staff/orders/${id}/rx-confirm`,{method:'POST'});toast('الصيدلي أكد الصرف');route()}catch(e){toast(e.message)}};
+// ---- prescriptions (pharmacy inbox)
+let RQ={pid:null,items:[],q:''};
+T.rx=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
+ const [ps,store]=await Promise.all([api('/staff/prescriptions'+mid()),api('/staff/products'+mid())]);
+ const pending=ps.filter(p=>p.status!=='confirmed'&&p.status!=='rejected');
+ const q=norm(RQ.q||'');
+ const found=q?store.filter(p=>norm([p.name,p.sku,p.category].join(' ')).includes(q)).slice(0,8):[];
+ const total=RQ.items.reduce((a,i)=>a+i.price*i.qty,0);
+ const b=RQ.pid?`<div class="card"><h3>بناء عرض سعر للروشتة #${AR(RQ.pid)}</h3>
+  <input id="rxs" value="${esc(RQ.q||'')}" placeholder="ابحث في منتجات متجرك بالاسم أو الـ SKU" onchange="rqSearch(this.value)">
+  ${found.length?`<table><tr><th>المنتج</th><th>السعر</th><th class="no-print"></th></tr>${found.map(p=>`<tr><td>${nameHtml(p.name,p.name_ar,p.name_en)}${p.rx?' <span class="bad">روشتة</span>':''}</td><td>${fmt(p.price)}</td><td class="no-print"><button class="btn sm" onclick="rqAdd(${p.id})">أضف</button></td></tr>`).join('')}</table>`:'<div class="hint">اكتب حاجة في البحث عشان تلاقي المنتج.</div>'}
+  ${RQ.items.length?`<table><tr><th>المضاف</th><th>الكمية</th><th>الإجمالي</th><th class="no-print"></th></tr>${RQ.items.map((i,n)=>`<tr><td>${esc(i.name)}</td><td><button class="btn sm alt" onclick="rqQty(${n},-1)">−</button> ${AR(i.qty)} <button class="btn sm alt" onclick="rqQty(${n},1)">+</button></td><td>${fmt(i.price*i.qty)}</td><td class="no-print"><button class="btn sm ghost" onclick="rqQty(${n},-999)">حذف</button></td></tr>`).join('')}</table>
+   <div class="tot b"><span>إجمالي العرض</span><span>${fmt(total)}</span></div><button class="btn" onclick="rqSend()">ابعت العرض للعميل</button>`:'<div class="hint">ضيف الأصناف اللي في الروشتة.</div>'}
+  <button class="btn sm ghost" onclick="RQ={pid:null,items:[],q:''};route()">إلغاء</button></div>`:'';
+ return `<h2>الروشتات</h2><div class="card"><div class="hint" style="margin:0">${AR(pending.length)} روشتة مستنية. افتح الصورة، ابني الأصناف، وابعت عرض سعر للعميل. العميل هو اللي بيأكد الطلب.</div></div>
+ ${b}
+ ${ps.map(p=>`<div class="card"><div class="row"><b>روشتة #${AR(p.id)} · ${esc(p.customer_name)}</b><span class="${p.status==='confirmed'?'ok':p.status==='rejected'?'bad':'warn'}"><b>${PST[p.status]||p.status}</b></span></div>
+  <div class="sub">${esc(p.phone)} · ${dt(p.created_at)}${p.note?' · '+esc(p.note):''}</div>
+  <div class="admin-bar"><button class="btn sm alt" onclick="showRxPhoto(${p.id})">عرض الصورة</button>${p.status==='confirmed'?'':`<button class="btn sm" onclick="RQ={pid:${p.id},items:[],q:''};route()">ابني عرض سعر</button>`}</div>
+  <div id="rxphoto-${p.id}"></div></div>`).join('')||'<div class="card">مفيش روشتات</div>'}`};
+window.PST={pending:'مستنية',quoted:'اتبعت عرض',confirmed:'اتعمل طلب',rejected:'مرفوضة'};
+window.showRxPhoto=async id=>{try{const r=await api(`/staff/prescriptions/${id}/photo`+mid());const el=document.getElementById('rxphoto-'+id)||$('#app');el.innerHTML=`<img src="${r.data}" style="width:100%;max-width:420px;border-radius:12px;margin-top:8px" alt="">`}catch(e){toast(e.message)}};
+window.rqSearch=v=>{RQ.q=v;route()};
+window.rqAdd=async pid=>{const store=await api('/staff/products'+mid());const p=store.find(x=>x.id===pid);if(!p)return;
+ const ex=RQ.items.find(i=>i.product_id===pid);if(ex)ex.qty++;else RQ.items.push({product_id:pid,name:p.name,price:p.price,qty:1});RQ.q='';route()};
+window.rqQty=(n,d)=>{const i=RQ.items[n];i.qty+=d;if(i.qty<1)RQ.items.splice(n,1);route()};
+window.rqSend=async()=>{if(!RQ.items.length)return toast('ضيف أصناف الأول');
+ try{const r=await api(`/staff/prescriptions/${RQ.pid}/quote`+mid(),{method:'POST',body:{items:RQ.items.map(i=>({product_id:i.product_id,qty:i.qty}))}});
+  toast('اتبعت عرض '+fmt(r.total));RQ={pid:null,items:[],q:''};route()}catch(e){toast(e.message)}};
+
+// ---- statement
+// ---- لوحة الأرقام: كل رقم مكتوب جاهز، والضغط عليه يفتح الأوردرات اللي عملته ----
+let DRILL=null,DASH_MID=null,MDUE=null;
+const DIR={TO_MERCHANT:'مستحق للمحل (إحنا بندفع)',FROM_MERCHANT:'مستحق علينا من المحل (المحل بيدفع)',NOTHING:'مفيش مستحق'};
+const MODE={PLATFORM_COLLECTED:'الكاش مع Cashloop',MERCHANT_COLLECTED:'الكاش مع المحل'};
+const dirCls=d=>d==='FROM_MERCHANT'?'warn':d==='TO_MERCHANT'?'ok':'';
+// الأرقام اللي المحل بيشوفها أول ما يفتح: النهاردة، والفترة، والرصيد من أول يوم — كل واحد في كارت لوحده
+const AR_DAYS=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+const AR_MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const dayLabel=d=>{const x=new Date(d+'T12:00:00+02:00');return `${AR_DAYS[x.getDay()]} ${x.getDate()} ${AR_MONTHS[x.getMonth()]}`};
+function headlineHtml(d){const h=d.headline;if(!h)return '';
+ const dir=h.all_time.direction;
+ const due=dir==='TO_MERCHANT'?'مستحق لك من Cashloop':dir==='FROM_MERCHANT'?'مستحق عليك لـ Cashloop':'مستحق لك من Cashloop';
+ // الرصيد لازم يقول ليه صفر: لو الحساب اتسوّى، السبب يتكتب على الكارت نفسه
+ const st=h.settlements||{count:0};
+ const why=dir==='TO_MERCHANT'?'مستني التسوية الجاية'
+   :dir==='FROM_MERCHANT'?'المحل بيدفع لـ Cashloop'
+   :(st.count?`الحساب متسوّى · آخر تسوية ${fmt(st.payout)}`:'مفيش حركة لسه');
+ const oneDay=h.all_time.orders<=h.today.orders;
+ return `<div class="card hl">
+  <div class="row"><h3>أرقام النهاردة</h3><span class="sub">${dayLabel(h.today.date)}</span></div>
+  <div class="hlgrid">
+   <div><div class="sub">مبيعات النهاردة</div><div class="hlv">${fmt(h.today.sales)}</div><div class="sub">${AR(h.today.orders)} أوردر</div></div>
+   <div><div class="sub">عمولة النهاردة</div><div class="hlv">${fmt(h.today.commission)}</div></div>
+   <div><div class="sub">${due}</div><div class="hlv ${dirCls(dir)}">${fmt(Math.abs(h.all_time.balance))}</div><div class="sub">رصيد من أول يوم · ${why}</div></div>
+  </div>
+  ${oneDay?'':`<div class="tot"><span>إجمالي مبيعاتك من أول يوم</span><span>${fmt(h.all_time.sales)} · ${AR(h.all_time.orders)} أوردر</span></div>`}
+  ${oneDay?`<div class="tot"><span>مبيعاتك قبل النهاردة</span><span>مفيش — النهاردة أول يوم فيه أوردرات</span></div>`:''}
+  <div class="tot b"><span>إجمالي عمولة النهاردة</span><span>${fmt(h.today.commission)}</span></div>
+  <div class="tot"><span>منها ${fmt(h.today.commission_kept)} اتخصمت من التحصيل</span><span></span></div>
+  ${h.today.commission_open?`<div class="tot"><span>ومنها ${fmt(h.today.commission_open)} لسه مستحقة (كاش مع المحل)</span><span></span></div>`:''}
+  ${h.cash_with_shop?`<div class="tot"><span>كاش حصّلته ولسه ما اتسوّاش</span><span>${fmt(h.cash_with_shop)}</span></div>`:''}
+  <div class="hint">النهاردة بتوقيت القاهرة. الرصيد من أول يوم، مش من الفترة اللي فوق: ${dir==='NOTHING'?'لو الرقم صفر يبقى اتحصّل منك بالكامل واتحوّل للمحل، والعمولة اتحجزت قبل التحويل.':'الفرق بين اللي اتحصّل والعمولة هو اللي لسه مستحق.'}</div></div>`;
+}
+const tile=(k,label,val,extra='')=>`<div class="card" style="cursor:pointer" onclick="openDrill('${k}')"><div class="sub">${label}</div><div style="font-size:22px;font-weight:800;margin:4px 0">${val}</div><div class="sub">${extra||'اضغط تشوف الأوردرات اللي عملت الرقم'}</div></div>`;
+// مين بيحصّل الكاش من العميل: إحنا أو المحل. بيغيّر شكل الأوردر والتسوية والمرتجعات كلها، عشان كده بنقوله قبل ما يتغيّر.
+const modeCard=()=>S.role==='admin'&&!MID?'':`<div class="card"><h3>مين بيحصّل الكاش من العميل؟</h3>
+  <div class="sub">دلوقتي: ${MODE[CUR_MODE]||''}</div>
+  <div class="row">${['PLATFORM_COLLECTED','MERCHANT_COLLECTED'].map(k=>`<button class="btn sm ${CUR_MODE===k?'':'alt'}" onclick="setMode('${k}')">${MODE[k]}</button>`).join(' ')}</div>
+  <div class="hint">${CUR_MODE==='MERCHANT_COLLECTED'?'المحل بياخد الكاش بنفسه وبيبقى عليه الكاش المرتجع والعمولة، والتسوية بتبقى بينكم.':'إحنا بنحصّل من العميل (كاش أو محفظة)، والمحل بياخد مستحقه في التسوية.'}</div></div>`;
+window.setMode=async k=>{try{await api('/staff/collection-mode'+mid(),{method:'POST',body:{collection_mode:k,merchant_id:MID}});toast('اتغيّر: '+MODE[k]);route()}catch(e){toast(e.message)}};
+// من أول يوم لحد النهاردة افتراضيًا، عشان الرقم يبقى موجود من غير ما حد يحسب حاجة
+const allTimeQS=()=>F.from||F.to?rangeQS():'';
+T.dash=async()=>{
+  if(S.role==='admin'&&!DASH_MID){
+    const d=await api('/admin/dashboard?'+allTimeQS());
+    const rows=d.merchants.map(r=>`<tr style="cursor:pointer" onclick="DASH_MID=${r.merchant.id};route()"><td>${esc(r.merchant.name)}</td><td>${MODE[r.merchant.collection_mode]||''}</td>
+      <td>${fmt(r.metrics.sales)}</td><td>${fmt(r.metrics.commission)}</td><td>${fmt(r.metrics.cashback_redeemed)}</td><td>${AR(r.metrics.orders)}</td>
+      <td class="${dirCls(r.direction)}">${fmt(Math.abs(r.metrics.settlement_balance))} ${r.direction==='TO_MERCHANT'?'له':r.direction==='FROM_MERCHANT'?'عليه':''}</td></tr>`).join('');
+    return rangeBar()+`<div class="card"><h3>كل التجار</h3>
+      <div class="tot"><span>إجمالي المبيعات</span><span>${fmt(d.totals.sales)}</span></div>
+      <div class="tot"><span>إجمالي العمولة المستحقة عليه من التجار</span><span>${fmt(d.totals.commission)}</span></div>
+      <div class="tot"><span>إجمالي الكاش باك المستخدم</span><span>${fmt(d.totals.cashback_redeemed)}</span></div>
+      <div class="tot"><span>عدد الأوردرات</span><span>${AR(d.totals.orders)}</span></div>
+      <div class="tot b" style="cursor:pointer" onclick="openMerchantDue()"><span>مستحق على المحلات</span><span>${fmt(d.totals.merchant_cash_due)} ›</span></div>
+      <div class="tot"><span>الكاش في الخزنة</span><span>${fmt(d.totals.cash)}</span></div>
+      <div class="tot"><span>أرصدة العملاء</span><span>${fmt(d.totals.wallets)}</span></div>
+      <div class="tot"><span>تغطية أرصدة العملاء</span><span class="${d.totals.wallet_covered?'ok':'warn'}">${d.totals.wallet_covered?'مغطاة':'ناقصة'}</span></div>
+      <div class="hint">${d.totals.coverage_note}</div>
+      <div class="hint">الأرقام من أول يوم لحد النهاردة. لو عايز فترة، حددها من فوق.</div></div>
+      <div class="card" style="overflow-x:auto"><table style="min-width:640px"><tr><th>المحل</th><th>التحصيل</th><th>المبيعات</th><th>العمولة</th><th>كاش باك مستخدم</th><th>أوردرات</th><th>رصيد التسوية</th></tr>${rows||'<tr><td colspan=7>لا يوجد تجار</td></tr>'}</table>
+      <div class="hint">دوس على أي محل تشوف أرقامه وأوردراته.</div></div>`+(MDUE?merchantDueHtml():'');
+  }
+  // the shop lands on its own week, so the period cards and today's headline never show the same number twice
+  const isM=S.role==='merchant';
+  const qs=isM?rangeQS():allTimeQS();
+  const d=await api(S.role==='admin'?`/staff/dashboard/${DASH_MID}?${qs}`:`/staff/dashboard?${qs}`);const m=d.metrics,dd=d.detail;CUR_MODE=d.merchant.collection_mode;
+  const back=S.role==='admin'?`<button class="btn sm alt" onclick="DASH_MID=null;DRILL=null;route()">رجوع لكل التجار</button>`:'';
+  const cards=`<div class="card"><div class="row"><h3>أرقام ${esc(d.merchant.name)}</h3>${back}</div><div class="sub">${MODE[d.merchant.collection_mode]||''} · عمولة ${pc(d.merchant.commission_bp)} · كاش باك ${pc(d.merchant.cashback_bp)}</div></div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+   ${tile('sales','صافي المبيعات (بعد المرتجعات)',fmt(m.sales),dd.returns_amount_total?`من ${fmt(dd.sales_gross)} ناقص مرتجع ${fmt(dd.returns_amount_total)}`:'')}
+   ${tile('commission',isM?'عمولة Cashloop عليك':'العمولة المستحقة علينا',fmt(m.commission),`منها ${fmt(dd.commission_reversed)} مرتجعة`)}
+   ${tile('cashback_redeemed',isM?'كاش باك استخدمه عملاءك':'كاش باك استخدمه العملاء عندك',fmt(m.cashback_redeemed))}
+   ${tile('orders','عدد الأوردرات',AR(m.orders))}
+   ${tile('settlement_balance','رصيد التسوية',fmt(Math.abs(m.settlement_balance)),DIR[d.direction])}</div>`;
+  const extra=`<div class="card"><h3>حساب التسوية</h3>
+   <div class="tot"><span>إجمالي الفواتير</span><span>${fmt(dd.sales_gross)}</span></div>
+   <div class="tot"><span>ناقص المرتجعات</span><span>−${fmt(dd.returns_amount_total)}</span></div>
+   <div class="tot b"><span>صافي المبيعات</span><span>${fmt(m.sales)}</span></div>
+   <div class="tot"><span>ناقص عمولة Cashloop (بعد المرتجعات)</span><span>−${fmt(m.commission)}</span></div>
+   <div class="tot b"><span>صافي نصيب المحل</span><span>${fmt(m.sales-m.commission)}</span></div>
+   <div class="hint">صافي المبيعات − العمولة = صافي نصيب المحل. ده الرقم اللي بنحاسب عليه.</div></div>
+   <div class="card"><h3>مين حصّل الكاش</h3>
+   <div class="tot"><span>كاش حصّلته Cashloop</span><span>${fmt(dd.cash_by_cashloop)}</span></div>
+   <div class="tot"><span>كاش حصّله المحل</span><span>${fmt(dd.cash_by_merchant)}</span></div></div>
+   <div class="card"><h3>رصيد التسوية</h3>
+   <div class="tot"><span>صافي نصيب المحل</span><span>${fmt(m.sales-m.commission)}</span></div>
+   <div class="tot"><span>ناقص كاش حصّله المحل بنفسه</span><span>−${fmt(dd.cash_by_merchant)}</span></div>
+   ${(()=>{const adj=m.settlement_balance-((m.sales-m.commission)-dd.cash_by_merchant);return adj?`<div class="tot"><span>${adj<0?'ناقص':'زايد'} تسويات اتعملت قبل كده</span><span>${adj<0?'−':'+'}${fmt(Math.abs(adj))}</span></div>`:''})()}
+   <div class="tot b"><span>${d.direction==='FROM_MERCHANT'?'المحل بيدفع لنا':d.direction==='TO_MERCHANT'?'إحنا بندفع للمحل':'مفيش مستحق'}</span><span class="${dirCls(d.direction)}">${fmt(Math.abs(m.settlement_balance))}</span></div>
+   <div class="hint">بنقراها من فوق لتحت: نصيب المحل، ناقص اللي حصّله بنفسه، ناقص أي تسوية اتعملت. لو الناتج بالسالب يبقى المحل هو اللي عليه، وبنكتبه بالموجب مع كلمة (بيدفع لنا).</div>
+   ${d.direction==='FROM_MERCHANT'?`<div class="hint">منها كاش مرتجع مستحق على المحل ${fmt(dd.cash_refund_due_open)}${Math.abs(m.settlement_balance)-dd.cash_refund_due_open>0?` + كاش زايد حصّله المحل ${fmt(Math.abs(m.settlement_balance)-dd.cash_refund_due_open)}`:''}</div>`:''}</div>
+   <div class="card"><div class="tot"><span>كاش باك صادر للعملاء (تكلفة علينا، مش جزء من حساب المحل)</span><span>${fmt(dd.cashback_issued)}</span></div></div>`;
+  return rangeBar()+headlineHtml(d)+cards+extra+modeCard()+(DRILL?drillHtml():'')+(MDUE?merchantDueHtml():'');
+};
+window.openMerchantDue=async()=>{try{MDUE=await api('/admin/merchant-due');DRILL=null;route()}catch(e){toast(e.message)}};
+window.closeMerchantDue=()=>{MDUE=null;route()};
+function merchantDueHtml(){const m=MDUE;
+  return `<div class="card"><div class="row"><h3>مستحق على المحلات</h3><button class="btn sm alt" onclick="closeMerchantDue()">إغلاق</button></div>
+   <div class="tot b"><span>الإجمالي المستحق علينا من المحلات</span><span>${fmt(m.due.total)}</span></div>
+   <div class="tot"><span>كاش مرتجع مستحق على المحل</span><span>${fmt(m.due.refund_due_open)}</span></div>
+   <div class="tot"><span>كاش زايد حصّله المحل</span><span>${fmt(m.due.over_collected)}</span></div>
+   <div class="hint">${m.due.reconciles?'المجموع مطابق للرصيد في الدفتر':'فرق بين المجموع والدفتر — يستاهل مراجعة'}</div>
+   ${m.returns.map(r=>`<div class="tot"><span>مرتجع #${AR(r.id)} · ${esc(r.merchant_name)} · أوردر #${AR(r.order_id)}</span><span>${fmt(r.merchant_cash_refund_due)}</span></div>`).join('')}
+   ${m.orders.map(o=>`<div class="tot"><span>تحصيل زيادة · ${esc(o.merchant_name)} · أوردر #${AR(o.id)}</span><span>${fmt(o.over_collected)}</span></div>`).join('')}
+   ${(()=>{const adj=m.due.over_collected-m.orders.reduce((a,o)=>a+o.over_collected,0);return adj?`<div class="tot"><span>تعديل: عمولة اتعكست على مرتجع</span><span>${adj<0?'−':''}${fmt(Math.abs(adj))}</span></div>`:''})()}
+   ${(!m.returns.length&&!m.orders.length)?'<div class="sub">مفيش مستحق على أي محل دلوقتي</div>':''}</div>`;}
+window.openDrill=async k=>{try{DRILL=await api(`/staff/drill/${k}?${allTimeQS()}${S.role==='admin'?'&mid='+DASH_MID:''}`);route()}catch(e){toast(e.message)}};
+window.closeDrill=()=>{DRILL=null;route()};
+const MT={sales:'إجمالي المبيعات',commission:'العمولة',cashback_redeemed:'الكاش باك المستخدم',orders:'عدد الأوردرات',settlement_balance:'رصيد التسوية'};
+function drillHtml(){const d=DRILL;
+ if(d.metric==='settlement_balance'){
+  return `<div class="card"><div class="row"><h3>دفتر رصيد التسوية</h3><button class="btn sm alt" onclick="closeDrill()">إغلاق</button></div>
+   <div class="tot b"><span>الرصيد</span><span>${fmt(d.total)}</span></div>
+   <table><tr><th>#</th><th>النوع</th><th>الحساب</th><th>مدين</th><th>دائن</th></tr>
+   ${d.lines.map(l=>`<tr><td>${AR(l.id)}</td><td>${esc(l.kind)}</td><td>${esc(ACC[l.account]||l.account)}</td><td>${l.debit?fmt(l.debit):''}</td><td>${l.credit?fmt(l.credit):''}</td></tr>`).join('')||'<tr><td colspan=5>لا حركة</td></tr>'}</table>
+   <div class="hint">مدين = فلوس خرجت للمحل، دائن = فلوس دخلت منه. الرصيد = المستحق للمحل ناقص المستحق عليه.</div></div>`;
+ }
+ return `<div class="card"><div class="row"><h3>${MT[d.metric]}: الأوردرات اللي عملت الرقم</h3><button class="btn sm alt" onclick="closeDrill()">إغلاق</button></div>
+  <div class="tot b"><span>الإجمالي</span><span>${d.metric==='orders'?AR(d.total):fmt(d.total)}</span></div>
+  <table><tr><th>#</th><th>التاريخ</th><th>التحصيل</th><th>الفاتورة</th><th>من المحفظة</th><th>العمولة</th><th>صافي المحل</th><th>الرقم</th></tr>
+  ${d.rows.map(o=>`<tr><td>#${AR(o.id)}</td><td>${dt(o.delivered_at)}</td><td>${MODE[o.collection_mode]||''}</td><td>${fmt(o.gross)}</td><td>${fmt(o.wallet_used)}</td><td>${fmt(o.commission)}</td><td>${fmt(o.merchant_due)}</td><td>${d.metric==='orders'?AR(1):fmt(o.value)}</td></tr>`).join('')||'<tr><td colspan=8>لا توجد أوردرات</td></tr>'}</table>
+  ${d.returns&&d.returns.length&&d.metric==='commission'?`<div class="sub">المرتجعات: ${d.returns.map(r=>'#'+AR(r.id)+' عمولة مرتجعة '+fmt(r.commission)).join(' · ')}</div>`:''}</div>`;
+}
+
+// ---- العروض: المحل يعمل عرضه وينشره، والإدارة تشوف كل العروض والعمولة المستحقة عليها ----
+const OST={draft:'مسودة',live:'شغال',paused:'موقوف',ended:'خلص'};
+const ostCls=x=>x==='live'?'ok':x==='draft'?'warn':'';
+const oMoney=(o,full)=>o.discount_kind==='percent'?Math.min(Math.round(full*o.discount_value/10000),full):Math.min(o.discount_value,full);
+const oVal=o=>o.discount_kind==='percent'?pc(o.discount_value):fmt(o.discount_value);
+const oDay=t=>t?String(t).slice(0,10):'';
+T.offers=async()=>{
+  const d=await api('/staff/offers');
+  const rows=d.offers.map(o=>`<div class="card"><div class="row"><b>${esc(o.title)}</b><span class="${ostCls(o.status)}">${OST[o.status]||o.status}</span></div>
+   <div class="sub">خصم ${oVal(o)} · من ${dday(oDay(o.starts_at))} لـ ${dday(oDay(o.ends_at))}${o.cap?` · اتستخدم ${AR(o.used)} من ${AR(o.cap)}`:''}</div>
+   ${o.terms?`<div class="hint">${esc(o.terms)}</div>`:''}
+   <div class="row"><span class="sub">${o.status==='live'?'ظاهر للعملاء دلوقتي':'مش ظاهر للعملاء'}</span>
+   <span>${o.status==='draft'?`<button class="btn sm" onclick="offerPublish(${o.id})">انشر</button>`:''}
+   ${o.status==='live'?`<button class="btn sm alt" onclick="offerStatus(${o.id},'paused')">وقّفه</button>`:''}
+   ${o.status==='paused'?`<button class="btn sm alt" onclick="offerStatus(${o.id},'live')">شغّله</button>`:''}</span></div></div>`).join('');
+  return `<div class="card"><h3>حساب العروض</h3>
+   <div class="tot"><span>مرات استخدام كودات العروض</span><span>${AR(d.account.redemptions||0)}</span></div>
+   <div class="tot"><span>عمولة Cashloop على العروض (مستحقة)</span><span>${fmt(d.account.outstanding||0)}</span></div>
+   <div class="tot"><span>اتسدد منها</span><span>${fmt(d.account.settled||0)}</span></div>
+   <div class="hint">عمولة العرض منفصلة عن عمولة البيع، ونسبتها ${pc(d.rates.commission_bp)}. بتتحسب على قيمة الفاتورة اللي دخلها كود العرض.</div></div>
+   <div class="card"><h3>عرض جديد</h3>
+    <div class="row"><label>عنوان العرض</label><input id="ofT" placeholder="مثال: خصم ١٠٪ على أول طلب"></div>
+    <div class="row"><label>نوع الخصم</label><select id="ofK"><option value="percent">نسبة ٪</option><option value="fixed">مبلغ ثابت ج</option></select></div>
+    <div class="row"><label>قيمة الخصم</label><input id="ofV" type="number" inputmode="decimal" placeholder="10"></div>
+    <div class="row"><label>من</label><input id="ofS" type="date" oninput="ofDay('ofS','ofSL')"></div>
+    <div class="sub" id="ofSL"></div>
+    <div class="row"><label>لحد</label><input id="ofE" type="date" oninput="ofDay('ofE','ofEL')"></div>
+    <div class="sub" id="ofEL"></div>
+    <div class="row"><label>أقصى عدد استخدامات (اختياري)</label><input id="ofC" type="number" inputmode="numeric" placeholder="50"></div>
+    <div class="row"><label>شروط (اختياري)</label><input id="ofTerms" placeholder="مثال: مش مع عروض تانية"></div>
+    <div class="row"><label>انشره على طول</label><input id="ofP" type="checkbox" checked></div>
+    <button class="btn" onclick="offerCreate()">احفظ العرض</button></div>`+ (rows||'<div class="card"><div class="sub">مفيش عروض لسه. اعمل أول عرض من فوق.</div></div>');
+};
+const oIso=(v,end)=>v?new Date(v+'T'+(end?'23:59:59':'00:00:00')+'+02:00').toISOString():null;
+// التاريخ اللي بيتكتب في الخانة بيتعرض بالعربي تحته، عشان 05-12-2026 ما تتقراش مايو بالغلط
+window.ofDay=(inp,out)=>{const v=document.getElementById(inp).value;document.getElementById(out).textContent=v?'يعني: '+dday(v):''};
+window.offerCreate=async()=>{
+  const g=id=>document.getElementById(id);
+  try{
+    const body={title:g('ofT').value.trim(),discount_kind:g('ofK').value,discount_value:Math.round((+g('ofV').value||0)*100),
+      starts_at:oIso(g('ofS').value,false)||undefined,ends_at:oIso(g('ofE').value,true)||undefined,
+      cap:g('ofC').value?Math.round(+g('ofC').value):null,terms:g('ofTerms').value.trim(),publish:g('ofP').checked};
+    await api('/staff/offers',{method:'POST',body});toast('العرض اتحفظ');route();
+  }catch(e){toast(e.message)}
+};
+window.offerPublish=async id=>{try{await api('/staff/offers/'+id+'/publish',{method:'POST',body:{}});toast('العرض اتنشر');route()}catch(e){toast(e.message)}};
+window.offerStatus=async(id,st)=>{try{await api('/staff/offers/'+id+'/status',{method:'POST',body:{status:st}});toast('اتغيّر');route()}catch(e){toast(e.message)}};
+// المرتجعات: المحل بيشوف كل مرتجع على أوردراته، والعمولة اللي رجعت، والكاش اللي لسه عليه يرجّعه.
+T.returns=async()=>{
+  const rows=await api('/staff/returns');
+  const open=rows.filter(r=>r.merchant_cash_refund_due>0&&!r.cleared_at);
+  const due=open.reduce((a,r)=>a+r.merchant_cash_refund_due,0);
+  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0);
+  const cards=rows.map(r=>`<div class="card"><div class="row"><b>مرتجع #${AR(r.id)} · أوردر #${AR(r.order_id)}</b>
+    <span class="${r.cleared_at?'ok':'warn'}">${r.cleared_at?'اتسدّد':'مستني'}</span></div>
+    <div class="tot"><span>التاريخ</span><span>${dt(r.created_at)}</span></div>
+    ${r.customer_name?`<div class="tot"><span>العميل</span><span>${esc(r.customer_name)}</span></div>`:''}
+    <div class="tot"><span>قيمة المرتجع</span><span>${fmt(r.amount)}</span></div>
+    <div class="tot"><span>عمولة رجعت لك</span><span>${fmt(r.commission)}</span></div>
+    <div class="tot"><span>رصيد رجع للمحفظة</span><span>${fmt(r.wallet_credit)}</span></div>
+    ${r.merchant_cash_refund_due?`<div class="tot b"><span>كاش رجّعته للعميل ولسه عليك</span><span class="${r.cleared_at?'':'warn'}">${fmt(r.merchant_cash_refund_due)}</span></div>`:''}
+    ${r.reason?`<div class="hint">${esc(r.reason)}</div>`:''}</div>`).join('');
+  return `<div class="card"><h3>المرتجعات</h3>
+    <div class="tot"><span>عدد المرتجعات</span><span>${AR(rows.length)}</span></div>
+    <div class="tot"><span>إجمالي المرتجع</span><span>${fmt(sum('amount'))}</span></div>
+    <div class="tot"><span>عمولة رجعت لك</span><span>${fmt(sum('commission'))}</span></div>
+    <div class="tot b"><span>كاش رجّعته للعميل من إيدك ولسه عليك لـ Cashloop</span><span class="${due?'warn':'ok'}">${fmt(due)}</span></div>
+    ${due?`<button class="btn" onclick="clearReturnCash()">سدّد الكاش المرتجع (${fmt(due)})</button>`:'<div class="hint">مفيش كاش مرتجع مستحق عليك دلوقتي.</div>'}
+    <div class="hint">الكاش المرتجع بيتحسب من الأوردرات اللي حصّلت كاشها بنفسك. لو حصّلتها Cashloop، مفيش عليك حاجة.</div></div>`
+    + (cards||'<div class="card"><div class="sub">مفيش مرتجعات لسه.</div></div>');
+};
+window.clearReturnCash=async()=>{if(!confirm('تأكيد تسديد الكاش المرتجع؟'))return;
+  try{await api('/staff/returns/clear',{method:'POST',body:{}});toast('اتسدّد');route()}catch(e){toast(e.message)}};
+// طلبات المحلات: المحل بيقدم من صفحة عامة، والإدارة بس اللي بتوافق أو ترفض. الموافقة بتعمل المحل
+// وباسورد واحد يتسلّم له مرة واحدة.
+let APPLOGIN=null;
+T.apps=async()=>{
+  const d=await api('/admin/applications?status=pending');
+  const hist=await api('/admin/applications?status=approved');
+  const refused=await api('/admin/applications?status=refused');
+  const rows=d.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)}</b><span class="sub">طلب انضمام</span></div>
+    <div class="tot"><span>النوع</span><span>${esc(a.sector_ar)}</span></div>
+    <div class="tot"><span>الموبايل</span><span>${esc(a.phone)}</span></div>
+    ${a.address?`<div class="tot"><span>العنوان</span><span>${esc(a.address)}</span></div>`:''}
+    <div class="tot"><span>محل / أونلاين</span><span>${a.kind==='online'?'أونلاين':'محل في البلد'}</span></div>
+    <div class="tot"><span>الاستلام</span><span>${a.fulfilment==='COLLECTED'?'استلام من المحل':'توصيل لينا'}</span></div>
+    <div class="tot"><span>الكاش</span><span>${MODE[a.collection_mode]||''}</span></div>
+    ${a.note?`<div class="hint">${esc(a.note)}</div>`:''}
+    <div class="row"><button class="btn sm" onclick="appDecide(${a.id},'approve')">وافق وافتح له حساب</button>
+    <button class="btn sm alt" onclick="appDecide(${a.id},'refuse')">ارفض</button></div></div>`).join('');
+  const hrow=hist.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)}</b><span class="ok">اتفتح</span></div>
+    <div class="tot"><span>الموبايل</span><span>${esc(a.phone)}</span></div><div class="tot"><span>المحل رقم</span><span>${AR(a.merchant_id||'')}</span></div></div>`).join('');
+  const rrow=refused.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)}</b><span class="warn">مرفوض</span></div><div class="tot"><span>الموبايل</span><span>${esc(a.phone)}</span></div></div>`).join('');
+  const login=APPLOGIN?`<div class="card hl"><div class="row"><h3>بيانات دخول ${esc(APPLOGIN.name)}</h3><span class="sub">تظهر مرة واحدة</span></div>
+    <div class="tot"><span>اسم المستخدم</span><span>${esc(APPLOGIN.username)}</span></div>
+    <div class="tot b"><span>الباسورد</span><span>${esc(APPLOGIN.password)}</span></div>
+    <div class="hint">سلّمه للمحل دلوقتي. لو ضاع، اعمل له باسورد جديد من شاشة التجار.</div></div>`:'';
+  return `<div class="card"><h3>طلبات المحلات المستنية</h3><div class="hint">${AR(d.length)} طلب مستني. الموافقة بتعمل المحل وحسابه، والرفض مش بيعمل أي حاجة.</div></div>`
+    + login + (rows||'<div class="card"><div class="sub">مفيش طلبات مستنية دلوقتي.</div></div>')
+    + `<div class="card"><h3>محلات اتفتحت من الطلبات</h3></div>` + (hrow||'<div class="card"><div class="sub">لسه مفيش.</div></div>')
+    + `<div class="card"><h3>طلبات مرفوضة</h3></div>` + (rrow||'<div class="card"><div class="sub">لسه مفيش.</div></div>');
+};
+window.appDecide=async(id,action)=>{
+  if(action==='refuse'&&!confirm('تأكيد رفض الطلب؟'))return;
+  try{
+    const r=await api('/admin/applications/'+id+'/decide',{method:'POST',body:{action}});
+    if(r.login){ const name=(await api('/admin/applications?status=approved')).find(a=>a.merchant_id===r.merchant_id);
+      APPLOGIN={name:name?name.name:'',username:r.login.username,password:r.login.password}; }
+    toast(action==='approve'?'اتفتح للمحل حساب':'اترفض');route();
+  }catch(e){toast(e.message)}
+};
+T.aoffers=async()=>{
+  const d=await api('/admin/offers');
+  const acc=(d.account||[]);
+  // كل محل في كارت لوحده: الجداول بتتقص على الموبايل، والأرقام لازم تبان كاملة
+  const rows=d.offers.map(o=>`<div class="card"><div class="row"><b>${esc(o.merchant_name||'')}</b><span class="${ostCls(o.status)}">${OST[o.status]||o.status}</span></div>
+    <div class="sub">${esc(o.title)}</div>
+    <div class="tot"><span>الخصم</span><span>${oVal(o)}</span></div>
+    <div class="tot"><span>الفترة</span><span>من ${dday(oDay(o.starts_at))} لـ ${dday(oDay(o.ends_at))}</span></div>
+    <div class="tot"><span>الاستخدام</span><span>${AR(o.used)}${o.cap?' من '+AR(o.cap):' · من غير حد'}</span></div></div>`).join('');
+  const accRows=acc.map(a=>`<div class="card"><div class="row"><b>${esc(a.merchant_name||'')}</b>${a.outstanding?`<button class="btn sm" onclick="offerSettle(${a.merchant_id})">تسوية</button>`:'<span class="ok">متسوّى</span>'}</div>
+    <div class="tot"><span>مرات الاستخدام</span><span>${AR(a.redemptions)}</span></div>
+    <div class="tot"><span>خصومات للعملاء</span><span>${fmt(a.discounts)}</span></div>
+    <div class="tot"><span>عمولتنا</span><span>${fmt(a.commission)}</span></div>
+    <div class="tot"><span>اتسدد</span><span>${fmt(a.settled)}</span></div>
+    <div class="tot b"><span>الباقي</span><span class="${a.outstanding?'warn':'ok'}">${fmt(a.outstanding)}</span></div></div>`).join('');
+  const st=(d.settlements||[]).map(x=>`<div class="card"><div class="row"><b>${esc(x.merchant_name||'')}</b><span class="sub">${dt(x.created_at)}</span></div>
+    <div class="tot"><span>المبلغ</span><span>${fmt(x.amount)}</span></div><div class="tot"><span>الطريقة</span><span>${esc(x.method||'')}</span></div></div>`).join('');
+  return `<div class="card"><h3>العروض عند التجار</h3><div class="hint">${AR(d.offers.length)} عرض في كل المحلات. العرض بيظهر للعميل بس لما يكون شغال وجوه فترته.</div></div>
+   ${rows||'<div class="card"><div class="sub">مفيش عروض لسه.</div></div>'}
+   <div class="card"><h3>عمولة العروض على كل محل</h3><div class="hint">دي عمولة العروض لوحدها، مش جزء من عمولة البيع العادية.</div></div>
+   ${accRows||'<div class="card"><div class="sub">مفيش استخدام لكودات العروض لسه.</div></div>'}
+   <div class="card"><h3>تسويات اتعملت</h3></div>${st||'<div class="card"><div class="sub">مفيش تسويات لسه.</div></div>'}`;
+};
+window.offerSettle=async mid=>{if(!confirm('تأكيد تسوية عمولة العروض؟'))return;try{await api('/admin/offers/settle',{method:'POST',body:{merchant_id:mid,method:'cash_at_shop'}});toast('اتسوّت');route()}catch(e){toast(e.message)}};
+T.statement=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;const st=await api(`/staff/statement${mid()}?${rangeQS()}`);const t=st.totals;
+ return rangeBar(`<button class="btn sm" onclick="dlStatement()">تصدير CSV</button><button class="btn sm alt" onclick="print()">طباعة</button>`)+mSel()+
+ `<div class="card"><h3>كشف تسوية: ${esc(st.merchant.name)}</h3><div class="sub">${dday(st.from)} إلى ${dday(st.to)}</div>
+ <div class="tot"><span>عدد الأوردرات</span><span>${AR(t.orders)}</span></div><div class="tot"><span>إجمالي المبيعات</span><span>${fmt(t.gross)}</span></div><div class="tot"><span>إجمالي العمولة (${pc(st.merchant.commission_bp)})</span><span>${fmt(t.commission)}</span></div>
+ <div class="tot b"><span>صافي المستحق</span><span>${fmt(t.net_payable)}</span></div><div class="tot"><span>حالة التسوية</span><span class="${t.status==='SETTLED'?'ok':'warn'}">${t.status==='SETTLED'?'SETTLED تمت':'PENDING معلّقة'}</span></div></div>
+ <div class="card"><table><tr><th>رقم</th><th>التاريخ</th><th>إجمالي الفاتورة</th><th>من المحفظة</th><th>العمولة</th><th>صافي نصيب التاجر</th><th>الحالة</th></tr>
+ ${st.orders.map(o=>`<tr><td>#${AR(o.id)}</td><td>${dt(o.delivered_at)}</td><td>${fmt(o.gross)}</td><td>${fmt(o.wallet_used)}</td><td>${fmt(o.commission)}</td><td>${fmt(o.merchant_due)}</td><td class="${o.status==='SETTLED'?'ok':'warn'}">${o.status}</td></tr>`).join('')||'<tr><td colspan=7>لا توجد أوردرات في الفترة</td></tr>'}</table></div>`};
+window.dlStatement=()=>download(`/staff/statement${mid()}?format=csv&${rangeQS()}`,H(),'statement.csv');
+// ---- products + import
+let catQ='',catCat='',EDIT=null,SEC=null;
+T.board=async()=>{const b=await api('/driver/board');
+ const card=o=>`<div class="card"><div class="row"><b>#${AR(o.id)} · ${esc(o.merchant_name)}</b><span class="st-${o.status}"><b>${stAr[o.status]}</b></span></div>
+  <div class="sub">${esc(o.customer_name)} · ${esc(o.address||'')}</div>
+  <div class="sub">الفاتورة ${fmt(o.gross)} · كاش للتحصيل ${fmt(o.cash_due+o.delivery_fee)}</div>
+  <div class="sub">${o.items.map(i=>esc(i.name)+' ×'+AR(i.qty)).join('، ')}</div>
+  <div class="row"><a class="btn sm alt" href="tel:${esc(o.customer_phone||'')}">اتصل بالعميل</a><button class="btn sm" onclick="claim(${o.id})">استلم الأوردر</button></div></div>`;
+ return `<h2>الأوردرات المتاحة للتوصيل</h2>${b.ready.map(card).join('')||'<div class="card">مفيش أوردرات جاهزة دلوقتي</div>'}`};
+T.mywork=async()=>{const b=await api('/driver/board');
+ const flow={claimed:'picked_up',picked_up:'on_way',on_way:'delivered'};
+ const label={claimed:'استلمت من المتجر',picked_up:'في الطريق للعميل',on_way:'سلّمت وتحصّلت الكاش',delivered:'تم التسليم'};
+ const card=o=>`<div class="card"><div class="row"><b>#${AR(o.id)} · ${esc(o.merchant_name)}</b><span class="sub">${label[o.delivery_status]||o.delivery_status||''}</span></div>
+  <div class="sub">${esc(o.customer_name)} · ${esc(o.address||'')}</div>
+  <div class="sub">تحصّل ${fmt(o.cash_due+o.delivery_fee)} · أجرك ${fmt(o.driver_fee)}</div>
+  ${flow[o.delivery_status]?`<button class="btn sm" onclick="dstatus(${o.id},'${flow[o.delivery_status]}')">${label[flow[o.delivery_status]]}</button>`:''}</div>`;
+ const mine=b.mine.filter(o=>o.status!=='delivered');
+ return `<h2>شغلي الحالي</h2>${mine.map(card).join('')||'<div class="card">مفيش أوردر معاك. خد واحد من المتاح.</div>'}`};
+T.earnings=async()=>{const me=await api('/driver/me');const e=me.earnings||me;
+ return `<h2>حسابي</h2><div class="card"><div class="tot"><span>أوردرات مكتملة</span><span>${AR(e.orders||0)}</span></div>
+ <div class="tot b"><span>إجمالي أجرك</span><span>${fmt(e.earned||0)}</span></div>
+ <div class="sub">أجر كل أوردر ${fmt((me.driver&&me.driver.fee_per_order)||0)}</div></div>`};
+window.claim=async id=>{try{await api('/driver/claim/'+id,{method:'POST'});toast('الأوردر بقى معاك');route()}catch(e){toast(e.message)}};
+window.dstatus=async(id,st)=>{try{await api('/driver/order/'+id+'/status',{method:'POST',body:{status:st}});toast('تم');route()}catch(e){toast(e.message)}};
+
+T.drivers=async()=>{const ds=await api('/admin/drivers');
+ return `<h2>المناديب</h2><div class="card"><b>ضيف مندوب</b><div class="row"><input id="dname" placeholder="الاسم"><input id="dphone" placeholder="الموبايل"><input id="dfee" placeholder="أجر الأوردر (جنيه)" value="15"></div>
+ <div class="row"><input id="duser" placeholder="اسم المستخدم"><input id="dpass" type="password" placeholder="كلمة المرور"><button class="btn sm" onclick="addDriver()">إضافة</button></div></div>
+ ${ds.map(d=>`<div class="card"><div class="row"><b>${esc(d.name)}</b><span class="sub">${d.active?'شغال':'موقوف'}</span></div>
+  <div class="sub">${esc(d.phone||'')} · أجر الأوردر ${fmt(d.fee_per_order||0)}</div>
+  <button class="btn sm ${d.active?'alt':''}" onclick="toggleDriver(${d.id},${d.active?0:1})">${d.active?'إيقاف':'تشغيل'}</button></div>`).join('')||'<div class="card">مفيش مناديب</div>'}`};
+window.addDriver=async()=>{try{await api('/admin/drivers',{method:'POST',body:{name:$('#dname').value,phone:$('#dphone').value,fee_per_order:Math.round((+$('#dfee').value||15)*100),username:$('#duser').value,password:$('#dpass').value}});toast('تمت الإضافة');route()}catch(e){toast(e.message)}};
+window.toggleDriver=async(id,a)=>{try{await api('/admin/drivers/'+id+'/active',{method:'POST',body:{active:!!a}});route()}catch(e){toast(e.message)}};
+T.users=async()=>{const [us,pend]=await Promise.all([api('/admin/users'+(F.role?'?role='+F.role:'')),api('/admin/customers/pending')]);
+ return `<h2>المستخدمون</h2>${NEWPW?`<div class="card" style="border:2px solid var(--c46)"><h3>باسورد العميل (بيظهر مرة واحدة)</h3>
+  <div class="sub">${esc(NEWPW.name||'')} · <bdi>${esc(NEWPW.phone||'')}</bdi> · سلّمه للعميل دلوقتي. مش هيظهر تاني، ولو ضاع دوس "باسورد جديد" تاني.</div>
+  <div class="tot b"><span>الباسورد</span><span><bdi style="font-size:19px">${esc(NEWPW.password)}</bdi></span></div>
+  <button class="btn sm ghost" onclick="NEWPW=null;route()">قفلتها</button></div>`:''}${pend.length?`<div class="card" style="border:2px solid var(--c46)"><h3>حسابات عملاء مستنية الموافقة (${AR(pend.length)})</h3>
+  <div class="sub">كل حساب فيه رقم موبايل واسم. راجعه وبعدين فعّله أو ارفضه. قبل الموافقة صاحبه مش قادر يسجّل دخول.</div>
+  ${pend.map(c=>`<div class="row" style="align-items:center"><div><b>${esc(c.name)}</b><div class="sub"><bdi>${esc(c.phone)}</bdi></div></div>
+   <div><button class="btn sm" onclick="custStatus(${c.id},'approved')">موافقة</button> <button class="btn sm alt" onclick="custStatus(${c.id},'refused')">رفض</button></div></div>`).join('')}</div>`:''}
+ <div class="admin-bar no-print"><div><label>الدور</label><select onchange="F.role=this.value;route()">
+  ${['','customer','merchant','driver','admin'].map(r=>`<option value="${r}" ${F.role===r?'selected':''}>${r||'الكل'}</option>`).join('')}</select></div></div>
+ ${us.map(u=>`<div class="card"><div class="row"><b>${esc(u.name||u.username||u.phone||'')}</b><span class="sub">${u.role}</span></div>
+  <div class="sub">${esc(u.phone||u.username||'')} · ${u.active?'نشط':'موقوف'}</div>
+  <button class="btn sm ${u.active?'alt':''}" onclick="toggleUser(${u.id},${u.active?0:1})">${u.active?'إيقاف':'تشغيل'}</button>
+  ${u.role==='customer'&&u.customer_id?`<button class="btn sm alt" onclick="custPw(${u.customer_id})">باسورد جديد</button>`:''}</div>`).join('')||'<div class="card">مفيش مستخدمين</div>'}`};
+let NEWPW=null;
+window.custPw=async cid=>{if(!confirm('باسورد جديد للعميل ده؟ الباسورد القديم بيقف.'))return;
+ try{const r=await api('/admin/customers/'+cid+'/password',{method:'POST',body:{}});NEWPW=r.login;route()}catch(e){toast(e.message)}};
+window.custStatus=async(id,st)=>{try{await api('/admin/customers/'+id+'/status',{method:'POST',body:{status:st}});toast(st==='approved'?'اتفعّل':'اترفض');route()}catch(e){toast(e.message)}};
+window.toggleUser=async(id,a)=>{try{await api('/admin/users/'+id+'/active',{method:'POST',body:{active:!!a}});route()}catch(e){toast(e.message)}};
+
+T.products=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
+ const [ps,cat,secs]=await Promise.all([api('/staff/products'+mid()),api('/staff/catalog'+mid()+`?q=${encodeURIComponent(catQ)}&category=${encodeURIComponent(catCat)}&limit=40`),api('/staff/sections'+mid())]);
+ SEC=secs.map(x=>({category:x.category,label:x.label,hidden:!!x.hidden,count:x.count}));
+ return mSel()+
+ `<h2>أقسام المتجر (${AR((SEC||[]).length)})</h2>
+ <div class="card"><div class="hint" style="margin:0 0 8px">دي الأقسام اللي بتظهر للعميل كشرايط فوق. غيّر الاسم، رتّبهم بأسهم، أو خفي قسم من غير ما تشيل منتجاته.</div>
+ <table class="secs"><tr><th>الاسم الظاهر</th><th>القسم الأصلي</th><th>منتجات</th><th>ترتيب</th><th>ظاهر</th></tr>${(SEC||[]).map((sec,i)=>`<tr><td><input value="${esc(sec.label)}" onchange="SEC[${i}].label=this.value"></td><td class="sub">${esc(sec.category)}</td><td>${AR(sec.count)}</td>
+  <td class="no-print"><button class="btn sm alt" onclick="moveSec(${i},-1)">▲</button> <button class="btn sm alt" onclick="moveSec(${i},1)">▼</button></td>
+  <td><label class="sw"><input type="checkbox" ${sec.hidden?'':'checked'} onchange="SEC[${i}].hidden=!this.checked"></label></td></tr>`).join('')||'<tr><td colspan=5>مفيش أقسام بعد</td></tr>'}</table>
+ <button class="btn sm" onclick="saveSec()">حفظ الأقسام</button></div>
+ <h2>منتجات متجرك (${AR(ps.length)})</h2>
+ <div class="card"><div class="hint" style="margin:0 0 8px">دي المنتجات اللي بتظهر للعميل في المتجر. أي منتج تشيله بيفضل في الكتالوج وتقدر ترجعه في أي وقت.</div>
+ <table><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th>الوحدة</th><th>الوصف / المكونات</th><th>المخزون</th><th class="no-print"></th></tr>${ps.map(p=>EDIT===p.id?`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name,p.name_ar,p.name_en)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td>
+ <td><input id="e_price" value="${(p.price/100).toFixed(2)}" inputmode="decimal" style="width:80px"></td><td>${esc(p.unit||'')}</td>
+ <td><input id="e_desc" value="${esc(p.description||'')}" placeholder="المكونات وصلصات الاختيار"></td>
+ <td colspan="2" class="no-print"><button class="btn sm" onclick="saveEdit(${p.id})">حفظ</button> <button class="btn sm ghost" onclick="EDIT=null;route()">إلغاء</button></td></tr>`
+ :`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name,p.name_ar,p.name_en)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}${p.price_override?' <span class="tag">سعر متجرك</span>':''}</td><td>${esc(p.unit||'')}</td><td class="sub">${esc(p.description||'—')}</td>
+ <td><label class="sw"><input type="checkbox" ${p.in_stock?'checked':''} onchange="stock(${p.id},this.checked)"> ${p.in_stock?'متوفر':'غير متوفر'}</label>
+ <label class="sw"><input type="checkbox" ${p.rx?'checked':''} onchange="setRxFlag(${p.id},this.checked)"> روشتة${p.rx_override!==null&&p.rx_override!==undefined?' (تعديل)':''}</label></td>
+ <td class="no-print"><button class="btn sm alt" onclick="EDIT=${p.id};route()">تعديل</button> <button class="btn sm alt" onclick="openVar(${p.id})">المقاسات</button> <button class="btn sm alt" onclick="unselectP(${p.id})">إزالة</button></td></tr>${VR&&VR.pid===p.id?varRow(p):''}`).join('')||'<tr><td colspan=8>لسه مختارتش منتجات من الكتالوج</td></tr>'}</table></div>
+ <h2>الكتالوج العام (${AR(cat.total)} منتج)</h2>
+ <div class="card"><input class="search" id="cq" value="${esc(catQ)}" placeholder="ابحث بالاسم أو الـ SKU..." onchange="catQ=this.value;route()">
+ <select onchange="catCat=this.value;route()"><option value="">كل الأقسام</option>${cat.categories.map(c=>`<option value="${esc(c.name)}" ${catCat===c.name?'selected':''}>${esc(c.name)} — ${AR(c.selected)} من ${AR(c.total)}</option>`).join('')}</select>
+ <div class="admin-bar"><button class="btn sm" onclick="catAddAll()">أضف كل النتائج لمتجرك</button>${catCat||catQ?`<button class="btn sm ghost" onclick="catQ='';catCat='';route()">مسح الفلتر</button>`:''}</div>
+ <div class="hint" style="margin:6px 0">${cat.shown<cat.total?`بيظهر ${AR(cat.shown)} من ${AR(cat.total)} نتيجة. ضيّق البحث أو اختار قسم.`:`${AR(cat.total)} نتيجة.`} المختار منهم: ${AR(cat.selected)}.</div>
+ <table class="cat"><tr><th>SKU</th><th>الاسم</th><th>القسم</th><th>السعر</th><th class="no-print"></th></tr>${cat.items.map(p=>`<tr><td>${esc(p.sku||'')}</td><td>${nameHtml(p.name,p.name_ar,p.name_en)}</td><td>${esc([p.category,p.subcategory].filter(Boolean).join(' / '))}</td><td>${fmt(p.price)}</td>
+ <td class="no-print">${p.rx?'<span class="bad">روشتة</span> ':''}${p.selected?'<span class="ok">موجود ✓</span>':`<button class="btn sm" onclick="catAdd(${p.id})">أضف</button>`}</td></tr>`).join('')||'<tr><td colspan=5>مفيش نتائج</td></tr>'}</table></div>
+ <div class="card"><h3>استيراد منتجات (CSV أو Excel)</h3><div class="sub">الأعمدة: sku, name, name_en, description, category, subcategory, price, unit, in_stock, image_url. نفس الـ SKU بيتحدّث.</div>
+ <select id="imp_target">${S.role==='admin'?`<option value="catalog">الكتالوج العام (كل المتاجر)</option>`:''}<option value="store">لمتجر واحد مختار</option></select>
+ <input type="file" id="f" accept=".csv,.xlsx,.xls"><div class="admin-bar"><button class="btn sm alt" onclick="doImport(true)">فحص قبل الاستيراد</button><button class="btn sm" onclick="doImport(false)">استيراد</button><button class="btn sm ghost" onclick="download('/staff/import-template',H(),'products-template.csv')">تنزيل نموذج</button></div><div id="imp"></div></div>
+ <div class="card"><h3>إضافة منتج للكتالوج ولمتجرك</h3><div class="grid2"><input id="n_name" placeholder="الاسم بالعربي"><input id="n_price" placeholder="السعر (جنيه)" inputmode="decimal"><input id="n_sku" placeholder="SKU / باركود"><input id="n_cat" placeholder="القسم"><input id="n_sub" placeholder="القسم الفرعي"><input id="n_unit" placeholder="الوحدة"></div><button class="btn sm" onclick="addP()">إضافة</button></div>`};
+window.setRxFlag=async(id,v)=>{try{await api(`/staff/product/${id}/rx`,{method:'POST',body:{rx:v}});toast(v?'بيتطلب روشتة':'مش بيتطلب روشتة');route()}catch(e){toast(e.message)}};
+window.moveSec=(i,d)=>{const j=i+d;if(j<0||j>=SEC.length)return;const t=SEC[i];SEC[i]=SEC[j];SEC[j]=t;route()};
+window.saveSec=async()=>{try{await api('/staff/sections'+mid(),{method:'POST',body:{sections:SEC.map((s,i)=>({category:s.category,label:s.label,hidden:s.hidden,position:i}))}});toast('اتحفظت الأقسام');route()}catch(e){toast(e.message)}};
+const varRow=p=>`<tr class="vrow"><td colspan="8"><div class="card" style="margin:6px 0"><h3>أسعار المقاسات — ${esc(splitName(p.name).ar||p.name)}</h3><div class="hint" style="margin:0 0 8px">سيب الخانة فاضية والمقاس ياخد سعر المنتج (${fmt(p.price)}). السعر بالجنيه.</div>
+ <table><tr><th>المقاس</th><th>المخزون</th><th>سعره</th></tr>${VR.rows.map((v,i)=>`<tr><td>${esc([v.colour_ar||v.colour,v.size].filter(Boolean).join(' · '))}</td><td>${AR(v.stock)}</td><td><input id="vp${i}" value="${v.price>0?(v.price/100).toFixed(2):''}" placeholder="${(p.price/100).toFixed(2)}" inputmode="decimal" style="width:90px"></td></tr>`).join('')}</table>
+ <button class="btn sm" onclick="saveVar(${p.id})">حفظ الأسعار</button> <button class="btn sm ghost" onclick="VR=null;route()">إغلاق</button></div></td></tr>`;
+window.openVar=async id=>{try{const r=await api(`/staff/product/${id}/variants`);if(!(r.variants||[]).length)return toast('المنتج ده مش فيه مقاسات');VR={pid:id,rows:r.variants};route()}catch(e){toast(e.message)}};
+window.saveVar=async id=>{try{const vs=VR.rows.map((v,i)=>({id:v.id,price:$('#vp'+i).value}));await api(`/staff/product/${id}/variants`,{method:'POST',body:{variants:vs}});VR=null;toast('اتحفظت أسعار المقاسات');route()}catch(e){toast(e.message)}};
+window.saveEdit=async id=>{try{await api(`/staff/product/${id}/edit`,{method:'POST',body:{price:$('#e_price').value,description:$('#e_desc').value}});EDIT=null;toast('اتحفظ');route()}catch(e){toast(e.message)}};
+window.stock=async(id,v)=>{try{await api(`/staff/product/${id}/stock`,{method:'POST',body:{in_stock:v}});route()}catch(e){toast(e.message)}};
+window.addP=async()=>{try{await api('/staff/products'+mid(),{method:'POST',body:{name:$('#n_name').value,price:$('#n_price').value,sku:$('#n_sku').value,category:$('#n_cat').value,subcategory:$('#n_sub').value,unit:$('#n_unit').value}});toast('تمت الإضافة');route()}catch(e){toast(e.message)}};
+window.catAdd=async id=>{try{await api('/staff/catalog/select'+mid(),{method:'POST',body:{ids:[id]}});toast('اتضاف لمتجرك');route()}catch(e){toast(e.message)}};
+window.catAddAll=async()=>{if(!catQ&&!catCat)return toast('اختار قسم أو اكتب بحث الأول');
+ const n=await api('/staff/catalog'+mid()+`?q=${encodeURIComponent(catQ)}&category=${encodeURIComponent(catCat)}&limit=1`);
+ if(!confirm(`إضافة ${AR(n.total)} منتج لمتجرك؟`))return;
+ try{const r=await api('/staff/catalog/select'+mid(),{method:'POST',body:{q:catQ,category:catCat}});toast('اتضاف '+AR(r.selected)+' منتج');route()}catch(e){toast(e.message)}};
+window.unselectP=async id=>{if(!confirm('إزالة المنتج من متجرك؟ هيفضل في الكتالوج.'))return;
+ try{await api('/staff/catalog/unselect'+mid(),{method:'POST',body:{ids:[id]}});toast('اتشال من متجرك');route()}catch(e){toast(e.message)}};
+window.doImport=async dry=>{const f=$('#f').files[0];if(!f)return toast('اختار ملف');const buf=new Uint8Array(await f.arrayBuffer());let bin='';buf.forEach(b=>bin+=String.fromCharCode(b));
+ const target=$('#imp_target').value;
+ try{const r=await api('/staff/import'+mid(),{method:'POST',body:{filename:f.name,data_base64:btoa(bin),dry_run:dry,target}});
+  $('#imp').innerHTML=r.errors.length?`<div class="bad">${r.errors.slice(0,15).map(esc).join('<br>')}<br>لم يتم استيراد أي شيء.</div>`:`<div class="ok">${dry?'الملف سليم':'تم'}: ${AR(r.rows)} سطر${dry?'':` (جديد ${AR(r.created)}، تحديث ${AR(r.updated)}${r.linked!==undefined?`، لمتجرك ${AR(r.linked)}`:''})`}</div>`;if(!dry&&!r.errors.length)setTimeout(route,1500)}catch(e){toast(e.message)}};
+// ---- admin: settlement
+// Today's AI usage, in one line: the free allowance is small enough that he needs to see it being spent.
+const aiLine=a=>{const t=a.models.find(m=>m.kind==='main')||{},l=a.models.find(m=>m.kind==='lite')||{};
+ return `<div class="card"><div class="row"><b>الذكاء الاصطناعي النهاردة</b><span class="sub">${a.key?'المفتاح شغال':'مفيش مفتاح'}</span></div>
+ <div class="grid2"><div class="tot"><span>الموديل الأساسي</span><span>${AR(t.limit-(t.left||0))} / ${AR(t.limit||0)}</span></div>
+ <div class="tot"><span>Flash Lite</span><span>${AR(l.limit-(l.left||0))} / ${AR(l.limit||0)}</span></div>
+ <div class="tot"><span>الصوت</span><span>${AR(a.speech.limit-a.speech.left)} / ${AR(a.speech.limit)}</span></div></div>
+ <div class="hint" style="margin:6px 0 0">لما الحصة تقرب تخلص، المساعد بيرد بالقواعد من غير موديل، والصوت بيرجع لصوت المتصفح. مفيش رسالة خطأ للعميل.</div></div>`};
+function roomyTables(){document.querySelectorAll('#app table').forEach(t=>{const n=t.rows[0]?t.rows[0].cells.length:0;if(n>=3){t.classList.add('nt');t.style.minWidth=Math.max(n*96,360)+'px'}})}
+const DIRTXT={TO_MERCHANT:'إحنا بندفع للمحل',FROM_MERCHANT:'المحل بيدفع لنا',NOTHING:'مفيش مستحق'};
+const shopBreak=v=>{const open=v.cash_refund_due_open,over=v.merchant_receivable-open,pay=v.merchant_payable,net=v.net_settlement_balance;
+ return {open,over,pay,net,zero:!pay&&!v.merchant_receivable&&!net}};
+T.settlement=async()=>{const d=await api('/admin/settlement?'+rangeQS());
+ let ai=null;try{ai=await api('/ai/budget')}catch(e){}
+ const B=d.merchants.map(v=>({v,...shopBreak(v)}));
+ const totOpen=B.reduce((a,x)=>a+x.open,0),totOver=B.reduce((a,x)=>a+x.over,0),totRec=totOpen+totOver;
+ const dueTable=`<div class="card"><h3>مستحق على المحلات (كاش عندهم لينا)</h3><table><tr><th>المحل</th><th>كاش مرتجع</th><th>كاش زايد</th><th>الإجمالي</th></tr>${B.map(x=>`<tr><td>${esc(x.v.merchant.name)}</td><td>${fmt(x.open)}</td><td>${fmt(x.over)}</td><td>${fmt(x.open+x.over)}</td></tr>`).join('')}
+  <tr><td><b>الإجمالي</b></td><td><b>${fmt(totOpen)}</b></td><td><b>${fmt(totOver)}</b></td><td><b>${fmt(totRec)}</b></td></tr></table>
+  <div class="hint">الإجمالي هو نفس الرقم في كارت "مستحق على المحلات". أي محل ظهرله صفر معناه مفيش عليه حاجة.</div></div>`;
+ return rangeBar()+treas(d.treasury)+(ai?aiLine(ai):'')+dueTable+`<h2>تسوية التجار (دوس على المحل تشوف الحساب)</h2>`+B.map(({v,open,over,pay,net,zero})=>`<details class="card" ${zero?'':'open'}><summary style="cursor:pointer;list-style:none"><div class="row"><b>${v.merchant.emoji} ${esc(v.merchant.name)}</b><span class="${dirCls(v.settlement_direction)}">${zero?'صفر':fmt(Math.abs(net))+' '+(net>0?'له':'عليه')}</span></div></summary>
+ <div class="sub" style="margin:4px 0">عمولة ${pc(v.merchant.commission_bp)} · كاش باك ${pc(v.merchant.cashback_bp)} · الأرقام اللي تحت من الأول لحد دلوقتي</div>
+ <div class="tot"><span>مستحق للمحل من أوردرات كاش لوب</span><span>${fmt(pay)}</span></div>
+ <div class="tot"><span>كاش مرتجع المحل لسه مدفعوش</span><span>${open?'−':''}${fmt(open)}</span></div>
+ <div class="tot"><span>كاش زايد حصّله المحل</span><span>${over?'−':''}${fmt(over)}</span></div>
+ <div class="tot b"><span>${DIRTXT[v.settlement_direction]}</span><span class="${dirCls(v.settlement_direction)}">${fmt(Math.abs(net))}</span></div>
+ <div class="tot"><span>تسويات اتدفعت قبل كده</span><span>${fmt(v.paid_out_to_date)}</span></div><div class="hint" style="margin:0 0 6px">مدفوعة خلاص، مش داخلة في الرقم اللي فوق.</div>
+ <div class="sub" style="margin:8px 0 2px">أوردرات الفترة المحددة</div><div class="tot"><span>عدد الأوردرات اللي لسه ما اتسوتش</span><span>${AR(v.n)}</span></div>
+ <div class="grid2"><div class="tot"><span>إجمالي الفواتير</span><span>${fmt(v.gross)}</span></div><div class="tot"><span>العمولة</span><span>${fmt(v.commission)}</span></div><div class="tot"><span>كاش باك صادر</span><span>${fmt(v.cashback_issued)}</span></div><div class="tot"><span>كاش باك مستخدم (من المحفظة)</span><span>${fmt(v.cashback_redeemed)}</span></div></div>
+ <div class="tot"><span>صافي ربح كاش لوب</span><span>${fmt(v.net_profit)}</span></div>
+ <button class="btn sm no-print" ${v.n?'':'disabled'} onclick="settle(${v.merchant.id})">ادفع وسوّي</button></details>`).join('')+
+ `<h2>سجل التسويات</h2><div class="card"><table><tr><th>#</th><th>التاجر</th><th>أوردرات</th><th>الإجمالي</th><th>المدفوع</th><th>التاريخ</th></tr>${d.history.map(s=>`<tr><td>${AR(s.id)}</td><td>${esc(s.merchant_name)}</td><td>${AR(s.orders_count)}</td><td>${fmt(s.gross)}</td><td>${fmt(s.payout)}</td><td>${dt(s.created_at)}</td></tr>`).join('')}</table></div>`};
+const treas=t=>{const ok=t.covered&&t.equation_ok&&t.books_balanced;return `<div class="card"><b>الفحص المحاسبي: <span class="${ok?'ok':'bad'}">${ok?'سليم ✓':'خلل ✗'}</span></b>
+ <div class="grid2"><div class="tot"><span>الكاش في الخزنة</span><span>${fmt(t.cash)}</span></div><div class="tot"><span>أرصدة محافظ العملاء</span><span>${fmt(t.wallets)}</span></div><div class="tot"><span>محفوظ لأوردرات قيد التوصيل</span><span>${fmt(t.hold)}</span></div>
+ <div class="tot"><span>مستحق للتجار (لم يُدفع)</span><span>${fmt(t.payable)}</span></div><div class="tot"><span>أرباح العمولات (بعد الكاش باك)</span><span>${fmt(t.profit)}</span></div><div class="tot"><span>إيراد الباقات</span><span>${fmt(t.subscription_revenue)}</span></div><div class="tot"><span>إيراد رسوم التوصيل</span><span>${fmt(t.delivery_fee_revenue)}</span></div><div class="tot"><span>إيراد الاستشارات</span><span>${fmt(t.consult_revenue)}</span></div><div class="tot"><span>مستحق للأطباء</span><span>${fmt(t.doctor_payable)}</span></div></div>
+ <div class="sub">القاعدة: الكاش ≥ أرصدة المحافظ + المحجوز + المستحق للتجار + الأرباح. الفرق: ${fmt(t.surplus)}</div></div>`};
+window.settle=async id=>{if(!confirm('تأكيد دفع مستحقات التاجر وتسوية الأوردرات؟'))return;try{await api('/admin/settle/'+id,{method:'POST',body:JSON.parse(JSON.stringify({from:F.from?new Date(F.from+'T00:00:00+02:00').toISOString():null,to:F.to?new Date(F.to+'T00:00:00+02:00').toISOString():null}))});toast('تمت التسوية');route()}catch(e){toast(e.message)}};
+T.treasury=async()=>{const r=await api('/admin/treasury-report?'+rangeQS());const p=r.period,t=r.treasury,h=r.health;
+ const have=t.vault_cash+t.merchant_receivable+t.offer_receivable, liab=t.wallet_liabilities+t.held_wallet+t.net_payable_unpaid+t.doctor_payable+t.driver_payable, owe=liab+t.retained, gap=have-owe,
+  walletsAll=t.wallet_liabilities+t.held_wallet, cashShort=walletsAll-t.vault_cash, shopsOwe=t.merchant_receivable+t.offer_receivable;
+ const row=(l,v,show)=>show===false||(!v&&show!==true)?'':`<div class="tot"><span>${l}</span><span>${fmt(v)}</span></div>`;
+ const covered=h.strict_check&&gap>=0;
+ return rangeBar(`<button class="btn sm" onclick="download('/admin/treasury-report?format=csv&${rangeQS()}',H(),'treasury.csv')">تصدير CSV</button><button class="btn sm alt" onclick="print()">طباعة</button>`)+
+ `<div class="card"><h3>حركة الفترة</h3><div class="sub">من ${dday(r.from)} إلى ${dday(r.to)} · دي أرقام الفترة بس، مش أرصدة</div>
+ <div class="tot"><span>كاش محصل من العملاء في الفترة</span><span>${fmt(p.cash_collected_from_customers)}</span></div>
+ <div class="tot"><span>نصيب التجار من أوردرات الفترة</span><span>${fmt(p.net_payable_to_merchants)}</span></div>
+ <div class="hint">نصيب التجار بيتحسب على كل الأوردرات اللي اتسلمت، سواء الكاش اتحصّل عندنا أو عند المحل، فمش بيتقارن بالكاش المحصل.</div></div>
+ <div class="card"><h3>الأرصدة دلوقتي</h3><div class="sub">لحد ${dday(new Date().toISOString())} · أرصدة لحظة، مش حركة فترة</div>
+ <h4 style="margin:10px 0 2px">اللي عندنا</h4>
+ ${row('الكاش في الخزنة',t.vault_cash,true)}${row('مستحق على المحلات (كاش لسه عندهم)',t.merchant_receivable,true)}${row('عمولات عروض لسه متحصّلتش',t.offer_receivable)}
+ <div class="tot b"><span>إجمالي اللي عندنا</span><span>${fmt(have)}</span></div>
+ <h4 style="margin:10px 0 2px">اللي علينا</h4>
+ ${row('أرصدة محافظ العملاء',t.wallet_liabilities,true)}${row('محجوز لأوردرات قيد التوصيل',t.held_wallet)}${row('مستحق للتجار (لم يُدفع)',t.net_payable_unpaid,true)}${row('مستحق للأطباء',t.doctor_payable)}${row('مستحق للمناديب',t.driver_payable)}
+ <div class="tot b"><span>إجمالي الالتزامات (فلوس ناس تانية)</span><span>${fmt(liab)}</span></div>
+ <h4 style="margin:10px 0 2px">حقوق المنصة</h4>
+ ${row('أرباح المنصة المحتجزة (فلوسنا إحنا، مش التزام)',t.retained,true)}
+ <div class="tot b"><span>الالتزامات + حقوق المنصة</span><span>${fmt(owe)}</span></div>
+ <div class="tot"><span>الفرق عن اللي عندنا</span><span>${fmt(gap)}</span></div>
+ <div class="hint">أرباح المنصة التراكمية: عمولات بعد الكاش باك ${fmt(t.cumulative_platform_profit)} + اشتراكات ${fmt(t.subscription_revenue)}${t.consult_net?` + استشارات بعد حصة الأطباء ${fmt(t.consult_net)}`:''}.</div>
+ <div class="tot b"><span>الفحص: اللي عندنا بيغطي الالتزامات وحقوق المنصة</span><span class="${covered?'ok':'bad'}">${covered?'سليم ✓':'خلل ✗'}</span></div>
+ ${cashShort>0?`<div class="tot"><span>كاش الخزنة الفعلي</span><span>${fmt(t.vault_cash)}</span></div><div class="tot"><span>أرصدة محافظ العملاء</span><span>${fmt(walletsAll)}</span></div><div class="tot b"><span>الكاش ناقص عن المحافظ</span><span class="bad">${fmt(cashShort)}</span></div><div class="hint">الفرق ده ${shopsOwe>=cashShort?'مغطى':'مغطى جزئيًا'} بالـ ${fmt(shopsOwe)} اللي على المحلات، لحد ما يتحصلوا أو يتخصموا من التسوية.</div>`:''}
+ ${t.merchant_receivable?`<div class="hint">من الـ ${fmt(have)}، مبلغ ${fmt(t.merchant_receivable)} لسه عند المحلات. هو مستحق مش كاش في الخزنة لحد ما المحل يورّده أو يتخصم من تسويته. الكاش الفعلي ${fmt(t.vault_cash)} لوحده لا يغطي أرصدة المحافظ.</div>`:''}
+ <div class="sub">توازن القيود: ${h.books_balanced?'سليم':'خلل'} · مطابقة سجل المحفظة: ${h.wallets_match_transactions?'سليم':'خلل'}</div></div>
+ ${(()=>{const act=r.merchants.filter(m=>m.orders||m.net_payable||m.pending_payable),idle=r.merchants.length-act.length;
+  return `<h2>حسب التاجر (الفترة)</h2>`+act.map(m=>`<div class="card"><b>${esc(m.name)}</b>
+  <div class="tot"><span>أوردرات</span><span>${AR(m.orders)}</span></div><div class="tot"><span>إجمالي الفواتير</span><span>${fmt(m.gross)}</span></div><div class="tot"><span>العمولة</span><span>${fmt(m.commission)}</span></div>
+  <div class="tot"><span>كاش باك صادر</span><span>${fmt(m.cashback_issued)}</span></div><div class="tot"><span>صافي ربح كاش لوب</span><span>${fmt(m.net_profit)}</span></div>
+  <div class="tot"><span>نصيب التاجر</span><span>${fmt(m.net_payable)}</span></div><div class="tot"><span>لسه ما اتدفعش</span><span>${fmt(m.pending_payable)}</span></div></div>`).join('')+(idle?`<div class="hint">${AR(idle)} محل تاني من غير أوردرات في الفترة.</div>`:'')})()}`};
+// ---- consultations (doctor's desk)
+const CST={requested:['مستنية دكتور','warn'],accepted:['شغالة','ok'],closed:['خلصت',''],cancelled:['ملغية','bad']};
+let CQ={id:null,text:''};
+T.consults=async()=>{
+ const d=await api('/staff/consults');
+ const open=CQ.id?await api('/staff/consults/'+CQ.id):null;
+ const thread=open?`<div class="card"><div class="row"><b>#${AR(open.id)} ${esc(open.specialty)} · ${esc(open.customer_name)}</b><span class="${(CST[open.status]||['',''])[1]}">${(CST[open.status]||[open.status,''])[0]}</span></div>
+  <div class="sub">${dt(open.created_at)} · ${esc(open.customer_phone)} · ${open.method==='wallet'?'مدفوعة من المحفظة':'كاش '+fmt(open.cash_due)+(open.cash_collected?' (اتحصل)':' (لسه)')}</div>
+  ${open.messages.map(m=>m.role==='system'?`<div class="sub" style="text-align:center">${esc(m.text)}</div>`:`<div class="cl-msg ${m.role==='customer'?'me':'bot'}" style="margin:6px 0"><b>${m.role==='customer'?esc(open.customer_name):esc(open.doctor||'دكتور')}:</b> ${esc(m.text)}</div>`).join('')}
+  ${open.status==='closed'||open.status==='cancelled'?'':`<textarea id="creply" class="search" rows="3" placeholder="رد الدكتور" style="width:100%"></textarea>
+   <div class="admin-bar"><div><label>اسم الدكتور</label><input id="cdoc" value="${esc(open.doctor||'')}" placeholder="د. ..."></div></div>
+   <button class="btn sm" onclick="cReply(${open.id})">ابعت الرد</button>
+   ${open.status==='requested'?`<button class="btn sm alt" onclick="cAccept(${open.id})">قبول الاستشارة</button>`:''}
+   <button class="btn sm alt" onclick="cClose(${open.id})">إغلاق الاستشارة</button>
+   ${open.method==='cash'&&!open.cash_collected?`<button class="btn sm" onclick="cCash(${open.id})">تحصيل الكاش</button>`:''}
+   ${S.role==='admin'?`<button class="btn sm ghost" onclick="cCancel(${open.id})">إلغاء ورد المبلغ</button>`:''}`}
+  <button class="btn sm ghost" onclick="CQ={id:null};route()">إغلاق</button></div>`:'';
+ const specs=S.role==='admin'?`<div class="card"><h3>التخصصات والأسعار</h3><div class="hint">السعر بالجنيه. القيمة دي اللي العميل بيدفعها، واللي بتتحول لإيراد استشارات في الخزنة.</div>
+  <table><tr><th>التخصص</th><th>السعر</th><th>مفعّل</th><th></th></tr>${(d.specialties||[]).map(sp=>`<tr><td>${esc(sp.name_ar)}</td><td><input id="sp${sp.id}" value="${(sp.fee/100).toFixed(2)}" style="width:90px"></td>
+   <td><select id="spa${sp.id}"><option value="1" ${sp.active?'selected':''}>نعم</option><option value="0" ${sp.active?'':'selected'}>لا</option></select></td>
+   <td><button class="btn sm" onclick="saveSp(${sp.id})">حفظ</button></td></tr>`).join('')}</table>
+  <div class="admin-bar"><div><label>تخصص جديد</label><input id="spnew" placeholder="مثال: عيون"></div><div><label>السعر (جنيه)</label><input id="spfee" value="100" style="width:90px"></div><button class="btn sm" onclick="addSp()">إضافة</button></div></div>`:'';
+ return `<h2>الاستشارات</h2><div class="card"><div class="hint" style="margin:0">العميل بيكتب حالته وبيدفع من المحفظة أو كاش. الدكتور يفتح الاستشارة، يرد في المحادثة، ويقفلها. فلوس الاستشارة بتروح لإيراد الاستشارات، مش لمتجر.</div></div>
+ ${thread}${specs}
+ <div class="card"><table><tr><th>#</th><th>العميل</th><th>التخصص</th><th>الحالة</th><th>الدفع</th><th>التاريخ</th><th class="no-print"></th></tr>
+ ${d.open.map(c=>`<tr><td>${AR(c.id)}</td><td>${esc(c.customer_name)}<div class="sub">${esc(c.customer_phone)}</div></td><td>${esc(c.specialty)}</td><td class="${(CST[c.status]||['',''])[1]}">${(CST[c.status]||[c.status,''])[0]}</td>
+  <td>${c.method==='wallet'?'محفظة':'كاش'}${c.method==='cash'&&c.cash_collected?' ✓':''}</td><td>${dt(c.created_at)}</td>
+  <td class="no-print"><button class="btn sm alt" onclick="CQ={id:${c.id}};route()">افتح</button></td></tr>`).join('')||'<tr><td colspan=7>مفيش استشارات مفتوحة</td></tr>'}</table></div>`;
+};
+window.cReply=async id=>{try{const doc=document.getElementById('cdoc');if(doc&&doc.value.trim())await api(`/staff/consults/${id}/accept`,{method:'POST',body:{doctor:doc.value.trim()}});
+ await api(`/staff/consults/${id}/reply`,{method:'POST',body:{text:document.getElementById('creply').value}});toast('اتبعت');route()}catch(e){toast(e.message)}};
+window.cAccept=async id=>{try{const doc=document.getElementById('cdoc');await api(`/staff/consults/${id}/accept`,{method:'POST',body:{doctor:doc?doc.value:''}});toast('اتقبلت');route()}catch(e){toast(e.message)}};
+window.cClose=async id=>{if(!confirm('إغلاق الاستشارة؟'))return;try{await api(`/staff/consults/${id}/close`,{method:'POST'});toast('اتقفلت');route()}catch(e){toast(e.message)}};
+window.cCash=async id=>{if(!confirm('تأكيد تحصيل كاش الاستشارة؟'))return;try{await api(`/staff/consults/${id}/cash`,{method:'POST'});toast('اتحصل');route()}catch(e){toast(e.message)}};
+window.cCancel=async id=>{if(!confirm('إلغاء الاستشارة ورد المبلغ للعميل؟'))return;try{await api(`/staff/consults/${id}/cancel`,{method:'POST'});toast('اتلغت');route()}catch(e){toast(e.message)}};
+window.saveSp=async id=>{try{await api('/staff/specialties/'+id,{method:'POST',body:{fee:document.getElementById('sp'+id).value,active:+document.getElementById('spa'+id).value}});toast('اتحفظ');route()}catch(e){toast(e.message)}};
+window.addSp=async()=>{try{await api('/staff/specialties',{method:'POST',body:{name_ar:document.getElementById('spnew').value,fee:document.getElementById('spfee').value}});toast('اتضاف');route()}catch(e){toast(e.message)}};
+
+// ---------- the doctor's own desk ----------
+// A doctor signs in with his own username, sees the cases waiting to be taken and the ones already his,
+// answers inside the thread and closes the case. His money is on its own page: what the platform owes him
+// and what it has already paid.
+T.desk=async()=>{
+ const d=await api('/doctor/board');
+ const open=DQ.id?await api('/doctor/consults/'+DQ.id):null;
+ const thread=open?`<div class="card"><div class="row"><b>#${AR(open.id)} ${esc(open.specialty)} · ${esc(open.customer_name)}</b><span class="${(CST[open.status]||['',''])[1]}">${(CST[open.status]||[open.status,''])[0]}</span></div>
+  <div class="sub">${dt(open.created_at)} · ${open.method==='wallet'?'مدفوعة من المحفظة':'كاش '+fmt(open.cash_due)+(open.cash_collected?' (اتحصل)':' (يتحصل عند التسليم)')}</div>
+  <div class="card" style="background:var(--cream2);margin:8px 0"><b>الشكوى:</b> ${esc(open.complaint||'')}</div>
+  ${open.messages.map(m=>m.role==='system'?`<div class="sub" style="text-align:center">${esc(m.text)}</div>`:`<div class="cl-msg ${m.role==='customer'?'me':'bot'}" style="margin:6px 0"><b>${m.role==='customer'?esc(open.customer_name):'أنا'}:</b> ${esc(m.text)}</div>`).join('')}
+  ${open.status==='closed'||open.status==='cancelled'?`<div class="hint">الاستشارة ${open.status==='closed'?'مقفولة':'ملغية'}.</div>`:`<textarea id="dreply" class="search" rows="3" placeholder="اكتب ردك للمريض" style="width:100%"></textarea>
+   <div class="admin-bar"><button class="btn sm" onclick="dReply(${open.id})">ابعت الرد</button>
+   <button class="btn sm alt" onclick="dClose(${open.id})">إغلاق الاستشارة</button></div>`}
+  <button class="btn sm ghost" onclick="DQ={id:null};route()">رجوع</button></div>`:'';
+ const row=(c,extra='')=>`<tr><td>${AR(c.id)}</td><td>${esc(c.customer_name)}<div class="sub">${esc(c.specialty)}</div></td>
+  <td class="${(CST[c.status]||['',''])[1]}">${(CST[c.status]||[c.status,''])[0]}</td><td>${c.method==='wallet'?'محفظة':'كاش'}</td>
+  <td>${dt(c.created_at)}</td><td class="no-print">${extra}</td></tr>`;
+ return `<h2>شغلي</h2>
+ <div class="cards3"><div class="card"><div class="sub">مستحق ليك</div><div class="big">${fmt(d.owed.v)}</div><div class="sub">${AR(d.owed.n)} استشارة لسه متحصلتش</div></div>
+  <div class="card"><div class="sub">عندك</div><div class="big">${AR(d.mine.filter(c=>c.status==='accepted').length)}</div><div class="sub">استشارة مفتوحة</div></div>
+  <div class="card"><div class="sub">مستنية حد ياخدها</div><div class="big">${AR(d.queue.length)}</div><div class="sub">في الطابور</div></div></div>
+ ${thread}
+ <div class="card"><h3>حالات جديدة</h3><div class="hint">أول دكتور يفتحها بتتحول ليه. العميل بيشوف اسمك في المحادثة.</div>
+  <table><tr><th>#</th><th>الحالة</th><th>الحالة</th><th>الدفع</th><th>الوقت</th><th class="no-print"></th></tr>
+  ${d.queue.map(c=>row(c,`<button class="btn sm" onclick="dTake(${c.id})">خدها</button>`)).join('')||'<tr><td colspan=6>مفيش حالات جديدة دلوقتي</td></tr>'}</table></div>
+ <div class="card"><h3>استشاراتي</h3>
+  <table><tr><th>#</th><th>العميل</th><th>الحالة</th><th>الدفع</th><th>الوقت</th><th class="no-print"></th></tr>
+  ${d.mine.map(c=>row(c,`<button class="btn sm alt" onclick="DQ={id:${c.id}};route()">افتح</button>`)).join('')||'<tr><td colspan=6>مفيش استشارات لسه</td></tr>'}</table></div>`;
+};
+window.dTake=async id=>{try{await api(`/doctor/consults/${id}/take`,{method:'POST'});toast('الحالة بقت عندك');DQ={id};route()}catch(e){toast(e.message)}};
+window.dReply=async id=>{try{const t=document.getElementById('dreply').value;if(!t.trim())return toast('اكتب الرد الأول');
+ await api(`/doctor/consults/${id}/reply`,{method:'POST',body:{text:t}});toast('اتبعت');route()}catch(e){toast(e.message)}};
+window.dClose=async id=>{if(!confirm('إغلاق الاستشارة؟ العميل مش هيقدر يكتب تاني.'))return;try{await api(`/doctor/consults/${id}/close`,{method:'POST'});toast('اتقفلت');route()}catch(e){toast(e.message)}};
+
+T.dmoney=async()=>{const d=await api('/doctor/board');
+ return `<h2>حسابي</h2><div class="card"><div class="row"><b>${esc(d.doctor?d.doctor.name:'')}</b><span class="sub">${esc(d.doctor&&d.doctor.specialty||'')}</span></div>
+  <div class="hint" style="margin:0">نصيبك من كل استشارة ${fmt(d.share||0)}، بيتحول لحسابك بعد ما الاستشارة تتحصل. الإدارة بتحوّلك وتقفل المستحق.</div></div>
+ <div class="card"><div class="sub">مستحق ليك دلوقتي</div><div class="big">${fmt(d.owed.v)}</div><div class="sub">${AR(d.owed.n)} استشارة</div></div>
+ <div class="card"><h3>التحويلات</h3><table><tr><th>#</th><th>المبلغ</th><th>عدد الاستشارات</th><th>التاريخ</th></tr>
+  ${d.settlements.map(s=>`<tr><td>${AR(s.id)}</td><td>${fmt(s.amount)}</td><td>${AR(s.consultations)}</td><td>${dt(s.created_at)}</td></tr>`).join('')||'<tr><td colspan=4>مفيش تحويلات لسه</td></tr>'}</table></div>`;
+};
+
+// ---------- admin: the doctors ----------
+T.doctors=async()=>{const d=await api('/admin/doctors');
+ return `<h2>الأطباء</h2><div class="card"><div class="hint" style="margin:0">كل دكتور له حساب دخول خاص بيه، بيشوف بيه استشاراته ومستحقاته بس. نصيب الدكتور من الاستشارة ${fmt(d.share)} والتخصص اللي من غير سعر بياخد سعر الاستشارة ${fmt(d.fee)}.</div></div>
+ <div class="card"><table><tr><th>الدكتور</th><th>التخصص</th><th>الموبايل</th><th>الدخول</th><th>استشارات</th><th>مستحق</th><th class="no-print"></th></tr>
+ ${d.doctors.map(x=>`<tr><td><input id="dn${x.id}" value="${esc(x.name)}" style="width:150px"></td>
+  <td><input id="ds${x.id}" value="${esc(x.specialty||'')}" style="width:110px"></td>
+  <td><input id="dp${x.id}" value="${esc(x.phone||'')}" style="width:120px"></td>
+  <td>${x.username?`<span class="sub">${esc(x.username)}</span>`:`<input id="du${x.id}" placeholder="اسم المستخدم" style="width:120px"><input id="dw${x.id}" placeholder="كلمة السر" style="width:110px;margin-top:4px">`}</td>
+  <td>${AR(x.consultations)}</td><td>${fmt(x.owed)}</td>
+  <td class="no-print"><button class="btn sm" onclick="saveDoc(${x.id})">حفظ</button>
+   ${x.username?'':`<button class="btn sm alt" onclick="docLogin(${x.id})">فتح دخول</button>`}
+   ${x.owed>0?`<button class="btn sm" onclick="docSettle(${x.id},'${esc(x.name)}')">تحويل المستحق</button>`:''}
+   <button class="btn sm ghost" onclick="docToggle(${x.id},${x.active?0:1})">${x.active?'إيقاف':'تشغيل'}</button></td></tr>`).join('')||'<tr><td colspan=7>مفيش أطباء</td></tr>'}</table>
+  <div class="admin-bar"><div><label>دكتور جديد</label><input id="dnn" placeholder="د. الاسم"></div>
+   <div><label>التخصص</label><select id="dns"><option value="">بدون</option>${(d.specialties||[]).map(sp=>`<option>${esc(sp.name_ar)}</option>`).join('')}</select></div>
+   <div><label>الموبايل</label><input id="dnp" style="width:130px"></div>
+   <div><label>اسم المستخدم</label><input id="dnu" style="width:120px"></div>
+   <div><label>كلمة السر</label><input id="dnw" style="width:110px"></div>
+   <button class="btn sm" onclick="addDoc()">إضافة</button></div></div>
+ <div class="card"><h3>تحويلات الأطباء</h3><table><tr><th>#</th><th>الدكتور</th><th>المبلغ</th><th>استشارات</th><th>التاريخ</th></tr>
+  ${d.settlements.map(s=>`<tr><td>${AR(s.id)}</td><td>${esc(s.doctor_name)}</td><td>${fmt(s.amount)}</td><td>${AR(s.consultations)}</td><td>${dt(s.created_at)}</td></tr>`).join('')||'<tr><td colspan=5>مفيش تحويلات لسه</td></tr>'}</table></div>`;
+};
+window.addDoc=async()=>{try{await api('/admin/doctors',{method:'POST',body:{name:document.getElementById('dnn').value,specialty:document.getElementById('dns').value,phone:document.getElementById('dnp').value,username:document.getElementById('dnu').value.trim()||null,password:document.getElementById('dnw').value||null}});toast('اتضاف');route()}catch(e){toast(e.message)}};
+window.saveDoc=async id=>{try{await api('/admin/doctors/'+id,{method:'POST',body:{name:document.getElementById('dn'+id).value,specialty:document.getElementById('ds'+id).value,phone:document.getElementById('dp'+id).value}});toast('اتحفظ');route()}catch(e){toast(e.message)}};
+window.docLogin=async id=>{try{await api('/admin/doctors/'+id+'/login',{method:'POST',body:{username:document.getElementById('du'+id).value.trim(),password:document.getElementById('dw'+id).value}});toast('الدخول اتفعّل');route()}catch(e){toast(e.message)}};
+window.docToggle=async(id,a)=>{try{await api('/admin/doctors/'+id,{method:'POST',body:{active:a}});toast('اتحفظ');route()}catch(e){toast(e.message)}};
+window.docSettle=async(id,name)=>{if(!confirm('تحويل مستحقات '+name+' بالكامل؟ المبلغ بيتسجل خارج الخزنة كمصروف.'))return;try{await api('/admin/doctors/'+id+'/settle',{method:'POST',body:{}});toast('اتحول');route()}catch(e){toast(e.message)}};
+
+const SECTAR={hyper:'هايبر',pharmacy:'صيدلية',clothes:'ملابس وأحذية',restaurant:'مطاعم',lab:'معمل تحاليل'};
+const KINDS={local:'محلي (محل)',online:'أونلاين (من غير محل)'};
+const FULF={DELIVERED:'بنوصله إحنا',COLLECTION_ONLY:'استلام من المحل بس'};
+let NEWSHOP=null;
+T.merchants=async()=>{const [ms,dm]=await Promise.all([api('/admin/merchants'),api('/admin/demo')]);
+ MERCHANTS=ms;
+ const row=m=>`<div class="card"><div class="row"><b>${m.emoji||''} ${esc(m.name)}</b><span class="sub">${esc(SECTAR[m.sector]||m.sector)} · ${KINDS[m.kind]||'محلي'} · ${m.sector==='lab'?'زيارة معمل':(FULF[m.fulfilment]||FULF.DELIVERED)}${m.is_demo?' · تجريبي':''}${m.archived_at?' · مؤرشف':''}</span></div>
+ <div class="admin-bar"><div><label>عمولة %</label><input id="c${m.id}" value="${m.commission_bp/100}" style="width:90px"></div><div><label>كاش باك %</label><input id="b${m.id}" value="${m.cashback_bp/100}" style="width:90px"></div>
+ <div><label>النوع</label><select id="k${m.id}">${Object.entries(KINDS).map(([v,l])=>`<option value="${v}" ${(m.kind||'local')===v?'selected':''}>${l}</option>`).join('')}</select></div>
+ <div><label>الاستلام</label><select id="f${m.id}">${Object.entries(FULF).map(([v,l])=>`<option value="${v}" ${(m.fulfilment||'DELIVERED')===v?'selected':''}>${l}</option>`).join('')}</select></div>
+ <div><label>نشط</label><select id="a${m.id}"><option value="1" ${m.active?'selected':''}>نعم</option><option value="0" ${m.active?'':'selected'}>لا</option></select></div>
+ <button class="btn sm" onclick="saveM(${m.id})">حفظ</button>
+ <button class="btn sm alt" onclick="goProducts(${m.id})">منتجاته</button>
+ <button class="btn sm alt" onclick="resetLogin(${m.id})">باسورد جديد</button></div></div>`;
+ const login=NEWSHOP&&NEWSHOP.login?`<div class="card" style="border:2px solid var(--c46)"><h3>حساب المحل (بيظهر مرة واحدة)</h3>
+  <div class="sub">${esc(NEWSHOP.name)} · خد البيانات دي دلوقتي وسلّمها للمحل. مش هتظهر تاني، ولو ضاعت دوس "باسورد جديد".</div>
+  <div class="tot b"><span>اسم الدخول</span><span><bdi>${esc(NEWSHOP.login.username)}</bdi></span></div>
+  <div class="tot b"><span>الباسورد</span><span><bdi style="font-size:19px">${esc(NEWSHOP.login.password)}</bdi></span></div>
+  <div class="admin-bar"><button class="btn sm" onclick="goProducts(${NEWSHOP.id})">ضيف منتجاته</button><button class="btn sm ghost" onclick="NEWSHOP=null;route()">قفلتها</button></div></div>`:'';
+ return `<h2>التجار والنسب</h2>${login}
+ <div class="card"><h3>البيانات التجريبية</h3><div class="sub">${AR(dm.demo_shops)} محل تجريبي (منهم ${AR(dm.archived)} مؤرشف) · ${AR(dm.real_shops)} محل حقيقي</div>
+ <div class="admin-bar"><button class="btn sm alt" ${dm.demo_shops-dm.archived?'':'disabled'} onclick="demoAct('archive')">أرشفة المحلات التجريبية</button><button class="btn sm alt" ${dm.archived?'':'disabled'} onclick="demoAct('restore')">رجّعهم</button></div>
+ <div class="hint" style="margin:6px 0 0">الأرشفة بتخفي المحلات التجريبية عن العميل وتقفل حساباتهم، وبترجع بزرار. مفيش حاجة بتتمسح: الأوردرات والفلوس والقيود بتفضل زي ما هي. المحلات الحقيقية اللي انت ضفتها مش بتتأثر.</div></div>
+ <h2>المحلات (${AR(ms.length)})</h2>`+ms.map(row).join('')+
+ `<div class="card"><h3>إضافة محل حقيقي</h3>
+ <div class="grid2"><div><label>اسم المحل</label><input id="nm_n" placeholder="مثال: سوبر ماركت النور"></div>
+ <div><label>القسم</label><select id="nm_s">${Object.entries(SECTAR).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+ <div><label>النوع</label><select id="nm_k">${Object.entries(KINDS).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+ <div><label>الاستلام</label><select id="nm_f">${Object.entries(FULF).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+ <div><label>العمولة %</label><input id="nm_c" placeholder="من القسم" style="width:110px"></div>
+ <div><label>الكاش باك %</label><input id="nm_b" placeholder="من القسم" style="width:110px"></div>
+ <div><label>العنوان</label><input id="nm_a" placeholder="الشارع، المنطقة"></div>
+ <div><label>تليفون المحل</label><input id="nm_p" placeholder="01xxxxxxxxx"></div></div>
+ <div class="hint" style="margin:8px 0 0">الكاش باك لا يزيد عن العمولة. الأونلاين بنوصله إحنا، فمينفعش يبقى استلام من المحل. لو سيبت النسب فاضية بتاخد نسب القسم. الحساب بيتعمل مع المحل، والباسورد يظهر مرة واحدة هنا.</div>
+ <button class="btn sm" onclick="addM()">إضافة المحل</button></div>`};
+window.goProducts=id=>{MID=id;NEWSHOP=null;tab='products';route()};
+window.demoAct=async what=>{const d=await api('/admin/demo');const n=what==='archive'?d.demo_shops-d.archived:d.archived;
+ if(!n)return toast('مفيش حاجة');if(!confirm(what==='archive'?`أرشفة ${n} محل تجريبي؟ مفيش حاجة بتتمسح.`:`رجّع ${n} محل تجريبي؟`))return;
+ try{await api('/admin/demo/'+what,{method:'POST',body:{}});toast(what==='archive'?'اتأرشفوا':'رجعتوا');MERCHANTS=await api('/admin/merchants');route()}catch(e){toast(e.message)}};
+window.resetLogin=async id=>{if(!confirm('باسورد جديد للمحل ده؟ الباسورد القديم بيقف.'))return;
+ try{const r=await api('/admin/merchants/'+id+'/reset-login',{method:'POST',body:{}});NEWSHOP={id,name:((MERCHANTS.find(m=>m.id===id)||{}).name||''),login:r.login};route()}catch(e){toast(e.message)}};
+window.saveM=async id=>{try{await api('/admin/merchants/'+id,{method:'POST',body:{commission_bp:Math.round($('#c'+id).value*100),cashback_bp:Math.round($('#b'+id).value*100),active:+$('#a'+id).value,kind:$('#k'+id).value,fulfilment:$('#f'+id).value}});toast('تم الحفظ');route()}catch(e){toast(e.message)}};
+window.addM=async()=>{const n=$('#nm_n').value.trim();if(!n)return toast('اكتب اسم المحل');
+ try{const r=await api('/admin/merchants',{method:'POST',body:{name:n,sector:$('#nm_s').value,kind:$('#nm_k').value,fulfilment:$('#nm_f').value,commission_pct:$('#nm_c').value||undefined,cashback_pct:$('#nm_b').value||undefined,address:$('#nm_a').value,phone:$('#nm_p').value}});
+ NEWSHOP={id:r.id,name:n,login:r.login};MERCHANTS=await api('/admin/merchants');route()}catch(e){toast(e.message)}};
+const PM={instapay:'انستا باي',vodafone_cash:'فودافون كاش'};
+T.packs=async()=>{const ps=await api('/admin/packs');const cfg=await apiCall('/settings');
+ const unv=ps.filter(p=>p.status==='active'&&!p.verified),unvSum=unv.reduce((a,p)=>a+p.price,0);
+ const stt=p=>p.status==='revoked'?['ملغية','bad']:(p.verified?['مطابقة ✓','ok']:['مستنية مطابقة','warn']);
+ return `<h2>باقات التوصيل</h2>
+ <div class="card"><div class="tot"><span>باقات مفعّلة لسه متطابقتش</span><span class="b">${AR(unv.length)} باقة · ${fmt(unvSum)}</span></div>
+ <div class="sub">العميل بيفعّل الباقة بنفسه بعد التحويل. راجع التحويل على: انستا باي ${cfg.instapay_handle?esc(cfg.instapay_handle):'<span class="warn">لسه متسجلش</span>'} · فودافون كاش ${cfg.vodafone_cash_number?esc(cfg.vodafone_cash_number):'<span class="warn">لسه متسجلش</span>'} (بتتعدل من الإعدادات).</div>
+ <div class="hint">التحويل وصل: دوس "مطابقة" والباقة تفضل زي ما هي. التحويل مجاش: دوس "إلغاء" فترجع القيود وتترجع التوصيلات المتبقية، والتوصيلات اللي استخدمها العميل بتتحسب عليه.</div></div>
+ <div class="card"><table><tr><th>#</th><th>العميل</th><th>الطريقة</th><th>رقم العملية</th><th>المبلغ</th><th>توصيلات</th><th>التاريخ</th><th>الحالة</th><th class="no-print">إجراء</th></tr>
+ ${ps.map(p=>{const [t,c]=stt(p);const open=p.status==='active'&&!p.verified;
+  return `<tr><td>${AR(p.id)}</td><td>${esc(p.customer_name)}<div class="sub">${esc(p.phone)}</div></td><td>${PM[p.method]||esc(p.method)}</td><td><b>${esc(p.reference)}</b></td><td>${fmt(p.price)}</td><td>${AR(p.deliveries)}</td><td>${dt(p.created_at)}</td><td class="${c}">${t}</td>
+  <td class="no-print">${open?`<button class="btn sm" onclick="verifyPack(${p.id})">مطابقة</button> <button class="btn sm alt" onclick="revokePack(${p.id})">إلغاء</button>`:''}</td></tr>`}).join('')||'<tr><td colspan=9>لا توجد باقات</td></tr>'}</table></div>`};
+window.verifyPack=async id=>{if(!confirm('تأكيد إن التحويل وصل فعلًا؟'))return;try{await api(`/admin/packs/${id}/verify`,{method:'POST'});toast('تمت المطابقة');route()}catch(e){toast(e.message)}};
+window.revokePack=async id=>{if(!confirm('إلغاء الباقة؟ هترجع القيود وتترجع التوصيلات المتبقية.'))return;try{await api(`/admin/packs/${id}/revoke`,{method:'POST'});toast('تم إلغاء الباقة');route()}catch(e){toast(e.message)}};
+T.ledger=async()=>{const d=await api('/admin/ledger');return treas(d.treasury)+`<h2>دفتر القيد المزدوج</h2>`+d.journal.map(j=>`<div class="card"><div class="row"><b>#${AR(j.id)} ${esc(j.kind)}</b><span class="sub">${esc(j.memo)}</span></div><table><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr>${j.lines.map(l=>`<tr><td>${ACC[l.account]}${l.customer_id?' (عميل '+AR(l.customer_id)+')':''}${l.merchant_id?' (تاجر '+AR(l.merchant_id)+')':''}</td><td>${l.debit?fmt(l.debit):''}</td><td>${l.credit?fmt(l.credit):''}</td></tr>`).join('')}</table></div>`).join('')};
+T.settings=async()=>{const s=await apiCall('/settings');return `<h2>الإعدادات</h2><div class="card"><div class="grid2"><div><label>سعر باقة التوصيل (قرش)</label><input id="s1" value="${s.pack_price}"></div><div><label>عدد توصيلات الباقة</label><input id="s2" value="${s.pack_deliveries}"></div><div><label>رسوم التوصيل بدون باقة (قرش)</label><input id="s3" value="${s.fallback_delivery_fee}"></div></div><div class="hint">القيم بالقرش: ٣٠ جنيه = 3000.</div>
+ <div class="grid2"><div><label>حساب انستا باي لتحويل الباقات</label><input id="s4" value="${esc(s.instapay_handle||'')}" placeholder="اسم المستخدم أو رقم المحفظة"></div><div><label>رقم فودافون كاش</label><input id="s5" value="${esc(s.vodafone_cash_number||'')}" placeholder="01xxxxxxxxx"></div></div>
+ <div class="hint">الأرقام دي بتظهر للعميل في صفحة باقة التوصيل عشان يحوّل عليها.</div><div class="grid2"><div><label>سعر الاستشارة (قرش)</label><input id="s7" value="${s.consult_fee}"></div><div><label>نصيب الدكتور لو الاستشارة مدفوعة من الكاش باك (قرش)</label><input id="s8" value="${s.consult_cashback_payout}"></div></div>
+ <div class="grid2"><div><label>عمولة العرض (٪ من فاتورة العرض قبل الخصم)</label><input id="s9" value="${(s.offer_commission_bp||0)/100}"></div><div class="hint">عمولة العرض مش بتتضاف على عمولة البيع: المحل بيعمل خصمه بنفسه. القيمة الافتراضية ٥٪.</div></div>
+ <div class="hint">الاستشارة ٥٠ جنيه = 5000. لو العميل دفع من رصيد الكاش باك، الدكتور بياخد النصيب الأقل (٢٠ جنيه = 2000). الرقمين بيتغيروا من هنا من غير كود.</div>
+ <div class="grid2"><div><label>سلة الأدوية من الأعراض</label><select id="s6"><option value="off"${(s.symptom_basket||'off')==='off'?' selected':''}>مقفولة: الصيدلي هو اللي يحدد الدوا</option><option value="children"${s.symptom_basket==='children'?' selected':''}>مفتوحة للأطفال بس مع تنبيه الجرعة</option></select></div></div>
+ <div class="hint">وهي مقفولة، لو العميل وصف عرض (صداع، برد، سخونة) المساعد مابيرشحش دوا ولا بيضيفه للسلة، وبيوجهه للصيدلي. لو طلب دواء بالاسم، البحث شغال عادي.</div><button class="btn sm" onclick="saveS()">حفظ</button></div>`};
+window.saveS=async()=>{try{await api('/admin/settings',{method:'POST',body:{pack_price:$('#s1').value,pack_deliveries:$('#s2').value,fallback_delivery_fee:$('#s3').value,instapay_handle:$('#s4').value,vodafone_cash_number:$('#s5').value,symptom_basket:$('#s6').value,consult_fee:$('#s7').value,consult_cashback_payout:$('#s8').value,offer_commission_bp:Math.round(+$('#s9').value*100)}});toast('تم');route()}catch(e){toast(e.message)}};
+T.synonyms=async()=>{const list=await api('/admin/synonyms');
+ const groups={};for(const r of list){(groups[r.canonical]=groups[r.canonical]||[]).push(r.term)}
+ return `<h2>مرادفات الكلمات المصرية</h2>
+ <div class="card"><b>ضيف كلمة أو مرادف</b><div class="row"><input id="synterm" placeholder="الكلمة اللي العميل بيقولها"><input id="syncanon" placeholder="الاسم في الكتالوج"><button class="btn sm" onclick="addSyn()">إضافة</button></div>
+ <div class="sub">مثال: بتنجان → باذنجان. البحث بيفهم الاتنين من غير ما تغيّر حاجة في المنتجات.</div></div>
+ ${Object.entries(groups).map(([c,ts])=>`<div class="card"><div class="row"><b>${esc(c)}</b><span class="sub">${AR(ts.length)} كلمة</span></div>
+  <div class="row" style="flex-wrap:wrap;gap:6px">${ts.map(t=>`<button class="btn sm ghost" onclick="delSyn('${esc(t)}')">${esc(t)} ✕</button>`).join('')}</div></div>`).join('')||'<div class="card">مفيش مرادفات</div>'}`};
+window.addSyn=async()=>{try{await api('/admin/synonyms',{method:'POST',body:{term:$('#synterm').value,canonical:$('#syncanon').value}});toast('تمت الإضافة');route()}catch(e){toast(e.message)}};
+window.delSyn=async t=>{try{await api('/admin/synonyms/'+encodeURIComponent(t),{method:'DELETE'});route()}catch(e){toast(e.message)}};
+T.examples=async()=>{const ex=await apiCall('/examples');return `<h2>الأمثلة الخمسة للتسوية</h2>`+ex.map(e=>`<div class="card"><div class="row"><b>${AR(e.n)}. ${esc(e.title)}</b><span class="${e.ok?'ok':'bad'}">${e.ok?'مطابق ✓':'غير مطابق ✗'}</span></div>
+ <table><tr><th>البند</th><th>المتوقع</th><th>الناتج</th></tr>${e.checks.map(c=>`<tr><td>${{cash_from_customer:'كاش من العميل',merchant_due:'مستحق التاجر',commission:'العمولة',new_cashback:'كاش باك جديد',net_profit:'صافي ربحك'}[c.k]}</td><td>${num(c.expected)}</td><td class="${c.ok?'ok':'bad'}">${num(c.actual)}</td></tr>`).join('')}</table>
+ <div class="sub">الخزنة بعد الدفع للتاجر: ${num(e.closing.cash)} ج = محفظة العميل ${num(e.closing.wallet)} + ربحك ${num(e.closing.profit)} <span class="${e.closing.ok?'ok':'bad'}">${e.closing.ok?'✓':'✗'}</span></div></div>`).join('')};
+async function route(){nav();if(!S){$('#app').innerHTML=T.login();return}
+ try{if(S.role==='admin'&&!MERCHANTS.length){MERCHANTS=await api('/admin/merchants');MID=MID||MERCHANTS[0].id}tab=tab||(S.role==='admin'?'settlement':S.role==='doctor'?'desk':S.role==='merchant'?'dash':'orders');nav();$('#app').innerHTML=await T[tab]();roomyTables()}
+ catch(e){if(e.status===401){logout()}else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
+route();
+</script></body></html>

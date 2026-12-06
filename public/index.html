@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#150004"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Cash Loop">
+<title>Cash Loop</title><link rel="stylesheet" href="/theme.css?v=20261206c"><link rel="stylesheet" href="/style.css?v=20261206c"><link rel="stylesheet" href="/prototype.css?v=20261206c"><link rel="stylesheet" href="/orb.css?v=20261206c"><link rel="stylesheet" href="/char.css?v=20261206c"><script>try{document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--statusbar').trim()}catch(e){}</script></head><body>
+<header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
+<main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
+<nav class="tabs" id="nav"></nav>
+<script src="/common.js?v=20261206c"></script>
+<script src="/char.js?v=20261206c"></script>
+<script src="/box.js?v=20261206c"></script>
+<script src="/voice2.js?v=20261206c"></script>
+<script>
+let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
+let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=false,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
+let QT=null;                       // the quote the basket is showing, so a confirm can tell it changed
+const saveCart=()=>localStorage.cart=JSON.stringify(cart);
+const api=(p,o)=>apiCall(p,o,localStorage.token?{'x-token':localStorage.token}:{});
+const greet=()=>new Date().getHours()<12?t('صباح الخير','Good morning'):t('مساء الخير','Good evening');
+const SECT=[['all','الكل'],['hyper','هايبر'],['pharmacy','صيدلية'],['clothes','ملابس وأحذية'],['restaurant','مطاعم']];
+function nav(){const r=location.hash||'#/';const it=[['#/','🏠',t('الرئيسية','Home')],['#/orders','📦',t('طلباتي','Orders')],['#/rx','📋',t('روشتتي','Prescription')],['#/wallet','👛',t('المحفظة','Wallet')],['#/pass','🚚',t('باقة التوصيل','Delivery pass')]];
+ $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${e}</span>${t}</a>`).join('')}
+async function loadMe(){try{ME=await api('/me');$('#who').innerHTML='👛 '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
+// A weighed line is one thing you picked, however much it weighs: 0.35 كجم of meat is one item in the cart bar.
+const isW=u=>/^(كجم|كيلو|كج|كيلوجرام|kg|kilo)$/i.test(String(u||''));
+const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+(Number.isInteger(b)&&b>=1?b:1),0);
+function cartBar(){const n=cartCount();document.body.classList.toggle('has-cart',!!n);$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>🛒 ${t('السلة','Cart')} (${AR(n)})</span><span>${t('عرض وتأكيد','Review and confirm')}</span></div>`:''}
+const R={};
+R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);MS=ms;
+ const rate=s=>{const m=ms.find(x=>x.sector===s);return m?m.cashback_bp:0};
+ const S4=[['hyper',t('هايبر','Hypermarket'),'🛒'],['pharmacy',t('صيدلية','Pharmacy'),'💊'],['clothes',t('ملابس وأحذية','Clothes and shoes'),'👕'],['restaurant',t('مطاعم','Restaurants'),'🍽️'],['lab',t('معمل تحاليل','Labs'),'🧪']];
+ const shown=ms.filter(m=>sector==='all'||m.sector===sector);
+ return `<div class="p-hi">${greet()}${LANG==='en'?' ':''}${esc(me?me.name:'')} 👋</div>
+ <div class="p-name">${t('كل طلب بيرجعلك فلوس','Every order pays you back')}</div>
+ <a class="p-mic" href="#/voice" onclick="orbSet('listening')"><div><b>${t('كلّم Cash Loop','Talk to Cash Loop')}</b><span>${t('قوله عايز إيه: يرشّحلك، يطلب، ويطلّع الفاتورة. وفلوسك بترجعلك.','Say what you want: it recommends, orders, and shows the invoice. Your money comes back.')}</span></div><span class="char mini"><img src="/img/char/v3.png" alt=""></span></a>
+ <a class="p-consult" href="#/consult"><div>🩺</div><div><b>${t('استشارة دكتور متخصص','A specialist consultation')}</b><span>${t('ابعت الحالة، والدكتور يرد عليك في التطبيق · تتحاسب من المحفظة أو كاش','Send your case and a doctor answers in the app · pay from the wallet or cash')}</span></div></a>
+ <div class="p-card"><small>${t('رصيد الكاش باك · يتصرف في المحلات الشريكة','Cashback balance · spend it at partner stores')}</small><div class="p-bal">${me?fmt(me.wallet):t('سجّل دخول','Log in')}</div>
+  <div class="p-row"><a class="p-pill l" href="#/savings">${t('عداد التوفير','Savings meter')}</a><a class="p-pill" href="#/wallet">${t('ادفع بالرصيد','Pay with balance')}</a></div></div>
+ <a class="p-banner offers" href="#/offers"><div>🔥</div><div><b>${t('عروض النهاردة','Today\'s offers')}</b><span>${t('خصومات من المحلات حواليك، والكود معاك في التطبيق','Discounts from shops near you, with your code in the app')}</span></div></a>
+ <div class="p-sec"><h3>${t('كاش باك على كل حاجة','Cashback on everything')}</h3></div>
+ <div class="p-cats">${S4.map(([k,t,ic])=>`<button class="p-cat ${sector===k?'on':''}" onclick="sector='${sector===k?'all':k}';route()"><div>${ic}</div>${t}<em>${pc(rate(k))}</em></button>`).join('')}</div>
+ <input class="search p-search" id="q" placeholder="${t('ابحث عن منتج في كل المتاجر...','Search a product in every store...')}" oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><div id="results"></div>
+ <div id="stores"><div class="p-sec"><h3>${sector==='all'?t('المتاجر','Stores'):esc((S4.find(x=>x[0]===sector)||['',t('المتاجر','Stores')])[1])}</h3>${sector==='all'?'':'<button class="p-clear" onclick="sector=\'all\';route()">'+t('الكل','All')+'</button>'}</div>
+ ${shown.map(m=>`<a href="#/s/${m.id}" class="p-store"><div class="p-ic">${m.emoji}</div><div class="grow"><b>${esc(m.name)}</b>${String(m.name).includes(m.sector_ar)?'':`<span>${(S4.find(x=>x[0]===m.sector)||[])[1]||m.sector_ar}</span>`}</div>${m.cashback_bp?`<div class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${pc(m.cashback_bp)} ${t('كاش باك','cashback')}`:t('بدون كاش باك','no cashback')}</div>`:''}</a>`).join('')}</div>
+ ${me&&me.remaining_deliveries>0?`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>${t('باقة التوصيل شغالة','Delivery pass active')}</b><span>${AR(me.remaining_deliveries)} ${t('توصيلة مجانية متبقية','free deliveries left')}</span></div></a>`:`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>${t('باقة التوصيل','Delivery pass')}</b><span>${AR(SETTINGS?SETTINGS.pack_deliveries:15)} ${t('توصيلة','deliveries')} · ${fmt(SETTINGS?SETTINGS.pack_price:3000)}</span></div></a>`}`};
+// Deep link: #/ai/<query> opens the home screen with the assistant already answering.
+R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=me.assistant_name;
+ setTimeout(()=>{ai2Render();if(window.__askPending){const q=window.__askPending;window.__askPending=null;
+  // the assistant wakes on her name: a typed query or a deep link is addressed to her, so she gets it said
+  if(typeof ai2Say==='function')ai2Say(String(q).includes(AI2.name)?q:AI2.name+' '+q)}},0);
+ return `<h2>${t('مساعد','Assistant')} ${esc(AI2.name)}</h2>
+ <div class="orbwrap"><div class="char" id="ai2char" style="width:min(46vw,200px)"></div><div class="orbstate" id="aiorbstate">${esc(orbLabel(ORB.state))}</div></div><div id="ai2"></div>
+ <div class="card"><b>${t('اسم المساعد','Assistant name')}</b><div class="sub">${t('تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم','You can give it any name, and the word you call it by is that same name')}</div>
+ <div class="row"><input class="search" id="aname" value="${esc(AI2.name)}" placeholder="${t('مثال: علي، هدى، سارة','Example: Ali, Hoda, Sara')}"><button class="btn sm" onclick="saveName()">${t('غيّر','Change')}</button></div></div>
+ <div class="card"><b>${t('اكتب بدل ما تتكلم','Type instead of talking')}</b><input class="search" id="a2q" placeholder="${t('مثال: عايز تيشيرت ابيض','Example: I want a white t-shirt')}" onkeydown="if(event.key==='Enter')ai2Say(takeAndClear(this),null,true)"><button class="btn sm alt" onclick="ai2Say(takeAndClear(document.getElementById('a2q')),null,true)">${t('ابعت','Send')}</button></div>`};
+window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
+ try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast(t('تمام، اسمي بقى ','Done, my name is now ')+AI2.name);ai2Speak(t('تمام، ناديني '+AI2.name,'Done, call me '+AI2.name));route()}catch(e){toast(e.message)}};
+R['/ai']=async q=>{window.__askPending=decodeURIComponent(q||'');return R['/voice']()};
+let st;window.doSearch=v=>{clearTimeout(st);st=setTimeout(async()=>{const el=$('#results');if(!v.trim()){el.innerHTML='';$('#stores').style.display='';return}
+ const r=await api('/search?q='+encodeURIComponent(v));$('#stores').style.display='none';
+ el.innerHTML=`<h2>نتائج البحث</h2>`+(r.map(p=>prodRow(p,p.merchant_name)).join('')||'<div class="card">مفيش نتائج</div>')},250)};
+// Every way in (the search box, a deep link) lands in the one assistant conversation, not a second copy of it.
+window.askAI=v=>{const q=String(v||'').trim();if(!q)return;window.__askPending=q;
+ if(location.hash==='#/voice'){window.__askPending=null;if(typeof ai2Say==='function')ai2Say(q)}else location.hash='#/voice'};
+window.addBasket=(mid,list)=>{cart={m:mid,i:{}};for(const [pid,q] of list)cart.i[`${mid}:${pid}`]=(cart.i[`${mid}:${pid}`]||0)+q;saveCart();cartBar();openCart()};
+const qtyOf=(m,k)=>cart.i[k]||0;
+const keyOf=(p,v)=>`${p.merchant_id}:${p.id}${v?':'+v.id:''}`;
+// Weighed goods are sold by weight, so the control is a weight, not a count: a quarter kilo per tap,
+// and a box you can type an exact weight into ("0.35"). The kilo price stays on the card.
+const wQty=(m,k,q)=>`<div class="qty w"><button class="${q?'':'off'}" onclick="chgW(${m},'${k}',-0.25)">−</button><input class="wqin" inputmode="decimal" dir="ltr" value="${q||''}" placeholder="0" onchange="setW(${m},'${k}',this.value)" aria-label="${t('الوزن بالكيلو','Weight in kg')}"><span class="wunit">${t('كجم','kg')}</span><button onclick="chgW(${m},'${k}',0.25)">+</button></div>`;
+const qtyCtl=(p,k,q)=>isW(p.unit)?wQty(p.merchant_id,k,q):`<div class="qty"><button class="${q?'':'off'}" onclick="chg(${p.merchant_id},'${k}',-1)">−</button><b>${AR(q)}</b><button onclick="chg(${p.merchant_id},'${k}',1)">+</button></div>`;
+const priceTxt=(p,v)=>{const c=(v&&v.price>0)?v.price:p.price;return p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(c)+(isW(p.unit)?` <span class="perk">/ ${t('كجم','kg')}</span>`:'')};
+const parseKey=k=>{const [m,a,b]=String(k).split(':');return {merchant_id:+m,product_id:+a,variant_id:b?+b:null}};
+const SC={},SV={};   // chosen colour and variant per product, kept while browsing
+function prodRow(p,sub){
+ const cbTag=p.cashback_bp?`<span class="cb">${pc(p.cashback_bp)}</span>`:'';
+ const vs=p.variants||[];
+ if(p.service){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);
+  const cbAmt=p.cashback_bp?Math.floor(p.price*p.cashback_bp/10000):0;
+  return `<div class="card row srv"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+ <div class="sub">${esc([sub,p.unit&&p.unit!==sub?p.unit:null].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}${cbAmt?` <span class="cb amount">+${fmt(cbAmt)}</span>`:''}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}
+ <div class="sub"><b>${fmt(p.price)}</b> <span class="appr">${t('تقريبي','approx')}</span>${p.in_stock?'':' <span class="bad">غير متاح دلوقتي</span>'}</div></div>
+ ${p.in_stock?`<button class="btn sm book ${q?'on':''}" onclick="bookTest(${p.merchant_id},'${k}')">${q?t('في الحجز ✓','Booked ✓'):t('احجز','Book')}</button>`:''}</div>`}
+ if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+ <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))} ${cbTag}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
+ ${p.in_stock?qtyCtl(p,k,q):''}</div>`}
+ // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
+ const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
+ const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
+ const sizes=sortSizes(vs.filter(v=>((v.colour||v.colour_ar||'—')===col)));
+ // never land on a size with no stock: fall back to one the customer can actually buy
+ const v=sizes.find(x=>x.id===SV[p.id]&&x.stock>0)||sizes.find(x=>x.stock>0)||sizes[0]; SV[p.id]=v?v.id:null;
+ const k=keyOf(p,v), q=qtyOf(p.merchant_id,k), soldout=!v||v.stock<1;
+ return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+ <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,v)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
+ ${colours.length>1?`<div class="chiprow"><span class="chiplabel">اللون</span>${colours.map(c=>`<button class="chip col ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')"><i class="swatch" data-c="${esc(c)}"></i>${esc(colourAr({colour:c}))}</button>`).join('')}</div>`:''}
+ <div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}</button>`).join('')}</div></div>
+ <div class="row">${v?`<div class="sub">${esc(colourAr(v))}${v.size?' · '+esc(sizeLabel(v.size)):''} · ${v.stock<1?'خلص':v.stock<=2?'آخر قطعة':'متوفر'}</div>`:'<div class="sub">مفيش مقاسات</div>'}
+ ${soldout?'':qtyCtl(p,k,q)}</div></div>`}
+// منتج من غير صورة بتاعته: بنرسم شنطة بسيطة بدل ما نسيب خانة فاضية أو نستلف صورة منتج تاني.
+// الرسمة SVG جوّه الصفحة، مش حرف ولا إيموجي، عشان تطلع زي ما هي على أي موبايل.
+const nophSvg='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.6 8.6h12.8l-1.1 11a1.5 1.5 0 0 1-1.5 1.3H8.2a1.5 1.5 0 0 1-1.5-1.3l-1.1-11Z"/><path d="M9.1 8.6V7.2a2.9 2.9 0 0 1 5.8 0v1.4"/></svg>';
+function thumb(p){if(p.no_photo)return `<span class="noph">${nophSvg}</span>`;return `<img src="${esc(p.image_url||p.image_fallback||'/img/grocery.jpg')}" alt="" loading="lazy" onerror="if(this.dataset.fb){this.remove();}else{this.dataset.fb=1;this.src='${esc(p.image_fallback||'/img/grocery.jpg')}'}">`}
+window.pickColour=(pid,c)=>{SC[pid]=c;SV[pid]=null;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.pickSize=(pid,vid)=>{if(!vid)return;SV[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+let storeQ='',storeCat='';
+// The shelf arrives whole, but only the first screenful is built into the page. More cards are added
+// as the customer scrolls, so a 24k item pharmacy does not stall the phone while it paints.
+const SHELF_STEP = 40;
+let SP = [], SPi = 0, IO = null;
+const shelfSub = p => [p.category, p.subcategory].filter(x => x && /[\u0600-\u06FF]/.test(x)).join(' · ');
+// الرف بيوصل من السيرفر شحنة شحنة: أول ٤٠ منتج، وأول ما العميل ينزل لآخرهم بنجيب اللي بعدهم.
+let SPM = { id: null, cb: 0, showcb: 1, sector: null, more: false, off: 0, loading: false };
+let storeGridSel = '';
+const storeUrl = (id, off) => `/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}&grid=${encodeURIComponent(storeGridSel)}&limit=${SHELF_STEP}&offset=${off}`;
+const shelfCard = p => ({ ...p, merchant_id: p.merchant_id ?? SPM.id, cashback_bp: SPM.showcb ? SPM.cb : 0, service: SPM.sector === 'lab' });
+window.shelfFill = n => {
+  const box = document.getElementById('shelf'); if (!box) return;
+  if (SPi >= SP.length) { shelfMore(); return; }
+  const chunk = SP.slice(SPi, SPi + n); SPi += chunk.length;
+  const d = document.createElement('div');
+  d.innerHTML = chunk.map(p => prodRow(p, shelfSub(p))).join('');
+  box.appendChild(d);
+  if (SPi >= SP.length && !SPM.more) { const t2 = document.getElementById('shelfmore'); if (t2) t2.remove(); if (IO) { IO.disconnect(); IO = null; } }
+};
+window.shelfMore = async () => {
+  if (!SPM.more || SPM.loading) return;
+  SPM.loading = true;
+  try {
+    const m = await api(storeUrl(SPM.id, SPM.off));
+    const add = (m.products || []).map(shelfCard);
+    SP = SP.concat(add); SPM.off += add.length; SPM.more = !!m.has_more;
+    shelfFill(SHELF_STEP);
+  } catch (e) { toast(e.message); }
+  SPM.loading = false;
+};
+window.shelfWatch = () => {
+  const t2 = document.getElementById('shelfmore');
+  // آخر الصفحة مش آخر الرف: لو فيه شحنة تانية في السيرفر بنفضل نراقب لحد ما توصل
+  if (!t2 || !SP.length || (SPi >= SP.length && !SPM.more)) return;
+  if (!('IntersectionObserver' in window)) { shelfFill(SP.length - SPi); return; }
+  if (IO) { IO.disconnect(); IO = null; }
+  IO = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) shelfFill(SHELF_STEP); }, { rootMargin: '800px' });
+  IO.observe(t2);
+};
+R['/s']=async id=>{const m=await api(storeUrl(id,0));
+ // a lab row is a booking, not a count: marked here so the shelf, the search results and the cart agree
+ (m.products||[]).forEach(p=>{p.service=m.sector==='lab'});
+ SPM = { id:+id, cb:m.cashback_bp||0, showcb:m.show_cashback?1:0, sector:m.sector, more:!!m.has_more, off:(m.products||[]).length, loading:false };
+ SP = (m.products || []).map(shelfCard); SPi = Math.min(SHELF_STEP, SP.length);
+ return `<h2>${m.emoji} ${esc(m.name)} ${m.cashback_bp?`<span class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${t('كاش باك','cashback')} ${pc(m.cashback_bp)}`:t('بدون كاش باك','no cashback')}</span>`:''}</h2>
+ ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
+ <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" onchange="storeQ=this.value;route()">
+ ${storeGridSel ? `<div class="gridback"><button class="chip on" onclick="setGrid('')">‹ ${t('كل الأقسام','All sections')}</button></div>`
+   : (m.grid && m.grid.length > 1 ? `<div class="tilegrid">${m.grid.map(g => `<button class="tile" onclick="setGrid('${esc(g.key)}')">
+       <span class="tileimg">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()">` : `<em>${esc(g.emoji || '🩺')}</em>`}</span>
+       <span class="tilelabel">${esc(g.label)}</span><span class="tilecount">${AR(g.count)}</span>
+     </button>`).join('')}</div>` : '')}
+ <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">${t('الكل','All')}</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
+ <div id="shelf">${SP.slice(0,SHELF_STEP).map(p=>prodRow(p,shelfSub(p))).join('')||`<div class="card">${t('مفيش منتجات','No products yet')}</div>`}</div>
+ <div id="shelfmore"></div>`};
+window.setGrid = k => { storeGridSel = k; storeCat = ''; const y = scrollY; route(true).then(() => scrollTo(0, y)); };
+window.bookTest=(m,k)=>{if(cart.i[k])delete cart.i[k];else{cart.m=m;cart.i[k]=1}if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.chg=(m,k,d)=>{cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();
+ const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.chgW=(m,k,d)=>{const q=Math.round(((cart.i[k]||0)+d)*1000)/1000;if(q>0)cart.i[k]=q;else delete cart.i[k];
+ if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+window.setW=(m,k,v)=>{const raw=String(v).replace(/[٠-٩]/g,ch=>String(ch.charCodeAt(0)-0x0660)).replace(',','.').trim();
+ const n=parseFloat(raw);const q=isFinite(n)?Math.min(50,Math.round(Math.max(0,n)*1000)/1000):0;
+ if(q>0)cart.i[k]=q;else delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+// A lab sells a visit: the customer picks the day and the window he is coming in, and pays there.
+const LAB_SLOTS=[['09:00',t('٩ الصبح – ١٢','9am–12')],['12:00',t('١٢ – ٣','12–3')],['15:00',t('٣ – ٦','3–6')],['18:00',t('٦ – ٩','6–9')]];
+const labDays=()=>{const out=[],now=new Date();for(let i=0;i<3;i++){const d=new Date(now.getTime()+i*864e5);
+ const ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+ out.push({ds,label:i===0?t('النهاردة','Today'):i===1?t('بكرة','Tomorrow'):d.toLocaleDateString(LANG==='en'?'en-GB':'ar-EG',{weekday:'long'})});}return out};
+window.pickLabDay=ds=>{labSlot={...labSlot,day:ds};localStorage.labSlot=JSON.stringify(labSlot);openCart()};
+window.pickLabHour=h=>{labSlot={...labSlot,hour:h};localStorage.labSlot=JSON.stringify(labSlot);openCart()};
+const labBlock=()=>`<div class="card labbook"><b>${t('يوم السحب في المعمل','Your lab visit')}</b>
+ <div class="sub">${t('اختار اليوم والميعاد اللي تنزل فيه. الدفع في المعمل يوم السحب.','Pick the day and window you are coming in. You pay at the lab on the day.')}</div>
+ <div class="chiprow">${labDays().map(d=>`<button class="chip ${labSlot&&labSlot.day===d.ds?'on':''}" onclick="pickLabDay('${d.ds}')">${esc(d.label)}</button>`).join('')}</div>
+ <div class="chiprow">${LAB_SLOTS.map(([h,l])=>`<button class="chip ${labSlot&&labSlot.hour===h?'on':''}" onclick="pickLabHour('${h}')">${esc(l)}</button>`).join('')}</div>
+ ${labSlot&&labSlot.day&&labSlot.hour?'':`<div class="sub bad">${t('اختار اليوم والميعاد قبل التأكيد','Pick a day and a window before confirming')}</div>`}</div>`;
+window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.hash='#/login';return}
+ const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
+ let qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}});
+ QT=qt;
+ // A lab booking is paid at the lab on collection day, so the saved balance is not offered for it: a
+ // customer who ticks the wallet and then reads "pay at the lab" cannot tell what they are paying.
+ // A lab booking is paid at the lab on collection day, so the saved balance is not offered in a basket
+ // that contains one: a customer who ticks the wallet and then reads "pay at the lab" cannot tell what
+ // they are paying. One basket, one answer about where the money goes.
+ const labOnlyQ=q=>!!(q.stores&&q.stores.length&&q.stores.every(st=>st.sector==='lab'));
+ const hasLabQ=q=>!!(q.stores||[]).some(st=>st.sector==='lab');
+ if((hasLabQ(qt)||qt.wallet_allowed===0)&&useWallet){useWallet=false;qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});}
+ LAB_NEEDED=hasLabQ(qt);
+ const LAB_ONLY=labOnlyQ(qt);
+ PICKUP=!LAB_ONLY&&!!(qt.stores&&qt.stores.length&&qt.stores.every(st=>st.sector==='lab'||st.pickup));   // collection-only shops: no delivery line, no address
+ // what the lab itself collects on the day, and what the rest of the basket collects on delivery
+ const labCash=(qt.stores||[]).filter(st=>st.sector==='lab').reduce((a,st)=>a+(st.cash||0),0);
+ window.CART_POR=!!qt.has_price_on_request;
+ // one invoice, no sections: every item in one list, then one set of totals and one cashback total.
+ const storeCount=qt.stores.length;
+ // One invoice, one payment, one delivery charge. When the basket comes from more than one store the
+ // items are grouped under the store they come from, with that store's own subtotal, so nobody has to
+ // guess which shop a line belongs to. Underneath it is still one order and one cash payment.
+ // A weighed line reads the way it was bought: 0.35 كجم × 539.95 = 188.98, never "× 1".
+ const lineRow=l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} ${isW(l.unit)?`<span class="wline"><bdi>${num(l.qty)}</bdi> ${t('كجم','kg')} × ${fmt(l.price)}</span>`:`× ${AR(l.qty)}`}</span></div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`;
+ const itemsHtml=storeCount>1
+  ? qt.stores.map(st=>`<div class="storegroup"><div class="storehead"><span>${st.emoji||'🛒'} ${esc(st.name)} ${st.cashback?`<span class="cb amount">+${fmt(st.cashback)}</span>`:''}</span><span class="sub">${fmt(st.gross)}</span></div>${st.lines.map(lineRow).join('')}</div>`).join('')
+  : qt.stores.flatMap(st=>st.lines.map(lineRow)).join('');
+ const orderTotal=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
+ // the read-back says the same numbers the invoice shows, piasters included, never a rounded 109.9
+ const cash2 = v => (Math.round(v) / 100).toFixed(2);
+ // counted the way Arabic counts: صنف واحد، صنفين، ٣ أصناف، and the same for stores
+ const arCount=(n,one,two,many)=>n===1?one:n===2?two:AR(n)+' '+many;
+ const nItems=cartCount(), nStores=qt.stores.length;
+ const readback=t(`السلة فيها ${arCount(nItems,'صنف واحد','صنفين','أصناف')} من ${arCount(nStores,'متجر واحد','متجرين','متاجر')}، إجمالي الطلب ${cash2(orderTotal)} جنيه، هتدفع ${cash2(qt.cash_to_pay)} جنيه كاش${qt.wallet_used?` بعد ${cash2(qt.wallet_used)} جنيه من رصيدك`:''}.`,
+  `Your cart has ${cartCount()} item${cartCount()===1?'':'s'} from ${qt.stores.length} store${qt.stores.length===1?'':'s'}. Order total ${cash2(orderTotal)} EGP, you pay ${cash2(qt.cash_to_pay)} EGP cash on delivery.`);
+ armVoice({fingerprint:basketFingerprint(),total:orderTotal,count:cartCount(),cash:qt.cash_to_pay},readback);
+ $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}${storeCount>1?` <span class="sub">(${AR(storeCount)} ${t('متاجر','stores')})</span>`:''}</h2>
+ <div class="card">${itemsHtml}
+ <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}</span><span>${fmt(qt.subtotal)}</span></div>
+ ${(LAB_ONLY||PICKUP)?'':`<div class="tot"><span>${t('التوصيل','Delivery')} ${qt.pass_active?`<span class="tag">${t('باقة: متبقي','pass: left')} ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?t('مجاني','free'):fmt(qt.delivery_fee)}</span></div>`}
+ ${qt.wallet_allowed===0?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
+ ${useWallet&&qt.wallet_allowed!==0?`<div class="tot"><span>${t('خصم من المحفظة','Paid from your balance')}</span><span>−${fmt(qt.wallet_used)}</span></div>`:''}
+ <div class="tot b"><span>${(PICKUP||LAB_ONLY)?t('تدفع كاش لما تستلم','Pay cash when you collect'):t('تدفع كاش عند الاستلام','Cash on delivery')}</span><span>${fmt(qt.cash_to_pay)}</span></div>
+ ${qt.new_cashback?`<div class="tot green"><span>${t('إجمالي الكاش باك اللي هيرجعلك','Total cashback coming back')}</span><span class="green">${fmt(qt.new_cashback)}</span></div>`:''}
+ ${(LAB_ONLY||PICKUP||!qt.delivery_saving)?'':`<div class="tot green"><span>${t('توفير التوصيل','Delivery saving')} (${t('باقة شغالة','pass active')})</span><span>+${fmt(qt.delivery_saving)}</span></div>`}
+ <div class="tot b"><span>${t('إجمالي اللي هتوّفره','Total you save')}</span><span>${fmt((qt.new_cashback||0)+(qt.delivery_saving||0))}</span></div>
+ ${!qt.pass_active&&!(LAB_ONLY||PICKUP)?`<div class="sub">${t('اشترك في باقة التوصيل:','Get the delivery pass:')} ${fmt(SETTINGS.pack_price)} ${t('لـ','for')} ${AR(SETTINGS.pack_deliveries)} ${t('توصيلة مجانية','free deliveries')}</div>`:''}</div>
+ ${LAB_NEEDED?labBlock():''}${(LAB_ONLY||PICKUP)?'':`<div class="card"><b>${t('عنوان التوصيل','Delivery address')}</b><input id="addr" value="${esc(addr)}" placeholder="${t('الشارع، العلامة المميزة','Street, landmark')}" oninput="addr=this.value;localStorage.addr=addr"></div>`}
+ ${(()=>{const rx=Object.keys(cart.i).map(k=>{const {product_id}=parseKey(k);return (MS.flatMap(m=>m.products||[]).find(x=>x.id==product_id))}).filter(p=>p&&p.rx);return rx.length?`<div class="card rxblock"><b>${t('📋 أصناف بروشتة','📋 Prescription items')}</b><div class="sub">${t('لو معاك روشتة، ارفع صورتها (اختياري). الطلب بيمشي عادي من غيرها.','If you have a prescription, upload its photo (optional). The order goes through without it.')}</div>
+ ${rx.map(p=>`<div class="rxrow"><span class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}</span><label class="filebtn">${t('ارفع صورة','Upload photo')}<input type="file" accept="image/*" capture="environment" onchange="setRx(${p.id},this)"></label></div>`).join('')}
+ <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?t('✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة','✓ '+Object.keys(rxPhotos).length+' photo(s) uploaded'):t('اختياري: مفيش صور مرفوعة','Optional: no photos uploaded')}</div></div>`:''})()}
+ <div class="card readback"><b>${t('راجع قبل التأكيد','Check before you confirm')}</b><div class="sub">${esc(readback)}</div>
+  <div class="sub" id="voicestat">${VOICE.ok?t('🎙️ قول "أكد" أو "أيوه أكد" وأنا أنفّذ نفس التأكيد','🎙️ Say "confirm" and I place the same order'):t('🎙️ الصوت مش مدعوم على الجهاز ده، اضغط تأكيد','🎙️ Voice is not supported on this device, tap confirm')}</div></div>
+ ${qt.has_price_on_request?`<div class="card"><b>${t('فيه صنف سعره عند الطلب','An item priced on request')}</b><div class="sub">${t('الصيدلي هو اللي يأكد سعر الصنف ده. كلّم الصيدلية، أو شيله من السلة واطلب الباقي عادي.','The pharmacist confirms the price of that item. Call the pharmacy, or remove it and order the rest normally.')}</div></div>`:''}
+ <div style="padding:0 12px">${qt.has_price_on_request?`<button class="btn off" onclick="toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'))">${t('السعر عند الطلب','Price on request')}</button>`:`<button class="btn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button>`}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
+window.closeCart=()=>{disarmVoice();$('#drawer').innerHTML=''};
+// ---- voice confirm: only for the basket that is on screen right now ----
+const VOICE={ok:typeof (window.SpeechRecognition||window.webkitSpeechRecognition)==='function',armed:null,rec:null,placing:false};
+const CONFIRM_PHRASES=['أكد','اكد','أيوه أكد','ايوه اكد','تمام أكد','تمام اكد','اعمله','إعمله','أكد الطلب','اكد الطلب'];
+const basketFingerprint=()=>JSON.stringify(Object.entries(cart.i).sort());
+const normSpeech=t=>String(t||'').replace(/[\u064B-\u065F\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[^\p{L}\s]/gu,' ').replace(/\s+/g,' ').trim();
+function armVoice(snapshot,readback){
+  VOICE.armed=snapshot;
+  if(!VOICE.ok)return;
+  try{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const r=new SR();r.lang='ar-EG';r.continuous=true;r.interimResults=false;
+   r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;onSpoken(e.results[i][0].transcript)}};
+   r.onerror=()=>{};r.onend=()=>{if(VOICE.armed){try{r.start()}catch{}}};
+   r.start();VOICE.rec=r}catch{VOICE.ok=false}
+  try{orbSet('speaking');const u=new SpeechSynthesisUtterance(readback);u.lang='ar-EG';u.onend=()=>orbSet(VOICE.armed?'listening':'idle');speechSynthesis.speak(u)}catch{orbSet('idle')}
+}
+function disarmVoice(){VOICE.armed=null;try{VOICE.rec&&VOICE.rec.stop()}catch{}VOICE.rec=null;orbSet('idle')}
+function onSpoken(text){
+  // nothing on screen -> a spoken confirm does nothing at all
+  if(!VOICE.armed||!$('.drawer'))return;
+  const said=normSpeech(text);
+  const hit=CONFIRM_PHRASES.some(p=>said.includes(normSpeech(p)));
+  if(!hit)return;
+  // the basket must be exactly the one that was read back
+  if(basketFingerprint()!==VOICE.armed.fingerprint)return;
+  const st=$('#voicestat');if(st)st.textContent='✅ سمعت التأكيد، بنفّذ…';
+  place('voice');
+}
+window.setRx=(pid,input)=>{const f=input.files[0];if(!f)return;if(f.size>1500000)return toast(t('الصورة كبيرة، صورها بجودة أقل','The photo is too large, take it at a lower quality'));
+ const r=new FileReader();r.onload=()=>{rxPhotos[pid]=r.result;const el=$('#rxstat');if(el)el.textContent='✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة'};r.readAsDataURL(f)};
+// The one place an order is ever created. The button and the voice confirm both land here,
+// and a voice call is accepted only for the basket that was read back and is still on screen.
+window.place=async from=>{
+ if(VOICE.placing)return;                                     // no double submit
+ if(!cartCount())return toast('السلة فاضية');
+ if(CART_POR)return toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'));
+ if(from==='voice'&&(!VOICE.armed||basketFingerprint()!==VOICE.armed.fingerprint))return;
+ if(!LAB_NEEDED&&!PICKUP&&!addr.trim())return toast('اكتب عنوان التوصيل');   // a lab visit has no address to deliver to
+ // The basket can change under him (a pass he just bought, a wallet credit, a fee the owner changed).
+ // Before charging, ask the server for the current numbers and, if they moved, show them again instead of
+ // charging an amount he never saw.
+ if(QT){try{const items0=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
+   const fresh=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items:items0}});
+   if(fresh.cash_to_pay!==QT.cash_to_pay){await openCart();return toast(t('الأرقام اتغيرت، راجع السلة قبل التأكيد','The numbers changed, check the basket before confirming'))}}catch(e){}}
+ VOICE.placing=true;
+ const prescriptions=Object.entries(rxPhotos).map(([product_id,image])=>({product_id:+product_id,image}));
+ try{const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
+ if(LAB_NEEDED&&!(labSlot&&labSlot.day&&labSlot.hour)){toast(t('اختار يوم السحب والميعاد الأول','Pick your lab day and window first'));return}
+ const booking_at=LAB_NEEDED&&labSlot?`${labSlot.day}T${labSlot.hour}:00`:null;
+ const o=await api('/orders',{method:'POST',body:{items,use_wallet:useWallet,address:addr,prescriptions,booking_at}});cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();toast('تم الطلب رقم '+AR(o.id));location.hash='#/orders'}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}finally{VOICE.placing=false}};
+const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في الطريق','Ready, on the way'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled')};
+// ---- offers: the customer takes a code, pays the discounted price at the counter ----
+// Code 39 as inline SVG: the shop scans it off the phone, or types the eight characters under it.
+const C39={'0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
+ 'A':'wnnnnwnnw','B':'nnwnnwnnw','C':'wnwnnwnnn','D':'nnnnwwnnw','E':'wnnnwwnnn','F':'nnwnwwnnn','G':'nnnnnwwnw','H':'wnnnnwwnn','I':'nnwnnwwnn','J':'nnnnwwwnw',
+ 'K':'wnnnnnnww','L':'nnwnnnnww','M':'wnwnnnnwn','N':'nnnnwnnww','O':'wnnnwnnwn','P':'nnwnwnnwn','Q':'nnnnnnwww','R':'wnnnnnwwn','S':'nnwnnnwwn','T':'nnnnwnwwn',
+ 'U':'wwnnnnnnw','V':'nwwnnnnnw','W':'wwwnnnnnn','X':'nwnnwnnnw','Y':'wwnnwnnnn','Z':'nwwnwnnnn','-':'nwnnnnwnw','.':'wwnnnnwnn',' ':'nwwnnnwnn','*':'nwnnwnwnn'};
+function barcode39(text){
+  const u=2, h=70, chars=('*'+String(text||'').toUpperCase()+'*').split('').filter(c=>C39[c]);
+  let x=0; const bars=[];
+  for(const c of chars){
+    const pat=C39[c];
+    for(let i=0;i<9;i++){ const w=(pat[i]==='w'?3:1)*u; if(i%2===0) bars.push(`<rect x="${x}" y="0" width="${w}" height="${h}" style="fill:var(--barcode)"/>`); x+=w; }
+    x+=u; // gap between characters
+  }
+  return `<svg class="bc" viewBox="0 0 ${x} ${h}" width="100%" height="${h}" preserveAspectRatio="xMidYMid meet">${bars.join('')}</svg>`;
+}
+R['/offers']=async()=>{
+  const os=await api('/offers');
+  if(!os.length) return `<h2>${t('عروض النهاردة','Today\'s offers')}</h2><div class="card">${t('مفيش عروض شغالة دلوقتي. أول ما محل ينشر عرض، هتلاقيه هنا.','No live offers right now. As soon as a shop publishes one it shows up here.')}</div>`;
+  return `<h2>${t('عروض النهاردة','Today\'s offers')}</h2>
+  <div class="hint" style="margin:0 16px 8px">${t('الأقرب للانتهاء الأول. تختار العرض، تاخد كود، وتدفع السعر المخفض في المحل.','Ending soonest first. Take a code, then pay the discounted price at the shop.')}</div>
+  ${os.map(o=>{const left=o.cap?`${t('متبقي','left')} ${AR(o.left)}`:t('من غير حد','no cap');const pctTxt=o.discount_kind==='percent'?pc(o.discount_value):fmt(o.discount_value);
+   return `<div class="card off"><div class="offtop"><div class="grow"><b>${esc(o.title)}</b><div class="sub">${esc(o.merchant_name)}${o.branch?' · '+esc(o.branch):''}</div></div><div class="offdisc">${pctTxt}</div></div>
+   ${o.description?`<div class="sub">${esc(o.description)}</div>`:''}
+   <div class="sub">${t('ينتهي','Ends')} ${dlong(o.ends_at)} · ${left}</div>
+   ${o.terms?`<div class="sub terms">${esc(o.terms)}</div>`:''}
+   <button class="btn" onclick="location.hash='#/offer/${o.id}'">${t('خد الكود','Get the code')}</button></div>`;}).join('')}`;
+};
+R['/offer']=async id=>{
+  const o=await api(`/offers/${id}/code`,{method:'POST',body:{}});
+  const list=await api('/offers');
+  const off=list.find(x=>x.id==+id)||{};
+  return `<h2>${t('كود العرض','Your offer code')}</h2>
+  <div class="card codecard"><b>${esc(off.title||'')}</b><div class="sub">${esc(off.merchant_name||'')}${off.branch?' · '+esc(off.branch):''}</div>
+   <div class="barcode">${barcode39(o.code)}</div><div class="codebig" dir="ltr">${esc(o.code)}</div>
+   <div class="sub">${t('قول الكود للكاشير أو خليه يمسحه. الكود لمرة واحدة، وبعد الاستخدام بيخلص.','Show this to the cashier. It works once, and stops working after that.')}</div>
+   ${off.discount_kind?`<div class="tot"><span>${t('الخصم','Discount')}</span><span>${off.discount_kind==='percent'?pc(off.discount_value):fmt(off.discount_value)}</span></div>`:''}
+   ${off.ends_at?`<div class="tot"><span>${t('صالح لحد','Valid until')}</span><span>${dlong(off.ends_at)}</span></div>`:''}
+   ${off.terms?`<div class="sub terms">${esc(off.terms)}</div>`:''}</div>
+  <div style="padding:0 12px"><a class="btn ghost" href="#/offers">${t('رجوع للعروض','Back to offers')}</a></div>`;
+};
+R['/orders']=async()=>{const os=await api('/orders');await loadMe();
+ return `<h2>${t('طلباتي','My orders')}</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
+ <div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' '+(isW(i.unit)?'<bdi>'+num(i.qty)+'</bdi> '+t('كجم','kg'):'×'+AR(i.qty))).join('، ')}</div>
+ ${o.booking_at?`<div class="sub bookwhen">🗓️ ${t('ميعاد السحب','Visit')} ${esc(bookingLabel(o.booking_at))}</div>`:''}
+ <div class="tot"><span>${t('الفاتورة','Invoice')}</span><span>${fmt(o.gross)}</span></div>
+ ${o.status==='cancelled'?`<div class="tot"><span>${t('الأوردر ملغي قبل التسليم','Cancelled before delivery')}</span><span>${t('متدفعش حاجة','nothing was charged')}</span></div>
+ <div class="sub">${t('الكاش باك بيتحسب على أوردر وصل، فمفيش كاش باك على الأوردر ده.','Cashback is earned on a delivered order, so this one earned none.')}</div>`:`
+ <div class="tot"><span>${t('من المحفظة','From wallet')}</span><span>${fmt(o.wallet_used)}</span></div>
+ ${o.fulfilment==='COLLECTION_ONLY'?`<div class="tot"><span>${t('الاستلام','Pickup')}</span><span>${t('من المحل','at the shop')}</span></div>`:`<div class="tot"><span>${t('التوصيل','Delivery')}</span><span>${o.pass_used?t('مجاني (باقة)','free (pass)'):fmt(o.delivery_fee)}</span></div>`}
+ <div class="tot"><span>${o.status==='delivered'?t('دفعت كاش','Cash paid'):t('تدفع كاش','Cash due')}</span><span>${fmt(o.cash_due+o.delivery_fee)}</span></div>
+ ${o.pickup_code&&!o.pickup_used?`<div class="codecard" style="margin:10px 0 2px"><div class="sub">${t('كود الاستلام','Pickup code')}</div>
+  <div class="barcode">${barcode39(o.pickup_code)}</div><div class="codebig" dir="ltr">${esc(o.pickup_code)}</div>
+  <div class="sub">${t('قول الكود للكاشير في المحل وهو يسلمك الأوردر. الكود لمرة واحدة، وصالح لحد','Show this to the cashier when you collect. It works once, valid until')} ${dlong(o.pickup_valid_until)}</div></div>`:''}
+ ${o.pickup_used?`<div class="tot"><span>${t('اتستلم من المحل بالكود','Collected at the shop with the code')}</span><span>${t('تمام','done')}</span></div>`:''}
+ ${o.rx_required?`<div class="sub">${t('📋 فيه أصناف بروشتة','📋 Contains prescription items')}${o.rx_photos?' · '+t('الصورة مرفوعة','photo uploaded'):''}</div>`:''}
+ ${o.cashback?`<div class="tot green"><span>${t('كاش باك على المعاملة','Cashback on this order')}</span><span class="green">${fmt(o.cashback)}</span></div>`:''}`}
+ ${o.returned?`<div class="tot"><span>${t('اترجّع من الطلب','Returned from this order')}</span><span>−${fmt(o.returned.amount)}</span></div>
+ <div class="tot"><span>${t('رجع رصيد للمحفظة','Back to your wallet')}</span><span>+${fmt(o.returned.wallet_credit)}</span></div>
+ ${o.returned.clawback?`<div class="sub">${t('منها','of which')} ${fmt(o.returned.clawback)} ${t('كاش باك اتخصم مع الاسترجاع','cashback was taken back with the return')}</div>`:''}`:''}
+
+ ${o.status==='placed'?`<button class="btn sm alt" onclick="cancelO(${o.id})">${t('إلغاء الطلب','Cancel order')}</button>`:''}</div>`).join('')||`<div class="card">${t('لسه مفيش طلبات','No orders yet')}</div>`) };
+window.bookingLabel=iso=>{try{const [d,h]=String(iso).split('T');const dt=new Date(d+'T00:00:00');const today=new Date();
+ const same=(a,b)=>a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
+ const tmr=new Date(today.getTime()+864e5);
+ const day=same(dt,today)?t('النهاردة','today'):same(dt,tmr)?t('بكرة','tomorrow'):dt.toLocaleDateString(LANG==='en'?'en-GB':'ar-EG',{weekday:'long',day:'numeric',month:'long'});
+ const w=LAB_SLOTS.find(x=>x[0]===h.slice(0,5));return day+(w?' · '+w[1]:' · '+h.slice(0,5));}catch(e){return String(iso||'')}};
+window.cancelO=async id=>{try{await api(`/orders/${id}/cancel`,{method:'POST'});toast(t('تم الإلغاء','Cancelled'));route()}catch(e){toast(e.message)}};
+// عداد التوفير: each item's cashback, then the cashback total, the delivery saving, then the grand total.
+R['/savings']=async()=>{const me=await loadMe();if(!me){location.hash='#/login';return}
+ const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
+ let qt=null;if(items.length)qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});
+ const rows=qt?qt.stores.flatMap(st=>st.lines.map(l=>`<div class="tot"><span>${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}${st.show_cashback&&l.cashback?` <span class="cbline">${fmt(l.cashback)}</span>`:''}</span><span>${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`)).join(''):'';
+ const cb=qt?qt.new_cashback:0, saving=qt?qt.delivery_saving:0;
+ return `<div class="hero"><small>${t('عداد التوفير','Savings meter')}</small><b>${fmt(cb+saving)}</b><small>${t('كاش باك','Cashback')} ${fmt(cb)} + ${t('توصيل','delivery')} ${fmt(saving)}</small></div>
+ ${qt?`<div class="card"><b>${t('تفصيل السلة الحالية','Your current cart')}</b>${rows}
+  <div class="tot green"><span>${t('إجمالي الكاش باك','Total cashback')}</span><span>+${fmt(cb)}</span></div>
+  ${saving?`<div class="tot green"><span>${t('توفير التوصيل','Delivery saving')}</span><span>+${fmt(saving)}</span></div>`:''}
+  <div class="tot b"><span>${t('إجمالي التوفير','Total saved')}</span><span>${fmt(cb+saving)}</span></div></div>`:`<div class="card">${t('السلة فاضية. ضيف حاجة وشوف توفيرك هنا.','Your cart is empty. Add something and see your savings here.')}</div>`}
+ <div class="card"><b>${t('رصيدك المتاح','Your available balance')}</b><div class="tot b"><span>${t('المحفظة','Wallet')}</span><span>${fmt(me.wallet||0)}</span></div>
+  <div class="sub">${t('الكاش باك بيتحسب على الكاش المدفوع بس، مش على الرصيد اللي بتستخدمه.','Cashback is calculated on the cash you actually pay, not on the balance you redeem.')}</div></div>`};
+R['/wallet']=async()=>{const w=await api('/wallet');await loadMe();
+ return `<div class="hero"><small>${t('رصيد المحفظة المتاح','Available wallet balance')}</small><b>${fmt(w.available)}</b>${w.held?`<small>${t('محجوز لأوردرات قيد التوصيل:','Held for orders on the way:')} ${fmt(w.held)}</small>`:''}</div>
+ <a class="card" href="#/savings" style="display:block;text-decoration:none;color:inherit"><div class="sub">${t('إجمالي التوفير التراكمي','Total savings, all time')}</div><div style="font-size:34px;font-weight:800;margin:6px 0" class="ok">${fmt(w.savings.total)}</div><div class="sub">${t('كاش باك من أوردراتك','Cashback from your orders')} ${fmt(w.savings.cashback)} + ${t('توصيل','delivery')} ${fmt(w.savings.delivery)}</div>
+ <div class="tot"><span>${t('الشهر ده','This month')}</span><span>${fmt(w.savings.this_month)}</span></div><div class="tot"><span>${t('السنة دي','This year')}</span><span>${fmt(w.savings.this_year)}</span></div>
+ <div class="hint">${t('من أول أوردر ليك · عمره ما بينقص · الشهر والسنة جزء من الإجمالي','Since your first order · never goes down · month and year are slices of the total')}</div></a><h2>${t('سجل الحركات','Wallet activity')}</h2>
+ <div class="card"><table><tr><th>${t('الحركة','Entry')}</th><th>${t('أوردر','Order')}</th><th>${t('المبلغ','Amount')}</th><th>${t('الرصيد','Balance')}</th></tr>${w.entries.map(e=>`<tr><td>${e.type==='EARN'?(e.order_id?t('كاش باك','Cashback'):t('رصيد مضاف','Balance added')):e.type==='REFUND'?t('مرتجع','Refund'):e.type==='CLAWBACK'?t('استرداد كاش باك المرتجع','Cashback taken back'):t('استخدام رصيد','Balance used')}</td><td>${e.order_id?'#'+AR(e.order_id):''}</td>
+ <td class="${e.type==='EARN'||e.type==='REFUND'?'ok':'bad'}">${e.type==='EARN'||e.type==='REFUND'?'+':'−'}${fmt(e.amount)}</td><td>${fmt(e.balance_after)}</td></tr>`).join('')||`<tr><td colspan=4>${t('لا توجد حركات','No activity yet')}</td></tr>`}</table></div>`};
+let packMethod='instapay';
+const PM={instapay:'انستا باي',vodafone_cash:'فودافون كاش'};
+const PMEN={instapay:'InstaPay',vodafone_cash:'Vodafone Cash'};
+const pmName=k=>(LANG==='en'?(PMEN[k]||k):(PM[k]||k));
+R['/pass']=async()=>{const [me,pk]=await Promise.all([loadMe(),api('/pack')]);
+ const ps=pk.purchases||[], sum=pk.summary||{bought:0,remaining:0,used:0,last_used_at:null};
+ const dest=packMethod==='instapay'?SETTINGS.instapay_handle:SETTINGS.vodafone_cash_number;
+ const st=p=>p.status==='revoked'?[t('ملغية','Cancelled'),'bad']:(p.verified?[t('مطابقة ✓','Verified ✓'),'ok']:[t('مستنية المطابقة','Awaiting verification'),'warn']);
+ return `<div class="hero"><small>${t('باقة التوصيل','Delivery pass')}</small><b>${AR(me.remaining_deliveries)} ${t('توصيلة متبقية','deliveries left')}</b><small>${fmt(SETTINGS.pack_price)} ${t('لـ','for')} ${AR(SETTINGS.pack_deliveries)} ${t('توصيلة مجانية. بعد ما تخلص:','free deliveries. After that:')} ${fmt(SETTINGS.fallback_delivery_fee)} ${t('للتوصيلة','per delivery')}.</small></div>
+ ${sum.bought?`<div class="card"><div class="tot"><span>${t('استخدمت','Used')}</span><span>${AR(sum.used)} ${t('من','of')} ${AR(sum.bought)} ${t('توصيلة','deliveries')}</span></div>
+ <div class="tot"><span>${t('آخر توصيلة استخدمت الباقة','Last delivery on the pass')}</span><span>${sum.last_used_at?dlong(sum.last_used_at):t('لسه مجتش','not yet')}</span></div>
+ <div class="hint">${sum.used?`${t('الباقي','Left')} ${AR(sum.remaining)} ${t('توصيلة.','deliveries.')}`:t('الباقة كاملة لسه ما استخدمتش.','The pass is untouched.')}</div></div>`:''}
+ <div class="card"><h3>${t('اشتري باقة','Buy a pass')}</h3>
+ <div class="tot"><span>${t('تحوّل','Transfer')}</span><span>${fmt(SETTINGS.pack_price)}</span></div>
+ <div class="chips" style="padding:6px 0">${Object.keys(PM).map(k=>`<button class="chip ${packMethod===k?'on':''}" onclick="packMethod='${k}';route()">${pmName(k)}</button>`).join('')}</div>
+ <div class="tot"><span>${t('على','To')} ${pmName(packMethod)}</span><span class="b">${dest?esc(dest):t('لسه متسجلش','not set yet')}</span></div>
+ ${dest?`<div class="hint">${t(`حوّل المبلغ على الرقم/الحساب ده من تطبيق ${pmName(packMethod)}، وبعدها ارجع هنا واكتب رقم العملية.`,`Transfer the amount to this number or account from ${pmName(packMethod)}, then come back here and enter the reference.`)}</div>`
+  :`<div class="hint">${t(`الإدارة لسه مضافتش رقم ${pmName(packMethod)}. تواصل معاهم قبل التحويل.`,`The team has not added a ${pmName(packMethod)} number yet. Contact them before transferring.`)}</div>`}
+ <input id="pack_ref" placeholder="${t('رقم العملية / رقم التحويل','Transaction or transfer reference')}" inputmode="text" autocomplete="off">
+ <button class="btn" onclick="buyPack()">${t('فعّل الباقة','Activate pass')}</button>
+ <div class="hint">${t('الباقة بتتفعل فورًا بعد ما تبعت رقم العملية. لو التحويل مجاش، الإدارة بتلغيها وبترجع التوصيلات المتبقية. رقم العملية مينفعش يتكرر.','The pass activates as soon as you send the reference. If the transfer never arrives, the team cancels it and returns the remaining deliveries. A reference cannot be reused.')}</div></div>
+ <h2>${t('باقاتك','Your passes')}</h2>${ps.map(p=>{const [sv,c]=st(p);return `<div class="card"><div class="row"><b>#${AR(p.id)} · ${AR(p.deliveries)} ${t('توصيلة','deliveries')}</b><span class="${c}"><b>${sv}</b></span></div>
+ <div class="sub">${pmName(p.method)} · ${t('رقم العملية:','Reference:')} ${esc(p.reference)}</div><div class="sub">${t('اتفعلت','Bought')} ${dlong(p.created_at)}</div></div>`}).join('')||`<div class="card">${t('مفيش باقات لسه','No passes yet')}</div>`}`};
+window.buyPack=async()=>{const ref=($('#pack_ref').value||'').trim();if(ref.length<4)return toast(t('اكتب رقم العملية','Enter the reference number'));
+ try{const r=await api('/pack',{method:'POST',body:{method:packMethod,reference:ref}});toast(r.note);
+  // The pass changes the delivery fee on a basket that is already open, so the basket is re-quoted and
+  // redrawn before he can confirm it: nobody should pay 20 ج on the order the pass they just bought covers.
+  if(cartCount())await openCart();
+  route()}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
+let rxImg=null;
+const PST={pending:t('مستنية الصيدلية','Waiting for the pharmacy'),quoted:t('وصل عرض سعر','Quote received'),confirmed:t('اتعمل طلب','Order placed'),rejected:t('مرفوضة','Rejected')};
+R['/rx']=async()=>{const [ps]=await Promise.all([api('/prescriptions'),loadMe()]);
+ return `<div class="hero"><small>${t('روشتتك عند الصيدلي','Your prescription at the pharmacy')}</small><b>${t('ارفع روشتتك','Upload your prescription')}</b><small>${t('صوّر الروشتة، الصيدلية تشوفها وتبعتلك الأصناف والسعر، وانت تأكد الطلب.','Photograph the prescription. The pharmacy reviews it and sends you the items and price, then you confirm the order.')}</small></div>
+ <div class="card rxblock"><b>${t('صورة الروشتة','Prescription photo')}</b><div class="rxrow"><span class="grow">${t('صوّر الروشتة أو اختار صورة من الجهاز','Take a photo of the prescription or pick one from your device')}</span><label class="filebtn">${t('اختار صورة','Choose photo')}<input type="file" accept="image/*" capture="environment" onchange="pickRx(this)"></label></div><div id="rxprev" class="hint">${t('اختار صورة واضحة للروشتة','Pick a clear photo of the prescription')}</div>
+ <button class="btn" onclick="sendRx()">${t('ارفع الروشتة','Upload prescription')}</button><div class="hint">${t('الصيدلية بتشوف الصورة وتبعتلك عرض بالسعر. مفيش دفع دلوقتي.','The pharmacy sees the photo and sends you a price quote. Nothing is paid now.')}</div></div>
+ <h2>${t('روشتاتك','Your prescriptions')}</h2>${ps.map(p=>`<div class="card"><div class="row"><b>${t('روشتة','Prescription')} #${AR(p.id)}</b><span class="${p.status==='quoted'?'ok':p.status==='rejected'?'bad':'warn'}"><b>${PST[p.status]||p.status}</b></span></div>
+ <div class="sub">${dt(p.created_at)}${p.order_id?' · '+t('طلب','order')+' #'+AR(p.order_id):''}</div>
+ ${p.quote?`<div class="tot"><span>${t(`${esc(p.quote.merchant_name)} بعتلك عرض`,`${esc(p.quote.merchant_name)} sent you a quote`)}</span><span>${fmt(p.quote.total)}</span></div>
+  ${p.quote.items.map(i=>`<div class="tot"><span>${esc(i.name)} × ${AR(i.qty)}</span><span>${fmt(i.price*i.qty)}</span></div>`).join('')}
+  <button class="btn" onclick="confirmRx(${p.id})">${t('أكد الطلب','Confirm order')}</button><div class="hint">${t('هيتحسب زي أي طلب: كاش عند الاستلام أو من محفظتك.','It works like any order: cash on delivery or from your wallet.')}</div>`:''}
+ </div>`).join('')||`<div class="card">${t('لسه مرفعتش روشتة','You have not uploaded a prescription yet')}</div>`}`};
+window.pickRx=inp=>{const f=inp.files[0];if(!f)return;if(f.size>1500000)return toast(t('الصورة كبيرة، صورها بجودة أقل','The photo is too large, take it at a lower quality'));
+ const r=new FileReader();r.onload=()=>{rxImg=r.result;$('#rxprev').innerHTML=`<img src="${r.result}" style="width:100%;border-radius:12px;margin-top:6px" alt="">`};r.readAsDataURL(f)};
+window.sendRx=async()=>{if(!rxImg)return toast(t('اختار صورة الروشتة','Choose the prescription photo'));try{await api('/prescriptions',{method:'POST',body:{image:rxImg}});rxImg=null;toast(t('وصلت للصيدلية','Sent to the pharmacy'));route()}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}};
+window.confirmRx=async id=>{if(!addr.trim())return toast(t('اكتب عنوان التوصيل من صفحة الطلبات الأول','Add your delivery address from the orders page first'));
+ try{const r=await api(`/prescriptions/${id}/confirm`,{method:'POST',body:{address:addr,use_wallet:useWallet}});toast('اتعمل طلب #'+AR(r.order_id));location.hash='#/orders'}catch(e){toast(e.message)}};
+R['/login']=async()=>`<h2>${t('تسجيل الدخول','Log in')}</h2><div class="card">
+ <input id="ph" type="tel" inputmode="numeric" placeholder="${t('رقم الموبايل','Mobile number')}">
+ <input id="pw" type="password" placeholder="${t('الباسورد','Password')}">
+ <button class="btn" onclick="login()">${t('دخول','Log in')}</button>
+ <button class="btn alt" style="margin-top:8px" onclick="location.hash='#/register'">${t('حساب جديد','New account')}</button>
+ <div class="sub" style="margin-top:10px"><a href="#" onclick="location.hash='#/forgot';return false">${t('نسيت كلمة السر؟','Forgot your password?')}</a></div>
+ <div class="sub" style="margin-top:8px">${t('التسجيل مفتوح لأي حد. رقم تجريبي فيه طلبات: ‎01000000001 (الباسورد بيوصلك من الإدارة)','Signing up is open to anyone. A test number with orders: 01000000001 (ask the admin for its password)')}</div></div>`;
+R['/forgot']=async()=>`<h2>${t('نسيت كلمة السر','Forgot your password')}</h2><div class="card">
+ <div class="sub">${t('كلّمنا وهنساعدك: الإدارة بتعمل لك باسورد جديد وتبعتهولك على رقم الموبايل اللي معانا. مفيش رسايل تحقق تلقائية دلوقتي، فالباسورد بيوصلك من الإدارة.','Tell us and we will help: the admin sets a new password for your account and sends it to the mobile number on file. There are no automatic texts yet, so the password comes from the admin.')}</div>
+ <div class="sub" style="margin-top:8px">${t('بعد ما يوصلك، سجّل دخول بيه من صفحة الدخول.','Once it arrives, sign in with it from the sign-in page.')}</div>
+ <button class="btn" style="margin-top:10px" onclick="location.hash='#/login'">${t('رجوع للدخول','Back to sign in')}</button></div>`;
+R['/register']=async()=>`<h2>${t('حساب جديد','New account')}</h2><div class="card authcard">
+ <input id="rn" placeholder="${t('اسمك','Your name')}">
+ <input id="rp" type="tel" inputmode="numeric" placeholder="${t('رقم الموبايل','Mobile number')}">
+ <input id="rw" type="password" placeholder="${t('الباسورد (٦ حروف على الأقل)','Password (6+ characters)')}">
+ <input id="rw2" type="password" placeholder="${t('الباسورد تاني','Password again')}">
+ <button class="btn" onclick="register()">${t('سجّل','Sign up')}</button>
+ <div class="sub" style="margin-top:8px">${t('التسجيل مفتوح: اكتب رقمك وباسوردك وتطلب على طول.','Signing up is open: your number and a password, then order straight away.')}</div></div>`;
+window.login=async()=>{try{const r=await api('/auth/login',{method:'POST',body:{identifier:$('#ph').value,password:$('#pw').value,role:'customer'}});localStorage.token=r.token;location.hash='#/'}catch(e){toast(e.message)}};
+window.register=async()=>{const p=$('#rp').value,w=$('#rw').value,w2=$('#rw2').value;
+ if(w!==w2)return toast(t('الباسورد مش زي بعضه','The two passwords do not match'));
+ try{await api('/auth/register',{method:'POST',body:{name:$('#rn').value,phone:p,password:w}});
+  // He decided a customer signs up and orders straight away, so the account is signed in the moment it is made.
+  const r=await api('/auth/login',{method:'POST',body:{identifier:p,password:w,role:'customer'}});
+  localStorage.token=r.token;toast(t('أهلاً بيك، تقدر تطلب على طول','Welcome, you can order straight away'));location.hash='#/';
+  window.scrollTo(0,0)}catch(e){toast(e.message)}};
+
+// ---------------- consultations ----------------
+// A consultation is a request the customer writes, a doctor picks up, and a thread between them. The fee is
+// fixed per specialty and shown before anything is sent; the wallet is charged at request time, cash is a due
+// amount the desk marks as collected. Nothing here touches a store or a basket.
+const CST={requested:['مستنية دكتور','warn'],accepted:['الدكتور رد','ok'],closed:['خلصت',''],cancelled:['ملغية','bad']};
+let CS={sp:null,method:'wallet'};
+R['/consult']=async id=>{
+ if(id)return consultThread(+id);
+ const [d,list]=await Promise.all([api('/consult/specialties'),api('/consult')]);
+ const wallet=d.wallet||0;
+ const chosen=CS.sp||d.specialties[0]&&d.specialties[0].id;
+ const fee=(d.specialties.find(x=>x.id===chosen)||{}).fee||0;
+ const canWallet=wallet>=fee;
+ const m=CS.method==='wallet'&&!canWallet?'cash':CS.method;
+ return `<h2>${t('استشارة دكتور','Doctor consultation')}</h2>
+ <div class="card"><div class="sub">${t('اكتب الحالة، واختار التخصص، والدكتور يرد عليك في نفس الصفحة. الاستشارة مش بديل عن الطوارئ.','Describe the case, pick a specialty, and the doctor answers on this page. A consultation is not a substitute for emergency care.')}</div></div>
+ <div class="card"><b>${t('التخصص','Specialty')}</b>
+  <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${d.specialties.map(sp=>`<button class="btn sm ${sp.id===chosen?'':'alt'}" onclick="CS.sp=${sp.id};CS.method='${m}';route()">${esc(sp.name_ar)} · ${fmt(sp.fee)}</button>`).join('')}</div></div>
+ <div class="card"><b>${t('الحالة','The case')}</b>
+  <textarea id="ccase" class="search" rows="4" placeholder="${t('مثال: ابني عنده سخونة من امبارح وكحة، عنده ٣ سنين','Example: my son has had a fever since yesterday and a cough, he is 3')}" style="width:100%;margin-top:8px"></textarea>
+  <div class="sub">${t('متحطش رقم كارت ولا أي بيانات دفع هنا.','Never put a card number or payment details here.')}</div>
+  <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+   <button class="btn sm ${m==='wallet'?'':'alt'}" ${canWallet?'':'disabled'} onclick="CS.method='wallet';CS.sp=${chosen};route()">${t('من المحفظة','From the wallet')} · ${fmt(fee)}</button>
+   <button class="btn sm ${m==='cash'?'':'alt'}" onclick="CS.method='cash';CS.sp=${chosen};route()">${t('كاش','Cash')} · ${fmt(fee)}</button></div>
+  ${canWallet?'':`<div class="sub bad">${t('رصيد المحفظة مش كافي للاستشارة دي، ادفع كاش أو اشحن الأول.','The wallet balance is not enough for this consultation. Pay cash or top up first.')}</div>`}
+  <button class="btn" style="margin-top:10px" onclick="consultSend()">${t('ابعت الاستشارة','Send the request')} · ${fmt(fee)} ${m==='wallet'?t('من المحفظة','from the wallet'):t('كاش','cash')}</button></div>
+ ${list.length?`<h2>${t('استشاراتي','My consultations')}</h2>`+list.map(c=>`<a class="card" href="#/consult/${c.id}" style="display:block"><div class="row"><b>${esc(c.specialty)}${c.doctor?' · '+esc(c.doctor):''}</b><span class="${CST[c.status]?CST[c.status][1]:''}">${CST[c.status]?CST[c.status][0]:c.status}</span></div>
+  <div class="sub">${dt(c.created_at)} · ${c.method==='wallet'?t('مدفوعة من المحفظة','Paid from the wallet'):(c.cash_collected?t('كاش متحصل','Cash collected'):t('كاش عند الكشف','Cash due'))}</div>
+  <div class="sub">${esc(c.last_message||'')}</div></a>`).join(''):''}<div style="height:96px"></div>`;
+};
+window.consultSend=async()=>{const ta=document.getElementById('ccase');const txt=ta?ta.value:'';
+ try{const r=await api('/consult',{method:'POST',body:{specialty_id:CS.sp,complaint:txt,method:CS.method==='wallet'?'wallet':'cash'}});
+  toast(t('تم إرسال الاستشارة','Consultation sent'));location.hash='#/consult/'+r.id}catch(e){toast(e.message)}};
+async function consultThread(id){
+ const c=await api('/consult/'+id);const st=CST[c.status]||['',''];
+ const mine=c.messages.filter(m=>m.role==='customer'),doc=c.messages.filter(m=>m.role!=='customer');
+ return `<h2>${esc(c.specialty)}</h2>
+ <div class="card"><div class="row"><b>${c.doctor?esc(c.doctor):t('مستنية دكتور','Waiting for a doctor')}</b><span class="${st[1]}">${st[0]}</span></div>
+  <div class="sub">${dt(c.created_at)} · ${c.method==='wallet'?t('مدفوعة من المحفظة','Paid from the wallet'):(c.cash_collected?t('كاش متحصل','Cash collected'):t('كاش عند الكشف','Cash due')+' '+fmt(c.cash_due))}</div>
+  <div class="sub">${t('الاستشارة مش بديل عن الطوارئ. لو الحالة خطيرة روح أقرب مستشفى.','A consultation is not a substitute for emergency care. If the case is serious, go to the nearest hospital.')}</div></div>
+ <div class="card">${c.messages.map(m=>m.role==='system'?`<div class="sub" style="text-align:center">${esc(m.text)}</div>`:`<div class="cl-msg ${m.role==='customer'?'me':'bot'}" style="margin:6px 0">${esc(m.text)}</div>`).join('')}</div>
+ ${['closed','cancelled'].includes(c.status)?'':`<div class="card"><textarea id="creply" class="search" rows="3" placeholder="${t('اكتب ردك للدكتور','Write to the doctor')}" style="width:100%"></textarea>
+  <button class="btn" style="margin-top:8px" onclick="consultReply(${c.id})">${t('ابعت','Send')}</button>
+  ${c.status==='requested'?`<button class="btn sm alt" style="margin-top:8px" onclick="consultCancel(${c.id})">${t('إلغاء الاستشارة','Cancel the consultation')}</button>`:''}</div>`}
+ <a class="btn alt" href="#/consult" style="display:block;text-align:center">${t('رجوع للاستشارات','Back to consultations')}</a><div style="height:90px"></div>`;
+}
+window.consultReply=async id=>{const ta=document.getElementById('creply');
+ try{await api('/consult/'+id+'/message',{method:'POST',body:{text:ta?ta.value:''}});route()}catch(e){toast(e.message)}};
+window.consultCancel=async id=>{if(!confirm(t('إلغاء الاستشارة؟ المبلغ بيرجع للمحفظة لو كانت مدفوعة منها.','Cancel the consultation? Money paid from the wallet goes back.')))return;
+ try{await api('/consult/'+id+'/cancel',{method:'POST'});toast(t('اتلغت','Cancelled'));route()}catch(e){toast(e.message)}};
+
+async function route(keep){nav();cartBar();const [,a,b]=(location.hash||'#/').slice(1).split('/');const f=R['/'+(a||'')];
+ try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):`<div class="card">${t('الصفحة غير موجودة','Page not found')}</div>`);if(window.shelfWatch)shelfWatch();if(!['/'].includes('/'+(a||'')))loadMe()}
+ catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
+addEventListener('hashchange',()=>route());route();
+</script></body></html>

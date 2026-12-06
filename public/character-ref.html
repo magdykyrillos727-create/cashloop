@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cashloop · android assistant (reference look)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 50% 28%,#101a26,#060a10 72%);color:#dbe9f5;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px}
+h1{font-size:14px;font-weight:600;color:#8fb6cf;margin:0}
+.stage{position:relative;width:320px;height:320px;display:grid;place-items:center}
+.stage svg{width:100%;height:100%;overflow:visible}
+.glow{position:absolute;width:210px;height:210px;border-radius:50%;
+  background:radial-gradient(circle,#4fd8ff55,#1d7fd622 45%,transparent 72%);animation:halo 5.5s ease-in-out infinite}
+@keyframes halo{0%,100%{transform:scale(1);opacity:.8}50%{transform:scale(1.09);opacity:1}}
+
+.head{transform-origin:160px 150px;animation:breath 6s ease-in-out infinite}
+@keyframes breath{0%,100%{transform:scale(1)}50%{transform:scale(1.02)}}
+.face{fill:url(#face)}
+.cheek{fill:url(#cheek)}
+.rim{fill:none;stroke:url(#rim);stroke-width:4.5}
+.plate{fill:#12293d;stroke:#5fe6ff;stroke-width:1.6}
+.plateLine{stroke:#7fe3ff;stroke-width:1.6;stroke-linecap:round;opacity:.85}
+.sclera{fill:#ffffff;stroke:#bfe3f7;stroke-width:1.5}
+.iris{fill:#17324a}
+.spark{fill:#ffffff;opacity:.95}
+.eye{transform-box:fill-box;transform-origin:center;animation:blink 6s ease-in-out infinite}
+.eye:nth-child(2){animation-delay:.12s}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}97%{transform:scaleY(1)}}
+.mouth{fill:none;stroke:#17324a;stroke-width:3.4;stroke-linecap:round;transform-box:fill-box;transform-origin:center}
+.pod{fill:url(#pod);stroke:#7fe3ff;stroke-width:2}
+.podDot{fill:#0d2233}
+.neck{fill:url(#pod)}
+.rip circle{fill:none;stroke:#6fe3ffaa;stroke-width:2;transform-origin:160px 150px;opacity:0}
+.orbit{transform-origin:160px 150px;opacity:0}
+.orbit circle{fill:none;stroke:#7fe3ff;stroke-width:3;stroke-linecap:round;stroke-dasharray:64 240}
+.card rect{fill:#0d2233cc;stroke:#5fe6ff;stroke-width:2}
+.card .tick{fill:none;stroke:#39e08a;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.card .icon{stroke:#7fe3ff;stroke-width:2.2;fill:none;stroke-linecap:round}
+.coin circle{fill:url(#coin);stroke:#ffe9b0;stroke-width:1.6}
+.cards g{animation:float 5.4s ease-in-out infinite}
+.cards g:nth-child(2){animation-delay:-1.8s}
+.cards g:nth-child(3){animation-delay:-3.2s}
+.coins g{animation:float 4.4s ease-in-out infinite}
+.coins g:nth-child(2){animation-delay:-1.2s}
+.coins g:nth-child(3){animation-delay:-2.4s}
+.coins g:nth-child(4){animation-delay:-3.1s}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+
+/* idle */
+.stage[data-state=idle] .glow{opacity:.65}
+/* listening: eyes open, glow pulses, ripples */
+.stage[data-state=listening] .glow{animation:haloPulse 1.5s ease-in-out infinite}
+.stage[data-state=listening] .head{animation:breath 2.6s ease-in-out infinite}
+.stage[data-state=listening] .rip circle{animation:rip 2.2s ease-out infinite}
+.stage[data-state=listening] .rip circle:nth-child(2){animation-delay:.7s}
+.stage[data-state=listening] .rip circle:nth-child(3){animation-delay:1.4s}
+.stage[data-state=listening] .eye{animation:blink 5s ease-in-out infinite;transform:scaleY(1.08)}
+@keyframes haloPulse{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.13);opacity:1}}
+@keyframes rip{0%{transform:scale(.55);opacity:.5}100%{transform:scale(1.22);opacity:0}}
+/* thinking: eyes glance up, a ring of light turns */
+.stage[data-state=thinking] .head{animation:breath 1.8s ease-in-out infinite}
+.stage[data-state=thinking] .orbit{opacity:1;animation:spin 1.9s linear infinite}
+.stage[data-state=thinking] .glow{animation:haloPulse 2.6s ease-in-out infinite}
+.stage[data-state=thinking] .eyes{transform:translateY(-3px)}
+.stage[data-state=thinking] .eye{animation:none;transform:scaleY(.72)}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* speaking: mouth and light pulse with the voice */
+.stage[data-state=speaking] .mouth{animation:talk .42s ease-in-out infinite}
+.stage[data-state=speaking] .glow{animation:haloPulse .7s ease-in-out infinite}
+.stage[data-state=speaking] .head{animation:breath .85s ease-in-out infinite}
+.stage[data-state=speaking] .rip circle{animation:rip 1.3s ease-out infinite}
+@keyframes talk{0%,100%{transform:scaleY(.7)}50%{transform:scaleY(1.7)}}
+.eyes{transition:transform .3s ease}
+.state{font-size:13px;font-weight:700;color:#7fe3ff;min-height:18px}
+@media (prefers-reduced-motion:reduce){ .stage *,.stage{animation:none!important} .rip circle{opacity:0} .orbit{opacity:0} }
+</style></head><body>
+<h1>Cashloop assistant · reference look</h1>
+<div class="stage" id="c" data-state="idle">
+  <div class="glow"></div>
+  <svg viewBox="0 0 320 320">
+    <defs>
+      <linearGradient id="face" x1=".25" y1="0" x2=".8" y2="1">
+        <stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eaf7ff"/><stop offset="1" stop-color="#bfe3f7"/>
+      </linearGradient>
+      <radialGradient id="cheek" cx=".5" cy=".5" r=".5">
+        <stop offset="0" stop-color="#7fe3ff" stop-opacity=".55"/><stop offset="1" stop-color="#7fe3ff" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#c9f6ff"/><stop offset=".45" stop-color="#5fe6ff"/><stop offset="1" stop-color="#2ea8e0"/>
+      </linearGradient>
+      <linearGradient id="pod" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#2b7fb8"/><stop offset="1" stop-color="#123c5c"/>
+      </linearGradient>
+      <radialGradient id="coin" cx=".35" cy=".3" r=".8">
+        <stop offset="0" stop-color="#fff3c9"/><stop offset=".5" stop-color="#f2c14e"/><stop offset="1" stop-color="#c98f1f"/>
+      </radialGradient>
+    </defs>
+
+    <g class="rip"><circle cx="160" cy="150" r="96"/><circle cx="160" cy="150" r="96"/><circle cx="160" cy="150" r="96"/></g>
+    <g class="orbit"><circle cx="160" cy="150" r="104"/></g>
+
+    <g class="head">
+      <!-- shoulders / collar -->
+      <path class="neck" d="M104 236 q56 -26 112 0 l14 30 q-70 18 -140 0 z" opacity=".95"/>
+      <!-- ear pods -->
+      <circle class="pod" cx="76" cy="156" r="17"/><circle class="podDot" cx="76" cy="156" r="6"/>
+      <circle class="pod" cx="244" cy="156" r="17"/><circle class="podDot" cx="244" cy="156" r="6"/>
+      <!-- head -->
+      <path class="face" d="M160 62 c46 0 76 30 76 78 0 52 -34 84 -76 84 -42 0 -76 -32 -76 -84 0 -48 30 -78 76 -78 z"/>
+      <ellipse class="cheek" cx="118" cy="170" rx="22" ry="14"/>
+      <ellipse class="cheek" cx="202" cy="170" rx="22" ry="14"/>
+      <path class="rim" d="M160 62 c46 0 76 30 76 78 0 52 -34 84 -76 84 -42 0 -76 -32 -76 -84 0 -48 30 -78 76 -78 z"/>
+      <!-- forehead plate -->
+      <path class="plate" d="M160 76 c22 0 36 10 36 22 0 12 -16 20 -36 20 -20 0 -36 -8 -36 -20 0 -12 14 -22 36 -22 z"/>
+      <path class="plateLine" d="M144 96 h32 M150 104 h20"/>
+      <!-- closed gentle eyes, with a lid that lifts when listening -->
+      <g class="eyes">
+        <g class="eye"><ellipse class="sclera" cx="128" cy="152" rx="13" ry="15"/><circle class="iris" cx="128" cy="153" r="8"/><circle class="spark" cx="125" cy="149" r="2.6"/></g>
+        <g class="eye"><ellipse class="sclera" cx="192" cy="152" rx="13" ry="15"/><circle class="iris" cx="192" cy="153" r="8"/><circle class="spark" cx="189" cy="149" r="2.6"/></g>
+      </g>
+      <!-- small smile -->
+      <path class="mouth" d="M148 182 q12 9 24 0"/>
+    </g>
+
+    <g class="cards">
+      <g class="card"><rect x="6" y="72" width="62" height="34" rx="11"/>
+        <path class="icon" d="M18 84 h10 l4 12 h12"/><path class="tick" d="M48 88 l5 5 9 -9"/></g>
+      <g class="card"><rect x="250" y="96" width="62" height="34" rx="11"/>
+        <path class="icon" d="M262 108 q8 -8 16 0"/><path class="tick" d="M292 112 l5 5 9 -9"/></g>
+      <g class="card"><rect x="10" y="196" width="62" height="34" rx="11"/>
+        <path class="icon" d="M22 208 h12 v12 h-12z"/><path class="tick" d="M52 212 l5 5 9 -9"/></g>
+    </g>
+    <g class="coins">
+      <g class="coin"><circle cx="258" cy="56" r="12"/></g>
+      <g class="coin"><circle cx="52" cy="46" r="9"/></g>
+      <g class="coin"><circle cx="272" cy="204" r="10"/></g>
+      <g class="coin"><circle cx="44" cy="244" r="8"/></g>
+    </g>
+  </svg>
+</div>
+<div class="state" id="st">idle</div>
+<script>
+function setState(s){document.getElementById('c').dataset.state=s;document.getElementById('st').textContent=s}
+window.setState=setState;
+</script>
+</body></html>

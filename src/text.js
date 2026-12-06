@@ -1,0 +1,188 @@
+// Arabic-aware text helpers shared by search, the catalog and the assistant.
+// One implementation so a query means the same thing everywhere in the app.
+
+// Egyptian synonyms and spelling variants. The list is data (data/synonyms.json) and can be extended
+// from the admin dashboard, so a word a customer used that we missed is a one-line fix, not a release.
+// Groups that ship with the code, so a fix to how Egyptians spell a staple does not depend on the
+// data folder travelling with a deploy (data/ is not in the repo).
+const BUILTIN_SYNONYMS = [
+  ['مرق', 'مرقة', 'مرقه', 'شوربة مرق'],
+  ['بهارات', 'توابل', 'بهار'],
+];
+const SYNONYM_GROUPS = (() => { try { return require('../data/synonyms.json').concat(BUILTIN_SYNONYMS); } catch (e) { return BUILTIN_SYNONYMS; } })();
+let SYN = null;
+function buildSyn(extra) {
+  const m = new Map();
+  for (const g of SYNONYM_GROUPS) { if (!Array.isArray(g) || !g.length) continue; const canon = norm(g[0]); for (const t of g) m.set(norm(t), canon); }
+  for (const [t, c] of extra || []) m.set(norm(t), norm(c));
+  return m;
+}
+const setSynonyms = extra => { SYN = buildSyn(extra); };
+const canonWord = w => (SYN || (SYN = buildSyn())).get(w) || w;
+
+// strip diacritics/tatweel, unify alef/ya/ta-marbuta, Arabic-Indic digits to Latin
+const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+  .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();
+
+// Filler words Egyptian customers type around the actual product ("عايز حليب", "عندكم باراسيتامول؟").
+const FILLER = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ممكن', 'عندكم', 'عندك', 'فين', 'هل', 'يا', 'لو', 'سمحت', 'من', 'في', 'ايه', 'بكام', 'كام', 'بكم',
+  'سعر', 'اسعار', 'انا', 'محتاج', 'محتاجه', 'اريد', 'و', 'علي', 'عن', 'بتاع', 'منك', 'دي', 'ده', 'هو', 'هي', 'معايا', 'اكون', 'اجيب', 'بتاعك', 'عندكو', 'فيه', 'ال']);
+
+const queryTokens = q => norm(q).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(' ').filter(t => t.length > 1 && !FILLER.has(t));
+
+// Scored match: any real product word matches (filler ignored), full overlap ranks first.
+// Edit distance, used only as a fallback so a near-miss Arabic spelling still finds the same item
+// (a customer typing الباراسيتامول as باراسيتامول or بارستامول must not be told it is a different drug).
+// Canonical haystack: the same words with every synonym replaced by its group's canonical form, so
+// "بتنجان" finds "باذنجان" in either direction. Cached per row because the catalog is large.
+const HAY_CACHE = new WeakMap();
+const OWN_CACHE = new WeakMap();
+const ownCanon = p => {
+  if (OWN_CACHE.has(p)) return OWN_CACHE.get(p);
+  const w = norm([p.name_ar, p.name, /[a-z]/i.test(p.name_en || '') ? p.name_en : ''].filter(Boolean).join(' ')).split(' ').filter(Boolean).map(canonWord).join(' ');
+  OWN_CACHE.set(p, w); return w;
+};
+const hayCanon = p => {
+  if (HAY_CACHE.has(p)) return HAY_CACHE.get(p);
+  const words = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].filter(Boolean).join(' ')).split(' ').filter(Boolean);
+  const h = words.map(canonWord).join(' ');
+  HAY_CACHE.set(p, h); return h;
+};
+// The product's own name, normalized and split into words once per row: this fires on every keystroke,
+// so the work is done at load, not per request.
+const NAME_WORDS = new WeakMap();
+const nameWords = p => {
+  if (NAME_WORDS.has(p)) return NAME_WORDS.get(p);
+  const enName = /[a-z]/i.test(p.name_en || '') ? p.name_en : '';
+  const w = norm([p.name_ar, p.name, enName].filter(Boolean).join(' ')).split(' ').filter(Boolean).map(canonWord);
+  NAME_WORDS.set(p, w); return w;
+};
+const stripAl = w => (w.length > 4 && w.startsWith('ال')) ? w.slice(2) : (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w;
+// A Set per haystack, cached: the suggestion box fires on every keystroke, and building a RegExp per
+// word per product was the whole cost of a search.
+const WORD_SET = new Map();
+const WORD_SET_MAX = 40000;
+const wordSet = hay => {
+  let set = WORD_SET.get(hay);
+  if (set) return set;
+  if (WORD_SET.size > WORD_SET_MAX) WORD_SET.clear();
+  set = new Set(String(hay).split(' ').filter(Boolean));
+  WORD_SET.set(hay, set); return set;
+};
+const wholeWord = (hay, t) => wordSet(hay).has(t);
+// Words that turn a query word into a flavour when they open a product name.
+const FLAVOUR_HOST = new Set(['جبنه', 'جبن', 'توست', 'كيك', 'بسكويت', 'بسكوت', 'شيبسي', 'شيبس', 'عصير', 'زبادي', 'صابون', 'صابونه',
+  'شامبو', 'شوكولاته', 'مربي', 'حلاوه', 'ايس', 'ساندوتش', 'سندوتش', 'بيتزا', 'برجر', 'نودلز', 'فليكس', 'جيلي', 'مهلبيه', 'بسبوسه', 'طحينيه', 'لبن', 'حليب'].filter(w => w !== 'لبن' && w !== 'حليب'));
+// Everything the scorer needs about a row, computed once and kept on the row object. The server caches the
+// catalogue rows, so these survive between keystrokes.
+const OWN_N = new WeakMap(), NAME_N = new WeakMap(), HAY_N = new WeakMap();
+const latin = p => (/[a-z]/i.test(p.name_en || '') ? p.name_en : '');
+const ownNorm = p => { let v = OWN_N.get(p); if (v === undefined) { v = norm([p.name_ar, p.name, latin(p), p.category, p.subcategory].filter(Boolean).join(' ')); OWN_N.set(p, v); } return v; };
+const nameNorm = p => { let v = NAME_N.get(p); if (v === undefined) { v = norm([p.name_ar, p.name, latin(p)].filter(Boolean).join(' ')); NAME_N.set(p, v); } return v; };
+const hayNorm = p => { let v = HAY_N.get(p); if (v === undefined) { v = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' ')); HAY_N.set(p, v); } return v; };
+const searchScore = (p, q) => {
+  const enName = /[a-z]/i.test(p.name_en || '') ? p.name_en : '';   // an Arabic name_en is an ingredient label, never a name the customer can order by
+  const own = ownNorm(p);
+  // The product's own name, without its category: "V Cola" sits in a category called مياه غازية, and a
+  // word that only appears in the category must not outrank a bottle of water that says مياه in its name.
+  const nameOwn = nameNorm(p);
+  const n = hayNorm(p) + ' ' + hayCanon(p);
+  const ts = queryTokens(q).map(canonWord); if (!ts.length) return 0;
+  // The pack form (the unit: أقراص, شراب, حقن) is a word the product carries: "بيسوبرولول اقراص" finds the tablet.
+  const unitN = /^(أقراص|اقراص|شراب|حقن|كبسولات|لبوس|مرهم|كريم|قطرة|نقط|بخاخ|فوار)$/.test(p.unit || '') ? norm(p.unit) : '';
+  let hits = 0, whole = 0, missed = 0;
+  for (const t0 of ts) {
+    // a spoken "و" glued to the next word ("وكلافولانيك") is the conjunction unless the shelf carries that very word
+    const t = (t0.length > 4 && t0[0] === 'و' && !n.includes(t0)) ? t0.slice(1) : t0;
+    if (unitN && t === unitN && !wholeWord(nameOwn, t)) { hits++; continue; }
+    // A whole word in the product's own name beats a fragment inside a long description, which is what
+    // made "عيش" surface baking paper and "توم" surface garlic-flavoured snacks.
+    // A synonym counts exactly like the customer's own word: "لبن" must treat a shelf labelled حليب as
+    // a whole-word hit, not a fragment, or "توست حليب" outranks the milk itself.
+    const t2 = stripAl(t);
+    const inName = wholeWord(nameOwn, t) || (t2 !== t && wholeWord(nameOwn, t2));
+    if (inName) { hits++; whole++; }
+    else if (wholeWord(own, t) || wholeWord(ownCanon(p), t) || (t2 !== t && (wholeWord(own, t2) || wholeWord(ownCanon(p), t2)))) hits += 0.6;
+    // A short word buried inside another word is usually a different thing: "شطة" (chili) is not
+    // "قشطة" (cream), and "زيت" (oil) is not "زيتون" (olives). It still counts, but far below a real hit.
+    // Strict: a word that is not on the shelf under its own name is not a hit. No fragment inside another word,
+    // no near spelling, no nearest name: the product is there or it is not.
+    else missed++;
+  }
+  if (!hits) {
+    // Suggestion path. The customer is still typing: "بارا" must reach باراسيتامول and "بر" must reach
+    // بروفين. Every query word has to be a prefix of a word in the product's own name - a fragment in
+    // the middle of a word is still not a hit, so "شطة" never suggests قشطة.
+    const words = nameWords(p);
+    if (!words.length) return 0;
+    let firstPos = 99, ok = true;
+    for (const t0 of ts) {
+      const t = stripAl(t0);
+      let best = -1;
+      for (let i = 0; i < words.length; i++) {
+        const w = stripAl(words[i]);
+        if (w.startsWith(t) || words[i].startsWith(t0)) { best = i; break; }
+      }
+      if (best < 0) { ok = false; break; }
+      if (best < firstPos) firstPos = best;
+    }
+    if (!ok) return 0;
+    const wordCount = words.length;
+    return (0.55 + 0.45 / (1 + firstPos)) * (1 / (1 + Math.max(0, wordCount - 3) * 0.12));
+  }
+  // A two-word query needs most of its words: "خافض حرارة" must not surface a glass mug because it
+  // happens to contain "حراري".
+  // Strict: every word the customer said must be on the product. A medicine asked with two words is not the
+  // one-word neighbour that happens to share one of them.
+  if (ts.length > 1 && missed > 0) return 0;
+  // The customer's own word, unmapped, still counts for more than its synonym: "لبن" prefers a shelf
+  // that actually spells it لبن over one that says حليب الشوفان.
+  const rawBonus = queryTokens(q).some(t => wholeWord(own, t)) ? 0.35 : 0;
+  // Concise names rank first: a five-word product name that happens to contain the word is weaker evidence.
+  const brevity = 1 / (1 + Math.max(0, own.split(' ').length - 3) * 0.12);
+  let score = (hits / ts.length + (whole >= ts.length ? 1 : 0) + whole * 0.25 + rawBonus) * brevity;
+  // A product that opens with another product's name is using the query word as a flavour, not as
+  // the thing itself: "جبنة شيدر بالكمون" is cheese, "توست بالكمون" is toast, "زبادي بالقرفة" is yoghurt.
+  const host = own.split(' ').slice(0, 2).find(w => FLAVOUR_HOST.has(w));
+  if (host && !ts.some(t => t === host || stripAl(t) === host)) score *= 0.3;
+  return score;
+};
+
+// Everyday grocery and household words. A query made only of these is a grocery query: it must land
+// in the hypermarket before anything else, never on a pharmacy shelf that happens to share a word
+// ("سكر" is sugar on the shelf and glucose in the hospital aisle).
+// Everyday grocery and household words. A query made only of these is a grocery query: it must land
+// in the hypermarket before anything else, never on a pharmacy shelf that happens to share a word
+// ("سكر" is sugar on the shelf and glucose in the hospital aisle).
+const GROCERY = new Set(('ارز رز مكرونه معكرونه شعيريه سباجيتي دقيق سميد سكر ملح زيت زيتون سمن زبده لبن حليب جبنه رومي بيضه بيض شاي نسكافيه قهوه شوكولاته بسكويت كيك مياه ميه عصير مشروب صابون مسحوق مناديل ورق تواليت منظف كلور مطهر سائل جلي اطباق خضار فاكهه طماطم بندوره خيار بطاطس بطاطا بصل توم كوسه باذنجان بتنجان فلفل جزر ليمون برتقان موز تفاح عنب فراوله مانجا فراخ دجاج لحوم لحمة بانيه سمك جمبري تونه سردين فول عدس لوبيا فاصوليا حمص رقاق عيش خبز توست حلاوه طحينيه مربي عسل خل صلصه كاتشب مايونيز مسترده بهارات كمون كزبره شطه قرفه زنجبيل').split(' ').map(norm));
+const PHARMACY = new Set(('اقراص قرص كبسوله كبسولات شراب امبول حقن حقنه مرهم كريم لبوس قطره بخاخ فيتامين مضاد حيوي مسكن خافض حراره برشام لزقه شاش بلاستر سرنجه محلول سيروم مرطب').split(' ').map(norm));
+const tokensOf = q => queryTokens(q).map(canonWord).map(w => (GROCERY.has(w) || PHARMACY.has(w)) ? w : stripAl(w));
+const groceryQuery = q => { const t = tokensOf(q); return t.length > 0 && t.every(x => GROCERY.has(x)); };
+const pharmacyQuery = q => tokensOf(q).some(x => PHARMACY.has(x));
+
+// What is asked for decides the shelf. A meal is cooked food from a restaurant; the same word on a
+// grocery shelf ("فراخ" raw) is a different thing, so the intent word settles which shop answers.
+const RESTAURANT = new Set(('عشاء عشا غدا غداء فطار افطار فطور وجبه وجبات ساندوتش سندوتش ساندوتشات برجر برجرز بيتزا كشري شاورما شاورمه '
+  + 'فلافل طعميه طعمية كبده كبدة مشويات مشوي منيو دليفري بروست فرايد كوردن ستيك ريزوتو باستا نودلز تاكو شيش طاووق حمام فته فتة اكل سلطه سلطات').split(' ').map(norm));
+const restaurantQuery = q => queryTokens(q).map(canonWord).some(w => RESTAURANT.has(w) || RESTAURANT.has(stripAl(w)));
+const matches = (p, q) => searchScore(p, q) > 0;
+const searchRanked = (rows, q) => rows.map(r => [searchScore(r, q), r]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0]).map(([, r]) => r);
+
+// Source files carry markers the shop should never show: "(N/A)", "(CANCELLED)", stray spacing.
+const cleanEn = s => String(s || '')
+  .replace(/\((?:n\/a|cancelled|canceled|discontinued|illegal import|out of stock|new)\)/ig, ' ')
+  .replace(/\s{2,}/g, ' ').replace(/[\s.·,\-]+$/, '').trim();
+// A card's secondary line stays Arabic: the raw English category is a source artefact, not copy.
+const arabicOnly = list => list.filter(x => x && /[\u0600-\u06FF]/.test(String(x)));
+
+
+// Money is piasters everywhere in the data. The app writes Latin digits, two decimals only when the amount
+// really has a fraction, thousands separated - the spoken answer must read exactly like the invoice under it.
+function moneyNum(piasters) {
+  const v = Math.round((piasters || 0)) / 100;
+  const s = Number.isInteger(v) ? String(v) : v.toFixed(2);
+  const [i, f] = s.split('.');
+  return i.replace(/\B(?=(\d{3})+$)/g, ',') + (f ? '.' + f : '');
+}
+
+module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT };
