@@ -58,17 +58,35 @@ const nameWords = p => {
   NAME_WORDS.set(p, w); return w;
 };
 const stripAl = w => (w.length > 4 && w.startsWith('ال')) ? w.slice(2) : (w.length > 4 && w.startsWith('لل')) ? w.slice(2) : w;
-const wholeWord = (hay, t) => new RegExp('(^|\\s)' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)').test(hay);
+// A Set per haystack, cached: the suggestion box fires on every keystroke, and building a RegExp per
+// word per product was the whole cost of a search.
+const WORD_SET = new Map();
+const WORD_SET_MAX = 40000;
+const wordSet = hay => {
+  let set = WORD_SET.get(hay);
+  if (set) return set;
+  if (WORD_SET.size > WORD_SET_MAX) WORD_SET.clear();
+  set = new Set(String(hay).split(' ').filter(Boolean));
+  WORD_SET.set(hay, set); return set;
+};
+const wholeWord = (hay, t) => wordSet(hay).has(t);
 // Words that turn a query word into a flavour when they open a product name.
 const FLAVOUR_HOST = new Set(['جبنه', 'جبن', 'توست', 'كيك', 'بسكويت', 'بسكوت', 'شيبسي', 'شيبس', 'عصير', 'زبادي', 'صابون', 'صابونه',
   'شامبو', 'شوكولاته', 'مربي', 'حلاوه', 'ايس', 'ساندوتش', 'سندوتش', 'بيتزا', 'برجر', 'نودلز', 'فليكس', 'جيلي', 'مهلبيه', 'بسبوسه', 'طحينيه', 'لبن', 'حليب'].filter(w => w !== 'لبن' && w !== 'حليب'));
+// Everything the scorer needs about a row, computed once and kept on the row object. The server caches the
+// catalogue rows, so these survive between keystrokes.
+const OWN_N = new WeakMap(), NAME_N = new WeakMap(), HAY_N = new WeakMap();
+const latin = p => (/[a-z]/i.test(p.name_en || '') ? p.name_en : '');
+const ownNorm = p => { let v = OWN_N.get(p); if (v === undefined) { v = norm([p.name_ar, p.name, latin(p), p.category, p.subcategory].filter(Boolean).join(' ')); OWN_N.set(p, v); } return v; };
+const nameNorm = p => { let v = NAME_N.get(p); if (v === undefined) { v = norm([p.name_ar, p.name, latin(p)].filter(Boolean).join(' ')); NAME_N.set(p, v); } return v; };
+const hayNorm = p => { let v = HAY_N.get(p); if (v === undefined) { v = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' ')); HAY_N.set(p, v); } return v; };
 const searchScore = (p, q) => {
   const enName = /[a-z]/i.test(p.name_en || '') ? p.name_en : '';   // an Arabic name_en is an ingredient label, never a name the customer can order by
-  const own = norm([p.name_ar, p.name, enName, p.category, p.subcategory].filter(Boolean).join(' '));
+  const own = ownNorm(p);
   // The product's own name, without its category: "V Cola" sits in a category called مياه غازية, and a
   // word that only appears in the category must not outrank a bottle of water that says مياه in its name.
-  const nameOwn = norm([p.name_ar, p.name, enName].filter(Boolean).join(' '));
-  const n = norm([p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.sku].join(' ')) + ' ' + hayCanon(p);
+  const nameOwn = nameNorm(p);
+  const n = hayNorm(p) + ' ' + hayCanon(p);
   const ts = queryTokens(q).map(canonWord); if (!ts.length) return 0;
   // The pack form (the unit: أقراص, شراب, حقن) is a word the product carries: "بيسوبرولول اقراص" finds the tablet.
   const unitN = /^(أقراص|اقراص|شراب|حقن|كبسولات|لبوس|مرهم|كريم|قطرة|نقط|بخاخ|فوار)$/.test(p.unit || '') ? norm(p.unit) : '';

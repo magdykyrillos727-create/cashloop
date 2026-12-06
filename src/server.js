@@ -258,12 +258,21 @@ app.get('/api/merchants/:id', wrap(req => {
   return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections, sensitive_count: sensitiveCount, total, shown, offset, limit,
     has_more: offset + shown < total, products: productsOut };
 }));
-app.get('/api/search', wrap(req => {
-  const q = req.query.q || ''; if (!norm(q)) return [];
-  const rows = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
+// The suggestion box asks on every keystroke, so the catalogue is read once and kept for a minute: the
+// rows are the same objects every time, which is also what lets the scorer cache its per-row strings.
+let SEARCH_ROWS = null, SEARCH_ROWS_AT = 0;
+function searchRows() {
+  if (SEARCH_ROWS && Date.now() - SEARCH_ROWS_AT < 60000) return SEARCH_ROWS;
+  SEARCH_ROWS = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp, m.sector
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1`).all();
+  SEARCH_ROWS_AT = Date.now();
+  return SEARCH_ROWS;
+}
+app.get('/api/search', wrap(req => {
+  const q = req.query.q || ''; if (!norm(q)) return [];
+  const rows = searchRows();
   return searchRanked(rows, q).slice(0, 40).map(r => ({ ...IMG.withPhoto(r, r.sector), name_en: cleanEn(r.name_en) }));
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
