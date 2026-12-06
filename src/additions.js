@@ -18,6 +18,10 @@ function applyAdditions(db, dir) {
     VALUES(@sku, @name, @name_ar, @name_en, 'أدوية', @unit, @price, @image_url, '💊', 1, 0, 0${cols.has('form') ? ', @form' : ''}${cols.has('image_source') ? ', @image_source' : ''}${cols.has('image_kind') ? ', @image_kind' : ''})`);
   const link = db.prepare('INSERT OR IGNORE INTO store_products(merchant_id, product_id, price, in_stock) VALUES(?,?,?,1)');
   const setShelfPrice = db.prepare('UPDATE store_products SET price=? WHERE merchant_id=? AND product_id=? AND (price IS NULL OR price<=1)');
+  // A row whose price the file marks verified is the file's to correct, not only to fill: a name fixed
+  // for a medicine and a price moved to the registry price have to reach a row that already exists.
+  const updProd = db.prepare('UPDATE products SET name=?, name_ar=?, name_en=COALESCE(?,name_en), price=? WHERE id=?');
+  const updShelf = db.prepare('UPDATE store_products SET price=? WHERE merchant_id=? AND product_id=?');
   const run = db.transaction(() => {
     for (const f of files) {
       let rows = [];
@@ -33,7 +37,11 @@ function applyAdditions(db, dir) {
         const found = getBySku.get(sku);
         if (found) {
           st.existed++;
-          if (piastres != null) setShelfPrice.run(piastres, merchant, found.id);
+          if (r.price_verified === true && piastres != null) {
+            updProd.run(nameAr, nameAr, String(r.name_en || '').trim() || null, piastres, found.id);
+            updShelf.run(piastres, merchant, found.id);
+            st.updated = (st.updated || 0) + 1;
+          } else if (piastres != null) setShelfPrice.run(piastres, merchant, found.id);
           link.run(merchant, found.id, piastres);
           continue;
         }
