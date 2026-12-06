@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wallet tests: the balance can never be invented, and two spends cannot both pass.
 B=${B:-http://127.0.0.1:8787}
-D='x-device-id: wallet-test-1'
+D="x-device-id: wallet-test-$RANDOM$RANDOM"
 J='content-type: application/json'
 pass=0; fail=0
 ok(){ if [ "$2" = "$3" ]; then echo "PASS  $1 ($2)"; pass=$((pass+1)); else echo "FAIL  $1 expected [$3] got [$2]"; fail=$((fail+1)); fi; }

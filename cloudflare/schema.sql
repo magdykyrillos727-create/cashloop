@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS merchants (
   cashback_bp   INTEGER NOT NULL DEFAULT 0,
   show_cashback INTEGER NOT NULL DEFAULT 0,
   open          INTEGER NOT NULL DEFAULT 1,
+  pickup        INTEGER NOT NULL DEFAULT 0,   -- collection-only shop: no delivery line
   emoji         TEXT,
   updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -88,7 +89,8 @@ CREATE TABLE IF NOT EXISTS orders (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
   public_id        TEXT NOT NULL UNIQUE,      -- what the customer sees
   user_id          TEXT NOT NULL,
-  merchant_id      INTEGER NOT NULL REFERENCES merchants(id),
+  merchant_id      INTEGER REFERENCES merchants(id),            -- NULL when the basket spans stores
+  merchant_count   INTEGER NOT NULL DEFAULT 1,                  -- one order, one delivery fee, many stores
   address_text     TEXT,
   subtotal_cents   INTEGER NOT NULL,
   delivery_fee_cents INTEGER NOT NULL DEFAULT 0,
@@ -106,6 +108,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, placed_at);
 CREATE TABLE IF NOT EXISTS order_items (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id        INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  merchant_id     INTEGER NOT NULL DEFAULT 0,  -- which store this line comes from
   product_id      INTEGER NOT NULL,
   variant_id      INTEGER,
   name_snapshot   TEXT NOT NULL,              -- name and price at the moment of order

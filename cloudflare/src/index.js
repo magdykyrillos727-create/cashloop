@@ -36,13 +36,15 @@ function identity(req) {
 }
 
 async function openCart(env, who, merchantId) {
+  // One open basket per customer, whatever the store. The basket belongs to the customer and can
+  // hold lines from several stores; the order path charges one delivery fee for the whole basket.
   const row = who.userId
     ? await env.DB.prepare(
-        "SELECT * FROM carts WHERE user_id=? AND merchant_id=? AND status='open'"
-      ).bind(who.userId, merchantId).first()
+        "SELECT * FROM carts WHERE user_id=? AND status='open' ORDER BY created_at DESC LIMIT 1"
+      ).bind(who.userId).first()
     : await env.DB.prepare(
-        "SELECT * FROM carts WHERE device_id=? AND merchant_id=? AND status='open'"
-      ).bind(who.deviceId, merchantId).first();
+        "SELECT * FROM carts WHERE device_id=? AND status='open' ORDER BY created_at DESC LIMIT 1"
+      ).bind(who.deviceId).first();
   if (row) return row;
   const id = crypto.randomUUID();
   await env.DB.prepare(
@@ -54,10 +56,12 @@ async function openCart(env, who, merchantId) {
 async function cartView(env, cartId) {
   const items = await env.DB.prepare(
     `SELECT ci.id, ci.product_id, ci.variant_id, ci.qty, ci.unit_price_cents,
+            p.merchant_id, m.name AS merchant_name, m.emoji AS merchant_emoji,
             p.name_ar, p.name_en, p.image_url, p.emoji, p.unit,
             p.price_cents AS current_price_cents, p.in_stock
        FROM cart_items ci JOIN products p ON p.id = ci.product_id
-      WHERE ci.cart_id=? ORDER BY ci.added_at`
+       JOIN merchants m ON m.id = p.merchant_id
+      WHERE ci.cart_id=? ORDER BY m.name, ci.added_at`
   ).bind(cartId).all();
   const rows = items.results || [];
   let subtotal = 0;
@@ -184,10 +188,10 @@ async function handle(req, env, url) {
       }
       if (path === '/orders' && req.method === 'POST') {
         const b = await req.json().catch(() => null);
-        if (!b || !b.cart_id || !b.merchant_id) return bad('cart_id و merchant_id مطلوبين');
+        if (!b || !b.cart_id) return bad('cart_id مطلوب');
         const r = await placeOrder(env, {
           userId: who.userId || ('guest:' + who.deviceId),
-          cartId: b.cart_id, merchantId: Number(b.merchant_id),
+          cartId: b.cart_id, merchantId: b.merchant_id ? Number(b.merchant_id) : null,
           address: b.address || null, payment: b.payment || 'cash',
         });
         return r.error ? bad(r.error, r.code || 400) : json(r);

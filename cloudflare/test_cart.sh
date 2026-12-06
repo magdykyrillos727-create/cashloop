@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end cart + order test against the Cloudflare Worker.
 B=${B:-https://cashloop-api.cashloop.workers.dev}
-D='x-device-id: dev-test-1'
+D="x-device-id: dev-test-$RANDOM$RANDOM"   # fresh device each run, so an old cashback cannot leak in
 J='content-type: application/json'
 pass=0; fail=0
 ok(){ if [ "$2" = "$3" ]; then echo "PASS  $1 ($2)"; pass=$((pass+1)); else echo "FAIL  $1 expected [$3] got [$2]"; fail=$((fail+1)); fi; }

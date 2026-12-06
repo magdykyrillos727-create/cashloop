@@ -25,6 +25,7 @@ export function publicId() {
 async function priceCart(env, cartId) {
   const rows = await env.DB.prepare(
     `SELECT ci.product_id, ci.variant_id, ci.qty, p.name_ar, p.name_en, p.in_stock,
+            p.merchant_id,
             COALESCE(pv.price_cents, p.price_cents) AS price_cents
        FROM cart_items ci
        JOIN products p ON p.id = ci.product_id
@@ -53,32 +54,63 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   const priced = await priceCart(env, cartId);
   if (priced.error) return priced;
 
-  const merchant = await env.DB.prepare('SELECT * FROM merchants WHERE id=?').bind(merchantId).first();
-  if (!merchant) return { error: 'المحل مش موجود', code: 404 };
+  // One basket can hold several stores. It is still one order, one delivery charge and one
+  // payment: the customer is never charged delivery twice for one basket. A merchantId is
+  // accepted for the single-store path and filters the basket to that store.
+  let lines = priced.items;
+  if (merchantId) {
+    lines = lines.filter(l => l.merchant_id === Number(merchantId));
+    if (!lines.length) return { error: 'مفيش حاجة من المحل ده في السلة', code: 400 };
+  }
 
-  // Delivery is free while the customer has deliveries left on the pass.
-  const pass = await env.DB.prepare(
-    "SELECT COUNT(*) AS used FROM orders WHERE user_id=? AND status IN ('delivered','out_for_delivery','packed','confirmed','placed')"
-  ).bind(userId).first();
-  const deliveryFee = 0; // first orders ride the pass; the pass ledger lands with the wallet work
-  const cashback = Math.floor((priced.subtotal * (merchant.cashback_bp || 0)) / 10000);
-  const total = priced.subtotal + deliveryFee;
+  const groups = new Map();
+  for (const l of lines) {
+    const g = groups.get(l.merchant_id) || { merchant_id: l.merchant_id, gross: 0, lines: [] };
+    g.gross += l.line_total_cents;
+    g.lines.push(l);
+    groups.set(l.merchant_id, g);
+  }
+
+  // Rates come from the stores themselves, read now, not from anything the client sent.
+  const ids = [...groups.keys()];
+  const merchants = await env.DB.prepare(
+    `SELECT id, name, cashback_bp, sector, pickup FROM merchants WHERE id IN (${ids.map(() => '?').join(',')})`
+  ).bind(...ids).all();
+  const byId = new Map((merchants.results || []).map(m => [m.id, m]));
+  for (const id of ids) if (!byId.has(id)) return { error: `المحل ${id} مش موجود`, code: 404 };
+
+  let subtotal = 0, cashback = 0;
+  for (const g of groups.values()) {
+    const m = byId.get(g.merchant_id);
+    g.cashback = Math.floor((g.gross * (m.cashback_bp || 0)) / 10000);
+    subtotal += g.gross;
+    cashback += g.cashback;
+  }
+
+  // Delivery is charged once for the basket. A basket that is all lab collection is paid at the
+  // lab, so it carries no delivery line.
+  const allCollectOnly = [...groups.values()].every(g => {
+    const m = byId.get(g.merchant_id);
+    return m.sector === 'lab' || m.pickup === 1;
+  });
+  const deliveryFee = allCollectOnly ? 0 : DELIVERY_FEE_CENTS;
+  const total = subtotal + deliveryFee;
+  const merchantCount = groups.size;
+  const singleMerchant = merchantCount === 1 ? ids[0] : null;   // null: this basket spans stores
 
   const id = publicId();
   const stmts = [
     env.DB.prepare(
-      `INSERT INTO orders (public_id,user_id,merchant_id,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,status)
-       VALUES (?,?,?,?,?,?,?,?, 'placed')`
-    ).bind(id, userId, merchantId, address || null, priced.subtotal, deliveryFee, cashback, total),
+      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,status)
+       VALUES (?,?,?,?,?,?,?,?,?, 'placed')`
+    ).bind(id, userId, singleMerchant, merchantCount, address || null, subtotal, deliveryFee, cashback, total),
   ];
-  const ins = [];
-  for (const l of priced.items) {
-    ins.push(env.DB.prepare(
-      `INSERT INTO order_items (order_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
-       SELECT id,?,?,?,?,?,? FROM orders WHERE public_id=?`
-    ).bind(l.product_id, l.variant_id || null, l.name_ar || l.name_en, l.price_cents, l.qty, l.line_total_cents, id));
+  for (const l of lines) {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
+       SELECT id,?,?,?,?,?,?,? FROM orders WHERE public_id=?`
+    ).bind(l.merchant_id, l.product_id, l.variant_id || null, l.name_ar || l.name_en, l.price_cents, l.qty, l.line_total_cents, id));
   }
-  stmts.push(...ins);
   stmts.push(env.DB.prepare(
     `INSERT INTO order_events (order_id,from_status,to_status,actor,note)
      SELECT id,NULL,'placed','customer','تم الطلب' FROM orders WHERE public_id=?`
@@ -92,7 +124,6 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   if (payment === 'wallet') {
     const paid = await spendFromWallet(env, { order, userId });
     if (!paid.ok) {
-      // the order must not stand unpaid: cancel it in the same breath
       await env.DB.batch([
         env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE id=?").bind(order.id),
         env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
@@ -101,7 +132,11 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
       return { error: 'الرصيد مش كافي', code: 409, balance_cents: await balanceCents(env, userId) };
     }
   }
-  return { order, items: priced.items, balance_cents: await balanceCents(env, userId) };
+  return {
+    order, items: lines, subtotal_cents: subtotal, delivery_fee_cents: deliveryFee,
+    cashback_cents: cashback, merchant_count: merchantCount,
+    balance_cents: await balanceCents(env, userId),
+  };
 }
 
 // Delivered: this is the only place cashback is created for an order.
