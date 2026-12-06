@@ -143,7 +143,12 @@ app.use((req, res, next) => {
   };
   next();
 });
-app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(express.static(path.join(__dirname, '..', 'public'), {
+  setHeaders(res, filePath) {
+    // Stylesheets and markup must revalidate, so a phone never keeps an old look after a deploy.
+    if (/\.(css|html|js)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+  }
+}));
 
 const wrap = f => (req, res) => { const fail = e => res.status(e.status || 400).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }); try { const r = f(req, res); if (r && typeof r.then === 'function') { r.then(v => { if (v !== undefined) res.json(v); }).catch(fail); return; } if (r !== undefined) res.json(r); } catch (e) { fail(e); } };
 const fail = (m, status) => Object.assign(new Error(m), { status });
