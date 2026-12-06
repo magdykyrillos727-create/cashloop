@@ -18,7 +18,13 @@ echo "boot: branch=$BRANCH"
 curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/$REPO/tarball/$BRANCH" \
   | tar xz --strip-components=1 --exclude='data/*' --exclude='.git/*' || echo "boot: pull failed, starting what is on disk"
 npm install --omit=dev --no-audit --no-fund || echo "boot: npm install failed, starting what is on disk"
+# every catalogue is merged, never replaced: the importers insert by sku and only fill empty fields
 if [ -f data/pharmacy_second_source_clean.csv ]; then
-  node src/import-catalogue.js --clean data/pharmacy_second_source_clean.csv --merchant 3 --apply 2>&1 | tail -3 || echo "boot: catalogue import skipped"
+  node src/import-catalogue.js --clean data/pharmacy_second_source_clean.csv --merchant 3 --apply 2>&1 | tail -2 || echo "boot: pharmacy import skipped"
+fi
+if [ -f data/catalog/hyper1.csv ]; then
+  node src/import-catalog-file.js --file data/catalog/hyper1.csv,data/catalog/hyper2.csv,data/catalog/hyper3.csv,data/catalog/hyper4.csv --names data/catalog/hyper_names.csv --merchant 1 2>&1 | tail -2 || echo "boot: hyper import skipped"
+  node src/import-catalog-file.js --file data/catalog/fresh.csv --merchant 2 2>&1 | tail -2 || echo "boot: fresh import skipped"
+  node src/import-catalog-file.js --file data/catalog/clothes.csv,data/catalog/shoes.csv --merchant 4 2>&1 | tail -2 || echo "boot: clothes import skipped"
 fi
 exec node src/server.js
