@@ -15,10 +15,10 @@ function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${e
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
 const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات',CONSULT_DOCTOR_EXPENSE:'نصيب الأطباء',DOCTOR_PAYABLE:'مستحق للأطباء'};
 const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['sheet','شيت الأسعار'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
- :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['returns','المرتجعات'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
+ :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['returns','المرتجعات'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات'],['sheet','شيت الأسعار']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
  $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':S.role==='doctor'?'بوابة الدكتور':'بوابة التاجر'):''}
 window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
 const T={};
@@ -705,6 +705,45 @@ window.addM=async()=>{const n=$('#nm_n').value.trim();if(!n)return toast('اكت
  try{const r=await api('/admin/merchants',{method:'POST',body:{name:n,sector:$('#nm_s').value,kind:$('#nm_k').value,fulfilment:$('#nm_f').value,commission_pct:$('#nm_c').value||undefined,cashback_pct:$('#nm_b').value||undefined,address:$('#nm_a').value,phone:$('#nm_p').value}});
  NEWSHOP={id:r.id,name:n,login:r.login};MERCHANTS=await api('/admin/merchants');route()}catch(e){toast(e.message)}};
 const PM={instapay:'انستا باي',vodafone_cash:'فودافون كاش'};
+// ---- شيت الأسعار: نزّل، املأ، ارفع، اقرأ التقرير، أكّد ----
+let SHEET_CSV='', SHEET_NAME='', SHEET_REPORT=null;
+const sheetPath=p=>'/staff/'+p+(S.role==='admin'&&MID?'/'+MID:'');
+T.sheet=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;
+ return `<h2>شيت الأسعار والتوفر</h2>
+ <div class="card"><div class="hint">نزّل شيت المتجر، املأ عمود الباركود والسعر والتوفر، وارفعه تاني. الأسماء والصور مش بتتغير من الشيت، وأي سعر صفر أو فاضي بيترفض.</div>
+ <button class="btn" onclick="sheetDownload()">نزّل الشيت</button>
+ <div style="margin-top:10px"><label>ارفع الشيت بعد ما تملأه</label><input type="file" id="sheetfile" accept=".csv,text/csv" onchange="sheetPick(this)"></div>
+ <div id="sheetreport" style="margin-top:12px"></div></div>`};
+window.sheetDownload=async()=>{try{const r=await api(sheetPath('sheet'));const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([r.csv],{type:'text/csv;charset=utf-8'}));a.download='price-sheet.csv';a.click();
+ toast('نزل الشيت: '+AR(r.rows)+' صنف')}catch(e){toast(e.message)}};
+window.sheetPick=async inp=>{const f=inp.files&&inp.files[0];if(!f)return;SHEET_NAME=f.name;
+ try{SHEET_CSV=await f.text();await sheetDry()}catch(e){toast(e.message)}};
+window.sheetDry=async()=>{const r=await api(sheetPath('sheet/dry'),{method:'POST',body:{csv:SHEET_CSV,filename:SHEET_NAME}});
+ SHEET_REPORT=r;renderSheetReport(r,true)};
+window.sheetApply=async()=>{const r=await api(sheetPath('sheet/apply'),{method:'POST',body:{csv:SHEET_CSV,filename:SHEET_NAME}});
+ SHEET_REPORT=r;renderSheetReport(r,false);toast('اتطبق على المتجر')};
+const SHEET_ACT={matched_barcode:'اتظبط بالباركود',matched_sku:'اتظبط بالكود',registered:'باركود جديد اتسجل',refused:'مرفوض'};
+function renderSheetReport(r,dry){const el=document.getElementById('sheetreport');if(!el)return;
+ const c=r.counts||{},rows=r.rows||[];
+ const okRows=rows.filter(x=>x.action!=='refused');
+ const bad=rows.filter(x=>x.action==='refused');
+ const isConflict=x=>/متكرر|أكتر من|مسجل بباركود/.test(x.reason||'');
+ const conflicts=bad.filter(isConflict),unknown=bad.filter(x=>!isConflict(x));
+ const money=p=>p==null?'—':(p/100).toFixed(2);
+ const row=x=>`<tr><td>${AR(x.line)}</td><td>${esc(x.name||x.sku||'')}</td><td>${esc(x.barcode||'—')}</td>
+   <td>${SHEET_ACT[x.action]||x.action}${x.action==='registered'?' ✅':''}</td>
+   <td>${money(x.old_price)} ← ${money(x.new_price)}</td><td>${x.reason?esc(x.reason):''}</td></tr>`;
+ const tbl=(list,title)=>list.length?`<h3 style="margin-top:12px">${title} (${AR(list.length)})</h3>
+   <div class="card" style="overflow-x:auto"><table><tr><th>صف</th><th>الصنف</th><th>الباركود</th><th>الحالة</th><th>السعر</th><th>السبب</th></tr>${list.map(row).join('')}</table></div>`:'';
+ el.innerHTML=`<div class="grid2">
+   <div class="card"><b>${AR((c.matched_barcode||0)+(c.matched_sku||0)+(c.registered||0))}</b><div class="hint">صفوف هتتظبط</div></div>
+   <div class="card"><b>${AR(c.registered||0)}</b><div class="hint">باركود جديد هيتسجل (أول رفع بيعمل كده)</div></div>
+   <div class="card"><b>${AR(c.refused||0)}</b><div class="hint">صفوف مرفوضة</div></div></div>
+  ${tbl(okRows,'الصفوف اللي هتتطبق')}${tbl(unknown,'صفوف مرفوضة')}${tbl(conflicts,'تعارضات')}
+  <div style="margin-top:12px">${dry&&okRows.length?`<button class="btn" onclick="sheetApply()">أكّد التطبيق</button>`:''}
+  <div class="hint" style="margin-top:6px">${dry?'ده عرض تجريبي، مفيش حاجة اتغيرت لحد ما تأكّد.':'اتطبق على المتجر.'}</div></div>`;
+}
 T.packs=async()=>{const ps=await api('/admin/packs');const cfg=await apiCall('/settings');
  const unv=ps.filter(p=>p.status==='active'&&!p.verified),unvSum=unv.reduce((a,p)=>a+p.price,0);
  const stt=p=>p.status==='revoked'?['ملغية','bad']:(p.verified?['مطابقة ✓','ok']:['مستنية مطابقة','warn']);
