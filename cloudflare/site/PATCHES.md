@@ -18,7 +18,13 @@ belong to the checkout and are made to the built `index.html`:
    `هتدفع من المحفظة، رصيدك X · اضغط للتحويل لكاش عند الاستلام`
    The cash line reads `مدفوع بالكامل من المحفظة` when nothing is due on delivery.
 
-5. `place()` takes the tap before it does anything else: it refuses a second call, disables the
+5. The wallet row is a two-line grid, so it never wraps raggedly:
+   `.walletrow{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;padding:10px 0}`
+   with the checkbox in the first column and two stacked spans in the second: the choice and the
+   amount on the first line, the way to switch on the second. Checked at 390px with balances of
+   750, 10,000 and 100,000 EGP: one line each, no overflow.
+
+6. `place()` takes the tap before it does anything else: it refuses a second call, disables the
    button and shows `بيتحمّل…`, and sends the order to the Worker in one request with an
    `idem_key` that is created once per basket. The button comes back only on a real failure.
 
