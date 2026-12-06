@@ -54,3 +54,20 @@ disabled. The server side holds the same line: the same idem_key can only ever m
    the deployment URL.
 4. `not_found_handling` is the SPA fallback, so a missing asset answers 200 with the app HTML.
    Check a missing asset by content type, not by status code.
+
+## 2026-12-07 - deploy path
+
+`deploy_and_verify.py <project> <root>` is the only way to publish this site.
+
+- It audits the build first: every local asset path the HTML and CSS reference must exist on
+  disk, so a referenced-but-missing file stops the deploy before anything is published.
+- It deploys through wrangler.
+- It audits the deployment: every file in the build must answer 200 with the content type its
+  extension implies and never as text/html, files under 200 KB are compared by sha256, and the
+  root must serve the build's index.html byte for byte.
+- Any problem rolls the project back to the deployment that was live before, and the script
+  exits 1. A deployment that answers 500 anywhere is never left live.
+
+The old hand-rolled uploaders (`pagesup2.py`, `pagesdeploy2.py`, `finalize2.py`) are gone: they
+started producing deployments that answer 500 for every file, including a single-file deploy on
+a fresh project, while their status still said success.
