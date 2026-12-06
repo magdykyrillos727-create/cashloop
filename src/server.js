@@ -286,7 +286,8 @@ app.get('/api/merchants/:id', wrap(req => {
   const cards = page.map(p => {
     const card = { id: p.id, merchant_id: m.id, sku: p.sku, name: p.name, name_ar: p.name_ar, name_en: cleanEn(p.name_en),
       category: p.category, subcategory: p.subcategory, unit: p.unit, price: p.price, price_override: p.price_override,
-      image_url: p.image_url, emoji: p.emoji, description: p.description, in_stock: p.in_stock, rx: p.rx };
+      image_url: p.image_url, emoji: p.emoji, description: p.description, in_stock: p.in_stock, rx: p.rx,
+      price_on_request: p.price_on_request ? 1 : 0 };
     const vs = vmap.get(p.id);
     return vs && vs.length ? { ...card, variants: vs } : card;
   });
