@@ -984,6 +984,7 @@ app.listen(PORT, () => {
   // products the owner names by hand are merged here, not only in the shell boot script: a deploy that
   // starts the app another way must still put them on the shelf
   try { ADDITIONS = require('./additions').applyAdditions(db); } catch (e) { console.log('additions failed: ' + e.message); }
+  try { require('./apply-image-manifest').applyImageManifest(db); } catch (e) { console.log('images: manifest failed ' + e.message); }
   // the index is built at boot, not on the first customer's search
   try { searchRows(); } catch (e) { console.log('search: index build deferred', e.message); }
 });
