@@ -349,7 +349,7 @@ app.get('/api/search', wrap(req => {
   const products = searchRanked(rows, q).slice(0, cap).map(r => {
     const c = IMG.withPhoto(r, r.sector);
     return { id: c.id, name: c.name, name_en: cleanEn(c.name_en), price: c.price, emoji: c.emoji,
-      merchant_id: c.merchant_id, merchant_name: c.merchant_name, cashback_bp: c.cashback_bp,
+      merchant_id: c.merchant_id, merchant_name: c.merchant_name, cashback_bp: c.cashback_bp, in_stock: c.in_stock,
       image_url: c.image_url, image_fallback: c.image_fallback, no_photo: c.no_photo || 0 };
   });
   return { products, stores: storeHits(q) };
