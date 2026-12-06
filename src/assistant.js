@@ -232,7 +232,27 @@ function rankedCached(rows, term, sectors, byId) {
 function basketFromQuery(db, q) {
   const grocery = TXT.groceryQuery(q), pharm = TXT.pharmacyQuery(q), meal = TXT.restaurantQuery(q);
   // A meal word wins: "عايز برجر" is a restaurant order, not a frozen patty on a hypermarket shelf.
-  const sectors = meal ? ['restaurant'] : grocery && !pharm ? ['hyper'] : pharm && !grocery ? ['pharmacy'] : null;
+  const routed = meal ? ['restaurant'] : grocery && !pharm ? ['hyper'] : pharm && !grocery ? ['pharmacy'] : null;
+  const first = solveBasket(db, q, routed);
+  // The shelf a word points at is a guess. When that shelf comes back empty the same words are searched on
+  // every shelf before the customer is told the shop does not have it: "آكس بخاخ" reads like a pharmacy name
+  // but it is on the hypermarket shelf, and "وصفة إيفا" is a shampoo, not a dish.
+  if (!first.items.length && routed) {
+    const wide = solveBasket(db, q, null);
+    if (wide.items.length) return wide;
+  }
+  // A dose glued to the name ("ايلونفا 150مكجم/0") is not the product name: the longest plain word is.
+  if (!first.items.length && /\d/.test(q)) {
+    const words = String(q).split(/\s+/).filter(w => /[\u0600-\u06FF]/.test(w) && !/\d/.test(w) && w.length >= 3);
+    const longest = words.sort((a, b) => b.length - a.length)[0];
+    if (longest && longest !== q) {
+      const w = solveBasket(db, longest, null);
+      if (w.items.length) return w;
+    }
+  }
+  return first;
+}
+function solveBasket(db, q, sectors) {
   const rows = catalog(db, sectors);
   const terms = termsOf(q);
   const byId = new Map(rows.map(r => [r.product_id, r]));
