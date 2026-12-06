@@ -32,12 +32,21 @@ const AR_NUM = n => Number(n || 0).toLocaleString('en-US');
 // Egyptian Arabic counted noun: صنف واحد / صنفين / ٣ أصناف / ١١ صنف
 const itemsWord = n => (n === 1 ? 'صنف واحد' : n === 2 ? 'صنفين' : n <= 10 ? `${AR_NUM(n)} أصناف` : `${AR_NUM(n)} صنف`);
 
+// The shelf is read whole for every question. It does not change between two questions in the same
+// minute, so it is kept for one: the same rows, a copy of them, and a fresh read after that.
+const CAT_CACHE = new Map();
+const CAT_TTL_MS = 60000;
 function catalog(db, sectors) {
+  const key = sectors ? sectors.join(',') : '*';
+  const hit = CAT_CACHE.get(key);
+  if (hit && Date.now() - hit.at < CAT_TTL_MS) return hit.rows.slice();
   const rows = db.prepare(`SELECT p.id product_id, p.sku, p.name, p.name_ar, p.name_en, p.category, p.subcategory, p.unit, p.emoji, p.image_url,
       COALESCE(sp.price,p.price) price, sp.merchant_id, m.name merchant_name, m.sector, m.show_cashback, m.cashback_bp
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1 AND p.controlled=0 AND COALESCE(sp.in_stock,1)=1`).all();
-  return sectors ? rows.filter(r => sectors.includes(r.sector)) : rows;
+  const out = sectors ? rows.filter(r => sectors.includes(r.sector)) : rows;
+  CAT_CACHE.set(key, { at: Date.now(), rows: out });
+  return out.slice();
 }
 
 // How well one catalog row answers one ingredient. A whole-name hit beats a word inside a name,
