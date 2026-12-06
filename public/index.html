@@ -126,7 +126,11 @@ function prodRow(p,sub){
  const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
  const sizes=sortSizes(vs.filter(v=>((v.colour||v.colour_ar||'—')===col)));
  // never land on a size with no stock: fall back to one the customer can actually buy
- const v=sizes.find(x=>x.id===SV[p.id]&&x.stock>0)||sizes.find(x=>x.stock>0)||sizes[0]; SV[p.id]=v?v.id:null;
+ // the default size is the cheapest one in stock, not the first letter in the alphabet:
+ // a printed menu lists سنجل / دابل / تريبل and the smallest is the one a customer means
+ const inStock=sizes.filter(x=>x.stock>0);
+ const cheapest=inStock.slice().sort((a,b)=>((a.price||p.price)-(b.price||p.price)))[0];
+ const v=sizes.find(x=>x.id===SV[p.id]&&x.stock>0)||cheapest||sizes[0]; SV[p.id]=v?v.id:null;
  const k=keyOf(p,v), q=qtyOf(p.merchant_id,k), soldout=!v||v.stock<1;
  return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
  <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,v)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
