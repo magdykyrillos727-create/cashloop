@@ -1,0 +1,23 @@
+[
+ {
+  "sku": "PH-05830",
+  "name_ar": "اسيلوك 75 مجم 20قرص",
+  "name_en": "ACILOC 75 MG 20 F.C. TABS. (CANCELLED)",
+  "reason": "ranitidine",
+  "note": "delisted from the EDA registry on 2026-12-06: ranitidine withdrawn (NDMA); kept for history, not orderable"
+ },
+ {
+  "sku": "PH-05834",
+  "name_ar": "اسيلايت 150 مجم 30 قرص",
+  "name_en": "ACILIGHT 150MG 30 FILM COATED TAB. (CANCELLED)",
+  "reason": "ranitidine",
+  "note": "delisted from the EDA registry on 2026-12-06: ranitidine withdrawn (NDMA); kept for history, not orderable"
+ },
+ {
+  "sku": "PH-06829",
+  "name_ar": "زانتاك 150 مج 20 قرص فوار",
+  "name_en": "ZANTAC 150MG 2*10 EFF. TAB. (CANCELLED)",
+  "reason": "ranitidine (Zantac)",
+  "note": "delisted from the EDA registry on 2026-12-06: ranitidine (Zantac) withdrawn (NDMA); kept for history, not orderable"
+ }
+]
