@@ -88,6 +88,7 @@ CREATE INDEX IF NOT EXISTS idx_cart_items_cart ON cart_items(cart_id);
 CREATE TABLE IF NOT EXISTS orders (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
   public_id        TEXT NOT NULL UNIQUE,      -- what the customer sees
+  idem_key         TEXT,                      -- one order per tap, even if the tap arrives twice
   user_id          TEXT NOT NULL,
   merchant_id      INTEGER REFERENCES merchants(id),            -- NULL when the basket spans stores
   merchant_count   INTEGER NOT NULL DEFAULT 1,                  -- one order, one delivery fee, many stores
@@ -102,6 +103,7 @@ CREATE TABLE IF NOT EXISTS orders (
   updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, placed_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idem ON orders(user_id, idem_key) WHERE idem_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_orders_merchant ON orders(merchant_id, placed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, placed_at);
 

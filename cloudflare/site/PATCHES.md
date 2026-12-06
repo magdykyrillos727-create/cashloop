@@ -1,0 +1,22 @@
+# Edits to the built index.html
+
+The static build is the app's own screens with `static-api.js` in front of `/api/*`. Three edits
+belong to the checkout and are made to the built `index.html`:
+
+1. The confirm button carries an id, so it can be disabled:
+   `<button class="btn" id="placebtn" onclick="place()">`
+
+2. A spinner style is added to the page CSS:
+   `.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:sp .7s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}.btn[disabled]{opacity:.75;cursor:progress}`
+
+3. `place()` takes the tap before it does anything else: it refuses a second call, disables the
+   button and shows `بيتحمّل…`, and sends the order to the Worker in one request with an
+   `idem_key` that is created once per basket. The button comes back only on a real failure.
+
+The order request itself:
+
+    POST https://cashloop-api.cashloop.workers.dev/api/orders/direct
+    { items:[{merchant_id, product_id, qty}], address, payment:'cash', idem_key }
+
+Two taps on a 3s link made one order (CL-DUYTU1FB2), and the second tap found the button
+disabled. The server side holds the same line: the same idem_key can only ever make one order.

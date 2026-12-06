@@ -4,7 +4,7 @@ import { placeOrder, markDelivered } from './orders.js';
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
 // src/wallet.js. No handler here writes money or order state.
 
-const ALLOWED = ['https://cashloop.pages.dev', 'http://localhost:8787', 'http://127.0.0.1:8787'];
+const ALLOWED = ['https://cashloop.pages.dev', 'https://cashloop-checkout.pages.dev', 'http://localhost:8787', 'http://127.0.0.1:8787'];
 const cors = (req) => {
   const o = req.headers.get('origin') || '';
   const ok = ALLOWED.includes(o) || /^https:\/\/[a-z0-9-]+\.cashloop\.pages\.dev$/.test(o);
@@ -196,10 +196,59 @@ async function handle(req, env, url) {
         });
         return r.error ? bad(r.error, r.code || 400) : json(r);
       }
+      // POST /api/orders/direct — the static storefront has no server cart of its own: it sends the
+      // lines it is showing, and this puts them in the customer's one open basket and places the
+      // order in the same request. idem_key makes a double tap harmless.
+      if (path === '/orders/direct' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        if (!b || !Array.isArray(b.items) || !b.items.length) return bad('items مطلوبين');
+        const userId = who.userId || ('guest:' + who.deviceId);
+        const cart = await openCart(env, who, Number(b.items[0].merchant_id) || 0);
+        for (const it of b.items) {
+          const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
+          const p = await env.DB.prepare('SELECT id, merchant_id, price_cents, in_stock FROM products WHERE id=?')
+            .bind(Number(it.product_id)).first();
+          if (!p) return bad('المنتج مش موجود', 404);
+          if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
+          await env.DB.prepare(
+            `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+             VALUES (?,?,?,?,?)
+             ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+             DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
+          ).bind(cart.id, p.id, it.variant_id || null, qty, p.price_cents).run();
+        }
+        const r = await placeOrder(env, {
+          userId, cartId: cart.id, merchantId: null,
+          address: b.address || null, payment: b.payment || 'cash',
+          idemKey: b.idem_key ? String(b.idem_key).slice(0, 64) : null,
+        });
+        return r.error ? bad(r.error, r.code || 400) : json(r);
+      }
       if (path === '/orders' && req.method === 'GET') {
         const rows = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY placed_at DESC LIMIT 50')
           .bind(who.userId || ('guest:' + who.deviceId)).all();
-        return json(rows.results || []);
+        const list = rows.results || [];
+        // the customer's list shows what is in each order and which shop it came from
+        if (list.length) {
+          const ids = list.map(o => o.id);
+          const items = await env.DB.prepare(
+            `SELECT oi.order_id, oi.name_snapshot, oi.qty, oi.unit_price_cents, oi.line_total_cents,
+                    oi.merchant_id, m.name AS merchant_name, m.emoji
+               FROM order_items oi LEFT JOIN merchants m ON m.id = oi.merchant_id
+              WHERE oi.order_id IN (${ids.map(() => '?').join(',')})`
+          ).bind(...ids).all();
+          const by = new Map();
+          for (const it of (items.results || [])) {
+            if (!by.has(it.order_id)) by.set(it.order_id, []);
+            by.get(it.order_id).push(it);
+          }
+          for (const o of list) {
+            o.items = by.get(o.id) || [];
+            o.merchant_name = o.items[0] ? o.items[0].merchant_name : '';
+            o.emoji = o.items[0] ? o.items[0].emoji : '🛒';
+          }
+        }
+        return json(list);
       }
       const od = path.match(/^\/orders\/(\d+)\/deliver$/);
       if (od && req.method === 'POST') {

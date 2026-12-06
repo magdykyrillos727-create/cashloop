@@ -45,7 +45,7 @@ async function priceCart(env, cartId) {
   return { items: lines, subtotal };
 }
 
-export async function placeOrder(env, { userId, cartId, merchantId, address, payment }) {
+export async function placeOrder(env, { userId, cartId, merchantId, address, payment, idemKey }) {
   const cart = await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(cartId).first();
   if (!cart) return { error: 'السلة مش موجودة', code: 404 };
   if (cart.user_id && cart.user_id !== userId) return { error: 'السلة مش بتاعتك', code: 403 };
@@ -98,12 +98,22 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   const merchantCount = groups.size;
   const singleMerchant = merchantCount === 1 ? ids[0] : null;   // null: this basket spans stores
 
+  // A double tap must be harmless even if the UI guard misses: the same idem_key can only ever
+  // make one order. The unique index on (user_id, idem_key) is what enforces it, and a losing
+  // second write finds the first order and returns it instead of charging again.
+  if (idemKey) {
+    const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+    if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
+      delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
+      merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
+  }
+
   const id = publicId();
   const stmts = [
     env.DB.prepare(
-      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,status)
-       VALUES (?,?,?,?,?,?,?,?,?, 'placed')`
-    ).bind(id, userId, singleMerchant, merchantCount, address || null, subtotal, deliveryFee, cashback, total),
+      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,status)
+       VALUES (?,?,?,?,?,?,?,?,?,?, 'placed')`
+    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, address || null, subtotal, deliveryFee, cashback, total),
   ];
   for (const l of lines) {
     stmts.push(env.DB.prepare(
@@ -117,7 +127,18 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   ).bind(id));
   stmts.push(env.DB.prepare("UPDATE carts SET status='ordered', updated_at=datetime('now') WHERE id=?").bind(cartId));
 
-  await env.DB.batch(stmts);
+  try {
+    await env.DB.batch(stmts);
+  } catch (e) {
+    // the only expected failure here is the idem_key unique index: someone else's tap won
+    if (idemKey) {
+      const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+      if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
+        delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
+        merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
+    }
+    throw e;
+  }
 
   const order = await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(id).first();
 

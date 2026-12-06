@@ -105,6 +105,39 @@ async function shelf(mid, q, cat, grid, limit, offset){
 }
 const EMPTY_ME = {id:0,name:'',wallet:0,remaining_deliveries:0,assistant_name:null,phone:''};
 
+// The backend. Only what must be real goes there: placing the order, the customer's orders, the
+// wallet. Browsing, the basket and the invoice stay in this file.
+const API_BASE = 'https://cashloop-api.cashloop.workers.dev';
+window.__API_BASE = API_BASE;
+const DEVICE = (function(){
+  let v = null;
+  try { v = localStorage.getItem('cl_dev'); } catch(e){}
+  if(!v){ v = 'web-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,10); try { localStorage.setItem('cl_dev', v); } catch(e){} }
+  return v;
+})();
+window.__DEVICE = DEVICE;
+async function worker(path, method, body){
+  const r = await origFetch(API_BASE + path, {
+    method: method || 'GET',
+    headers: {'content-type':'application/json', 'x-device-id': DEVICE},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok){ const e = new Error(d.error || ('خطأ ' + r.status)); e.status = r.status; throw e; }
+  return d;
+}
+const STATUS_AR = {placed:'placed', confirmed:'preparing', packed:'preparing', out_for_delivery:'ready', delivered:'delivered', cancelled:'cancelled', returned:'delivered'};
+const orderOut = o => ({
+  id: o.public_id || o.id, status: STATUS_AR[o.status] || o.status,
+  emoji: o.emoji || '🛒', merchant_name: o.merchant_name || '',
+  items: (o.items || []).map(i => ({name: i.name_snapshot, qty: i.qty, unit_price: i.unit_price_cents, line: i.line_total_cents})),
+  gross: o.subtotal_cents, total: o.total_cents, subtotal: o.subtotal_cents,
+  delivery_fee: o.delivery_fee_cents, cash_due: o.subtotal_cents,
+  cashback: o.cashback_cents, wallet_used: 0, pass_used: false,
+  placed_at: o.placed_at, merchant_count: o.merchant_count,
+  returned: null, fulfilment: null, booking_at: null,
+});
+
 // The invoice is computed here, from the same catalogue the shelf is drawn from, so opening the
 // basket never waits on the backend. The rules match the Worker's order path exactly: one delivery
 // charge for the whole basket, cashback per store at that store's own rate, nothing for a basket
@@ -159,8 +192,21 @@ window.fetch = async function(u, o){
   try{
     if(path==='merchants') return resp(man.merchants.map(m=>{const c=Object.assign({},m); delete c.chunks; delete c.chunkSize; delete c.idxChars; return c;}));
     if(path==='settings') return resp(man.settings);
-    if(path==='me') return resp(EMPTY_ME);
-    if(path==='wallet') return resp({available:0,held:0,savings:{total:0,cashback:0,delivery:0,this_month:0,this_year:0},entries:[]});
+    if(path==='me'){
+      try { const w = await worker('/api/wallet'); return resp(Object.assign({}, EMPTY_ME, {wallet: w.balance_cents||0})); }
+      catch(e){ return resp(EMPTY_ME); }
+    }
+    if(path==='wallet'){
+      try {
+        const w = await worker('/api/wallet');
+        return resp({available: w.balance_cents||0, held:0,
+          savings:{total:0,cashback:0,delivery:0,this_month:0,this_year:0},
+          entries:(w.entries||[]).map(e=>({amount:e.amount_cents, note:e.note, at:e.created_at}))});
+      } catch(e){ return resp({available:0,held:0,savings:{total:0,cashback:0,delivery:0,this_month:0,this_year:0},entries:[]}); }
+    }
+    if(path==='orders' && method==='GET'){
+      try { return resp((await worker('/api/orders')).map(orderOut)); } catch(e){ return resp([]); }
+    }
     if(path==='pack') return resp({purchases:[],summary:{bought:0,remaining:0,used:0,last_used_at:null}});
     if(path==='offers'||path==='orders'||path==='prescriptions') return resp([]);
     if(path==='consult/specialties') return resp([]);
