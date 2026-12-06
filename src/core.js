@@ -686,7 +686,9 @@ function junkName(name) {
   const digits = (s.match(/\d/g) || []).length;
   if (letters < 2) return true;
   if (digits >= 6 && letters <= 2) return true;
-  if (/(.)\1{4,}/u.test(s)) return true;
+  // Only repeated LETTERS are junk. The old rule counted digits too, so a real product with a round
+  // number in its name ("1200000 وحدة") was hidden from the shelf as if it were noise.
+  if (/([\p{L}])\1{4,}/u.test(s)) return true;
   return false;
 }
 function storeProducts(db, merchant_id) {
