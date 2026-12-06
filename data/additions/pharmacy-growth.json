@@ -14,7 +14,7 @@
   },
   {
     "sku": "GRW-CLAVIMOX-312-50MG-60-ML",
-    "name_ar": "كلافيموكس 228.5مجم/5مل شراب معلق 70مل",
+    "name_ar": "كلافيموكس 228.5مجم/5مل شراب معلق 70مل 312.50mg",
     "name_en": "Clavimox 312.50mg",
     "form": "powder for oral suspensi",
     "unit": "",
@@ -23,11 +23,11 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clavimox-2285mg5ml-oral-susp-70ml-caen",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Bottle/ 60 ml ; 64.00"
+    "note": "generic CLAVULANIC; pack 1 Bottle/ 60 ml ; 64.00; Arabic disambiguated by strength because chefaa's title does not carry it"
   },
   {
     "sku": "GRW-CLAVIMOX-228-5MG-70-ML",
-    "name_ar": "كلافيموكس 228.5مجم/5مل شراب معلق 70مل",
+    "name_ar": "كلافيموكس 228.5مجم/5مل شراب معلق 70مل 228.5mg",
     "name_en": "Clavimox 228.5mg",
     "form": "powder for oral suspensi",
     "unit": "",
@@ -36,11 +36,11 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clavimox-2285mg5ml-oral-susp-70ml-caen",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 70 ml ; 47.00"
+    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 70 ml ; 47.00; Arabic disambiguated by strength because chefaa's title does not carry it"
   },
   {
     "sku": "GRW-CLAVIMOX-457MG-75-ML",
-    "name_ar": "كلافيموكس 228.5مجم/5مل شراب معلق 70مل",
+    "name_ar": "كلافيموكس 228.5مجم/5مل شراب معلق 70مل 457mg",
     "name_en": "Clavimox 457mg",
     "form": "powder for oral suspensi",
     "unit": "",
@@ -49,7 +49,7 @@
     "source": "EDA registry pack + chefaa: https://chefaa.com/eg-ar/nowProduct/clavimox-2285mg5ml-oral-susp-70ml-caen",
     "source_date": "2026-12-06",
     "merchant_id": 3,
-    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 75 ml ; 73.00"
+    "note": "generic CLAVULANIC; pack 1 Pack/ 1 Bottle/ 75 ml ; 73.00; Arabic disambiguated by strength because chefaa's title does not carry it"
   },
   {
     "sku": "GRW-CURAM-228-5MG-5ML-100-ML",
