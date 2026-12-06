@@ -491,14 +491,17 @@ async function expandWithModel(q, { key, models }) {
 // --- attribute layer: colour, size, gender, price ceiling, Egyptian product words -----------------
 const T = require('./tools');
 const COLOUR_WORDS = /ابيض|اسود|احمر|ازرق|اخضر|اصفر|رمادي|رمادى|بيج|بني|بنفسجي|وردي|بينك|كحلي|تركواز/;
-const GARMENT_WORDS = /تيشيرت|تيشرت|كوتشي|كوتشى|جزمة|بنطلون|قميص|هودي|فستان|جاكيت|شبشب|شراب|كاب|شنطة|حزام|مقاس/;
+const GARMENT_WORDS = /تيشيرت|تيشرت|كوتشي|كوتشى|جزمة|بنطلون|قميص|هودي|فستان|جاكيت|شبشب|كاب|شنطة|حزام|مقاس|ملابس|هدوم|لبس|جزم/;
 const GENDER_WORDS = /رجالي|حريمي|نسائي|ولادي|بناتي|اطفال/;
 const PRICE_CEILING = /(?:اقل من|تحت|مش اكتر من|بحد اقصي|لحد)\s*(\d+)/;
 
 function attributeAnswer(db, query) {
   const q = norm(query);
   const ceiling = q.match(PRICE_CEILING);
-  const isAttr = GARMENT_WORDS.test(q) || (COLOUR_WORDS.test(q) && /عايز|عاوز|هات|محتاج|فين|بكام/.test(q)) || GENDER_WORDS.test(q);
+  // "أطفال" and "رجالي" alone are not clothing: شامبو الأطفال and حليب أطفال are pharmacy and grocery, and a
+  // garment word or a colour with an intent is what actually says "clothes".
+  const isAttr = GARMENT_WORDS.test(q) || (COLOUR_WORDS.test(q) && /عايز|عاوز|هات|محتاج|فين|بكام/.test(q))
+    || (GENDER_WORDS.test(q) && /مقاس|لبس|هدوم|ملابس/.test(q));
   if (!isAttr) return null;
   const res = T.searchProducts(db, { query, max_price: ceiling ? +ceiling[1] : null, sectors: ['clothes'] });
   const said = ['عايز','عاوز','هاتلي','هات','محتاج','فين','بكام','لو سمحت','يا','حاجة','حاجه','ممكن']
