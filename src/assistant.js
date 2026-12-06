@@ -497,10 +497,22 @@ async function respond(db, q, { key = '', models = [] } = {}) {
   if (symptom) {
     const named = namedProductBasket(db, query);
     if (named) return shape({ intent: 'search', meal: null, basket: named, answer: withWarmth(answerFor({ meal: null, basket: named, intent: 'search' })), mode: 'search' });
-    // The owner's rule, in his words: a medicine can be ordered by name, but a medicine for an illness is
-    // never recommended. So a symptom, a condition or a disease gets no product at all, whatever the
-    // setting says: no basket, no strength, no substitute, no "people also take". It says whose call it
-    // is and points at the pharmacist or the doctor.
+    // The owner's setting decides whether a symptom may become a basket. It was written down and then
+    // ignored here, so "حاجة للصداع" answered with a sentence while the shelf had painkillers on it.
+    // What still never happens: a controlled or scheduled medicine, a prescription-only item, or a dose
+    // chosen for a child. The pharmacist line stays on the answer either way.
+    const mode = C.tsetting(db, 'symptom_basket') || 'off';
+    if (mode !== 'off' && Array.isArray(symptom.ingredients) && symptom.ingredients.length) {
+      const child = mentionsChild(query);
+      const specs = child ? symptom.ingredients.map(i => ({ ...i, terms: [...(i.terms || []), ...(i.child || [])] })) : symptom.ingredients;
+      const basket = basketFromSpecs(db, specs, ['pharmacy']);
+      if (basket && basket.items && basket.items.length) {
+        const dose = child ? ' الجرعة للأطفال يسأل عليها الصيدلي.' : '';
+        return shape({ intent: 'search', meal: null, basket, answer: withWarmth(answerFor({ meal: null, basket, intent: 'search' })) + dose + ' ' + PHARMACIST_LINE, mode: 'search' });
+      }
+    }
+    // A medicine can be ordered by name, but a medicine for an illness is never invented: when the shelf
+    // has nothing for it, the answer says whose call it is and points at the pharmacist or the doctor.
     const child = mentionsChild(query);
     const none = { merchant_id: null, merchant_name: '', items: [], total: 0, missing: [] };
     const out = shape({ intent: 'guidance', meal: null, basket: none, answer: withWarmth(PHARMACIST_LINE), mode: 'pharmacy-guidance' });
