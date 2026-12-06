@@ -303,6 +303,54 @@ app.get('/api/merchants/:id', wrap(req => {
   return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections, grid, sensitive_count: sensitiveCount, total, shown, offset, limit,
     has_more: offset + shown < total, products: productsOut };
 }));
+// ---- search index, on disk ------------------------------------------------------------------------
+// The candidate index lives in the database as an FTS5 table instead of a Map of Int32Arrays in the
+// heap. Same candidates, same scorer, same order: the row order is the catalogue order, which is what
+// the old index preserved so that equal scores tie-break the same way.
+const SEARCH_STATS = { rows: 0, tokens: 0 };
+function ftsWords(r) {
+  return norm([r.name, r.name_ar, (/[a-z]/i.test(r.name_en || '') ? r.name_en : ''), r.category, r.subcategory, r.sku, r.unit]
+    .filter(Boolean).join(' ')).split(' ').filter(Boolean);
+}
+function buildSearchFts(rows) {
+  db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(words, tokenize='unicode61 remove_diacritics 2')");
+  const have = db.prepare('SELECT COUNT(*) c FROM search_fts').get().c;
+  if (have !== rows.length) {
+    const ins = db.prepare('INSERT INTO search_fts(rowid, words) VALUES(?,?)');
+    const fill = db.transaction(list => {
+      db.exec('DELETE FROM search_fts');
+      for (let i = 0; i < list.length; i++) {
+        const w = new Set();
+        // the same variants the Map stored, so an exact-token lookup still lands on the row
+        for (const word of ftsWords(list[i])) {
+          for (const v of [word, T.canonWord(word), T.stripAl(word), T.canonWord(T.stripAl(word))]) if (v) w.add(v);
+        }
+        ins.run(i + 1, [...w].join(' '));
+      }
+    });
+    fill(rows);
+  }
+  SEARCH_STATS.rows = rows.length;
+  return rows.length;
+}
+// Prefixes are matched by FTS5 itself ("بارا"*), so the 300-token walk the Map needed is gone.
+function ftsCandidates(rows, q) {
+  if (!rows || !rows.length) return null;
+  const ts = T.queryTokens(q); if (!ts || !ts.length) return null;
+  const terms = new Set();
+  for (const t0 of ts) {
+    const bare = (t0.length > 4 && t0[0] === 'و') ? t0.slice(1) : t0;
+    const base = T.stripAl(t0), base2 = T.stripAl(bare);
+    for (const v of [t0, base, T.canonWord(t0), T.canonWord(base), bare, base2, T.canonWord(bare), T.canonWord(base2)]) if (v) terms.add(v);
+    for (const w of [...T.nearWords(base), ...T.nearWords(base2)]) if (w) terms.add(w);
+  }
+  if (!terms.size) return null;
+  const expr = [...terms].map(t => '"' + String(t).replace(/"/g, '') + '"*').join(' OR ');
+  const ids = db.prepare('SELECT rowid FROM search_fts WHERE search_fts MATCH ? ORDER BY rowid').all(expr);
+  return ids.map(r => rows[r.rowid - 1]).filter(Boolean);
+}
+T.setCandidateProvider(ftsCandidates);
+
 // The suggestion box asks on every keystroke, so the catalogue is read once and kept for a minute: the
 // rows are the same objects every time, which is also what lets the scorer cache its per-row strings.
 let SEARCH_ROWS = null, SEARCH_ROWS_AT = 0, SEARCH_COUNT = 0;
@@ -322,10 +370,11 @@ function searchRows() {
   const freq = new Map();
   for (const r of SEARCH_ROWS) for (const w of norm([r.name, r.name_ar, r.name_en].filter(Boolean).join(' ')).split(' ')) if (w.length >= 4) freq.set(w, (freq.get(w) || 0) + 1);
   setWordIndex(freq);
-  T.buildIndex(SEARCH_ROWS);
+  buildSearchFts(SEARCH_ROWS);
   SEARCH_COUNT = SEARCH_ROWS.length;
   SEARCH_ROWS_AT = Date.now();
-  console.log(`search: index built, ${SEARCH_ROWS.length} products, ${T.indexStats().tokens} tokens, rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`);
+  SEARCH_STATS.tokens = freq.size;
+  console.log(`search: fts index ready, ${SEARCH_ROWS.length} products, ${freq.size} words, rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`);
   return SEARCH_ROWS;
 }
 // Shops answer to their name too, with the same tolerance: "صدلية" finds صيدلية الشفاء and "سوبر" finds the
@@ -977,7 +1026,7 @@ try { db.exec('ALTER TABLE customers ADD COLUMN address TEXT'); } catch (e) {}
 // One number to watch: what the process is actually holding. A search must not move it.
 app.get('/api/health', wrap(() => {
   const m = process.memoryUsage();
-  const idx = T.indexStats();
+  const idx = SEARCH_STATS;
   return { ok: true, uptime_s: Math.round(process.uptime()), rows: idx.rows, tokens: idx.tokens,
     heap_mb: +(m.heapUsed / 1048576).toFixed(1), rss_mb: +(m.rss / 1048576).toFixed(1),
     additions: ADDITIONS };

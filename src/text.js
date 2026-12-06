@@ -313,7 +313,15 @@ function idxPrefix(p, out, budget) {
   }
 }
 // The rows that could possibly score above zero for this query. A superset: the scorer still decides.
+// The candidate set can come from an index that lives on disk instead of this Map: FTS5 in the
+// database. The scorer and the synonyms stay exactly as they are; only where the candidate rows come
+// from changes, and a provider that throws or finds nothing falls back to the in-memory index.
+let CAND_PROVIDER = null;
+const setCandidateProvider = fn => { CAND_PROVIDER = fn; };
 function candidates(rows, q) {
+  if (CAND_PROVIDER) {
+    try { const out = CAND_PROVIDER(rows, q); if (out) return out; } catch (e) { /* fall through to the Map */ }
+  }
   if (!INDEX.rows || INDEX.rows !== rows) return null;
   const ts = qtOf(q); if (!ts.length) return null;
   const ids = new Set();
@@ -372,4 +380,4 @@ function moneyNum(piasters) {
   return i.replace(/\B(?=(\d{3})+$)/g, ',') + (f ? '.' + f : '');
 }
 
-module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, setWordIndex, nearWords, oneEditApart, withinTwo, stripAl, symptomTerms, SYMPTOM_TERMS, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT, buildIndex, clearIndex, indexStats };
+module.exports = { moneyNum, norm, FILLER, queryTokens, searchScore, matches, searchRanked, cleanEn, arabicOnly, setSynonyms, canonWord, setWordIndex, nearWords, oneEditApart, withinTwo, stripAl, symptomTerms, SYMPTOM_TERMS, SYNONYM_GROUPS, groceryQuery, pharmacyQuery, restaurantQuery, GROCERY, PHARMACY, RESTAURANT, buildIndex, clearIndex, indexStats, setCandidateProvider };
