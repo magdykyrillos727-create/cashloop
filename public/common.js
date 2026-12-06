@@ -18,7 +18,7 @@ async function apiCall(p,o={},hdr={}){
  const h={'content-type':'application/json',...hdr};
  // A request that never answers must not leave a screen spinning forever: the assistant would go silent for good.
  const ctl=typeof AbortController!=='undefined'?new AbortController():null;
- const to=ctl?setTimeout(()=>ctl.abort(),30000):null;
+ const to=ctl?setTimeout(()=>ctl.abort(),75000):null;
  let r;
  try{ r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined,...(ctl?{signal:ctl.signal}:{})}); }
  catch(e){ const slow=e&&e.name==='AbortError'; throw Object.assign(new Error(slow?'الشبكة بطيئة، قولي تاني':'مش قادر أوصل للسيرفر، جرب تاني'),{status:0,timeout:slow}); }

@@ -15,6 +15,14 @@
 .char.docked{position:relative;width:104px !important;filter:drop-shadow(0 8px 16px var(--shadow-45))}
 @media (max-height:640px){.chardock{min-height:92px}.char.docked{width:82px !important}}
   .char img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+  /* no stills on this host: the panel falls back to the mark instead of a broken-image box */
+  .char .ph{display:none;position:absolute;inset:4% 6%;place-items:center;border-radius:26px;
+    background:radial-gradient(circle at 50% 34%,#2f4f9e 0%,#1b2a52 58%,#101a33 100%);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 18px 40px rgba(0,0,0,.35)}
+  .char .ph b{font-size:clamp(30px,8vw,54px);font-weight:800;letter-spacing:-.04em;color:#fff;opacity:.92}
+  .char.noart .ph{display:grid}
+  .char.noart img{display:none}
+  .char.mini.noart::after{content:'cl.';font-weight:800;color:#fff;font-size:18px;display:grid;place-items:center;height:100%;letter-spacing:-.04em}
   #v2,#v3{transition:opacity .45s ease}
   /* v3 carries its own navy background, so its edges are feathered into ours and it is scaled to
      match the size of the character in v2 before the crossfade */

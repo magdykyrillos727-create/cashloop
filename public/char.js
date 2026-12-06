@@ -13,6 +13,7 @@
     + '<img id="v2" src="/img/char/v2.png" alt="">'
     + '<img id="v3" src="/img/char/v3.png" alt="">'
     + '</span></span>'
+    + '<span class="ph" aria-hidden="true"><b>cl.</b></span>'
     + '<span class="lid l"></span><span class="lid r"></span><span class="coin"></span>';
   var cur = 'idle', cashOn = false, cashTimer = null, compact = false;
 
@@ -28,7 +29,15 @@
   function paintAll() { all().forEach(paint); }
   function mount() {
     all().forEach(function (el) {
-      if (!el.dataset.mounted) { el.innerHTML = HTML; el.dataset.mounted = '1'; el.classList.add('blink'); }
+      if (!el.dataset.mounted) {
+        el.innerHTML = HTML; el.dataset.mounted = '1'; el.classList.add('blink');
+        // the stills are big image files: when they are missing the panel must show the mark, never a broken-image box
+        el.querySelectorAll('img').forEach(function (im) {
+          var miss = function () { el.classList.add('noart'); };
+          im.addEventListener('error', miss);
+          if (im.complete && im.naturalWidth === 0) miss();
+        });
+      }
       paint(el);
     });
   }
