@@ -156,6 +156,9 @@ app.use(express.static(path.join(__dirname, '..', 'public'), {
   setHeaders(res, filePath) {
     // Stylesheets and markup must revalidate, so a phone never keeps an old look after a deploy.
     if (/\.(css|html|js)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+    // A product photo is named after the hash of its source, so its bytes never change: a phone can
+    // keep it for a year and never ask again, which is what makes the second visit instant.
+    if (filePath.includes('/img/products/ext/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   }
 }));
 
