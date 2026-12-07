@@ -11,24 +11,27 @@ The copy is generated, so cloudflare/site/img/products/hyper is in .gitignore.
 import os, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC = os.path.join(ROOT, 'public', 'img', 'products', 'hyper')
-DST = os.path.join(ROOT, 'cloudflare', 'site', 'img', 'products', 'hyper')
+SETS = ['hyper', 'ext']  # hyper: the Hyper One catalogue; ext: the cached product images
+SRC = os.path.join(ROOT, 'public', 'img', 'products')
+DST = os.path.join(ROOT, 'cloudflare', 'site', 'img', 'products')
 
 
 def main():
-    if not os.path.isdir(SRC):
-        sys.exit('no %s — run data/hyper/fetch-images.sh first' % SRC)
-    os.makedirs(DST, exist_ok=True)
-    copied = kept = 0
-    for name in sorted(os.listdir(SRC)):
-        s, d = os.path.join(SRC, name), os.path.join(DST, name)
-        if os.path.exists(d) and os.path.getsize(d) == os.path.getsize(s):
-            kept += 1
+    for name in SETS:
+        src, dst = os.path.join(SRC, name), os.path.join(DST, name)
+        if not os.path.isdir(src):
+            print('skip %s: no %s' % (name, src))
             continue
-        shutil.copy2(s, d)
-        copied += 1
-    total = len(os.listdir(DST))
-    print('copied %d, already there %d, %d files in %s' % (copied, kept, total, DST))
+        os.makedirs(dst, exist_ok=True)
+        copied = kept = 0
+        for f in sorted(os.listdir(src)):
+            s, d = os.path.join(src, f), os.path.join(dst, f)
+            if os.path.exists(d) and os.path.getsize(d) == os.path.getsize(s):
+                kept += 1
+                continue
+            shutil.copy2(s, d)
+            copied += 1
+        print('%s: copied %d, already there %d, %d files in %s' % (name, copied, kept, len(os.listdir(dst)), dst))
 
 
 if __name__ == '__main__':

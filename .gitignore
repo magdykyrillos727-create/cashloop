@@ -4,3 +4,4 @@ data/cashloop.db-wal
 .wrangler/
 
 cloudflare/site/img/products/hyper/
+cloudflare/site/img/products/ext/
