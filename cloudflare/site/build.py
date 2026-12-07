@@ -1,0 +1,66 @@
+import json, os, re, shutil, unicodedata
+cat=json.load(open('/tmp/catalogue.json'))
+site='/tmp/site'
+os.makedirs(site+'/data',exist_ok=True)
+
+def norm(s):
+    s=unicodedata.normalize('NFKC',str(s or '')).lower()
+    s=re.sub(r'[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]','',s)
+    s=s.replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ٱ','ا')
+    s=s.replace('ى','ي').replace('ة','ه').replace('ؤ','و').replace('ئ','ي')
+    s=re.sub(r'[^\w\u0621-\u064A0-9]+',' ',s)
+    return s.strip()
+
+merchants=[]; allprod={}
+CH=40
+for mid,v in cat.items():
+    m=dict(v['meta']); prods=v['products']
+    # chunk shelf
+    d=f'{site}/data/m/{mid}'; os.makedirs(d,exist_ok=True)
+    KEEP=('id','name','name_ar','name_en','category','unit','price','image_url','emoji','description','in_stock','rx','subcategory','merchant_id')
+    for i in range(0,len(prods),CH):
+        rows=[]
+        for p in prods[i:i+CH]:
+            r={k:p[k] for k in KEEP if p.get(k) not in (None,'')}
+            if not r.get('image_url') and p.get('image_fallback'): r['image_fallback']=p['image_fallback']
+            rows.append(r)
+        json.dump(rows,open(f'{d}/{i//CH}.json','w'),ensure_ascii=False,separators=(',',':'))
+    # search index per merchant per first char
+    # A key holds two lists: ids whose NAME carries the word, then ids that only carry it
+    # from their category. Search cuts the candidate list before it can read names, so
+    # without this a milk frother (category "لبن") sits above a carton of milk.
+    idx={}
+    for p in prods:
+        allprod[p['id']]=p
+        name_toks=set(); other_toks=set()
+        for f in ('name_ar','name_en'):
+            for t in norm(p.get(f) or '').split():
+                if len(t)>=2: name_toks.add(t)
+        for f in ('category','subcategory'):
+            for t in norm(p.get(f) or '').split():
+                if len(t)>=2 and t not in name_toks: other_toks.add(t)
+        for t in name_toks:
+            e=idx.setdefault(t[0],{}).setdefault(t,{'n':set(),'c':set()}); e['n'].add(p['id'])
+        for t in other_toks:
+            e=idx.setdefault(t[0],{}).setdefault(t,{'n':set(),'c':set()}); e['c'].add(p['id'])
+    d=f'{site}/data/idx/{mid}'; os.makedirs(d,exist_ok=True)
+    for c,mp in idx.items():
+        fn=f'{d}/{ord(c):x}.json'
+        json.dump({k:(sorted(v['n'])+sorted(v['c']-v['n'])) for k,v in mp.items()},
+                  open(fn,'w'),ensure_ascii=False,separators=(',',':'))
+    m['chunks']=max(1,(len(prods)+CH-1)//CH); m['chunkSize']=CH
+    m['idxChars']=sorted(ord(c).__format__('x') for c in idx)
+    merchants.append(m)
+    print(mid,m['name'],len(prods),'chunks',m['chunks'],'chars',len(idx))
+
+# product buckets for search results
+NB=24
+buck={}
+for pid,p in allprod.items(): buck.setdefault(pid%NB,{})[str(pid)]=p
+os.makedirs(f'{site}/data/p',exist_ok=True)
+for b,mp in buck.items(): json.dump(mp,open(f'{site}/data/p/{b}.json','w'),ensure_ascii=False,separators=(',',':'))
+
+settings={"pack_price":3000,"pack_deliveries":15,"fallback_delivery_fee":2000,"instapay_handle":"","vodafone_cash_number":"","symptom_basket":"children"}
+json.dump({"merchants":merchants,"settings":settings,"total":len(allprod),"buckets":NB,"generated":"2026-12-06"},
+          open(f'{site}/data/manifest.json','w'),ensure_ascii=False,separators=(',',':'))
+print('products',len(allprod))

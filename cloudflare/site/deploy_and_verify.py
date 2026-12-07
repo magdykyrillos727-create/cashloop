@@ -20,7 +20,7 @@ The script:
 
 Exit codes: 0 deployed and verified, 1 refused or rolled back, 2 usage/setup error.
 """
-import hashlib, json, os, re, subprocess, sys, urllib.error, urllib.request
+import hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 ACC = '219423902723dc3f9f042ebc8a9d6516'
@@ -148,6 +148,25 @@ def deploy(project, root):
     return m.group(1), text
 
 
+def alias_gate(base, root):
+    """The pages.dev alias must serve THIS build. A verified deployment URL the user never
+    loads is not a deploy: wrangler once published previews while the alias kept the old
+    build, and every check passed against the preview."""
+    problems = []
+    # Pages answers 308 for /index.html and serves it at /, so the root is the page to hash.
+    for rel, url_path in (('index.html', '/'), ('static-api.js', '/static-api.js')):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            continue
+        want = hashlib.sha256(open(path, 'rb').read()).hexdigest()
+        status, ctype, body = fetch(base.rstrip('/') + url_path)
+        if status != 200:
+            problems.append('%s on the alias answered %s' % (url_path, status))
+        elif hashlib.sha256(body).hexdigest() != want:
+            problems.append('%s on the alias is not the file just built' % url_path)
+    return problems
+
+
 def live_deployment(project):
     d = api('/accounts/%s/pages/projects/%s' % (ACC, project))
     canon = (d.get('result') or {}).get('canonical_deployment') or {}
@@ -215,6 +234,18 @@ def main():
         print('NOTE: %s is serving %s, not %s' % (base, canon_short, url), flush=True)
 
     print('VERIFIED %s: every file served, typed and byte-identical' % url, flush=True)
+    alias = 'https://%s.pages.dev' % project
+    for _ in range(10):
+        gaps = alias_gate(alias, root)
+        if not gaps:
+            print('ALIAS %s serves this build' % alias, flush=True)
+            break
+        time.sleep(6)
+    else:
+        for g in gaps:
+            print('ALIAS GATE: %s' % g, flush=True)
+        print('VERIFY FAILED: the alias does not serve this build', flush=True)
+        sys.exit(1)
     print('live at %s' % base, flush=True)
     return 0
 
