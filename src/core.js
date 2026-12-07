@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','merchant')), username TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL,
   token TEXT UNIQUE, merchant_id INTEGER REFERENCES merchants(id), CHECK((role='merchant' AND merchant_id IS NOT NULL) OR (role='admin' AND merchant_id IS NULL)));
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, name_ar TEXT, name_en TEXT, description TEXT, category TEXT, subcategory TEXT,
-  unit TEXT, price INTEGER NOT NULL CHECK(price>0), image_url TEXT, emoji TEXT, active INTEGER NOT NULL DEFAULT 1, rx INTEGER NOT NULL DEFAULT 0, controlled INTEGER NOT NULL DEFAULT 0);
+  unit TEXT, price INTEGER NOT NULL CHECK(price>0), image_url TEXT, emoji TEXT, active INTEGER NOT NULL DEFAULT 1, rx INTEGER NOT NULL DEFAULT 0, controlled INTEGER NOT NULL DEFAULT 0,
+  category_grid TEXT);
 CREATE TABLE IF NOT EXISTS store_sections(merchant_id INTEGER NOT NULL REFERENCES merchants(id), category TEXT NOT NULL,
   label TEXT, position INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(merchant_id, category));
 CREATE TABLE IF NOT EXISTS reference_prices(id INTEGER PRIMARY KEY, item_key TEXT UNIQUE NOT NULL, name_ar TEXT NOT NULL,
@@ -80,7 +81,8 @@ CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, customer_id INTEGER NO
   gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
   commission INTEGER NOT NULL, cashback INTEGER NOT NULL CHECK(cashback>=0), merchant_due INTEGER NOT NULL, commission_bp INTEGER NOT NULL, cashback_bp INTEGER NOT NULL,
   delivery_fee INTEGER NOT NULL DEFAULT 0 CHECK(delivery_fee>=0), pass_used INTEGER NOT NULL DEFAULT 0,
-  address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, CHECK(cash_due=gross-wallet_used));
+  address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT,
+  cancelled_by TEXT, cancel_reason TEXT, cancelled_at TEXT, CHECK(cash_due=gross-wallet_used));
 CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), product_id INTEGER, name TEXT, qty INTEGER NOT NULL CHECK(qty>0), unit_price INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS product_variants(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), colour TEXT, colour_ar TEXT, size TEXT,
   stock INTEGER NOT NULL DEFAULT 0 CHECK(stock>=0), UNIQUE(product_id,colour,size));
@@ -165,6 +167,9 @@ function open(file = ':memory:') {
   const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c);
   if (!has('product_variants', 'price')) db.exec('ALTER TABLE product_variants ADD COLUMN price INTEGER');
   if (!has('products', 'ingredient_ar')) db.exec('ALTER TABLE products ADD COLUMN ingredient_ar TEXT');
+  // The shelf's tiles read this column. It used to be added only by the importer and the classifier, so a
+  // fresh database - a new host, a restore, a test - opened without it and the first shelf request failed.
+  if (!has('products', 'category_grid')) db.exec('ALTER TABLE products ADD COLUMN category_grid TEXT');
   // sellable units of a medicine (strip / box): a unit is a variant with a kind, a count per pack and its own price
   if (!has('product_variants', 'kind')) db.exec('ALTER TABLE product_variants ADD COLUMN kind TEXT');
   if (!has('product_variants', 'per_count')) db.exec('ALTER TABLE product_variants ADD COLUMN per_count INTEGER');
@@ -242,6 +247,10 @@ function open(file = ':memory:') {
   // of this: it is counted at the counter.
   if (!has('orders', 'payment_method')) db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
   if (!has('orders', 'payment_ref')) db.exec('ALTER TABLE orders ADD COLUMN payment_ref TEXT');
+  // A cancellation names who did it and why, the same way a return records its reason: afterwards the first
+  // question is always "who cancelled this, and on what grounds".
+  for (const c of ['cancelled_by', 'cancel_reason', 'cancelled_at'])
+    if (!has('orders', c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} TEXT`);
   // The reference band carries readings from several sources now, and each source moves at its own pace:
   // poultry and eggs twice a week, meat and fish weekly. The life belongs to the reading, not to the app.
   if (!has('reference_prices', 'max_age_days')) db.exec('ALTER TABLE reference_prices ADD COLUMN max_age_days INTEGER');
@@ -1260,14 +1269,17 @@ function returnOrder(db, orderId, { amount = null, items = null, reason = '' } =
   })();
 }
 
-function cancelOrder(db, orderId) {
+function cancelOrder(db, orderId, { by = 'system', reason = '' } = {}) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
     if (!o || !['placed', 'preparing', 'ready'].includes(o.status)) throw new Error('الأوردر لا يمكن إلغاؤه');
+    const who = String(by || 'system').trim().slice(0, 60);
+    const why = String(reason || '').trim().slice(0, 200);
     if (o.wallet_used) post(db, 'wallet_release', o.id, `order #${o.id}: cancelled, held wallet returned`, [
       { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used }, { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: o.wallet_used }]);
     if (o.pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+1 WHERE id=?').run(o.customer_id);
-    db.prepare("UPDATE orders SET status='cancelled' WHERE id=?").run(o.id);
+    db.prepare("UPDATE orders SET status='cancelled', cancelled_by=?, cancel_reason=?, cancelled_at=? WHERE id=?").run(who, why, now(), o.id);
+    return { order_id: o.id, cancelled_by: who, cancel_reason: why };
   })();
 }
 
@@ -1673,11 +1685,18 @@ function driverBoard(db, driver_id) {
   const mine = invoiceRows(db, 'WHERE o.driver_id=?', [driver_id]);
   return { ready, mine: mine.sort((a, b) => (a.delivery_status === 'delivered') - (b.delivery_status === 'delivered') || a.id - b.id) };
 }
+// A group id and an order id come from two different sequences. Ask the group table which one we were handed,
+// so a group call can never reach an unrelated order that happens to carry the same number.
+function invoiceRows(db, gid) {
+  return db.prepare('SELECT 1 x FROM order_groups WHERE id=?').get(gid)
+    ? db.prepare('SELECT * FROM orders WHERE group_id=? ORDER BY id').all(gid)
+    : db.prepare('SELECT * FROM orders WHERE id=?').all(gid);
+}
 function claimOrder(db, driver_id, gid) {
   return db.transaction(() => {
     const d = db.prepare('SELECT * FROM drivers WHERE id=? AND active=1').get(driver_id);
     if (!d) throw new Error('السائق غير متاح');
-    const rows = db.prepare('SELECT * FROM orders WHERE COALESCE(group_id,id)=? ORDER BY id').all(gid);
+    const rows = invoiceRows(db, gid);
     if (!rows.length) throw new Error('الأوردر غير موجود');
     if (rows.some(o => o.status !== 'ready')) throw new Error('الأوردر مش جاهز للاستلام');
     if (rows.some(o => o.driver_id)) throw new Error('الأوردر اتاخد من سائق تاني');
@@ -1688,18 +1707,24 @@ function claimOrder(db, driver_id, gid) {
   })();
 }
 const DRIVER_FLOW = { claimed: ['picked_up'], picked_up: ['on_way'], on_way: ['delivered'] };
+// One invoice is delivered all-or-nothing: every store settles inside this one transaction, so a refusal on the
+// second store rolls the first one back instead of leaving the customer's single invoice half delivered.
 function driverSetStatus(db, driver_id, gid, status) {
-  const rows = db.prepare('SELECT * FROM orders WHERE COALESCE(group_id,id)=? ORDER BY id').all(gid);
-  if (!rows.length) throw new Error('الأوردر غير موجود');
-  if (rows.some(o => o.driver_id !== driver_id)) throw new Error('الأوردر مش بتاعك');
-  const cur = (rows.find(o => o.delivery_status) || {}).delivery_status;
-  if (!(DRIVER_FLOW[cur] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
-  if (status === 'delivered') {
-    for (const o of rows) { completeOrderAndSettle(db, o.id); db.prepare("UPDATE orders SET delivery_status='delivered' WHERE id=?").run(o.id); }
-    return { order_id: gid, delivery_status: 'delivered' };
-  }
-  db.prepare('UPDATE orders SET delivery_status=? WHERE COALESCE(group_id,id)=?').run(status, gid);
-  return { order_id: gid, delivery_status: status };
+  return db.transaction(() => {
+    const rows = invoiceRows(db, gid);
+    if (!rows.length) throw new Error('الأوردر غير موجود');
+    if (rows.some(o => o.driver_id !== driver_id)) throw new Error('الأوردر مش بتاعك');
+    const cur = (rows.find(o => o.delivery_status) || {}).delivery_status;
+    if (!(DRIVER_FLOW[cur] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
+    if (status === 'delivered') {
+      for (const o of rows) completeOrderAndSettle(db, o.id);
+      for (const o of rows) db.prepare("UPDATE orders SET delivery_status='delivered' WHERE id=?").run(o.id);
+      return { order_id: gid, delivery_status: 'delivered' };
+    }
+    const ids = rows.map(o => o.id);
+    db.prepare(`UPDATE orders SET delivery_status=? WHERE id IN (${ids.map(() => '?').join(',')})`).run(status, ...ids);
+    return { order_id: gid, delivery_status: status };
+  })();
 }
 const driverEarnings = (db, driver_id) => db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(driver_fee),0) earned FROM orders WHERE driver_id=? AND status='delivered'`).get(driver_id);
 

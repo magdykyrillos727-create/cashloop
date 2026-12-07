@@ -572,7 +572,8 @@ app.post('/api/prescriptions/:id/confirm', auth, wrap(req => ({ order_id: C.conf
 app.post('/api/orders/:id/cancel', auth, wrap(req => {
   const o = db.prepare('SELECT * FROM orders WHERE id=? AND customer_id=?').get(req.params.id, req.customer.id);
   if (!o || o.status !== 'placed') throw new Error('لا يمكن إلغاء الأوردر بعد بدء التجهيز');
-  C.cancelOrder(db, o.id); return { ok: true };
+  // who cancelled and why is written on the order, so the shop and the admin can answer for it later
+  return C.cancelOrder(db, o.id, { by: `customer:${req.customer.id}`, reason: String((req.body || {}).reason || '').trim() || 'العميل ألغى الأوردر' });
 }));
 app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id, { method: req.body.method, reference: req.body.reference }), note: 'الباقة اتفعلت' })));
 // The pass screen has to answer "where did my deliveries go": how many were used out of the ones bought,
@@ -725,7 +726,11 @@ app.get('/api/staff/orders', both, wrap(req => {
 app.post('/api/staff/orders/:id/status', both, wrap(req => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id); ownsOrder(req, o);
   const s = req.body.status;
-  if (s === 'cancelled') { if (req.staff.role === 'merchant' && o.status !== 'placed') throw new Error('التاجر يرفض الأوردر الجديد فقط'); C.cancelOrder(db, o.id); }
+  if (s === 'cancelled') {
+    if (req.staff.role === 'merchant' && o.status !== 'placed') throw new Error('التاجر يرفض الأوردر الجديد فقط');
+    const who = req.staff.role === 'merchant' ? `merchant:${req.staff.merchant_id}` : `admin:${req.staff.username || req.staff.role}`;
+    C.cancelOrder(db, o.id, { by: who, reason: String(req.body.reason || '').trim() || (req.staff.role === 'merchant' ? 'التاجر رفض الأوردر' : 'الإدارة ألغت الأوردر') });
+  }
   else if (s === 'delivered') { if (req.staff.role !== 'admin') throw new Error('التسليم وتحصيل الكاش بتأكيد الإدارة/المندوب'); C.completeOrderAndSettle(db, o.id); }
   else C.setOrderStatus(db, o.id, s);
   return { ok: true };
