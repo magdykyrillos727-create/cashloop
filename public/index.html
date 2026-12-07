@@ -246,7 +246,7 @@ R['/s']=async id=>{const m=await api(storeUrl(id,0));
 // Every result now carries the store it is in and opens that store, and a chip narrows the answer to the store
 // he is standing in. The ranking comes from /api/search, which searches the whole catalogue, so a word that is
 // not on the first page of the shelf is still found.
-let storeOnly = false, sqLast = null;
+let storeOnly = false, sqLast = null, sqTimer = null;
 window.setStoreOnly = on => { storeOnly = !!on; renderStoreSearch(); };
 window.storeSearch = (el, now) => {
   storeQ = el.value;
