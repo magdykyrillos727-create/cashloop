@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHEC
   customer_id INTEGER REFERENCES customers(id), merchant_id INTEGER REFERENCES merchants(id), driver_id INTEGER REFERENCES drivers(id),
   active INTEGER NOT NULL DEFAULT 1, created_at TEXT);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
-  status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','delivered','cancelled','returned')),
+  status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned')),
   collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
   returned_amount INTEGER NOT NULL DEFAULT 0, cashback_offset INTEGER NOT NULL DEFAULT 0,
   gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
@@ -331,20 +331,44 @@ function open(file = ':memory:') {
       db.exec('DROP TABLE IF EXISTS orders_new');
       db.pragma('foreign_keys = OFF');
       db.exec(`CREATE TABLE orders_new(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
-        status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','delivered','cancelled','returned')),
+        status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned')),
         gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
         commission INTEGER NOT NULL, cashback INTEGER NOT NULL CHECK(cashback>=0), merchant_due INTEGER NOT NULL, commission_bp INTEGER NOT NULL, cashback_bp INTEGER NOT NULL,
         delivery_fee INTEGER NOT NULL DEFAULT 0 CHECK(delivery_fee>=0), pass_used INTEGER NOT NULL DEFAULT 0,
-        address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, rx_required INTEGER NOT NULL DEFAULT 0, driver_id INTEGER REFERENCES drivers(id), driver_fee INTEGER NOT NULL DEFAULT 0, delivery_status TEXT, group_id INTEGER REFERENCES order_groups(id), payment_method TEXT NOT NULL DEFAULT 'cash', payment_ref TEXT, payment_verified INTEGER NOT NULL DEFAULT 1, booking_at TEXT,
+        address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, rx_required INTEGER NOT NULL DEFAULT 0, rx_confirmed_at TEXT, rx_confirmed_by TEXT, driver_id INTEGER REFERENCES drivers(id), driver_fee INTEGER NOT NULL DEFAULT 0, delivery_status TEXT, group_id INTEGER REFERENCES order_groups(id), payment_method TEXT NOT NULL DEFAULT 'cash', payment_ref TEXT, payment_verified INTEGER NOT NULL DEFAULT 1, booking_at TEXT, pickup_code TEXT, pickup_code_used_at TEXT, cancelled_by TEXT, cancel_reason TEXT, cancelled_at TEXT, cashback_offset INTEGER NOT NULL DEFAULT 0,
         collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
         returned_amount INTEGER NOT NULL DEFAULT 0, CHECK(cash_due=gross-wallet_used))`);
-      const keep = ['id','customer_id','merchant_id','status','gross','wallet_used','cash_due','commission','cashback','merchant_due','commission_bp','cashback_bp','delivery_fee','pass_used','address','settlement_id','created_at','delivered_at','rx_required','driver_id','driver_fee','delivery_status','group_id','payment_method','payment_ref','payment_verified','booking_at'];
+      const keep = ['id','customer_id','merchant_id','status','gross','wallet_used','cash_due','commission','cashback','merchant_due','commission_bp','cashback_bp','delivery_fee','pass_used','address','settlement_id','created_at','delivered_at','rx_required','rx_confirmed_at','rx_confirmed_by','driver_id','driver_fee','delivery_status','group_id','payment_method','payment_ref','payment_verified','booking_at','pickup_code','pickup_code_used_at','cancelled_by','cancel_reason','cancelled_at','cashback_offset','collection_mode','returned_amount'];
       const have = keep.filter(k => cols.includes(k));
       db.exec(`INSERT INTO orders_new(${have.join(',')}) SELECT ${have.join(',')} FROM orders`);
       db.exec('DROP TABLE orders'); db.exec('ALTER TABLE orders_new RENAME TO orders');
       db.exec('CREATE INDEX IF NOT EXISTS ix_orders_m ON orders(merchant_id,status,delivered_at)');
       db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
       db.pragma('foreign_keys = ON');
+    }
+  }
+  // The driver's stages are steps on the order's own ladder now, not a second column, so the status CHECK has to
+  // admit them. SQLite cannot alter a CHECK, so the table is rebuilt from its own definition - every column, index
+  // and constraint comes along, instead of a hand-kept list that silently drops the ones added since.
+  {
+    const def = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='orders'").get() || {}).sql || '';
+    const want = "CHECK(status IN ('placed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned'))";
+    if (def && !/claimed/.test(def)) {
+      const next = def.replace(/CHECK\(status IN \([^)]*\)\)/, want);
+      if (next !== def) {
+        const fk = db.pragma('foreign_keys', { simple: true });
+        db.pragma('foreign_keys = OFF');
+        db.exec('DROP TABLE IF EXISTS orders_new');
+        db.transaction(() => {
+          db.exec(next.replace(/^CREATE TABLE\s+(IF NOT EXISTS\s+)?["'`]?orders["'`]?/i, 'CREATE TABLE orders_new'));
+          db.exec('INSERT INTO orders_new SELECT * FROM orders');
+          db.exec('DROP TABLE orders');
+          db.exec('ALTER TABLE orders_new RENAME TO orders');
+          db.exec('CREATE INDEX IF NOT EXISTS ix_orders_m ON orders(merchant_id,status,delivered_at)');
+          db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
+        })();
+        db.pragma(`foreign_keys = ${fk ? 'ON' : 'OFF'}`);
+      }
     }
   }
   for (const [col, ddl] of [['cashback_offset', 'INTEGER NOT NULL DEFAULT 0'], ['returned_amount', 'INTEGER NOT NULL DEFAULT 0'],
@@ -1017,12 +1041,37 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
   })();
 }
 
-const STATUS_FLOW = { placed: ['preparing', 'ready'], preparing: ['ready'], ready: [] };
-function setOrderStatus(db, orderId, status) { // non-financial progress: placed -> preparing -> ready
-  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-  if (!o || !(STATUS_FLOW[o.status] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
-  db.prepare('UPDATE orders SET status=? WHERE id=?').run(status, orderId);
+// One ladder for an order, and this is the only place it moves. The driver's stages are steps on the same
+// ladder - claimed, picked_up, on_way - so "where is this order" has one answer instead of a status column
+// and a delivery_status column that can disagree. delivery_status is written from the status here, because the
+// driver board still reads a stage per store.
+const ORDER_FLOW = {
+  placed: ['preparing', 'ready', 'claimed', 'delivered', 'cancelled'],
+  preparing: ['ready', 'claimed', 'delivered', 'cancelled'],
+  ready: ['claimed', 'delivered', 'cancelled'],
+  claimed: ['picked_up', 'on_way', 'delivered'],
+  picked_up: ['on_way', 'delivered'],
+  on_way: ['delivered'],
+  delivered: ['returned'],
+  cancelled: [],
+  returned: []
+};
+const DELIVERY_STAGE = { claimed: 'claimed', picked_up: 'picked_up', on_way: 'on_way', delivered: 'delivered', returned: 'delivered' };
+const deliveryStage = status => DELIVERY_STAGE[status] || null;
+// The one write. `at` lets a caller stamp the moment it already decided on (a delivery's timestamp is the same
+// one its wallet rows carry), so the state and the money never disagree about when it happened.
+function advanceOrder(db, orderId, to, { at = null } = {}) {
+  const o = db.prepare('SELECT status FROM orders WHERE id=?').get(+orderId);
+  if (!o) throw new Error('الأوردر مش موجود');
+  if (o.status === to) return to;
+  if (!(ORDER_FLOW[o.status] || []).includes(to)) throw new Error('تغيير الحالة غير مسموح');
+  const ts = at || now();
+  db.prepare(`UPDATE orders SET status=?, delivery_status=?,
+      delivered_at=CASE WHEN ?=1 THEN COALESCE(delivered_at,?) ELSE delivered_at END WHERE id=?`)
+    .run(to, deliveryStage(to), to === 'delivered' ? 1 : 0, ts, +orderId);
+  return to;
 }
+const setOrderStatus = (db, orderId, status) => advanceOrder(db, orderId, status); // placed -> preparing -> ready
 
 // A prescription-only line waits for a pharmacist before it is handed over. This is the one place the rule
 // lives, so delivery, pickup and any future handover all obey it, and the setting (off by default, his decision:
@@ -1047,7 +1096,7 @@ function confirmRx(db, orderId, by) {
 function completeOrderAndSettle(db, orderId) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-    if (!o || !['placed', 'preparing', 'ready'].includes(o.status)) throw new Error('الأوردر لا يمكن تسليمه');
+    if (!o || !(ORDER_FLOW[o.status] || []).includes('delivered')) throw new Error('الأوردر لا يمكن تسليمه');
     rxGate(db, o);
     // A transfer that no one has confirmed yet is not money: no cashback on it, no payout to the store.
     if (o.payment_method !== 'cash' && !o.payment_verified) throw new Error('التحويل لسه مش متأكد: أكّد رقم العملية الأول');
@@ -1090,7 +1139,7 @@ function completeOrderAndSettle(db, orderId) {
     if (savedDelivery) db.prepare("INSERT INTO savings_ledger(customer_id,order_id,kind,amount,ts) VALUES(?,?,'DELIVERY',?,?)").run(o.customer_id, o.id, savedDelivery, ts);
     if (o.driver_id && o.driver_fee > 0) post(db, 'driver_fee', o.id, `order #${o.id}: driver fee`, [
       { account: 'DRIVER_FEE_EXPENSE', debit: o.driver_fee }, { account: 'DRIVER_PAYABLE', credit: o.driver_fee }]);
-    db.prepare("UPDATE orders SET status='delivered', delivered_at=? WHERE id=?").run(ts, o.id);
+    advanceOrder(db, o.id, 'delivered', { at: ts });
   })();
 }
 
@@ -1258,7 +1307,8 @@ function returnOrder(db, orderId, { amount = null, items = null, reason = '' } =
     const tx = (type, amount) => { if (amount) db.prepare('INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)').run(o.customer_id, o.id, type, amount, ts); };
     tx('REFUND', wallet_credit); tx('CLAWBACK', taken);
     const total_returned = o.returned_amount + amt;
-    db.prepare('UPDATE orders SET returned_amount=?, status=? WHERE id=?').run(total_returned, total_returned >= o.gross ? 'returned' : 'delivered', o.id);
+    db.prepare('UPDATE orders SET returned_amount=? WHERE id=?').run(total_returned, o.id);
+    if (total_returned >= o.gross) advanceOrder(db, o.id, 'returned');
     const rid = db.prepare(`INSERT INTO returns(order_id,customer_id,merchant_id,amount,commission,merchant_share,wallet_share,merchant_cash_refund_due,
       clawback,wallet_credit,clawback_taken,clawback_pending,collection_mode,items,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(o.id, o.customer_id, o.merchant_id, amt, commission, merchant_share, wallet_share, cash_refund_due, clawback, wallet_credit, taken, pending,
@@ -1272,13 +1322,14 @@ function returnOrder(db, orderId, { amount = null, items = null, reason = '' } =
 function cancelOrder(db, orderId, { by = 'system', reason = '' } = {}) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-    if (!o || !['placed', 'preparing', 'ready'].includes(o.status)) throw new Error('الأوردر لا يمكن إلغاؤه');
+    if (!o || !(ORDER_FLOW[o.status] || []).includes('cancelled')) throw new Error('الأوردر لا يمكن إلغاؤه');
     const who = String(by || 'system').trim().slice(0, 60);
     const why = String(reason || '').trim().slice(0, 200);
     if (o.wallet_used) post(db, 'wallet_release', o.id, `order #${o.id}: cancelled, held wallet returned`, [
       { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used }, { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: o.wallet_used }]);
     if (o.pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+1 WHERE id=?').run(o.customer_id);
-    db.prepare("UPDATE orders SET status='cancelled', cancelled_by=?, cancel_reason=?, cancelled_at=? WHERE id=?").run(who, why, now(), o.id);
+    db.prepare('UPDATE orders SET cancelled_by=?, cancel_reason=?, cancelled_at=? WHERE id=?').run(who, why, now(), o.id);
+    advanceOrder(db, o.id, 'cancelled');
     return { order_id: o.id, cancelled_by: who, cancel_reason: why };
   })();
 }
@@ -1700,12 +1751,16 @@ function claimOrder(db, driver_id, gid) {
     if (!rows.length) throw new Error('الأوردر غير موجود');
     if (rows.some(o => o.status !== 'ready')) throw new Error('الأوردر مش جاهز للاستلام');
     if (rows.some(o => o.driver_id)) throw new Error('الأوردر اتاخد من سائق تاني');
-    rows.forEach((o, i) => db.prepare("UPDATE orders SET driver_id=?, driver_fee=?, delivery_status='claimed' WHERE id=?")
-      .run(driver_id, i === 0 ? d.fee_per_order : 0, o.id));   // the fee is earned once per invoice, not once per store
+    rows.forEach((o, i) => {
+      db.prepare('UPDATE orders SET driver_id=?, driver_fee=? WHERE id=?')
+        .run(driver_id, i === 0 ? d.fee_per_order : 0, o.id);   // the fee is earned once per invoice, not once per store
+      advanceOrder(db, o.id, 'claimed');
+    });
     db.prepare('UPDATE order_groups SET driver_id=? WHERE id=?').run(driver_id, gid);
     return { order_id: gid, driver_fee: d.fee_per_order, delivery_status: 'claimed' };
   })();
 }
+// The driver's own steps, on the same ladder: he cannot skip one, and a group takes every step together.
 const DRIVER_FLOW = { claimed: ['picked_up'], picked_up: ['on_way'], on_way: ['delivered'] };
 // One invoice is delivered all-or-nothing: every store settles inside this one transaction, so a refusal on the
 // second store rolls the first one back instead of leaving the customer's single invoice half delivered.
@@ -1714,15 +1769,13 @@ function driverSetStatus(db, driver_id, gid, status) {
     const rows = invoiceRows(db, gid);
     if (!rows.length) throw new Error('الأوردر غير موجود');
     if (rows.some(o => o.driver_id !== driver_id)) throw new Error('الأوردر مش بتاعك');
-    const cur = (rows.find(o => o.delivery_status) || {}).delivery_status;
+    const cur = deliveryStage((rows.find(o => deliveryStage(o.status)) || {}).status);
     if (!(DRIVER_FLOW[cur] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
     if (status === 'delivered') {
-      for (const o of rows) completeOrderAndSettle(db, o.id);
-      for (const o of rows) db.prepare("UPDATE orders SET delivery_status='delivered' WHERE id=?").run(o.id);
+      for (const o of rows) completeOrderAndSettle(db, o.id);   // settles and moves the ladder in one transaction
       return { order_id: gid, delivery_status: 'delivered' };
     }
-    const ids = rows.map(o => o.id);
-    db.prepare(`UPDATE orders SET delivery_status=? WHERE id IN (${ids.map(() => '?').join(',')})`).run(status, ...ids);
+    for (const o of rows) advanceOrder(db, o.id, status);
     return { order_id: gid, delivery_status: status };
   })();
 }

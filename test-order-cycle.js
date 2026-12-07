@@ -30,9 +30,9 @@ db.prepare("UPDATE orders SET payment_method='instapay', payment_verified=0 WHER
 C.driverSetStatus(db, drv, gid, 'picked_up');
 C.driverSetStatus(db, drv, gid, 'on_way');
 assert.throws(() => C.driverSetStatus(db, drv, gid, 'delivered'), /التحويل/, 'an unconfirmed transfer blocks the delivery');
-const after = db.prepare('SELECT id,status FROM orders WHERE group_id=? ORDER BY id').all(gid);
-assert.equal(after[0].status, 'ready', 'the first store is not delivered when the second refused');
-assert.equal(db.prepare('SELECT delivery_status d FROM orders WHERE id=?').get(subs[0].id).d, 'on_way', 'and it is still where the driver left it');
+const after = db.prepare('SELECT id,status,delivery_status FROM orders WHERE group_id=? ORDER BY id').all(gid);
+assert.equal(after[0].status, 'on_way', 'the first store is not delivered when the second refused');
+assert.equal(after[0].delivery_status, 'on_way', 'delivery_status is read off the status, it is not a second opinion');
 assert.equal(db.prepare("SELECT COUNT(*) n FROM journal WHERE kind='order_delivered' AND order_id IN (?,?)").get(subs[0].id, subs[1].id).n, 0, 'no delivery was posted for either store');
 assert.equal(db.prepare('SELECT COUNT(*) n FROM wallet_transactions WHERE order_id IN (?,?)').get(subs[0].id, subs[1].id).n, 0, 'no wallet movement for either store');
 assert(C.treasury(db).books_balanced, 'the books still balance');
@@ -55,4 +55,17 @@ const o2 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id
 C.cancelOrder(db, o2, { by: 'merchant:1', reason: 'الصنف خلص' });
 assert.equal(db.prepare('SELECT cancelled_by b FROM orders WHERE id=?').get(o2).b, 'merchant:1', 'a merchant rejection records the shop, not the customer');
 
+console.log('order cycle tests passed');
+
+// ---- 3. one ladder: the driver's stages are steps on it, and it refuses a jump ----
+const o3 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id: pA, qty: 1 }] });
+C.setOrderStatus(db, o3, 'preparing'); C.setOrderStatus(db, o3, 'ready');
+assert.throws(() => C.setOrderStatus(db, o3, 'on_way'), /غير مسموح/, 'a ready order cannot jump straight to on_way');
+const drv3 = C.addDriver(db, { name: 'مندوب تاني', fee_per_order: 1000 });
+C.claimOrder(db, drv3, o3);
+const claimed = db.prepare('SELECT status, delivery_status FROM orders WHERE id=?').get(o3);
+assert.deepEqual([claimed.status, claimed.delivery_status], ['claimed', 'claimed'], 'claiming moves the one ladder');
+assert.throws(() => C.cancelOrder(db, o3, { by: 'customer:7' }), /لا يمكن إلغاؤه/, 'once the driver has it, it is a return, not a cancel');
+C.driverSetStatus(db, drv3, o3, 'picked_up');
+assert.equal(db.prepare('SELECT delivery_status d FROM orders WHERE id=?').get(o3).d, 'picked_up', 'each driver step lands on both');
 console.log('order cycle tests passed');

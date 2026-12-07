@@ -404,7 +404,7 @@ window.place=async from=>{
  if(LAB_NEEDED&&!(labSlot&&labSlot.day&&labSlot.hour)){toast(t('اختار يوم السحب والميعاد الأول','Pick your lab day and window first'));return}
  const booking_at=LAB_NEEDED&&labSlot?`${labSlot.day}T${labSlot.hour}:00`:null;
  const o=await api('/orders',{method:'POST',body:{items,use_wallet:useWallet,address:addr,prescriptions,booking_at}});cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();toast('تم الطلب رقم '+AR(o.id));location.hash='#/orders'}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}finally{VOICE.placing=false}};
-const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في الطريق','Ready, on the way'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled')};
+const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في انتظار المندوب','Ready, waiting for the driver'),claimed:t('المندوب استلم الأوردر','Driver took the order'),picked_up:t('المندوب في المحل','Driver at the store'),on_way:t('في الطريق إليك','On the way to you'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled'),returned:t('مرتجع','Returned')};
 // ---- offers: the customer takes a code, pays the discounted price at the counter ----
 // Code 39 as inline SVG: the shop scans it off the phone, or types the eight characters under it.
 const C39={'0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',

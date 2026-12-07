@@ -910,7 +910,7 @@ app.get('/api/staff/sales{/:mid}', both, wrap(req => {
   const month = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
     WHERE merchant_id=? AND status='delivered' AND strftime('%Y-%m',delivered_at)=strftime('%Y-%m','now')`).get(mid);
   const pending = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
-    WHERE merchant_id=? AND status IN ('placed','preparing','ready')`).get(mid);
+    WHERE merchant_id=? AND status IN ('placed','preparing','ready','claimed','picked_up','on_way')`).get(mid);
   return { today: day, month, pending };
 }));
 
