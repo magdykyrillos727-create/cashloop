@@ -1,0 +1,8 @@
+{
+ "pack_price": 3000,
+ "pack_deliveries": 15,
+ "fallback_delivery_fee": 2000,
+ "instapay_handle": "",
+ "vodafone_cash_number": "",
+ "symptom_basket": "children"
+}

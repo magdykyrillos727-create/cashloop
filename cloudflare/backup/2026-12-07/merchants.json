@@ -1,0 +1,52 @@
+[
+ {
+  "id": 1,
+  "name": "هايبر بني مزار",
+  "sector": "hyper",
+  "cashback_bp": 300,
+  "emoji": "🛒",
+  "open": 1,
+  "show_cashback": 1,
+  "sector_ar": "هايبر"
+ },
+ {
+  "id": 3,
+  "name": "صيدلية الشفاء",
+  "sector": "pharmacy",
+  "cashback_bp": 800,
+  "emoji": "💊",
+  "open": 1,
+  "show_cashback": 0,
+  "sector_ar": "صيدلية"
+ },
+ {
+  "id": 4,
+  "name": "محل الأناقة للملابس",
+  "sector": "clothes",
+  "cashback_bp": 1000,
+  "emoji": "👕",
+  "open": 1,
+  "show_cashback": 1,
+  "sector_ar": "ملابس وأحذية"
+ },
+ {
+  "id": 7,
+  "name": "زينجر بني مزار",
+  "sector": "restaurant",
+  "cashback_bp": 600,
+  "emoji": "🍗",
+  "open": 1,
+  "show_cashback": 1,
+  "sector_ar": "مطاعم"
+ },
+ {
+  "id": 8,
+  "name": "برجر ستيشن",
+  "sector": "restaurant",
+  "cashback_bp": 600,
+  "emoji": "🍔",
+  "open": 1,
+  "show_cashback": 1,
+  "sector_ar": "مطاعم"
+ }
+]
