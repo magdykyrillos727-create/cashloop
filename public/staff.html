@@ -15,10 +15,10 @@ function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${e
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
 const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات',CONSULT_DOCTOR_EXPENSE:'نصيب الأطباء',DOCTOR_PAYABLE:'مستحق للأطباء'};
 const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['sheet','شيت الأسعار'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['sheet','شيت الأسعار'],['ref','الأسعار المرجعية'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
- :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['returns','المرتجعات'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات'],['sheet','شيت الأسعار']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
+ :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['returns','المرتجعات'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات'],['sheet','شيت الأسعار'],['ref','الأسعار المرجعية']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
  $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':S.role==='doctor'?'بوابة الدكتور':'بوابة التاجر'):''}
 window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
 const T={};
@@ -369,6 +369,67 @@ T.aoffers=async()=>{
    <div class="card"><h3>تسويات اتعملت</h3></div>${st||'<div class="card"><div class="sub">مفيش تسويات لسه.</div></div>'}`;
 };
 window.offerSettle=async mid=>{if(!confirm('تأكيد تسوية عمولة العروض؟'))return;try{await api('/admin/offers/settle',{method:'POST',body:{merchant_id:mid,method:'cash_at_shop'}});toast('اتسوّت');route()}catch(e){toast(e.message)}};
+// ---------- الأسعار المرجعية ----------
+// قراءة أسواق المنيا للحوم والدواجن والبيض والأسماك. سعر مرجعي فقط: مش سعر بيع، ولا بيوصل للعميل في أي شاشة.
+// اللي العميل بيشوفه هو سعر التاجر اللي بيعتمده هنا بنفسه. والقراءة الأقدم من ٤ أيام بتتشال من العرض.
+const refDateAr=d=>{if(!d)return '—';try{return new Date(d+'T12:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'})}catch(e){return d}};
+// how the same item is written on the shelf: eggs come from the importer in Latin, meat does not
+const refEn={meat_kandooz:['kandooz','beef'],meat_betalo:['veal','betalo'],meat_minced:['minced'],poultry_white:['chicken'],poultry_pane:['pane'],eggs_white_30:['eggs','egg'],fish_tilapia:['tilapia','bolti']};
+const refWords=nm=>String(nm||'').replace(/[()،,]/g,' ').split(/\s+/).filter(w=>w.length>=3&&!['بلدي','للمستهلك','كرتونة','كيلو'].includes(w));
+window.refToggle=()=>{F.refexpired=!F.refexpired;route()};
+window.refApprove=async key=>{const sel=document.getElementById('refp_'+key),inp=document.getElementById('refv_'+key);
+ const pid=sel?+sel.value:0,v=inp?parseFloat(inp.value):NaN;
+ if(!pid){toast('اختار المنتج اللي البند ده بيتكلم عنه');return}
+ if(!(v>0)){toast('اكتب سعرك انت');return}
+ try{await api('/staff/reference/approve',{method:'POST',body:{item_key:key,product_id:pid,price_egp:v}});toast('تم اعتماد سعرك، والعميل هيشوف السعر ده');route()}catch(e){toast(e.message)}};
+T.ref=async()=>{
+ if(S.role==='admin'&&!MID){MERCHANTS=await api('/admin/merchants');MID=MID||MERCHANTS[0].id}
+ const d=await api('/staff/reference'+(F.refexpired?'?show=expired':''));
+ let ps=[];try{ps=await api('/staff/products'+mid())}catch(e){}
+ const byId={};ps.forEach(x=>byId[x.id]=x);
+ const items=d.items||[],tracked=d.tracked||[],pol=d.policy||{};
+ const head=`<h2>الأسعار المرجعية — لحوم ودواجن وبيض وأسماك</h2>
+ <div class="card"><div class="hint" style="margin:0 0 6px">${esc(pol.note_ar||'')} التحديث ${esc(pol.cadence_ar||'')}.</div>
+ <div class="hint" style="margin:0">المصدر: ${esc(pol.source_ar||'')} — سعر مرجعي، مش سعر بيع، وبيتشال تلقائيًا بعد ${AR(pol.max_age_days||4)} أيام من تاريخ القراءة.</div>
+ ${S.role==='admin'?`<div style="margin-top:8px"><button class="btn sm alt" onclick="refToggle()">${F.refexpired?'اعرض الحديث فقط':'اعرض القراءات المنتهية'}</button>${d.expired_count?` <span class="sub">${AR(d.expired_count)} قراءة منتهية</span>`:''}</div>`:''}</div>`;
+ // Only products whose name actually carries the item's own word: nothing is preselected by guesswork.
+ const picker=it=>{const words=refWords(it.name_ar),en=refEn[it.item_key]||[];
+  // Latin hints match whole words only: "egg" must not pull in "Eggplant".
+  const cand=ps.filter(x=>words.some(w=>String(x.name_ar||x.name||'').includes(w))
+    ||en.some(h=>new RegExp('\\b'+h+'\\b','i').test(String(x.name_en||x.name||'')))).slice(0,40);
+  if(!cand.length)return `<span class="sub">مفيش منتج مطابق في متجرك<div class="sub">ضيفه من تبويب المنتجات الأول</div></span>`;
+  const chosen=it.product_id||'';
+  // the product already linked to this item stays in the list even when its name no longer matches
+  if(chosen&&!cand.some(x=>x.id===chosen)){const linked=byId[chosen];if(linked)cand.unshift(linked);}
+  const label=x=>{const t=String(x.name_ar||x.name_en||x.name||'').trim();return t.length>26?t.slice(0,26)+'…':t};
+  return `<select id="refp_${esc(it.item_key)}" title="اختار المنتج اللي البند ده بيتكلم عنه" style="max-width:150px">
+   <option value="">— اختار —</option>${cand.map(x=>`<option value="${x.id}" ${x.id===chosen?'selected':''}>${esc(label(x))}</option>`).join('')}</select>`;
+ };
+ const priceCell=it=>{const my=it.product_id?byId[it.product_id]:null;
+  return `<div style="display:flex;align-items:center;gap:5px;white-space:nowrap">${my?fmt(my.price):'<span class="sub">مش محدد</span>'}
+   <input id="refv_${esc(it.item_key)}" type="number" step="0.25" style="width:66px" value="${my?(my.price/100):''}" placeholder="سعري">
+   <button class="btn sm" onclick="refApprove('${esc(it.item_key)}')">اعتمد</button></div>`;};
+ const liveRows=items.map(it=>{
+  const band=(it.price_low&&it.price_high)?`${fmt(it.price_low)} – ${fmt(it.price_high)}`:fmt(it.price);
+  return `<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
+   <td>${band}<div class="sub">${esc(it.basis||'')}</div></td>
+   <td>${it.expired?'<span class="bad">منتهي</span> ':''}سعر مرجعي، آخر تحديث ${refDateAr(it.read_date)}
+     <div class="sub"><a href="${esc(it.source_url)}" target="_blank" rel="noopener">${esc(it.source_name)}</a></div></td>
+   <td class="no-print">${picker(it)}</td><td>${priceCell(it)}</td></tr>`;
+ }).join('');
+ const staleRows=tracked.map(it=>`<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
+   <td><span class="sub">—</span></td>
+   <td><span class="bad">القراءة أقدم من ${AR(pol.max_age_days||4)} أيام</span><div class="sub">آخر قراءة ${refDateAr(it.last_read_date)} — اتشالت، ومش بنعرض رقم قديم</div></td>
+   <td class="no-print">${picker(it)}</td><td>${priceCell(it)}</td></tr>`).join('');
+ if(!liveRows&&!staleRows){
+  return (S.role==='admin'?mSel():'')+head+`<div class="card"><b>مفيش قراءة مسجلة</b>
+   <div class="sub" style="margin-top:6px">لسه محمّلناش أي قراءة من أسواق المنيا. التحديث ${esc(pol.cadence_ar||'')}، وكل قراءة بتيجي بمصدرها وتاريخها.</div></div>`;
+ }
+ return (S.role==='admin'?mSel():'')+head+`<div class="card"><table>
+ <tr><th>البند</th><th>النطاق المرجعي</th><th>القراءة والمصدر</th><th class="no-print">المنتج في متجرك</th><th>سعري أنا</th></tr>
+ ${liveRows}${staleRows}</table>
+ <div class="hint">سعرك اللي بتعتمده هنا هو اللي العميل بيشوفه. النطاق المرجعي جنبه للمقارنة بس، ومش بيظهر للعميل في أي مكان، ولا بيتحوّل لسعر بيع لوحده.</div></div>`;
+};
 T.statement=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;const st=await api(`/staff/statement${mid()}?${rangeQS()}`);const t=st.totals;
  return rangeBar(`<button class="btn sm" onclick="dlStatement()">تصدير CSV</button><button class="btn sm alt" onclick="print()">طباعة</button>`)+mSel()+
  `<div class="card"><h3>كشف تسوية: ${esc(st.merchant.name)}</h3><div class="sub">${dday(st.from)} إلى ${dday(st.to)}</div>

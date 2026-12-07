@@ -55,6 +55,10 @@ CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE, nam
   unit TEXT, price INTEGER NOT NULL CHECK(price>0), image_url TEXT, emoji TEXT, active INTEGER NOT NULL DEFAULT 1, rx INTEGER NOT NULL DEFAULT 0, controlled INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS store_sections(merchant_id INTEGER NOT NULL REFERENCES merchants(id), category TEXT NOT NULL,
   label TEXT, position INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(merchant_id, category));
+CREATE TABLE IF NOT EXISTS reference_prices(id INTEGER PRIMARY KEY, item_key TEXT UNIQUE NOT NULL, name_ar TEXT NOT NULL,
+  category TEXT NOT NULL, unit TEXT NOT NULL, price INTEGER NOT NULL CHECK(price>0), price_low INTEGER, price_high INTEGER, basis TEXT,
+  source_name TEXT NOT NULL, source_url TEXT NOT NULL, read_date TEXT NOT NULL, confidence TEXT, geography TEXT,
+  product_id INTEGER, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS store_products(merchant_id INTEGER NOT NULL REFERENCES merchants(id), product_id INTEGER NOT NULL REFERENCES products(id),
   price INTEGER CHECK(price IS NULL OR price>0), in_stock INTEGER NOT NULL DEFAULT 1, rx INTEGER CHECK(rx IS NULL OR rx IN (0,1)), PRIMARY KEY(merchant_id, product_id));
 CREATE TABLE IF NOT EXISTS prescriptions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), order_id INTEGER, merchant_id INTEGER,
@@ -2136,7 +2140,92 @@ function walletConsistency(db) {
   });
 }
 
-module.exports = { storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+// ---------- reference band: the market reading that sits behind a merchant's own price ----------
+// It is never a sale price and never reaches a customer. A reading older than four days is dropped, because
+// a stale market price is worse than no price: his rule is that a blank beats a wrong number.
+const REFERENCE_MAX_AGE_DAYS = 4;
+// Vegetables and fruit are out on purpose: those wait for the merchant's own list, not a newspaper roundup.
+const REFERENCE_CATEGORIES = ['لحوم', 'دواجن', 'بيض', 'أسماك'];
+const REFERENCE_CADENCE_AR = 'مرتين في الأسبوع (الأحد والأربعاء)';
+const REFERENCE_SOURCE_AR = 'الوفد - أسعار اللحوم والدواجن والأسماك بأسواق المنيا';
+
+function referenceDays(fromDate, toDate) {
+  const a = Date.parse(fromDate + 'T00:00:00Z'), b = Date.parse(toDate + 'T00:00:00Z');
+  if (!(a === a) || !(b === b)) return null;
+  return Math.round((b - a) / 864e5);
+}
+// What a merchant or the admin sees: the current readings, or every reading for an audit.
+function referenceItems(db, { includeExpired = false, today = cairoDay().date } = {}) {
+  const rows = db.prepare('SELECT * FROM reference_prices ORDER BY category, name_ar').all();
+  const all = rows.map(r => {
+    const age = referenceDays(r.read_date, today);
+    return { ...r, age_days: age, expired: age === null || age > REFERENCE_MAX_AGE_DAYS };
+  });
+  return {
+    policy: { max_age_days: REFERENCE_MAX_AGE_DAYS, cadence_ar: REFERENCE_CADENCE_AR, source_ar: REFERENCE_SOURCE_AR,
+      today,
+      // when the newest reading was taken, so the screen can say why the band is empty without showing a price
+      last_read_date: rows.length ? rows.map(r => r.read_date).sort().pop() : null,
+      note_ar: 'سعر مرجعي من أسواق المنيا، مش سعر بيع، وبيتشال تلقائيًا بعد ٤ أيام من تاريخ القراءة.' },
+    items: includeExpired ? all : all.filter(i => !i.expired),
+    // The items the band covers whose reading has lapsed: name and unit only, never the old number, so a
+    // merchant still knows what the band tracks and can set their own price while the reading is missing.
+    tracked: includeExpired ? [] : all.filter(i => i.expired).map(i => ({ item_key: i.item_key, name_ar: i.name_ar, category: i.category, unit: i.unit, last_read_date: i.read_date, product_id: i.product_id })),
+    expired_count: all.filter(i => i.expired).length,
+  };
+}
+// Loading a reading. Every row must carry its own source and the day it was read; anything that does not is
+// refused rather than guessed, and a category outside the four is refused too.
+function upsertReference(db, rows) {
+  const ins = db.prepare(`INSERT INTO reference_prices(item_key,name_ar,category,unit,price,price_low,price_high,basis,
+      source_name,source_url,read_date,confidence,geography,created_at)
+    VALUES(@item_key,@name_ar,@category,@unit,@price,@price_low,@price_high,@basis,@source_name,@source_url,@read_date,@confidence,@geography,@created_at)
+    ON CONFLICT(item_key) DO UPDATE SET name_ar=excluded.name_ar, category=excluded.category, unit=excluded.unit, price=excluded.price,
+      price_low=excluded.price_low, price_high=excluded.price_high, basis=excluded.basis, source_name=excluded.source_name,
+      source_url=excluded.source_url, read_date=excluded.read_date, confidence=excluded.confidence, geography=excluded.geography`);
+  const out = { loaded: 0, refused: [] };
+  const run = db.transaction(() => {
+    for (const r of rows) {
+      const key = String(r.item_key || r.id || '').trim();
+      const name = String(r.name_ar || '').trim();
+      const cat = String(r.category || '').trim();
+      const egp = Number(r.price_egp);
+      const why = !key ? 'no item_key'
+        : !name ? 'no Arabic name'
+        : !REFERENCE_CATEGORIES.includes(cat) ? 'category outside meat, poultry, eggs, fish: ' + cat
+        : !(egp > 0) ? 'no price'
+        : !String(r.source_name || '').trim() ? 'no source'
+        : !/^https?:\/\//.test(String(r.source_url || '')) ? 'no source link'
+        : !/^\d{4}-\d{2}-\d{2}$/.test(String(r.read_date || '')) ? 'no read date'
+        : null;
+      if (why) { out.refused.push({ item_key: key || name || '?', why }); continue; }
+      const p = v => (v === null || v === undefined || v === '' || !(Number(v) > 0)) ? null : Math.round(Number(v) * 100);
+      ins.run({ item_key: key, name_ar: name, category: cat, unit: String(r.unit || 'كيلو'), price: Math.round(egp * 100),
+        price_low: p(r.price_low), price_high: p(r.price_high), basis: r.basis || null,
+        source_name: String(r.source_name).trim(), source_url: String(r.source_url).trim(), read_date: String(r.read_date),
+        confidence: r.confidence || null, geography: r.geography || null, created_at: now() });
+      out.loaded++;
+    }
+  });
+  run();
+  return out;
+}
+// The merchant's own price for the item the reading is about. That price is what a customer sees; the band
+// stays behind it, for the merchant and the admin only.
+function referenceApprove(db, merchant_id, { item_key, product_id, price_egp }) {
+  const item = db.prepare('SELECT * FROM reference_prices WHERE item_key=?').get(String(item_key || ''));
+  if (!item) throw Object.assign(new Error('البند المرجعي مش موجود'), { status: 404 });
+  const pid = +product_id;
+  if (!db.prepare('SELECT 1 x FROM store_products WHERE merchant_id=? AND product_id=?').get(merchant_id, pid)) throw Object.assign(new Error('المنتج مش في متجرك'), { status: 403 });
+  const price = Math.round(Number(price_egp) * 100);
+  if (!(price > 0)) throw Object.assign(new Error('السعر غير صالح'), { status: 400 });
+  const base = db.prepare('SELECT price FROM products WHERE id=?').get(pid).price;
+  db.prepare('UPDATE store_products SET price=? WHERE merchant_id=? AND product_id=?').run(price === base ? null : price, merchant_id, pid);
+  db.prepare('UPDATE reference_prices SET product_id=? WHERE item_key=?').run(pid, item.item_key);
+  return { item_key: item.item_key, product_id: pid, approved_price: price };
+}
+
+module.exports = { referenceItems, upsertReference, referenceApprove, REFERENCE_MAX_AGE_DAYS, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
