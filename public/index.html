@@ -12,6 +12,9 @@
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
 let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=false,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
+// The cancel button is hidden until the ledger path behind it is finished. cancelO, the /orders/:id/cancel
+// route and the ledger entries it writes are untouched: turning this back on is one word, not a rebuild.
+const CANCEL_BUTTON=false;
 let QT=null;                       // the quote the basket is showing, so a confirm can tell it changed
 const saveCart=()=>localStorage.cart=JSON.stringify(cart);
 const api=(p,o)=>apiCall(p,o,localStorage.token?{'x-token':localStorage.token}:{});
@@ -463,7 +466,7 @@ R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  <div class="tot"><span>${t('رجع رصيد للمحفظة','Back to your wallet')}</span><span>+${fmt(o.returned.wallet_credit)}</span></div>
  ${o.returned.clawback?`<div class="sub">${t('منها','of which')} ${fmt(o.returned.clawback)} ${t('كاش باك اتخصم مع الاسترجاع','cashback was taken back with the return')}</div>`:''}`:''}
 
- ${o.status==='placed'?`<button class="btn sm alt" onclick="cancelO(${o.id})">${t('إلغاء الطلب','Cancel order')}</button>`:''}</div>`).join('')||`<div class="card">${t('لسه مفيش طلبات','No orders yet')}</div>`) };
+ ${CANCEL_BUTTON&&o.status==='placed'?`<button class="btn sm alt" onclick="cancelO(${o.id})">${t('إلغاء الطلب','Cancel order')}</button>`:''}</div>`).join('')||`<div class="card">${t('لسه مفيش طلبات','No orders yet')}</div>`) };
 window.bookingLabel=iso=>{try{const [d,h]=String(iso).split('T');const dt=new Date(d+'T00:00:00');const today=new Date();
  const same=(a,b)=>a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
  const tmr=new Date(today.getTime()+864e5);
