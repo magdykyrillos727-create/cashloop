@@ -289,7 +289,17 @@ app.get('/api/merchants/:id', wrap(req => {
   let shelf, page, total, categories;
   if (req.query.q) {
     shelf = C.storeShelf(db, m.id, req.query.category || null, gridSel);
-    const hits = searchRanked(shelf.products, req.query.q);
+    // A store's shelf is up to ten thousand rows and scoring all of them on every keystroke is what made a
+    // search inside the pharmacy take half a minute on this box. The index narrows the shelf first, and only
+    // if it has nothing to offer does the whole shelf get scored.
+    searchRows();
+    const ids = ftsProductIds(req.query.q);
+    const pool = ids && ids.size ? shelf.products.filter(p => ids.has(p.id)) : shelf.products;
+    let hits = searchRanked(pool, req.query.q);
+    // The index only knows the words in a product's name; a word that lives in its category is scored by the
+    // full shelf. On a small shelf that second pass is cheap, so it runs when the index found nothing; on a
+    // ten thousand row shelf it would put the half minute back, so the index's answer stands.
+    if (!hits.length && pool !== shelf.products && shelf.products.length <= 3000) hits = searchRanked(shelf.products, req.query.q);
     // the count the customer reads is about the shelf in front of them, so it is counted after the
     // category and search filters: "120 من 352" for shoes, not the whole 594 item catalogue.
     total = hits.length;
@@ -376,9 +386,11 @@ function buildSearchFts(rows) {
 // index answers only for the array it was built from; anything else falls through to the in-memory index or
 // a scan of the rows it was actually given.
 let FTS_ROWS = null;
-function ftsCandidates(rows, q) {
-  if (!rows || !rows.length) return null;
-  if (rows !== FTS_ROWS) return null;
+// The product ids the FTS index matches for this query, or null when it has nothing to say. The rowids in
+// search_fts are positions in the catalogue array, so they are turned back into products here, once, and the
+// caller gets ids it can match against any array of its own.
+function ftsProductIds(q) {
+  if (!FTS_ROWS) return null;
   const ts = T.queryTokens(q); if (!ts || !ts.length) return null;
   const terms = new Set();
   for (const t0 of ts) {
@@ -390,7 +402,15 @@ function ftsCandidates(rows, q) {
   if (!terms.size) return null;
   const expr = [...terms].map(t => '"' + String(t).replace(/"/g, '') + '"*').join(' OR ');
   const ids = db.prepare('SELECT rowid FROM search_fts WHERE search_fts MATCH ? ORDER BY rowid').all(expr);
-  return ids.map(r => rows[r.rowid - 1]).filter(Boolean);
+  const out = new Set();
+  for (const r of ids) { const row = FTS_ROWS[r.rowid - 1]; if (row) out.add(row.id); }
+  return out;
+}
+function ftsCandidates(rows, q) {
+  if (!rows || !rows.length) return null;
+  if (rows !== FTS_ROWS) return null;
+  const ids = ftsProductIds(q); if (!ids) return null;
+  return rows.filter(r => ids.has(r.id));
 }
 T.setCandidateProvider(ftsCandidates);
 
