@@ -179,16 +179,6 @@ export async function diffSheet(env, merchantId, rows, complete = false) {
     if (fields.length) report.changed.push({ line_no: r.line_no, sku: r.sku, id: cur.id, fields });
     else report.unchanged++;
   }
-  // A complete sheet is authoritative: anything the store sells that is not in it stops
-  // being sold. Nothing is deleted; order rows point at these ids and the archive has to
-  // survive so a list can be reviewed later.
-  if (complete) {
-    const present = new Set(rows.map((r) => r.sku).filter(Boolean));
-    const live = await env.DB.prepare(
-      'SELECT id, sku, name_ar, price_cents FROM products WHERE merchant_id = ? AND in_stock = 1'
-    ).bind(merchantId).all();
-    report.retired = (live.results || []).filter((p) => !present.has(p.sku));
-  }
   return report;
 }
 
@@ -240,11 +230,6 @@ export async function applySheet(env, who, merchantId, rows, runId, chunk, chunk
     );
   }
 
-  for (const r of report.retired) {
-    stmts.push(
-      env.DB.prepare("UPDATE products SET in_stock = 0, updated_at = datetime('now') WHERE id = ?").bind(r.id)
-    );
-  }
 
   if (!run) {
     const opened = await env.DB.prepare(
@@ -264,6 +249,33 @@ export async function applySheet(env, who, merchantId, rows, runId, chunk, chunk
   }
 
   if (stmts.length) await env.DB.batch(stmts);
+
+  // A complete sheet is authoritative: anything the store sells that the sheet does not name
+  // stops being sold. Nothing is deleted; order rows point at these ids and the archive has to
+  // survive so a list can be reviewed later. One statement, no full table pulled into memory.
+  let retired = 0;
+  if (complete) {
+    const skus = [...new Set(rows.map((r) => r.sku).filter(Boolean))];
+    for (let i = 0; i < skus.length; i += 100) {
+      const slice = skus.slice(i, i + 100);
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO import_skus (run_id, sku) VALUES ${slice.map(() => '(?,?)').join(',')}`
+      ).bind(...slice.flatMap((sku) => [runId, sku])).run();
+    }
+    const gone = await env.DB.prepare(
+      `SELECT p.id FROM products p
+        WHERE p.merchant_id = ? AND p.in_stock = 1
+          AND NOT EXISTS (SELECT 1 FROM import_skus s WHERE s.run_id = ? AND s.sku = p.sku)`
+    ).bind(merchantId, runId).all();
+    const ids = (gone.results || []).map((r) => r.id);
+    retired = ids.length;
+    for (let i = 0; i < ids.length; i += 100) {
+      const slice = ids.slice(i, i + 100);
+      await env.DB.prepare(
+        `UPDATE products SET in_stock = 0, updated_at = datetime('now') WHERE id IN (${slice.map(() => '?').join(',')})`
+      ).bind(...slice).run();
+    }
+  }
 
   // the report: only what changed or failed, with the old and the new value
   const lines = [];
@@ -305,6 +317,7 @@ export async function applySheet(env, who, merchantId, rows, runId, chunk, chunk
     sample_added: report.added.slice(0, 5),
     sample_changed: report.changed.slice(0, 5),
     failed_lines: report.failed.slice(0, 20),
+    retired,
   };
 }
 
@@ -347,7 +360,10 @@ export async function staffRoute(req, env, url, path) {
     const report = await diffSheet(env, merchantId, parsed.rows, sheet.complete);
     return json({ dry: true, ...summarise(report), complete_sheet: sheet.complete,
       sample_added: report.added.slice(0, 10), sample_changed: report.changed.slice(0, 10),
-      failed_lines: report.failed.slice(0, 50), retired_lines: report.retired.slice(0, 200) });
+      failed_lines: report.failed.slice(0, 50),
+      // retirements are computed on apply, in one statement over the sheet's own skus; a dry
+      // run does not read the shelf to predict them.
+      retired_note: sheet.complete ? 'التراجع بيتحسب وقت التطبيق' : null });
   }
 
   if (path === '/staff/sheet/apply' && req.method === 'POST') {

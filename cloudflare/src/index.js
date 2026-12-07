@@ -273,8 +273,13 @@ async function handle(req, env, url) {
         return await staffRoute(req, env, url, path);
       }
       if (path === '/health') {
-        const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM products').first();
-        return json({ ok: true, products: row.n });
+        // No COUNT(*) here: counting products scans the whole table, and a health check that
+        // costs 50,000 row reads at target scale is a liability, not a check.
+        if (url.searchParams.get('count') === '1') {
+          const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM products').first();
+          return json({ ok: true, products: row.n });
+        }
+        return json({ ok: true });
       }
       return bad('مش موجود', 404);
     } catch (e) {
