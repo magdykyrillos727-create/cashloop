@@ -254,6 +254,18 @@ window.fetch = async function(u, o){
     if(/^orders\/[A-Za-z0-9-]+\/cancel$/.test(path) && method==='POST'){
       return resp(await worker('/api/' + path, 'POST', body));
     }
+    // The order button: the cart lives in this browser, so the lines it is showing go to the
+    // Worker's direct endpoint, which puts them in the customer's one open basket and places
+    // the order in the same request. The idempotency key travels with it, so a double tap is
+    // one order.
+    if(path==='orders/direct' && method==='POST'){
+      const b = body || {};
+      const items = (b.items||[]).map(it=>({ product_id: it.product_id, merchant_id: it.merchant_id, qty: it.qty, variant_id: it.variant_id || null }));
+      return resp(await worker('/api/orders/direct','POST',{
+        items, address: b.address || null, payment: b.payment || 'cash',
+        idem_key: b.idem_key || b.idemKey || null,
+      }));
+    }
     if(path==='orders' && method==='GET'){
       try { return resp((await worker('/api/orders')).map(orderOut)); } catch(e){ return resp([]); }
     }
