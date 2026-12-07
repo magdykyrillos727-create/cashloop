@@ -2146,15 +2146,16 @@ function walletConsistency(db) {
 
 // ---------- reference band: the market reading that sits behind a merchant's own price ----------
 // It is never a sale price and never reaches a customer. How long a reading stays visible belongs to its
-// source: poultry and eggs are quoted twice a week and go stale in four days, meat and fish weekly and in
-// ten. His rule stands either way: a number never looks fresher than it is, and a blank beats a wrong one.
-const REFERENCE_LIFE_DAYS = { 'لحوم': 10, 'أسماك': 10, 'دواجن': 4, 'بيض': 4 };
+// source: poultry is quoted twice a week and goes stale in four days, eggs move daily and go stale in two,
+// meat and fish come weekly and last ten. His rule stands either way: a number never looks fresher than it
+// is, and a blank beats a wrong one.
+const REFERENCE_LIFE_DAYS = { 'لحوم': 10, 'أسماك': 10, 'دواجن': 4, 'بيض': 2 };
 // Vegetables and fruit are out on purpose: those wait for the merchant's own list, not a newspaper roundup.
 const REFERENCE_CATEGORIES = ['لحوم', 'دواجن', 'بيض', 'أسماك'];
 // Where each category's reading comes from, and how often. Printed on the tab so the merchant can judge it.
 const REFERENCE_SOURCES = [
   { category: 'دواجن', source_ar: 'المصري اليوم - أسعار الفراخ بأسواق المنيا', cadence_ar: 'مرتين في الأسبوع', life_days: 4 },
-  { category: 'بيض', source_ar: 'بورصة البيض (سعر بورصة، مش سعر محل في المنيا)', cadence_ar: 'يوميًا', life_days: 4 },
+  { category: 'بيض', source_ar: 'بورصة البيض (سعر بورصة، مش سعر محل في المنيا)', cadence_ar: 'يوميًا', life_days: 2 },
   { category: 'لحوم', source_ar: 'الوفد - أسعار اللحوم بالمنيا', cadence_ar: 'كل أسبوع', life_days: 10 },
   { category: 'أسماك', source_ar: 'الوفد - أسعار الأسماك بالمنيا', cadence_ar: 'كل أسبوع', life_days: 10 },
 ];
