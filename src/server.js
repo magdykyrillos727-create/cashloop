@@ -754,6 +754,15 @@ app.post('/api/staff/product/:id/edit', both, wrap(req => {
   if (b.name !== undefined && String(b.name).trim()) db.prepare('UPDATE products SET name=? WHERE id=?').run(String(b.name).trim().slice(0, 120), id);
   return { ok: true, product: C.storeProduct(db, mid, id) };
 }));
+// ---------- reference band: merchant and admin only ----------
+// The market reading behind a merchant's own price. It is never returned by a customer route, and a reading
+// older than four days is not returned at all; the admin can ask for the expired ones for an audit.
+app.get('/api/staff/reference', both, wrap(req => C.referenceItems(db, { includeExpired: req.staff.role === 'admin' && req.query.show === 'expired' })));
+// The merchant approves their own price for the item: that price is what a customer sees, the band stays behind it.
+app.post('/api/staff/reference/approve', both, wrap(req => {
+  const r = C.referenceApprove(db, midOf(req), { item_key: req.body.item_key, product_id: req.body.product_id, price_egp: req.body.price_egp });
+  return { ...r, items: C.referenceItems(db, { includeExpired: req.staff.role === 'admin' }).items };
+}));
 app.post('/api/staff/product/:id/stock', both, wrap(req => {
   const mid = scopeMerchant(req);
   const r = db.prepare('UPDATE store_products SET in_stock=? WHERE merchant_id=? AND product_id=?').run(req.body.in_stock ? 1 : 0, mid, +req.params.id);
