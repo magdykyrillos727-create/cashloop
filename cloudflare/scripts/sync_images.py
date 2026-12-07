@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Copy the catalogue photos into the Pages site root, so the paths the data names resolve.
 
-    python3 cloudflare/scripts/sync_images.py
+    python3 cloudflare/scripts/sync_images.py [site_root]
+
+site_root defaults to cloudflare/site; pass the built site directory that is actually published.
 
 The data is the source of truth: every product's image_file says img/products/hyper/<sku>.jpg.
 The site publishes from cloudflare/site, so this copies public/img/products/hyper there before
@@ -13,7 +15,8 @@ import os, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SETS = ['hyper', 'ext']  # hyper: the Hyper One catalogue; ext: the cached product images
 SRC = os.path.join(ROOT, 'public', 'img', 'products')
-DST = os.path.join(ROOT, 'cloudflare', 'site', 'img', 'products')
+DST = os.path.join(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'cloudflare', 'site'),
+                   'img', 'products')
 
 
 def main():
