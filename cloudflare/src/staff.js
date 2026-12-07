@@ -14,6 +14,21 @@
 
 const SHEET_COLUMNS = ['sku', 'barcode', 'name_ar', 'price', 'in_stock'];
 
+// A sheet may declare itself complete for one store. Only a complete sheet may retire
+// anything: a small hand-made file must never wipe a shelf. The marker is a line in the file
+// itself, not something inferred from the row count.
+const COMPLETE_MARKER = '#cashloop-sheet: complete';
+
+export function splitSheet(csvText) {
+  let complete = false;
+  const kept = [];
+  for (const line of String(csvText || '').split(/\r?\n/)) {
+    if (line.trim().toLowerCase() === COMPLETE_MARKER) { complete = true; continue; }
+    kept.push(line);
+  }
+  return { complete, csv: kept.join('\n') };
+}
+
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -57,7 +72,7 @@ export function sheetCsv(rows) {
       .map(csvCell)
       .join(',')
   );
-  return [head, ...body].join('\n') + '\n';
+  return [COMPLETE_MARKER, head, ...body].join('\n') + '\n';
 }
 
 // Tolerant CSV parse: quoted cells, doubled quotes, CRLF, a header line that may be in any order.
@@ -123,8 +138,8 @@ export function parseSheet(text) {
 
 // What this sheet would do, without writing anything. Rows come back as a report the merchant
 // can read before he commits: added, changed (with old and new value), unchanged, failed.
-export async function diffSheet(env, merchantId, rows) {
-  const report = { added: [], changed: [], unchanged: 0, failed: [] };
+export async function diffSheet(env, merchantId, rows, complete = false) {
+  const report = { added: [], changed: [], unchanged: 0, failed: [], retired: [] };
   const bySku = new Map();
   const skus = rows.map((r) => r.sku).filter(Boolean);
   for (let i = 0; i < skus.length; i += 90) {
@@ -164,6 +179,16 @@ export async function diffSheet(env, merchantId, rows) {
     if (fields.length) report.changed.push({ line_no: r.line_no, sku: r.sku, id: cur.id, fields });
     else report.unchanged++;
   }
+  // A complete sheet is authoritative: anything the store sells that is not in it stops
+  // being sold. Nothing is deleted; order rows point at these ids and the archive has to
+  // survive so a list can be reviewed later.
+  if (complete) {
+    const present = new Set(rows.map((r) => r.sku).filter(Boolean));
+    const live = await env.DB.prepare(
+      'SELECT id, sku, name_ar, price_cents FROM products WHERE merchant_id = ? AND in_stock = 1'
+    ).bind(merchantId).all();
+    report.retired = (live.results || []).filter((p) => !present.has(p.sku));
+  }
   return report;
 }
 
@@ -174,6 +199,8 @@ function summarise(report) {
     changed: report.changed.length,
     unchanged: report.unchanged,
     failed: report.failed.length,
+    retired: report.retired ? report.retired.length : 0,
+    complete: !!report.complete,
   };
 }
 
@@ -182,8 +209,8 @@ function summarise(report) {
 // Writes the diff in one batch per call. `run_id` lets a large sheet arrive in chunks: the
 // first call without a run_id opens the run, every later chunk posts the same run_id, and the
 // run is finished when chunks_done reaches chunks_expected.
-export async function applySheet(env, who, merchantId, rows, runId, chunk, chunks) {
-  const report = await diffSheet(env, merchantId, rows);
+export async function applySheet(env, who, merchantId, rows, runId, chunk, chunks, complete = false) {
+  const report = await diffSheet(env, merchantId, rows, complete);
   const counts = summarise(report);
 
   let run = runId
@@ -210,6 +237,12 @@ export async function applySheet(env, who, merchantId, rows, runId, chunk, chunk
     }
     stmts.push(
       env.DB.prepare(`UPDATE products SET ${sets.join(', ')}, updated_at = datetime('now') WHERE id = ?`).bind(...vals, c.id)
+    );
+  }
+
+  for (const r of report.retired) {
+    stmts.push(
+      env.DB.prepare("UPDATE products SET in_stock = 0, updated_at = datetime('now') WHERE id = ?").bind(r.id)
     );
   }
 
@@ -309,9 +342,12 @@ export async function staffRoute(req, env, url, path) {
     if (!body || !body.csv) return json({ error: 'csv مطلوب' }, 400);
     const merchantId = merchantFor(who, url, body);
     if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
-    const parsed = parseSheet(body.csv);
-    const report = await diffSheet(env, merchantId, parsed.rows);
-    return json({ dry: true, ...summarise(report), sample_added: report.added.slice(0, 10), sample_changed: report.changed.slice(0, 10), failed_lines: report.failed.slice(0, 50) });
+    const sheet = splitSheet(body.csv);
+    const parsed = parseSheet(sheet.csv);
+    const report = await diffSheet(env, merchantId, parsed.rows, sheet.complete);
+    return json({ dry: true, ...summarise(report), complete_sheet: sheet.complete,
+      sample_added: report.added.slice(0, 10), sample_changed: report.changed.slice(0, 10),
+      failed_lines: report.failed.slice(0, 50), retired_lines: report.retired.slice(0, 200) });
   }
 
   if (path === '/staff/sheet/apply' && req.method === 'POST') {
@@ -319,8 +355,9 @@ export async function staffRoute(req, env, url, path) {
     if (!body || !body.csv) return json({ error: 'csv مطلوب' }, 400);
     const merchantId = merchantFor(who, url, body);
     if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
-    const parsed = parseSheet(body.csv);
-    const out = await applySheet(env, who, merchantId, parsed.rows, body.run_id || null, body.chunk || 1, body.chunks || 1);
+    const sheet = splitSheet(body.csv);
+    const parsed = parseSheet(sheet.csv);
+    const out = await applySheet(env, who, merchantId, parsed.rows, body.run_id || null, body.chunk || 1, body.chunks || 1, sheet.complete);
     return json(out, out.error ? out.code || 400 : 200);
   }
 
