@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS store_sections(merchant_id INTEGER NOT NULL REFERENCE
 CREATE TABLE IF NOT EXISTS reference_prices(id INTEGER PRIMARY KEY, item_key TEXT UNIQUE NOT NULL, name_ar TEXT NOT NULL,
   category TEXT NOT NULL, unit TEXT NOT NULL, price INTEGER NOT NULL CHECK(price>0), price_low INTEGER, price_high INTEGER, basis TEXT,
   source_name TEXT NOT NULL, source_url TEXT NOT NULL, read_date TEXT NOT NULL, confidence TEXT, geography TEXT,
-  product_id INTEGER, created_at TEXT NOT NULL);
+  max_age_days INTEGER, kind_ar TEXT, product_id INTEGER, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS store_products(merchant_id INTEGER NOT NULL REFERENCES merchants(id), product_id INTEGER NOT NULL REFERENCES products(id),
   price INTEGER CHECK(price IS NULL OR price>0), in_stock INTEGER NOT NULL DEFAULT 1, rx INTEGER CHECK(rx IS NULL OR rx IN (0,1)), PRIMARY KEY(merchant_id, product_id));
 CREATE TABLE IF NOT EXISTS prescriptions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), order_id INTEGER, merchant_id INTEGER,
@@ -242,6 +242,10 @@ function open(file = ':memory:') {
   // of this: it is counted at the counter.
   if (!has('orders', 'payment_method')) db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
   if (!has('orders', 'payment_ref')) db.exec('ALTER TABLE orders ADD COLUMN payment_ref TEXT');
+  // The reference band carries readings from several sources now, and each source moves at its own pace:
+  // poultry and eggs twice a week, meat and fish weekly. The life belongs to the reading, not to the app.
+  if (!has('reference_prices', 'max_age_days')) db.exec('ALTER TABLE reference_prices ADD COLUMN max_age_days INTEGER');
+  if (!has('reference_prices', 'kind_ar')) db.exec('ALTER TABLE reference_prices ADD COLUMN kind_ar TEXT');
   if (!has('orders', 'payment_verified')) db.exec('ALTER TABLE orders ADD COLUMN payment_verified INTEGER NOT NULL DEFAULT 1');
   // A lab sells a visit, not a delivery: the day and window the customer is coming in.
   if (!has('orders', 'booking_at')) db.exec('ALTER TABLE orders ADD COLUMN booking_at TEXT');
@@ -2141,13 +2145,20 @@ function walletConsistency(db) {
 }
 
 // ---------- reference band: the market reading that sits behind a merchant's own price ----------
-// It is never a sale price and never reaches a customer. A reading older than four days is dropped, because
-// a stale market price is worse than no price: his rule is that a blank beats a wrong number.
-const REFERENCE_MAX_AGE_DAYS = 4;
+// It is never a sale price and never reaches a customer. How long a reading stays visible belongs to its
+// source: poultry and eggs are quoted twice a week and go stale in four days, meat and fish weekly and in
+// ten. His rule stands either way: a number never looks fresher than it is, and a blank beats a wrong one.
+const REFERENCE_LIFE_DAYS = { 'لحوم': 10, 'أسماك': 10, 'دواجن': 4, 'بيض': 4 };
 // Vegetables and fruit are out on purpose: those wait for the merchant's own list, not a newspaper roundup.
 const REFERENCE_CATEGORIES = ['لحوم', 'دواجن', 'بيض', 'أسماك'];
-const REFERENCE_CADENCE_AR = 'مرتين في الأسبوع (الأحد والأربعاء)';
-const REFERENCE_SOURCE_AR = 'الوفد - أسعار اللحوم والدواجن والأسماك بأسواق المنيا';
+// Where each category's reading comes from, and how often. Printed on the tab so the merchant can judge it.
+const REFERENCE_SOURCES = [
+  { category: 'دواجن', source_ar: 'المصري اليوم - أسعار الفراخ بأسواق المنيا', cadence_ar: 'مرتين في الأسبوع', life_days: 4 },
+  { category: 'بيض', source_ar: 'بورصة البيض (سعر بورصة، مش سعر محل في المنيا)', cadence_ar: 'يوميًا', life_days: 4 },
+  { category: 'لحوم', source_ar: 'الوفد - أسعار اللحوم بالمنيا', cadence_ar: 'كل أسبوع', life_days: 10 },
+  { category: 'أسماك', source_ar: 'الوفد - أسعار الأسماك بالمنيا', cadence_ar: 'كل أسبوع', life_days: 10 },
+];
+const refLifeDays = row => Number(row && row.max_age_days) > 0 ? Number(row.max_age_days) : (REFERENCE_LIFE_DAYS[row && row.category] || 4);
 
 function referenceDays(fromDate, toDate) {
   const a = Date.parse(fromDate + 'T00:00:00Z'), b = Date.parse(toDate + 'T00:00:00Z');
@@ -2159,18 +2170,21 @@ function referenceItems(db, { includeExpired = false, today = cairoDay().date } 
   const rows = db.prepare('SELECT * FROM reference_prices ORDER BY category, name_ar').all();
   const all = rows.map(r => {
     const age = referenceDays(r.read_date, today);
-    return { ...r, age_days: age, expired: age === null || age > REFERENCE_MAX_AGE_DAYS };
+    const life = refLifeDays(r);
+    return { ...r, age_days: age, life_days: life, expired: age === null || age > life };
   });
   return {
-    policy: { max_age_days: REFERENCE_MAX_AGE_DAYS, cadence_ar: REFERENCE_CADENCE_AR, source_ar: REFERENCE_SOURCE_AR,
-      today,
+    policy: { today,
+      // per-source life, printed on the tab: a ten-day meat reading and a four-day poultry reading are both
+      // honest as long as each says its own date and its own limit
+      sources: REFERENCE_SOURCES,
       // when the newest reading was taken, so the screen can say why the band is empty without showing a price
       last_read_date: rows.length ? rows.map(r => r.read_date).sort().pop() : null,
-      note_ar: 'سعر مرجعي من أسواق المنيا، مش سعر بيع، وبيتشال تلقائيًا بعد ٤ أيام من تاريخ القراءة.' },
+      note_ar: 'سعر مرجعي من السوق، مش سعر بيع. كل قراءة بتفضل ظاهرة لحد ما تنتهي مدتها حسب مصدرها، وبتتشال بعد كده من غير ما نعرض رقم قديم.' },
     items: includeExpired ? all : all.filter(i => !i.expired),
     // The items the band covers whose reading has lapsed: name and unit only, never the old number, so a
     // merchant still knows what the band tracks and can set their own price while the reading is missing.
-    tracked: includeExpired ? [] : all.filter(i => i.expired).map(i => ({ item_key: i.item_key, name_ar: i.name_ar, category: i.category, unit: i.unit, last_read_date: i.read_date, product_id: i.product_id })),
+    tracked: includeExpired ? [] : all.filter(i => i.expired).map(i => ({ item_key: i.item_key, name_ar: i.name_ar, category: i.category, unit: i.unit, last_read_date: i.read_date, life_days: i.life_days, product_id: i.product_id })),
     expired_count: all.filter(i => i.expired).length,
   };
 }
@@ -2178,11 +2192,12 @@ function referenceItems(db, { includeExpired = false, today = cairoDay().date } 
 // refused rather than guessed, and a category outside the four is refused too.
 function upsertReference(db, rows) {
   const ins = db.prepare(`INSERT INTO reference_prices(item_key,name_ar,category,unit,price,price_low,price_high,basis,
-      source_name,source_url,read_date,confidence,geography,created_at)
-    VALUES(@item_key,@name_ar,@category,@unit,@price,@price_low,@price_high,@basis,@source_name,@source_url,@read_date,@confidence,@geography,@created_at)
+      source_name,source_url,read_date,confidence,geography,max_age_days,kind_ar,created_at)
+    VALUES(@item_key,@name_ar,@category,@unit,@price,@price_low,@price_high,@basis,@source_name,@source_url,@read_date,@confidence,@geography,@max_age_days,@kind_ar,@created_at)
     ON CONFLICT(item_key) DO UPDATE SET name_ar=excluded.name_ar, category=excluded.category, unit=excluded.unit, price=excluded.price,
       price_low=excluded.price_low, price_high=excluded.price_high, basis=excluded.basis, source_name=excluded.source_name,
-      source_url=excluded.source_url, read_date=excluded.read_date, confidence=excluded.confidence, geography=excluded.geography`);
+      source_url=excluded.source_url, read_date=excluded.read_date, confidence=excluded.confidence, geography=excluded.geography,
+      max_age_days=excluded.max_age_days, kind_ar=excluded.kind_ar`);
   const out = { loaded: 0, refused: [] };
   const run = db.transaction(() => {
     for (const r of rows) {
@@ -2203,7 +2218,9 @@ function upsertReference(db, rows) {
       ins.run({ item_key: key, name_ar: name, category: cat, unit: String(r.unit || 'كيلو'), price: Math.round(egp * 100),
         price_low: p(r.price_low), price_high: p(r.price_high), basis: r.basis || null,
         source_name: String(r.source_name).trim(), source_url: String(r.source_url).trim(), read_date: String(r.read_date),
-        confidence: r.confidence || null, geography: r.geography || null, created_at: now() });
+        confidence: r.confidence || null, geography: r.geography || null,
+        max_age_days: Number(r.max_age_days) > 0 ? Math.round(Number(r.max_age_days)) : null,
+        kind_ar: r.kind_ar ? String(r.kind_ar).trim() : null, created_at: now() });
       out.loaded++;
     }
   });
@@ -2225,7 +2242,7 @@ function referenceApprove(db, merchant_id, { item_key, product_id, price_egp }) 
   return { item_key: item.item_key, product_id: pid, approved_price: price };
 }
 
-module.exports = { referenceItems, upsertReference, referenceApprove, REFERENCE_MAX_AGE_DAYS, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+module.exports = { referenceItems, upsertReference, referenceApprove, REFERENCE_LIFE_DAYS, REFERENCE_SOURCES, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,

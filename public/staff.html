@@ -371,10 +371,10 @@ T.aoffers=async()=>{
 window.offerSettle=async mid=>{if(!confirm('تأكيد تسوية عمولة العروض؟'))return;try{await api('/admin/offers/settle',{method:'POST',body:{merchant_id:mid,method:'cash_at_shop'}});toast('اتسوّت');route()}catch(e){toast(e.message)}};
 // ---------- الأسعار المرجعية ----------
 // قراءة أسواق المنيا للحوم والدواجن والبيض والأسماك. سعر مرجعي فقط: مش سعر بيع، ولا بيوصل للعميل في أي شاشة.
-// اللي العميل بيشوفه هو سعر التاجر اللي بيعتمده هنا بنفسه. والقراءة الأقدم من ٤ أيام بتتشال من العرض.
+// اللي العميل بيشوفه هو سعر التاجر اللي بيعتمده هنا بنفسه. ومدة بقاء القراءة بتاعة مصدرها: الدواجن والبيض ٤ أيام، اللحوم والأسماك ١٠.
 const refDateAr=d=>{if(!d)return '—';try{return new Date(d+'T12:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'})}catch(e){return d}};
 // how the same item is written on the shelf: eggs come from the importer in Latin, meat does not
-const refEn={meat_kandooz:['kandooz','beef'],meat_betalo:['veal','betalo'],meat_minced:['minced'],poultry_white:['chicken'],poultry_pane:['pane'],eggs_white_30:['eggs','egg'],fish_tilapia:['tilapia','bolti']};
+const refEn={meat_kandooz:['kandooz','beef'],meat_betalo:['veal','betalo'],meat_lamb:['lamb'],meat_minced:['minced'],poultry_white:['chicken'],poultry_farm:['chicken'],eggs_white_30:['eggs','egg'],eggs_red_30:['eggs','egg'],fish_tilapia:['tilapia','bolti'],fish_mullet:['mullet','bouri'],fish_sardine:['sardine'],fish_mackerel:['mackerel']};
 const refWords=nm=>String(nm||'').replace(/[()،,]/g,' ').split(/\s+/).filter(w=>w.length>=3&&!['بلدي','للمستهلك','كرتونة','كيلو'].includes(w));
 window.refToggle=()=>{F.refexpired=!F.refexpired;route()};
 window.refApprove=async key=>{const sel=document.getElementById('refp_'+key),inp=document.getElementById('refv_'+key);
@@ -390,10 +390,12 @@ T.ref=async()=>{
  const items=d.items||[],tracked=d.tracked||[],pol=d.policy||{};
  // When every reading has lapsed the tab is empty by rule, not by fault: say so about the source, not the app.
  const lastRead=tracked.reduce((a,it)=>{const v=String(it.last_read_date||'');return v>a?v:a},'');
- const lapsedAll=!items.length&&tracked.length?`<div class="hint" style="margin:10px 0 0;padding:8px 10px;border-right:3px solid #c46a00;background:#fff7e6">آخر قراءة وصلتنا من أسواق المنيا كانت ${refDateAr(lastRead)} — أقدم من ${AR(pol.max_age_days||4)} أيام، فالأرقام اتشالت من الشاشة ومش بنعرض سعر قديم. أول قراءة جديدة هتملا الجدول تاني.</div>`:'';
+ const lapsedAll=!items.length&&tracked.length?`<div class="hint" style="margin:10px 0 0;padding:8px 10px;border-right:3px solid #c46a00;background:#fff7e6">مفيش قراءة سارية دلوقتي: كل قراءة عدّت مدة صلاحيتها (${AR(4)} أيام للدواجن والبيض، ${AR(10)} أيام للحوم والأسماك). آخر قراءة وصلتنا كانت ${refDateAr(lastRead)}، وأول قراءة جديدة هتملا الجدول تاني.</div>`:'';
+ const srcLines=(pol.sources||[]).map(s=>`<div class="sub">${esc(s.category)}: ${esc(s.source_ar)} — قراءة بتفضل ${AR(s.life_days)} أيام · ${esc(s.cadence_ar)}</div>`).join('');
  const head=`<h2>الأسعار المرجعية — لحوم ودواجن وبيض وأسماك</h2>
- <div class="card"><div class="hint" style="margin:0 0 6px">${esc(pol.note_ar||'')} التحديث ${esc(pol.cadence_ar||'')}.</div>
- <div class="hint" style="margin:0">المصدر: ${esc(pol.source_ar||'')} — سعر مرجعي، مش سعر بيع، وبيتشال تلقائيًا بعد ${AR(pol.max_age_days||4)} أيام من تاريخ القراءة.</div>
+ <div class="card"><div class="hint" style="margin:0 0 6px">${esc(pol.note_ar||'')}</div>
+ ${srcLines}
+ <div class="hint" style="margin:6px 0 0">سعر مرجعي، مش سعر بيع. كل قراءة مكتوب عليها تاريخها، ومدة بقائها حسب مصدرها.</div>
  ${S.role==='admin'?`<div style="margin-top:8px"><button class="btn sm alt" onclick="refToggle()">${F.refexpired?'اعرض الحديث فقط':'اعرض القراءات المنتهية'}</button>${d.expired_count?` <span class="sub">${AR(d.expired_count)} قراءة منتهية</span>`:''}</div>`:''}${lapsedAll}</div>`;
  // Only products whose name actually carries the item's own word: nothing is preselected by guesswork.
  const picker=it=>{const words=refWords(it.name_ar),en=refEn[it.item_key]||[];
@@ -416,17 +418,18 @@ T.ref=async()=>{
   const band=(it.price_low&&it.price_high)?`${fmt(it.price_low)} – ${fmt(it.price_high)}`:fmt(it.price);
   return `<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
    <td>${band}<div class="sub">${esc(it.basis||'')}</div></td>
-   <td>${it.expired?'<span class="bad">منتهي</span> ':''}سعر مرجعي، آخر تحديث ${refDateAr(it.read_date)}
+   <td>${it.kind_ar?`<span class="bad" style="background:#e8eefc;color:#234">${esc(it.kind_ar)}</span> `:''}سعر مرجعي، آخر تحديث ${refDateAr(it.read_date)}
+     <div class="sub">${it.kind_ar==='بورصة'?'سعر بورصة، مش سعر محل في المنيا':'بيفضل ظاهر '+AR(it.life_days)+' أيام من تاريخ القراءة'}</div>
      <div class="sub"><a href="${esc(it.source_url)}" target="_blank" rel="noopener">${esc(it.source_name)}</a></div></td>
    <td class="no-print">${picker(it)}</td><td>${priceCell(it)}</td></tr>`;
  }).join('');
  const staleRows=tracked.map(it=>`<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
    <td><span class="sub">—</span></td>
-   <td><span class="bad">القراءة أقدم من ${AR(pol.max_age_days||4)} أيام</span><div class="sub">آخر قراءة ${refDateAr(it.last_read_date)}${lapsedAll?'':' — اتشالت، ومش بنعرض رقم قديم'}</div></td>
+   <td><span class="bad">القراءة أقدم من ${AR(it.life_days||4)} أيام</span><div class="sub">آخر قراءة ${refDateAr(it.last_read_date)}${lapsedAll?'':' — اتشالت، ومش بنعرض رقم قديم'}</div></td>
    <td class="no-print">${picker(it)}</td><td>${priceCell(it)}</td></tr>`).join('');
  if(!liveRows&&!staleRows){
   return (S.role==='admin'?mSel():'')+head+`<div class="card"><b>مفيش قراءة مسجلة</b>
-   <div class="sub" style="margin-top:6px">لسه محمّلناش أي قراءة من أسواق المنيا. التحديث ${esc(pol.cadence_ar||'')}، وكل قراءة بتيجي بمصدرها وتاريخها.</div></div>`;
+   <div class="sub" style="margin-top:6px">لسه محمّلناش أي قراءة. كل قراءة بتيجي بمصدرها وتاريخها.</div></div>`;
  }
  return (S.role==='admin'?mSel():'')+head+`<div class="card"><table>
  <tr><th>البند</th><th>النطاق المرجعي</th><th>القراءة والمصدر</th><th class="no-print">المنتج في متجرك</th><th>سعري أنا</th></tr>
