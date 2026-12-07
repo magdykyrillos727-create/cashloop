@@ -157,7 +157,7 @@ export async function diffSheet(env, merchantId, rows) {
       continue;
     }
     const fields = [];
-    if (cur.price_cents !== r.price_cents) fields.push(['price', cur.price_cents, r.price_cents]);
+    if (cur.price_cents !== r.price_cents) fields.push(['price_cents', cur.price_cents, r.price_cents]);
     if (cur.in_stock !== r.in_stock) fields.push(['in_stock', cur.in_stock, r.in_stock]);
     if (r.name_ar && cur.name_ar !== r.name_ar) fields.push(['name_ar', cur.name_ar, r.name_ar]);
     if (r.barcode && (cur.barcode || '') !== r.barcode) fields.push(['barcode', cur.barcode || '', r.barcode]);
