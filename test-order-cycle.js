@@ -86,6 +86,9 @@ assert.equal(db.prepare('SELECT confirmed_by FROM orders WHERE id=?').get(o5).co
 // ---- 5. a delivery pass grants nothing until an admin matches the transfer ----
 const before = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust.id).r;
 const rev0 = C.treasury(db).subscription_revenue;
+// the owner's number ships with the code; with it removed there is no way to buy at all
+assert.equal(C.tsetting(db, 'instapay_handle'), '01272788080', 'the transfer destination ships with the build');
+C.setTsetting(db, 'instapay_handle', ''); C.setTsetting(db, 'vodafone_cash_number', '');
 assert.throws(() => C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'REF-NOHANDLE' }), /مش متاح/, 'with no transfer number there is no way to buy a pass');
 C.setTsetting(db, 'instapay_handle', 'test@instapay');
 const packId = C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'REF-PENDING-1' });

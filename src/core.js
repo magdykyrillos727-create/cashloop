@@ -29,7 +29,7 @@ const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_deliv
 // Named-product lookup is unaffected by this setting.
 // sms_verify is the phone-verification switch: 'off' today, so nothing is sent and sign-in is exactly as it is.
 // At launch the owner sets sms_provider and sms_key and switches it on - configuration, not a code change.
-const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up', symptom_basket: 'children',
+const DEFAULT_TEXT_SETTINGS = { instapay_handle: '01272788080', vodafone_cash_number: '01272788080', cancel_cutoff: 'picked_up', symptom_basket: 'children',
   sms_verify: 'off', sms_provider: '', sms_key: '' };   // customer may cancel until the driver picks up
 
 // Schedule / controlled drugs (ادوية الجدول) are never sellable in the app.
@@ -475,6 +475,14 @@ function open(file = ':memory:') {
   const ins = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) ins.run(k, v);
   const insT = db.prepare('INSERT OR IGNORE INTO text_settings(key,value) VALUES(?,?)');
+  // The owner's transfer destination: one number for both InstaPay and Vodafone Cash. Filled once, and only
+  // where it is still empty, so a database that already carries it - or a number he changes later - is left
+  // alone. A marker row keeps a deliberate clear from being re-filled on the next boot.
+  if (!db.prepare("SELECT 1 FROM text_settings WHERE key='transfer_dest_seeded'").get()) {
+    for (const k of ['instapay_handle', 'vodafone_cash_number'])
+      db.prepare("UPDATE text_settings SET value=? WHERE key=? AND (value IS NULL OR value='')").run('01272788080', k);
+    db.prepare("INSERT OR REPLACE INTO text_settings(key,value) VALUES('transfer_dest_seeded','1')").run();
+  }
   for (const [k, v] of Object.entries(DEFAULT_TEXT_SETTINGS)) insT.run(k, v);
   // The constraints the database itself enforces: unique codes, one cashback per order, whole piastres,
   // a wallet that cannot be written negative. Idempotent, so every open applies them and changes nothing twice.
