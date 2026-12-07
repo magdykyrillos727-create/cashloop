@@ -27,6 +27,13 @@ three paths here are verified.
    nothing.
 5. A return is a REFUND entry plus a negative CLAWBACK of the cashback that came with it.
 
+## Operations
+
+- `ops/backup-and-restore.md` - how a backup is taken, verified and restored, and the rule that
+  raw data never enters this repository.
+- `ops/cutover-reconciliation.md` - the snapshot point, who may write each record type before
+  and after a switch, and the reconciliation that has to come out to zero before any cutover.
+
 ## Deploy
 
     wrangler d1 execute cashloop --file=schema.sql --remote
