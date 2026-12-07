@@ -379,6 +379,8 @@ const refDateAr=d=>{if(!d)return '—';try{return new Date(d+'T12:00:00').toLoca
 const refEn={meat_kandooz:['kandooz','beef'],meat_betalo:['veal','betalo'],meat_lamb:['lamb'],meat_minced:['minced'],poultry_white:['chicken'],poultry_farm:['chicken'],eggs_white_30:['eggs','egg'],eggs_red_30:['eggs','egg'],fish_tilapia:['tilapia','bolti'],fish_mullet:['mullet','bouri'],fish_sardine:['sardine'],fish_mackerel:['mackerel']};
 const refWords=nm=>String(nm||'').replace(/[()،,]/g,' ').split(/\s+/).filter(w=>w.length>=3&&!['بلدي','للمستهلك','كرتونة','كيلو'].includes(w));
 window.refToggle=()=>{F.refexpired=!F.refexpired;route()};
+// one source of truth for the button's availability: the field's own value
+window.refBtn=key=>{const i=document.getElementById('refv_'+key),b=document.getElementById('refb_'+key);if(i&&b)b.disabled=!(parseFloat(i.value)>0)};
 window.refApprove=async key=>{const sel=document.getElementById('refp_'+key),inp=document.getElementById('refv_'+key);
  const pid=sel?+sel.value:0,v=inp?parseFloat(inp.value):NaN;
  if(!pid){toast('اختار المنتج اللي البند ده بيتكلم عنه');return}
@@ -415,10 +417,14 @@ T.ref=async()=>{
   return `<select id="refp_${esc(it.item_key)}" title="اختار المنتج اللي البند ده بيتكلم عنه" style="max-width:150px">
    <option value="">— اختار —</option>${cand.map(x=>`<option value="${x.id}" ${x.id===chosen?'selected':''}>${esc(label(x))}</option>`).join('')}</select>`;
  };
+ // The button is unavailable until the field holds a real number: no price can be approved from an empty
+ // field, and the server refuses anything that is not > 0 even if a stale page slips past this.
  const priceCell=it=>{const my=it.product_id?byId[it.product_id]:null;
+  const val=my&&my.price>0?(my.price/100):'';
+  const ok=parseFloat(val)>0;
   return `<div style="display:flex;align-items:center;gap:5px;white-space:nowrap">${my?fmt(my.price):'<span class="sub">مش محدد</span>'}
-   <input id="refv_${esc(it.item_key)}" type="number" step="0.25" style="width:66px" value="${my?(my.price/100):''}" placeholder="سعري">
-   <button class="btn sm" onclick="refApprove('${esc(it.item_key)}')">اعتمد</button></div>`;};
+   <input id="refv_${esc(it.item_key)}" type="number" step="0.25" style="width:66px" value="${val}" placeholder="سعري" oninput="refBtn('${esc(it.item_key)}')">
+   <button id="refb_${esc(it.item_key)}" class="btn sm" ${ok?'':'disabled'} title="${ok?'':'اكتب سعرك في الخانة الأول'}" onclick="refApprove('${esc(it.item_key)}')">اعتمد</button></div>`;};
  const liveRows=items.map(it=>{
   const band=(it.price_low&&it.price_high)?`${fmt(it.price_low)} – ${fmt(it.price_high)}`:fmt(it.price);
   return `<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
