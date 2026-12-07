@@ -21,8 +21,22 @@ const setSynonyms = extra => { SYN = buildSyn(extra); };
 const canonWord = w => (SYN || (SYN = buildSyn())).get(w) || w;
 
 // strip diacritics/tatweel, unify alef/ya/ta-marbuta, Arabic-Indic digits to Latin
-const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+const normRaw = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
   .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();
+// The scorer normalises the same product names on every search, and normalising is the expensive half of
+// ranking: nine passes over the string, three of them regex. The answer for a given string never changes,
+// so it is computed once and kept. The map is bounded: a catalogue's worth of names fits easily, and it is
+// emptied rather than grown without limit.
+const NORM_CACHE = new Map();
+const norm = s => {
+  const k = typeof s === 'string' ? s : String(s == null ? '' : s);
+  const hit = NORM_CACHE.get(k);
+  if (hit !== undefined) return hit;
+  const v = normRaw(k);
+  if (NORM_CACHE.size >= 120000) NORM_CACHE.clear();
+  NORM_CACHE.set(k, v);
+  return v;
+};
 
 // Filler words Egyptian customers type around the actual product ("عايز حليب", "عندكم باراسيتامول؟").
 const FILLER = new Set(['عايز', 'عاوز', 'عايزه', 'عاوزه', 'ممكن', 'عندكم', 'عندك', 'فين', 'هل', 'يا', 'لو', 'سمحت', 'من', 'في', 'ايه', 'بكام', 'كام', 'بكم',

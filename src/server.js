@@ -374,6 +374,7 @@ T.setCandidateProvider(ftsCandidates);
 // The suggestion box asks on every keystroke, so the catalogue is read once and kept for a minute: the
 // rows are the same objects every time, which is also what lets the scorer cache its per-row strings.
 let SEARCH_ROWS = null, SEARCH_ROWS_AT = 0, SEARCH_COUNT = 0;
+let REBUILD_PENDING = false;
 function searchRows() {
   // The catalogue rows and the inverted index are built ONCE and kept. A search is then a lookup, not
   // a rebuild: nothing here grows with the number of searches, which is what took the box down. They
@@ -381,6 +382,17 @@ function searchRows() {
   if (SEARCH_ROWS && Date.now() - SEARCH_ROWS_AT < 600000) return SEARCH_ROWS;
   const rowCount = db.prepare('SELECT COUNT(*) c FROM products').get().c;
   if (SEARCH_ROWS && rowCount === SEARCH_COUNT) { SEARCH_ROWS_AT = Date.now(); return SEARCH_ROWS; }
+  // The catalogue changed. A customer's search must not pay for rebuilding the whole index - on a small
+  // box that is the better part of a second, landing on whoever asked at that moment. Serve the index we
+  // have and rebuild behind the request; the next search gets the new one.
+  if (SEARCH_ROWS && !REBUILD_PENDING) {
+    REBUILD_PENDING = true;
+    setImmediate(() => { REBUILD_PENDING = false; try { buildSearchRows(); } catch (e) { console.log('search: rebuild failed', e.message); } });
+    return SEARCH_ROWS;
+  }
+  return buildSearchRows();
+}
+function buildSearchRows() {
   SEARCH_ROWS = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp, m.sector
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
@@ -395,8 +407,14 @@ function searchRows() {
   SEARCH_ROWS_AT = Date.now();
   SEARCH_STATS.tokens = freq.size;
   console.log(`search: fts index ready, ${SEARCH_ROWS.length} products, ${freq.size} words, rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`);
+  SEARCH_CACHE.clear();   // a new catalogue means new answers
   return SEARCH_ROWS;
 }
+// The suggestion box asks on every keystroke and asks for the same prefixes again and again. A query's
+// answer is kept for a minute: the catalogue behind it changes at most that often, and a search that is
+// typed twice should not be paid for twice.
+const SEARCH_CACHE = new Map();
+const SEARCH_CACHE_MS = 60000;
 // Shops answer to their name too, with the same tolerance: "صدلية" finds صيدلية الشفاء and "سوبر" finds the
 // hypermarket. A shop is only offered when every word the customer said is on its name.
 function storeHits(q) {
@@ -418,6 +436,9 @@ function storeHits(q) {
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return { products: [], stores: [] };
   const cap = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 40);
+  const cacheKey = norm(q) + '|' + cap;
+  const cached = SEARCH_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) return cached.val;
   const rows = searchRows();
   const products = searchRanked(rows, q).slice(0, cap).map(r => {
     const c = IMG.withPhoto(r, r.sector);
@@ -425,7 +446,10 @@ app.get('/api/search', wrap(req => {
       merchant_id: c.merchant_id, merchant_name: c.merchant_name, cashback_bp: c.cashback_bp, in_stock: c.in_stock,
       image_url: c.image_url, image_fallback: c.image_fallback, no_photo: c.no_photo || 0 };
   });
-  return { products, stores: storeHits(q) };
+  const out = { products, stores: storeHits(q) };
+  SEARCH_CACHE.set(cacheKey, { at: Date.now(), val: out });
+  if (SEARCH_CACHE.size > 400) SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);   // bounded, oldest first
+  return out;
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',
