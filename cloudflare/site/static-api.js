@@ -25,12 +25,18 @@ async function searchIds(tokens){
   const chars = [...new Set(tokens.map(t=>t[0]))];
   let acc = null;
   for(const tok of tokens){
-    const set = new Set();
+    // a whole word that is the query beats a word that merely starts with it:
+    // searching "لبن" must find milk before "خبز لبناني".
+    const exact = new Set(), pref = new Set();
     for(const m of man.merchants){
       const mp = await idxChar(m.id, tok[0]);
       if(!mp) continue;
-      for(const k in mp) if(k.startsWith(tok)) for(const id of mp[k]) set.add(id);
+      for(const k in mp){
+        if(k===tok){ for(const id of mp[k]) exact.add(id); }
+        else if(k.startsWith(tok)){ for(const id of mp[k]) pref.add(id); }
+      }
     }
+    const set = new Set([...exact, ...[...pref].filter(x=>!exact.has(x))]);
     acc = acc===null ? set : new Set([...acc].filter(x=>set.has(x)));
     if(!acc.size) break;
   }
@@ -44,20 +50,29 @@ async function loadProds(ids, limit){
   const all = Object.assign({}, ...maps);
   return take.map(i=>all[String(i)]).filter(Boolean);
 }
+// A whole word equal to the query ranks first, then a word starting with it, then a
+// match inside a word. Within a tier, the earlier the word the better, then the shorter name.
+function rankFn(nq){
+  const sc = s => {
+    const w = s.split(' ');
+    const i = w.findIndex(x=>x===nq); if(i>=0) return [0,i,s.length];
+    const j = w.findIndex(x=>x.startsWith(nq)); if(j>=0) return [1,j,s.length];
+    return [2,s.indexOf(nq),s.length];
+  };
+  return (a,b)=>{
+    const A=sc(norm(a.name_ar||a.name)), B=sc(norm(b.name_ar||b.name));
+    return A[0]-B[0] || A[1]-B[1] || A[2]-B[2];
+  };
+}
 async function doSearch(q){
   const man = await manifestP;
   const tokens = norm(q).split(' ').filter(t=>t.length>=1);
   const stores = man.merchants.filter(m=>norm(m.name).includes(norm(q)) || norm(m.sector_ar||'').includes(norm(q)));
   if(!tokens.length) return {products:[],stores};
   const ids = await searchIds(tokens);
-  const ranked = ids.slice(0,400);
-  const prods = await loadProds(ranked, 40);
+  const prods = await loadProds(ids, 120);
   const nq = norm(q);
-  prods.sort((a,b)=>{
-    const sa = norm(a.name_ar||a.name), sb = norm(b.name_ar||b.name);
-    const sc = x => (x.startsWith(nq)?0:(x.includes(nq)?1:2));
-    return sc(sa)-sc(sb) || sa.length-sb.length;
-  });
+  prods.sort(rankFn(nq));
   const byId = {}; man.merchants.forEach(m=>byId[m.id]=m);
   return {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores};
 }
@@ -80,6 +95,7 @@ async function shelf(mid, q, cat, grid, limit, offset){
         acc = acc===null?set:new Set([...acc].filter(x=>set.has(x)));
       }
       rows = await loadProds([...(acc||[])], 2000);
+      rows.sort(rankFn(norm(q)));
     } else {
       for(let i=0;i<m.chunks;i++){
         const arr = await j(`/data/m/${mid}/${i}.json`);
@@ -142,26 +158,48 @@ const orderOut = o => ({
 // basket never waits on the backend. The rules match the Worker's order path exactly: one delivery
 // charge for the whole basket, cashback per store at that store's own rate, nothing for a basket
 // that is all collection-only.
+async function priceIndex(items){
+  const want = new Map();
+  for(const it of items){
+    const id = Number(it.product_id), mid = Number(it.merchant_id);
+    if(!id || !mid) continue;
+    want.set(mid + '/' + Math.floor(id/200), {mid, shard: Math.floor(id/200)});
+  }
+  const byId = new Map();
+  for(const w of want.values()){
+    let mp = null;
+    try { mp = await j(`/data/pp/${w.mid}/${w.shard}.json`); } catch(e){ mp = null; }
+    if(!mp) continue;
+    for(const id in mp) byId.set(Number(id), {merchant_id: w.mid, price: mp[id].p, name: mp[id].n, unit: mp[id].u, price_on_request: !!mp[id].r});
+  }
+  return byId;
+}
 async function balanceNow(){
   try { const w = await worker('/api/wallet'); return w.balance_cents || 0; } catch(e){ return 0; }
 }
 async function doQuote(items, useWallet){
   const man = await manifestP;
   const byM = new Map(man.merchants.map(m=>[m.id,m]));
-  const ids = items.map(i=>i.product_id);
-  const prods = await loadProds(ids, ids.length);
-  const byId = new Map(prods.map(p=>[p.id,p]));
+  // Prices come from a small per-store shard (200 products, about 14 KB) instead of the whole
+  // search bucket (320 KB), so opening a basket of two items is a few KB, not a download.
+  const byId = await priceIndex(items);
+  const missing = items.map(i=>Number(i.product_id)).filter(id=>id && !byId.has(id));
+  if (missing.length) {
+    for (const p of await loadProds(missing, missing.length)) {
+      byId.set(p.id, {merchant_id: p.merchant_id, price: p.price, name: p.name_ar||p.name, unit: p.unit, price_on_request: !!p.price_on_request});
+    }
+  }
   const groups = new Map();
   let por = false;
   for(const it of items){
-    const p = byId.get(it.product_id); if(!p) continue;
+    const p = byId.get(Number(it.product_id)); if(!p) continue;
     const qty = Math.max(1, Number(it.qty)||1);
     const g = groups.get(p.merchant_id) || {id:p.merchant_id, name:(byM.get(p.merchant_id)||{}).name||'',
       emoji:(byM.get(p.merchant_id)||{}).emoji||'🛒', sector:(byM.get(p.merchant_id)||{}).sector||'', lines:[], gross:0};
     const line = p.price*qty;
     if(p.price_on_request) por = true;
     g.gross += line;
-    g.lines.push({product_id:p.id, name:p.name_ar||p.name, price:p.price, qty, line, unit:p.unit, price_on_request:!!p.price_on_request});
+    g.lines.push({product_id:Number(it.product_id), name:p.name, price:p.price, qty, line, unit:p.unit, price_on_request:!!p.price_on_request});
     groups.set(p.merchant_id, g);
   }
   const stores = [...groups.values()].map(g=>{

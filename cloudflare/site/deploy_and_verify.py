@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 ACC = '219423902723dc3f9f042ebc8a9d6516'
 TOKEN_FILE = '/tmp/cf.env'
 WRANGLER = ['npx', '-y', 'wrangler@3.114.0']
+PROD_BRANCH = 'main'  # without it wrangler makes a preview deployment and the alias never moves
 
 TYPE = {'.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript',
         '.json': 'application/json', '.webmanifest': 'application/manifest+json',
@@ -136,7 +137,8 @@ def audit_deployment(base, root, quiet=False):
 
 def deploy(project, root):
     env = dict(os.environ, CLOUDFLARE_API_TOKEN=token(), CLOUDFLARE_ACCOUNT_ID=ACC)
-    cmd = WRANGLER + ['pages', 'deploy', root, '--project-name', project, '--commit-dirty=true']
+    cmd = WRANGLER + ['pages', 'deploy', root, '--project-name', project, '--commit-dirty=true',
+                         '--branch', PROD_BRANCH]
     out = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900)
     text = (out.stdout or '') + (out.stderr or '')
     m = re.search(r'(https://[a-z0-9]+\.' + re.escape(project) + r'\.pages\.dev)', text)
