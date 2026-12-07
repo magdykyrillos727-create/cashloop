@@ -388,10 +388,13 @@ T.ref=async()=>{
  let ps=[];try{ps=await api('/staff/products'+mid())}catch(e){}
  const byId={};ps.forEach(x=>byId[x.id]=x);
  const items=d.items||[],tracked=d.tracked||[],pol=d.policy||{};
+ // When every reading has lapsed the tab is empty by rule, not by fault: say so about the source, not the app.
+ const lastRead=tracked.reduce((a,it)=>{const v=String(it.last_read_date||'');return v>a?v:a},'');
+ const lapsedAll=!items.length&&tracked.length?`<div class="hint" style="margin:10px 0 0;padding:8px 10px;border-right:3px solid #c46a00;background:#fff7e6">آخر قراءة وصلتنا من أسواق المنيا كانت ${refDateAr(lastRead)} — أقدم من ${AR(pol.max_age_days||4)} أيام، فالأرقام اتشالت من الشاشة ومش بنعرض سعر قديم. أول قراءة جديدة هتملا الجدول تاني.</div>`:'';
  const head=`<h2>الأسعار المرجعية — لحوم ودواجن وبيض وأسماك</h2>
  <div class="card"><div class="hint" style="margin:0 0 6px">${esc(pol.note_ar||'')} التحديث ${esc(pol.cadence_ar||'')}.</div>
  <div class="hint" style="margin:0">المصدر: ${esc(pol.source_ar||'')} — سعر مرجعي، مش سعر بيع، وبيتشال تلقائيًا بعد ${AR(pol.max_age_days||4)} أيام من تاريخ القراءة.</div>
- ${S.role==='admin'?`<div style="margin-top:8px"><button class="btn sm alt" onclick="refToggle()">${F.refexpired?'اعرض الحديث فقط':'اعرض القراءات المنتهية'}</button>${d.expired_count?` <span class="sub">${AR(d.expired_count)} قراءة منتهية</span>`:''}</div>`:''}</div>`;
+ ${S.role==='admin'?`<div style="margin-top:8px"><button class="btn sm alt" onclick="refToggle()">${F.refexpired?'اعرض الحديث فقط':'اعرض القراءات المنتهية'}</button>${d.expired_count?` <span class="sub">${AR(d.expired_count)} قراءة منتهية</span>`:''}</div>`:''}${lapsedAll}</div>`;
  // Only products whose name actually carries the item's own word: nothing is preselected by guesswork.
  const picker=it=>{const words=refWords(it.name_ar),en=refEn[it.item_key]||[];
   // Latin hints match whole words only: "egg" must not pull in "Eggplant".
@@ -419,7 +422,7 @@ T.ref=async()=>{
  }).join('');
  const staleRows=tracked.map(it=>`<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
    <td><span class="sub">—</span></td>
-   <td><span class="bad">القراءة أقدم من ${AR(pol.max_age_days||4)} أيام</span><div class="sub">آخر قراءة ${refDateAr(it.last_read_date)} — اتشالت، ومش بنعرض رقم قديم</div></td>
+   <td><span class="bad">القراءة أقدم من ${AR(pol.max_age_days||4)} أيام</span><div class="sub">آخر قراءة ${refDateAr(it.last_read_date)}${lapsedAll?'':' — اتشالت، ومش بنعرض رقم قديم'}</div></td>
    <td class="no-print">${picker(it)}</td><td>${priceCell(it)}</td></tr>`).join('');
  if(!liveRows&&!staleRows){
   return (S.role==='admin'?mSel():'')+head+`<div class="card"><b>مفيش قراءة مسجلة</b>
