@@ -372,6 +372,8 @@ window.offerSettle=async mid=>{if(!confirm('تأكيد تسوية عمولة ا�
 // ---------- الأسعار المرجعية ----------
 // قراءة أسواق المنيا للحوم والدواجن والبيض والأسماك. سعر مرجعي فقط: مش سعر بيع، ولا بيوصل للعميل في أي شاشة.
 // اللي العميل بيشوفه هو سعر التاجر اللي بيعتمده هنا بنفسه. ومدة بقاء القراءة بتاعة مصدرها: الدواجن والبيض ٤ أيام، اللحوم والأسماك ١٠.
+// the full source name lives in the header, per category; the row only needs enough to point at it
+const refShort=nm=>String(nm||'').split(' - ')[0];
 const refDateAr=d=>{if(!d)return '—';try{return new Date(d+'T12:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'})}catch(e){return d}};
 // how the same item is written on the shelf: eggs come from the importer in Latin, meat does not
 const refEn={meat_kandooz:['kandooz','beef'],meat_betalo:['veal','betalo'],meat_lamb:['lamb'],meat_minced:['minced'],poultry_white:['chicken'],poultry_farm:['chicken'],eggs_white_30:['eggs','egg'],eggs_red_30:['eggs','egg'],fish_tilapia:['tilapia','bolti'],fish_mullet:['mullet','bouri'],fish_sardine:['sardine'],fish_mackerel:['mackerel']};
@@ -390,7 +392,10 @@ T.ref=async()=>{
  const items=d.items||[],tracked=d.tracked||[],pol=d.policy||{};
  // When every reading has lapsed the tab is empty by rule, not by fault: say so about the source, not the app.
  const lastRead=tracked.reduce((a,it)=>{const v=String(it.last_read_date||'');return v>a?v:a},'');
- const lapsedAll=!items.length&&tracked.length?`<div class="hint" style="margin:10px 0 0;padding:8px 10px;border-right:3px solid #c46a00;background:#fff7e6">مفيش قراءة سارية دلوقتي: كل قراءة عدّت مدة صلاحيتها (${AR(4)} أيام للدواجن والبيض، ${AR(10)} أيام للحوم والأسماك). آخر قراءة وصلتنا كانت ${refDateAr(lastRead)}، وأول قراءة جديدة هتملا الجدول تاني.</div>`:'';
+ // the limits come from the policy, not from a sentence typed here: changing a source's life changes this line
+ const lifeGroups={};(pol.sources||[]).forEach(s=>{(lifeGroups[s.life_days]=lifeGroups[s.life_days]||[]).push('لل'+s.category)});
+ const lifeText=Object.keys(lifeGroups).map(Number).sort((a,b)=>a-b).map(k=>`${AR(k)} أيام ${lifeGroups[k].join(' و')}`).join('، ');
+ const lapsedAll=!items.length&&tracked.length?`<div class="hint" style="margin:10px 0 0;padding:8px 10px;border-right:3px solid #c46a00;background:#fff7e6">مفيش قراءة سارية دلوقتي: كل قراءة عدّت مدة صلاحيتها (${lifeText}). آخر قراءة وصلتنا كانت ${refDateAr(lastRead)}، وأول قراءة جديدة هتملا الجدول تاني.</div>`:'';
  const srcLines=(pol.sources||[]).map(s=>`<div class="sub">${esc(s.category)}: ${esc(s.source_ar)} — قراءة بتفضل ${AR(s.life_days)} أيام · ${esc(s.cadence_ar)}</div>`).join('');
  const head=`<h2>الأسعار المرجعية — لحوم ودواجن وبيض وأسماك</h2>
  <div class="card"><div class="hint" style="margin:0 0 6px">${esc(pol.note_ar||'')}</div>
@@ -419,8 +424,7 @@ T.ref=async()=>{
   return `<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
    <td>${band}<div class="sub">${esc(it.basis||'')}</div></td>
    <td>${it.kind_ar?`<span class="bad" style="background:#e8eefc;color:#234">${esc(it.kind_ar)}</span> `:''}سعر مرجعي، آخر تحديث ${refDateAr(it.read_date)}
-     <div class="sub">${it.kind_ar==='بورصة'?'سعر بورصة، مش سعر محل في المنيا':'بيفضل ظاهر '+AR(it.life_days)+' أيام من تاريخ القراءة'}</div>
-     <div class="sub"><a href="${esc(it.source_url)}" target="_blank" rel="noopener">${esc(it.source_name)}</a></div></td>
+     <div class="sub">بيفضل ظاهر ${AR(it.life_days)} أيام · <a href="${esc(it.source_url)}" target="_blank" rel="noopener">${esc(refShort(it.source_name))}</a></div></td>
    <td class="no-print">${picker(it)}</td><td>${priceCell(it)}</td></tr>`;
  }).join('');
  const staleRows=tracked.map(it=>`<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
