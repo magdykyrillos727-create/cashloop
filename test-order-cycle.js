@@ -55,7 +55,6 @@ const o2 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id
 C.cancelOrder(db, o2, { by: 'merchant:1', reason: 'الصنف خلص' });
 assert.equal(db.prepare('SELECT cancelled_by b FROM orders WHERE id=?').get(o2).b, 'merchant:1', 'a merchant rejection records the shop, not the customer');
 
-console.log('order cycle tests passed');
 
 // ---- 3. one ladder: the driver's stages are steps on it, and it refuses a jump ----
 const o3 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id: pA, qty: 1 }] });
@@ -68,4 +67,40 @@ assert.deepEqual([claimed.status, claimed.delivery_status], ['claimed', 'claimed
 assert.throws(() => C.cancelOrder(db, o3, { by: 'customer:7' }), /لا يمكن إلغاؤه/, 'once the driver has it, it is a return, not a cancel');
 C.driverSetStatus(db, drv3, o3, 'picked_up');
 assert.equal(db.prepare('SELECT delivery_status d FROM orders WHERE id=?').get(o3).d, 'picked_up', 'each driver step lands on both');
+console.log('order cycle tests passed');
+
+// ---- 4. the shop accepts the order, and the acceptance has a name on it ----
+const o4 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id: pA, qty: 1 }] });
+C.acceptOrder(db, o4, 'merchant:1');
+const acc = db.prepare('SELECT status, confirmed_at, confirmed_by FROM orders WHERE id=?').get(o4);
+assert.equal(acc.status, 'confirmed', 'accepting moves the ladder to confirmed');
+assert.equal(acc.confirmed_by, 'merchant:1', 'and records who accepted');
+assert.ok(acc.confirmed_at, 'and when');
+// an order the shop never touches is never cancelled by a timer: it just waits
+const o5 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id: pA, qty: 1 }] });
+assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(o5).status, 'placed', 'an unconfirmed order waits, it does not expire');
+// a shop that goes straight to preparing still leaves the acceptance stamped
+C.setOrderStatus(db, o5, 'preparing', 'merchant:1');
+assert.equal(db.prepare('SELECT confirmed_by FROM orders WHERE id=?').get(o5).confirmed_by, 'merchant:1', 'preparing implies acceptance');
+
+// ---- 5. a delivery pass grants nothing until an admin matches the transfer ----
+const before = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust.id).r;
+const rev0 = C.treasury(db).subscription_revenue;
+assert.throws(() => C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'REF-NOHANDLE' }), /مش متاح/, 'with no transfer number there is no way to buy a pass');
+C.setTsetting(db, 'instapay_handle', 'test@instapay');
+const packId = C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'REF-PENDING-1' });
+assert.equal(db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust.id).r, before, 'a typed reference grants no deliveries');
+assert.equal(C.treasury(db).subscription_revenue, rev0, 'and books no revenue');
+C.verifyPack(db, packId);
+assert.equal(db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust.id).r, before + 15, 'matching the transfer lands the 15 deliveries');
+assert.equal(C.treasury(db).subscription_revenue, rev0 + 3000, 'and books the 30 EGP as subscription revenue');
+// a delivery spends the pass it came from, and a cancel gives it back
+C.useDeliveryPass(db, cust.id);
+assert.equal(db.prepare('SELECT used FROM pack_purchases WHERE id=?').get(packId).used, 1, 'the pass knows what it spent');
+const revd = C.revokePack(db, packId);
+assert.deepEqual([revd.purchased, revd.used, revd.remaining, revd.money_reversed], [15, 1, 14, 3000], 'the cancel reports bought, used, returned and the money');
+assert.equal(db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(cust.id).r, before, 'the 14 unused deliveries come back, the one he used does not');
+assert.equal(C.treasury(db).subscription_revenue, rev0, 'the 30 EGP leaves subscription revenue');
+assert(C.treasury(db).books_balanced, 'the books still balance');
+C.setTsetting(db, 'instapay_handle', '');
 console.log('order cycle tests passed');

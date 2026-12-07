@@ -575,7 +575,7 @@ app.post('/api/orders/:id/cancel', auth, wrap(req => {
   // who cancelled and why is written on the order, so the shop and the admin can answer for it later
   return C.cancelOrder(db, o.id, { by: `customer:${req.customer.id}`, reason: String((req.body || {}).reason || '').trim() || 'العميل ألغى الأوردر' });
 }));
-app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id, { method: req.body.method, reference: req.body.reference }), note: 'الباقة اتفعلت' })));
+app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id, { method: req.body.method, reference: req.body.reference }), note: 'الباقة بانتظار المطابقة: التوصيلات بتنزل بعد ما نتأكد من التحويل' })));
 // The pass screen has to answer "where did my deliveries go": how many were used out of the ones bought,
 // and when the last one went. Used is what was bought minus what is left, so stacked passes still add up.
 app.get('/api/pack', auth, wrap(req => {
@@ -732,7 +732,7 @@ app.post('/api/staff/orders/:id/status', both, wrap(req => {
     C.cancelOrder(db, o.id, { by: who, reason: String(req.body.reason || '').trim() || (req.staff.role === 'merchant' ? 'التاجر رفض الأوردر' : 'الإدارة ألغت الأوردر') });
   }
   else if (s === 'delivered') { if (req.staff.role !== 'admin') throw new Error('التسليم وتحصيل الكاش بتأكيد الإدارة/المندوب'); C.completeOrderAndSettle(db, o.id); }
-  else C.setOrderStatus(db, o.id, s);
+  else C.setOrderStatus(db, o.id, s, req.staff.role === 'merchant' ? `merchant:${req.staff.merchant_id}` : `admin:${req.staff.username || req.staff.role}`);
   return { ok: true };
 }));
 // The pharmacist's confirmation for a prescription-only line. It is a handover step, not a refusal: the
@@ -910,7 +910,7 @@ app.get('/api/staff/sales{/:mid}', both, wrap(req => {
   const month = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
     WHERE merchant_id=? AND status='delivered' AND strftime('%Y-%m',delivered_at)=strftime('%Y-%m','now')`).get(mid);
   const pending = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
-    WHERE merchant_id=? AND status IN ('placed','preparing','ready','claimed','picked_up','on_way')`).get(mid);
+    WHERE merchant_id=? AND status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way')`).get(mid);
   return { today: day, month, pending };
 }));
 
@@ -1042,7 +1042,7 @@ app.post('/api/admin/settings', adminOnly, wrap(req => { for (const [k, v] of Ob
   if (k in C.DEFAULT_TEXT_SETTINGS) C.setTsetting(db, k, v); else C.setSetting(db, k, Math.round(+v)); } return { ok: true }; }));
 app.get('/api/admin/packs', adminOnly, wrap(() => db.prepare("SELECT p.*, c.name customer_name, c.phone FROM pack_purchases p JOIN customers c ON c.id=p.customer_id ORDER BY (status='active' AND verified=0) DESC, p.id DESC LIMIT 150").all()));
 app.post('/api/admin/packs/:id/verify', adminOnly, wrap(req => { C.verifyPack(db, +req.params.id); return { ok: true }; }));
-app.post('/api/admin/packs/:id/revoke', adminOnly, wrap(req => { C.revokePack(db, +req.params.id); return { ok: true }; }));
+app.post('/api/admin/packs/:id/revoke', adminOnly, wrap(req => C.revokePack(db, +req.params.id, { reason: String(req.body && req.body.reason || '') })));
 app.get('/api/admin/settlement', adminOnly, wrap(req => ({ merchants: C.settlementView(db, req.query), treasury: C.treasury(db),
   history: db.prepare('SELECT s.*, m.name merchant_name FROM settlements s JOIN merchants m ON m.id=s.merchant_id ORDER BY s.id DESC LIMIT 30').all() })));
 app.post('/api/admin/settle/:merchantId', adminOnly, wrap(req => ({ settlement_id: C.settleMerchant(db, +req.params.merchantId, req.body || {}) })));

@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHEC
   customer_id INTEGER REFERENCES customers(id), merchant_id INTEGER REFERENCES merchants(id), driver_id INTEGER REFERENCES drivers(id),
   active INTEGER NOT NULL DEFAULT 1, created_at TEXT);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
-  status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned')),
+  status TEXT NOT NULL CHECK(status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned')),
   collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
   returned_amount INTEGER NOT NULL DEFAULT 0, cashback_offset INTEGER NOT NULL DEFAULT 0,
   gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
@@ -249,7 +249,7 @@ function open(file = ':memory:') {
   if (!has('orders', 'payment_ref')) db.exec('ALTER TABLE orders ADD COLUMN payment_ref TEXT');
   // A cancellation names who did it and why, the same way a return records its reason: afterwards the first
   // question is always "who cancelled this, and on what grounds".
-  for (const c of ['cancelled_by', 'cancel_reason', 'cancelled_at'])
+  for (const c of ['cancelled_by', 'cancel_reason', 'cancelled_at', 'confirmed_at', 'confirmed_by'])
     if (!has('orders', c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} TEXT`);
   // The reference band carries readings from several sources now, and each source moves at its own pace:
   // poultry and eggs twice a week, meat and fish weekly. The life belongs to the reading, not to the app.
@@ -282,6 +282,15 @@ function open(file = ':memory:') {
   if (!has('orders', 'driver_fee')) db.exec('ALTER TABLE orders ADD COLUMN driver_fee INTEGER NOT NULL DEFAULT 0');
   if (!has('orders', 'delivery_status')) db.exec('ALTER TABLE orders ADD COLUMN delivery_status TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
+  // A pack that is bought is not a pack that is granted. granted_at marks the moment the deliveries landed;
+  // used counts what was spent; both are what a cancellation reports and returns.
+  if (!has('pack_purchases', 'granted_at')) {
+    db.exec('ALTER TABLE pack_purchases ADD COLUMN granted_at TEXT');
+    // packs bought before the matching rule were granted on the reference alone - they stay granted
+    db.prepare("UPDATE pack_purchases SET granted_at=created_at WHERE status='active' AND verified=0").run();
+  }
+  if (!has('pack_purchases', 'used')) db.exec('ALTER TABLE pack_purchases ADD COLUMN used INTEGER NOT NULL DEFAULT 0');
+  if (!has('pack_purchases', 'revoked_note')) db.exec('ALTER TABLE pack_purchases ADD COLUMN revoked_note TEXT');
   // A shop applies from a public form; nothing is live and no login exists until the owner approves it.
   db.exec(`CREATE TABLE IF NOT EXISTS merchant_applications(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sector TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'local', fulfilment TEXT NOT NULL DEFAULT 'DELIVERED', collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED',
@@ -331,14 +340,14 @@ function open(file = ':memory:') {
       db.exec('DROP TABLE IF EXISTS orders_new');
       db.pragma('foreign_keys = OFF');
       db.exec(`CREATE TABLE orders_new(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
-        status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned')),
+        status TEXT NOT NULL CHECK(status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned')),
         gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
         commission INTEGER NOT NULL, cashback INTEGER NOT NULL CHECK(cashback>=0), merchant_due INTEGER NOT NULL, commission_bp INTEGER NOT NULL, cashback_bp INTEGER NOT NULL,
         delivery_fee INTEGER NOT NULL DEFAULT 0 CHECK(delivery_fee>=0), pass_used INTEGER NOT NULL DEFAULT 0,
-        address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, rx_required INTEGER NOT NULL DEFAULT 0, rx_confirmed_at TEXT, rx_confirmed_by TEXT, driver_id INTEGER REFERENCES drivers(id), driver_fee INTEGER NOT NULL DEFAULT 0, delivery_status TEXT, group_id INTEGER REFERENCES order_groups(id), payment_method TEXT NOT NULL DEFAULT 'cash', payment_ref TEXT, payment_verified INTEGER NOT NULL DEFAULT 1, booking_at TEXT, pickup_code TEXT, pickup_code_used_at TEXT, cancelled_by TEXT, cancel_reason TEXT, cancelled_at TEXT, cashback_offset INTEGER NOT NULL DEFAULT 0,
+        address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, rx_required INTEGER NOT NULL DEFAULT 0, rx_confirmed_at TEXT, rx_confirmed_by TEXT, driver_id INTEGER REFERENCES drivers(id), driver_fee INTEGER NOT NULL DEFAULT 0, delivery_status TEXT, group_id INTEGER REFERENCES order_groups(id), payment_method TEXT NOT NULL DEFAULT 'cash', payment_ref TEXT, payment_verified INTEGER NOT NULL DEFAULT 1, booking_at TEXT, pickup_code TEXT, pickup_code_used_at TEXT, cancelled_by TEXT, cancel_reason TEXT, cancelled_at TEXT, confirmed_at TEXT, confirmed_by TEXT, cashback_offset INTEGER NOT NULL DEFAULT 0,
         collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
         returned_amount INTEGER NOT NULL DEFAULT 0, CHECK(cash_due=gross-wallet_used))`);
-      const keep = ['id','customer_id','merchant_id','status','gross','wallet_used','cash_due','commission','cashback','merchant_due','commission_bp','cashback_bp','delivery_fee','pass_used','address','settlement_id','created_at','delivered_at','rx_required','rx_confirmed_at','rx_confirmed_by','driver_id','driver_fee','delivery_status','group_id','payment_method','payment_ref','payment_verified','booking_at','pickup_code','pickup_code_used_at','cancelled_by','cancel_reason','cancelled_at','cashback_offset','collection_mode','returned_amount'];
+      const keep = ['id','customer_id','merchant_id','status','gross','wallet_used','cash_due','commission','cashback','merchant_due','commission_bp','cashback_bp','delivery_fee','pass_used','address','settlement_id','created_at','delivered_at','rx_required','rx_confirmed_at','rx_confirmed_by','driver_id','driver_fee','delivery_status','group_id','payment_method','payment_ref','payment_verified','booking_at','pickup_code','pickup_code_used_at','cancelled_by','cancel_reason','cancelled_at','confirmed_at','confirmed_by','cashback_offset','collection_mode','returned_amount'];
       const have = keep.filter(k => cols.includes(k));
       db.exec(`INSERT INTO orders_new(${have.join(',')}) SELECT ${have.join(',')} FROM orders`);
       db.exec('DROP TABLE orders'); db.exec('ALTER TABLE orders_new RENAME TO orders');
@@ -352,8 +361,8 @@ function open(file = ':memory:') {
   // and constraint comes along, instead of a hand-kept list that silently drops the ones added since.
   {
     const def = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='orders'").get() || {}).sql || '';
-    const want = "CHECK(status IN ('placed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned'))";
-    if (def && !/claimed/.test(def)) {
+    const want = "CHECK(status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned'))";
+    if (def && !/confirmed/.test(def)) {
       const next = def.replace(/CHECK\(status IN \([^)]*\)\)/, want);
       if (next !== def) {
         const fk = db.pragma('foreign_keys', { simple: true });
@@ -1021,7 +1030,7 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
     const del = deliveryFor(db, { delivers, pass_remaining: cust.r });
     const delivery_fee = del.fee, pass_used = del.pass_used;
-    if (pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id);
+    if (pass_used) useDeliveryPass(db, customer_id);
     const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,payment_method,payment_ref,payment_verified,booking_at,collection_mode)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required, pay.method, pay.ref, pay.verified, booking_at, cmode).lastInsertRowid;
     const insPr = db.prepare("INSERT INTO prescriptions(customer_id,order_id,merchant_id,product_id,data,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)");
@@ -1046,7 +1055,8 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
 // and a delivery_status column that can disagree. delivery_status is written from the status here, because the
 // driver board still reads a stage per store.
 const ORDER_FLOW = {
-  placed: ['preparing', 'ready', 'claimed', 'delivered', 'cancelled'],
+  placed: ['confirmed', 'preparing', 'ready', 'claimed', 'delivered', 'cancelled'],
+  confirmed: ['preparing', 'ready', 'cancelled'],
   preparing: ['ready', 'claimed', 'delivered', 'cancelled'],
   ready: ['claimed', 'delivered', 'cancelled'],
   claimed: ['picked_up', 'on_way', 'delivered'],
@@ -1060,8 +1070,8 @@ const DELIVERY_STAGE = { claimed: 'claimed', picked_up: 'picked_up', on_way: 'on
 const deliveryStage = status => DELIVERY_STAGE[status] || null;
 // The one write. `at` lets a caller stamp the moment it already decided on (a delivery's timestamp is the same
 // one its wallet rows carry), so the state and the money never disagree about when it happened.
-function advanceOrder(db, orderId, to, { at = null } = {}) {
-  const o = db.prepare('SELECT status FROM orders WHERE id=?').get(+orderId);
+function advanceOrder(db, orderId, to, { at = null, by = null } = {}) {
+  const o = db.prepare('SELECT status, confirmed_at FROM orders WHERE id=?').get(+orderId);
   if (!o) throw new Error('الأوردر مش موجود');
   if (o.status === to) return to;
   if (!(ORDER_FLOW[o.status] || []).includes(to)) throw new Error('تغيير الحالة غير مسموح');
@@ -1069,9 +1079,16 @@ function advanceOrder(db, orderId, to, { at = null } = {}) {
   db.prepare(`UPDATE orders SET status=?, delivery_status=?,
       delivered_at=CASE WHEN ?=1 THEN COALESCE(delivered_at,?) ELSE delivered_at END WHERE id=?`)
     .run(to, deliveryStage(to), to === 'delivered' ? 1 : 0, ts, +orderId);
+  // The shop accepting an order is a step with a person behind it, so it carries a name and a moment. A shop
+  // that goes straight to preparing still gets the stamp: preparation is the acceptance.
+  if ((to === 'confirmed' || to === 'preparing') && !o.confirmed_at)
+    db.prepare('UPDATE orders SET confirmed_at=COALESCE(confirmed_at,?), confirmed_by=COALESCE(confirmed_by,?) WHERE id=?')
+      .run(ts, String(by || 'system').slice(0, 60), +orderId);
   return to;
 }
-const setOrderStatus = (db, orderId, status) => advanceOrder(db, orderId, status); // placed -> preparing -> ready
+// The shop accepts the order. Nothing expires it: an unconfirmed order waits, it is never cancelled on a timer.
+const acceptOrder = (db, orderId, by) => advanceOrder(db, orderId, 'confirmed', { by });
+const setOrderStatus = (db, orderId, status, by) => advanceOrder(db, orderId, status, { by });
 
 // A prescription-only line waits for a pharmacist before it is handed over. This is the one place the rule
 // lives, so delivery, pickup and any future handover all obey it, and the setting (off by default, his decision:
@@ -1194,7 +1211,7 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
     const delivers = stores.some(st => !noDelivery(st.m));
     const del = deliveryFor(db, { delivers, pass_remaining: cust.r });
     const delivery_fee = del.fee, pass_used = del.pass_used;
-    if (pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id);
+    if (pass_used) useDeliveryPass(db, customer_id);
     const feeIndex = Math.max(0, stores.findIndex(st => !noDelivery(st.m)));   // -1 when nothing is delivered
     const ts = now();
     const gid = db.prepare(`INSERT INTO order_groups(customer_id,gross,wallet_used,cash_due,delivery_fee,pass_used,address,status,created_at)
@@ -1327,42 +1344,75 @@ function cancelOrder(db, orderId, { by = 'system', reason = '' } = {}) {
     const why = String(reason || '').trim().slice(0, 200);
     if (o.wallet_used) post(db, 'wallet_release', o.id, `order #${o.id}: cancelled, held wallet returned`, [
       { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used }, { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: o.wallet_used }]);
-    if (o.pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+1 WHERE id=?').run(o.customer_id);
+    if (o.pass_used) returnDeliveryPass(db, o.customer_id);
     db.prepare('UPDATE orders SET cancelled_by=?, cancel_reason=?, cancelled_at=? WHERE id=?').run(who, why, now(), o.id);
     advanceOrder(db, o.id, 'cancelled');
     return { order_id: o.id, cancelled_by: who, cancel_reason: why };
   })();
 }
 
-// Delivery pass: self-activated. The customer transfers the price (InstaPay / Vodafone Cash) and enters the transaction reference; the pass
-// activates at once. Until the admin verifies the transfer arrived, the amount counts as UNVERIFIED cash (see treasury). Admin can revoke.
+// Delivery pass: nothing activates on a typed reference. The purchase sits بانتظار المطابقة until an admin
+// matches the transfer to the account; only then do the deliveries land and the 30 EGP is booked as revenue.
+// A pack also keeps its own count of what was used, so cancelling it can say exactly what it returns.
 const PACK_METHODS = ['instapay', 'vodafone_cash'];
+const PACK_DEST = { instapay: 'instapay_handle', vodafone_cash: 'vodafone_cash_number' };
 function buyDeliveryPack(db, customer_id, { method, reference } = {}) {
   return db.transaction(() => {
     reference = String(reference || '').trim();
     if (!PACK_METHODS.includes(method)) throw new Error('اختار طريقة الدفع: انستا باي أو فودافون كاش');
+    // No address to send the money to means no pass to sell: the flow is closed, not a button that does nothing.
+    if (!tsetting(db, PACK_DEST[method])) throw new Error('الدفع بالطريقة دي مش متاح دلوقتي');
     if (reference.length < 4 || reference.length > 40) throw new Error('اكتب رقم العملية بشكل صحيح');
     if (db.prepare('SELECT 1 FROM pack_purchases WHERE reference=?').get(reference)) throw new Error('رقم العملية ده مستخدم قبل كده');
     const price = setting(db, 'pack_price'), deliveries = setting(db, 'pack_deliveries');
-    const id = db.prepare('INSERT INTO pack_purchases(customer_id,price,deliveries,method,reference,status,verified,created_at) VALUES(?,?,?,?,?,?,0,?)').run(customer_id, price, deliveries, method, reference, 'active', now()).lastInsertRowid;
-    post(db, 'pack_paid', null, `delivery pack #${id} (${method} ${reference}), unverified`, [{ account: 'CASH', debit: price }, { account: 'SUBSCRIPTION_REVENUE', credit: price }]);
-    db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+? WHERE id=?').run(deliveries, customer_id);
-    return id;
+    return db.prepare('INSERT INTO pack_purchases(customer_id,price,deliveries,method,reference,status,verified,created_at) VALUES(?,?,?,?,?,?,0,?)')
+      .run(customer_id, price, deliveries, method, reference, 'active', now()).lastInsertRowid;
   })();
 }
-function verifyPack(db, id) {
-  const r = db.prepare("UPDATE pack_purchases SET verified=1, verified_at=? WHERE id=? AND status='active' AND verified=0").run(now(), id);
-  if (!r.changes) throw new Error('لا يمكن تأكيد هذه الباقة');
+// A delivery spends the newest pass that was actually granted, so each pass knows how many of its own
+// deliveries were used - that count is what makes a cancellation honest later.
+function useDeliveryPass(db, customer_id) {
+  const p = db.prepare(`SELECT * FROM pack_purchases WHERE customer_id=? AND status='active' AND granted_at IS NOT NULL AND used<deliveries ORDER BY id DESC LIMIT 1`).get(customer_id);
+  db.prepare('UPDATE customers SET remaining_deliveries=MAX(0,remaining_deliveries-1) WHERE id=?').run(customer_id);
+  if (p) db.prepare('UPDATE pack_purchases SET used=used+1 WHERE id=?').run(p.id);
 }
-// Transfer never arrived: reverse the books and take back the remaining deliveries (deliveries already used stay used).
-function revokePack(db, id) {
+// An order that is cancelled or returned hands its delivery back, and the pass that paid for it gets it back too.
+function returnDeliveryPass(db, customer_id) {
+  db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+1 WHERE id=?').run(customer_id);
+  const p = db.prepare(`SELECT * FROM pack_purchases WHERE customer_id=? AND used>0 ORDER BY id DESC LIMIT 1`).get(customer_id);
+  if (p) db.prepare('UPDATE pack_purchases SET used=used-1 WHERE id=?').run(p.id);
+}
+function verifyPack(db, id) {
   return db.transaction(() => {
     const p = db.prepare("SELECT * FROM pack_purchases WHERE id=? AND status='active'").get(id);
     if (!p) throw new Error('الباقة غير موجودة أو ملغية');
-    if (p.verified) throw new Error('الباقة مؤكدة الاستلام ولا يمكن إلغاؤها');
-    post(db, 'pack_revoked', null, `delivery pack #${id} revoked: transfer not received`, [{ account: 'SUBSCRIPTION_REVENUE', debit: p.price }, { account: 'CASH', credit: p.price }]);
-    db.prepare('UPDATE customers SET remaining_deliveries=MAX(0,remaining_deliveries-?) WHERE id=?').run(p.deliveries, p.customer_id);
-    db.prepare("UPDATE pack_purchases SET status='revoked', revoked_at=? WHERE id=?").run(now(), id);
+    if (p.verified) throw new Error('الباقة دي متطابقة قبل كده');
+    const ts = now();
+    db.prepare('UPDATE pack_purchases SET verified=1, verified_at=?, granted_at=COALESCE(granted_at,?) WHERE id=?').run(ts, ts, id);
+    // A pack bought under the old rule was granted the moment the reference was typed; only the ones that
+    // were not granted need the deliveries and the revenue now.
+    if (!p.granted_at) {
+      db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+? WHERE id=?').run(p.deliveries, p.customer_id);
+      post(db, 'pack_paid', null, `delivery pack #${id} matched: ${p.method} ${p.reference}`, [{ account: 'CASH', debit: p.price }, { account: 'SUBSCRIPTION_REVENUE', credit: p.price }]);
+    }
+    return { id, deliveries: p.deliveries, granted: !p.granted_at };
+  })();
+}
+// Cancelling a pack says what it took back: what was bought, what was used, what returns, and whether the
+// money booked for it is reversed. A verified pack can be revoked too - that is how a transfer that never
+// arrived is undone after the fact.
+function revokePack(db, id, { reason = '' } = {}) {
+  return db.transaction(() => {
+    const p = db.prepare("SELECT * FROM pack_purchases WHERE id=? AND status='active'").get(id);
+    if (!p) throw new Error('الباقة غير موجودة أو ملغية');
+    const used = Math.min(p.used || 0, p.deliveries), remaining = p.deliveries - used;
+    if (p.granted_at && remaining) db.prepare('UPDATE customers SET remaining_deliveries=MAX(0,remaining_deliveries-?) WHERE id=?').run(remaining, p.customer_id);
+    const reversed = p.verified ? p.price : 0;
+    if (reversed) post(db, 'pack_revoked', null, `delivery pack #${id} cancelled: ${used} used, ${remaining} returned`,
+      [{ account: 'SUBSCRIPTION_REVENUE', debit: p.price }, { account: 'CASH', credit: p.price }]);
+    db.prepare("UPDATE pack_purchases SET status='revoked', revoked_at=?, revoked_note=? WHERE id=?")
+      .run(now(), String(reason || '').slice(0, 200), id);
+    return { id, purchased: p.deliveries, used, remaining, money_reversed: reversed };
   })();
 }
 
@@ -2323,7 +2373,7 @@ function referenceApprove(db, merchant_id, { item_key, product_id, price_egp }) 
 
 module.exports = { referenceItems, upsertReference, referenceApprove, REFERENCE_LIFE_DAYS, REFERENCE_SOURCES, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
-  openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
+  openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, acceptOrder, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack, useDeliveryPass, returnDeliveryPass,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
