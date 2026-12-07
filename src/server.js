@@ -133,9 +133,11 @@ app.use((req, res, next) => {
   const privateSurface = /^\/api\/(staff|admin)/.test(req.path);
   res.json = body => {
     if (res.statusCode >= 400) return sendJson(body);          // an error is never replaced by a cached body
-    if (privateSurface) return sendJson(body);                  // staff and admin answers are not shared
-    const key = req.originalUrl + '|' + dataVersion + '|' + who;
-    const cached = gzCache.get(key);
+    // A staff or admin answer is still compressed, it is just never kept: the merchant sheet is the one
+    // payload here big enough to need gzip, and it must not sit in a cache keyed by anything shared.
+    const cacheable = !privateSurface;
+    const key = cacheable ? req.originalUrl + '|' + dataVersion + '|' + who : null;
+    const cached = cacheable ? gzCache.get(key) : null;
     if (cached) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Content-Encoding', 'gzip');
@@ -148,7 +150,7 @@ app.use((req, res, next) => {
     let gz = null;
     if (!gz) {
       gz = zlib.gzipSync(raw, { level: 6 });
-      if (raw.length > 256 * 1024) {
+      if (cacheable && raw.length > 256 * 1024) {
         gzCache.set(key, gz);
         if (gzCache.size > 24) gzCache.delete(gzCache.keys().next().value);
       }
