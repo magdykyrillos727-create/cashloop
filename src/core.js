@@ -2185,6 +2185,20 @@ function treasury(db) {
     required: owed, unverified_pack_cash: unverified, covered: cash + receivable + merchantReceivable >= owed, spec_covered: cash + merchantDue.total >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
     surplus: cash + receivable + merchantReceivable - owed, equation_ok: cash + receivable + merchantReceivable === owed, books_balanced: dr.d === dr.c };
 }
+// The rows behind the savings meter: one line per order, cashback and delivery saving, so the number on the
+// screen can be pointed at and found in the ledger. It counts what was actually earned on delivered orders,
+// never a quote for a basket that has not been ordered.
+function savingsLedger(db, customer_id, { limit = 60 } = {}) {
+  const rows = db.prepare('SELECT order_id, kind, amount, ts FROM savings_ledger WHERE customer_id=? ORDER BY ts DESC, id DESC LIMIT ?')
+    .all(customer_id, +limit);
+  const by = new Map();
+  for (const r of rows) {
+    if (!by.has(r.order_id)) by.set(r.order_id, { order_id: r.order_id, ts: r.ts, cashback: 0, delivery: 0 });
+    const e = by.get(r.order_id);
+    if (r.kind === 'CASHBACK') e.cashback += r.amount; else e.delivery += r.amount;
+  }
+  return [...by.values()].map(e => ({ ...e, total: e.cashback + e.delivery }));
+}
 // ---- shop onboarding: a login per shop, and the seed shops as an archivable group ----
 // The password is generated here and handed back once; only its hash is stored.
 const PW_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2374,7 +2388,7 @@ function referenceApprove(db, merchant_id, { item_key, product_id, price_egp }) 
 module.exports = { referenceItems, upsertReference, referenceApprove, REFERENCE_LIFE_DAYS, REFERENCE_SOURCES, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, acceptOrder, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack, useDeliveryPass, returnDeliveryPass,
-  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
+  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, savingsLedger, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, junkName, refreshJunk, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,

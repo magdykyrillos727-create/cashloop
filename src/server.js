@@ -571,7 +571,7 @@ app.get('/api/prescriptions/:id/photo', auth, wrap(req => {
 app.post('/api/prescriptions/:id/confirm', auth, wrap(req => ({ order_id: C.confirmPrescriptionQuote(db, req.customer.id, +req.params.id, req.body || {}) })));
 app.post('/api/orders/:id/cancel', auth, wrap(req => {
   const o = db.prepare('SELECT * FROM orders WHERE id=? AND customer_id=?').get(req.params.id, req.customer.id);
-  if (!o || o.status !== 'placed') throw new Error('لا يمكن إلغاء الأوردر بعد بدء التجهيز');
+  if (!o || !['placed', 'confirmed'].includes(o.status)) throw new Error('لا يمكن إلغاء الأوردر بعد بدء التجهيز');
   // who cancelled and why is written on the order, so the shop and the admin can answer for it later
   return C.cancelOrder(db, o.id, { by: `customer:${req.customer.id}`, reason: String((req.body || {}).reason || '').trim() || 'العميل ألغى الأوردر' });
 }));
@@ -789,7 +789,7 @@ app.get('/api/admin/dashboard', adminOnly, wrap(req => {
     wallets: tr.wallets, cash: tr.cash, wallet_covered: tr.wallet_covered, coverage_note: tr.coverage_note } };
 }));
 app.get('/api/admin/merchant-due', adminOnly, wrap(() => ({ due: C.merchantCashDue(db), ...C.merchantCashDueRows(db) })));
-app.get('/api/customer/savings', auth, wrap(req => C.savingsTotal(db, req.customer.id, { as_of: req.query.as_of || null })));
+app.get('/api/customer/savings', auth, wrap(req => ({ ...C.savingsTotal(db, req.customer.id, { as_of: req.query.as_of || null }), entries: C.savingsLedger(db, req.customer.id) })));
 
 // statements (JSON or ?format=csv), default period = current week
 app.get('/api/staff/statement{/:mid}', both, wrap((req, res) => {
