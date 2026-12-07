@@ -39,3 +39,11 @@ enough. The fix used here is to patch the cached wrangler build down to 120 file
       ~/.npm/_npx/*/node_modules/wrangler/wrangler-dist/cli.js
 
 Uploads then complete in one pass.
+
+## The touch step runs after every build, not once
+
+`data/idx/*`, `data/manifest.json` and the other generated files come out byte-identical when the
+catalogue has not changed, so they dedupe onto the dead blobs and answer 500 again. The touch step
+(newline on every text asset, re-encode the images) has to run after each build and before each
+deploy. Seen live on 2026-12-07: a rebuild that skipped it put `/data/manifest.json` back to 500 and
+the pharmacy shelf rendered "مفيش منتجات".

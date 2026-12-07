@@ -63,6 +63,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}td,th
 .tot>span:first-child{min-width:0}
 .nm{display:block;line-height:1.45;font-weight:700;font-size:16px}
 .nm-size{display:inline-block;font-size:12px;font-weight:600;color:var(--ink2);line-height:1.6;margin-top:1px}
+.mfr{display:block;font-size:11.5px;color:var(--mut);line-height:1.35;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;unicode-bidi:isolate;text-align:right}
 .nm-en{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;color:var(--ink2);direction:ltr;unicode-bidi:isolate;text-align:start;margin-top:2px;line-height:1.4;overflow-wrap:anywhere;text-overflow:ellipsis}
 
 .tot{font-weight:400}

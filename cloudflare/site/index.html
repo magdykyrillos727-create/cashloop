@@ -13,7 +13,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
-<script>window.__IMG_BASE="https://cashloop.apexweaveapp.com";</script><script src="/static-api.js?v=5"></script><script src="/common.js?v=20261206c"></script>
+<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=5"></script><script src="/common.js?v=20261206c"></script>
 <script src="/char.js?v=20261206c"></script>
 <script src="/box.js?v=20261206c"></script>
 <script src="/voice2.js?v=20261206c"></script>
@@ -145,11 +145,11 @@ function prodRow(p,sub){
  const vs=p.variants||[];
  if(p.service){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);
   const cbAmt=p.cashback_bp?Math.floor(p.price*p.cashback_bp/10000):0;
-  return `<div class="card row srv"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+  return `<div class="card row srv"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}
  <div class="sub">${esc([sub,p.unit&&p.unit!==sub?p.unit:null].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}${cbAmt?` <span class="cb amount">+${fmt(cbAmt)}</span>`:''}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}
  <div class="sub"><b>${fmt(p.price)}</b> <span class="appr">${t('تقريبي','approx')}</span>${p.in_stock?'':' <span class="bad">غير متاح دلوقتي</span>'}</div></div>
  ${p.in_stock?`<button class="btn sm book ${q?'on':''}" onclick="bookTest(${p.merchant_id},'${k}')">${q?t('في الحجز ✓','Booked ✓'):t('احجز','Book')}</button>`:''}</div>`}
- if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+ if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}
  <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))} ${cbTag}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
  ${p.in_stock?qtyCtl(p,k,q):''}</div>`}
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
@@ -163,7 +163,7 @@ function prodRow(p,sub){
  const cheapest=inStock.slice().sort((a,b)=>((a.price||p.price)-(b.price||p.price)))[0];
  const v=sizes.find(x=>x.id===SV[p.id]&&x.stock>0)||cheapest||sizes[0]; SV[p.id]=v?v.id:null;
  const k=keyOf(p,v), q=qtyOf(p.merchant_id,k), soldout=!v||v.stock<1;
- return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+ return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}
  <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,v)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
  ${colours.length>1?`<div class="chiprow"><span class="chiplabel">اللون</span>${colours.map(c=>`<button class="chip col ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')"><i class="swatch" data-c="${esc(c)}"></i>${esc(colourAr({colour:c}))}</button>`).join('')}</div>`:''}
  <div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}</button>`).join('')}</div></div>
@@ -343,7 +343,7 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  ${!qt.pass_active&&!(LAB_ONLY||PICKUP)?`<div class="sub">${t('اشترك في باقة التوصيل:','Get the delivery pass:')} ${fmt(SETTINGS.pack_price)} ${t('لـ','for')} ${AR(SETTINGS.pack_deliveries)} ${t('توصيلة مجانية','free deliveries')}</div>`:''}</div>
  ${LAB_NEEDED?labBlock():''}${(LAB_ONLY||PICKUP)?'':`<div class="card"><b>${t('عنوان التوصيل','Delivery address')}</b><input id="addr" value="${esc(addr)}" placeholder="${t('الشارع، العلامة المميزة','Street, landmark')}" oninput="addr=this.value;localStorage.addr=addr"></div>`}
  ${(()=>{const rx=Object.keys(cart.i).map(k=>{const {product_id}=parseKey(k);return (MS.flatMap(m=>m.products||[]).find(x=>x.id==product_id))}).filter(p=>p&&p.rx);return rx.length?`<div class="card rxblock"><b>${t('📋 أصناف بروشتة','📋 Prescription items')}</b><div class="sub">${t('لو معاك روشتة، ارفع صورتها (اختياري). الطلب بيمشي عادي من غيرها.','If you have a prescription, upload its photo (optional). The order goes through without it.')}</div>
- ${rx.map(p=>`<div class="rxrow"><span class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}</span><label class="filebtn">${t('ارفع صورة','Upload photo')}<input type="file" accept="image/*" capture="environment" onchange="setRx(${p.id},this)"></label></div>`).join('')}
+ ${rx.map(p=>`<div class="rxrow"><span class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</span><label class="filebtn">${t('ارفع صورة','Upload photo')}<input type="file" accept="image/*" capture="environment" onchange="setRx(${p.id},this)"></label></div>`).join('')}
  <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?t('✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة','✓ '+Object.keys(rxPhotos).length+' photo(s) uploaded'):t('اختياري: مفيش صور مرفوعة','Optional: no photos uploaded')}</div></div>`:''})()}
  <div class="card readback"><b>${t('راجع قبل التأكيد','Check before you confirm')}</b><div class="sub">${esc(readback)}</div>
   <div class="sub" id="voicestat">${VOICE.ok?t('🎙️ قول "أكد" أو "أيوه أكد" وأنا أنفّذ نفس التأكيد','🎙️ Say "confirm" and I place the same order'):t('🎙️ الصوت مش مدعوم على الجهاز ده، اضغط تأكيد','🎙️ Voice is not supported on this device, tap confirm')}</div></div>

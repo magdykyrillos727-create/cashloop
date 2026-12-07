@@ -11,6 +11,17 @@ for _v in cat.values():
             if isinstance(_u,str) and _u.lstrip('/').startswith('img/products/hyper/'):
                 _p[_k]=PHOTO_BASE.rstrip('/')+'/'+_u.lstrip('/')
 
+# الشركة المصنعة: من الاسم المطبوع لو موجود، وإلا من داتاسيت eg-drugs، وتختفي لو الاتنين فاضيين
+_mfg_path=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','data','pharmacy-manufacturers.json')
+if os.path.exists(_mfg_path):
+    _mfg=json.load(open(_mfg_path))
+    for _v in cat.values():
+        for _p in _v['products']:
+            _r=_mfg.get(str(_p.get('sku')))
+            if _r:
+                if _r.get('manufacturer'): _p['manufacturer']=_r['manufacturer']
+                if _r.get('manufacturer_dataset'): _p['manufacturer_dataset']=_r['manufacturer_dataset']
+
 os.makedirs(site+'/data',exist_ok=True)
 
 def norm(s):
@@ -27,7 +38,7 @@ for mid,v in cat.items():
     m=dict(v['meta']); prods=v['products']
     # chunk shelf
     d=f'{site}/data/m/{mid}'; os.makedirs(d,exist_ok=True)
-    KEEP=('id','name','name_ar','name_en','category','unit','price','image_url','emoji','description','in_stock','rx','subcategory','merchant_id')
+    KEEP=('id','name','name_ar','name_en','category','unit','price','image_url','emoji','description','in_stock','rx','subcategory','merchant_id','manufacturer','manufacturer_dataset')
     for i in range(0,len(prods),CH):
         rows=[]
         for p in prods[i:i+CH]:
@@ -73,4 +84,5 @@ for b,mp in buck.items(): json.dump(mp,open(f'{site}/data/p/{b}.json','w'),ensur
 settings={"pack_price":3000,"pack_deliveries":15,"fallback_delivery_fee":2000,"instapay_handle":"","vodafone_cash_number":"","symptom_basket":"children"}
 json.dump({"merchants":merchants,"settings":settings,"total":len(allprod),"buckets":NB,"generated":"2026-12-06"},
           open(f'{site}/data/manifest.json','w'),ensure_ascii=False,separators=(',',':'))
+
 print('products',len(allprod))
