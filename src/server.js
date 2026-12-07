@@ -124,8 +124,17 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   if (!/gzip/.test(String(req.headers['accept-encoding'] || ''))) return next();
   const sendJson = res.json.bind(res);
+  // The cache key carries who is asking. Keyed on the URL alone, one merchant's 596 KB price sheet was
+  // served to the next caller of the same URL, including an unauthenticated one: the 401 status was set
+  // and then the cached body was written under it. A cached body is only ever reused for the same
+  // identity, never for an error response, and never for the staff and admin surfaces.
+  const token = String(req.get('x-staff-token') || req.get('x-token') || req.get('x-driver-token') || '');
+  const who = token ? require('crypto').createHash('sha256').update(token).digest('hex').slice(0, 16) : 'anon';
+  const privateSurface = /^\/api\/(staff|admin)/.test(req.path);
   res.json = body => {
-    const key = req.originalUrl + '|' + dataVersion;
+    if (res.statusCode >= 400) return sendJson(body);          // an error is never replaced by a cached body
+    if (privateSurface) return sendJson(body);                  // staff and admin answers are not shared
+    const key = req.originalUrl + '|' + dataVersion + '|' + who;
     const cached = gzCache.get(key);
     if (cached) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
