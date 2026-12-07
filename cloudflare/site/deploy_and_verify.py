@@ -170,7 +170,7 @@ def main():
             print('  ' + p, flush=True)
         return 1 if problems else 0
     project, root = args[0], args[1]
-    base = args[2] if len(args) > 2 else 'https://%s.pages.dev' % project
+    base = next((a for a in args[2:] if a.startswith('http')), 'https://%s.pages.dev' % project)
 
     missing = audit_build(root)
     if missing:

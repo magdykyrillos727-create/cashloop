@@ -1,4 +1,5 @@
 import { placeOrder, markDelivered, cancelOrder } from './orders.js';
+import { staffRoute } from './staff.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -11,7 +12,7 @@ const cors = (req) => {
   return {
     'access-control-allow-origin': ok ? o : ALLOWED[0],
     'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
-    'access-control-allow-headers': 'content-type,x-user-id,x-device-id',
+    'access-control-allow-headers': 'content-type,x-user-id,x-device-id,authorization,x-staff-token',
     'access-control-max-age': '86400',
     vary: 'origin',
   };
@@ -267,6 +268,9 @@ async function handle(req, env, url) {
         const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
         const entries = await env.DB.prepare('SELECT id,order_id,type,amount_cents,created_at,note FROM wallet_entries WHERE user_id=? ORDER BY id DESC LIMIT 100').bind(uid).all();
         return json({ balance_cents: bal ? bal.b : 0, entries: entries.results || [] });
+      }
+      if (path.startsWith('/staff/') || path.startsWith('/admin/')) {
+        return await staffRoute(req, env, url, path);
       }
       if (path === '/health') {
         const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM products').first();
