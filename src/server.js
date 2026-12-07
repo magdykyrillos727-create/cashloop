@@ -114,6 +114,8 @@ app.use(express.json({ limit: '6mb' }));
 // keyed by the URL and a counter that moves whenever an admin or a shop changes anything, so a price
 // edit is visible on the next request rather than a minute later.
 const gzCache = new Map();
+let gzBytes = 0;
+const GZ_BUDGET = 8 * 1024 * 1024;
 let dataVersion = 0;
 app.use((req, res, next) => {
   if (req.method !== 'GET' && /^\/api\/(admin|staff)/.test(req.path)) {
@@ -151,8 +153,15 @@ app.use((req, res, next) => {
     if (!gz) {
       gz = zlib.gzipSync(raw, { level: 6 });
       if (cacheable && raw.length > 256 * 1024) {
-        gzCache.set(key, gz);
-        if (gzCache.size > 24) gzCache.delete(gzCache.keys().next().value);
+        // A count of entries says nothing about memory: twenty-four copies of the pharmacy shelf is tens of
+        // megabytes on a box with a 128 MB cap, and the container was paying for it in page faults. The cache
+        // now holds a byte budget, oldest out first.
+        const prev = gzCache.get(key);
+        if (prev) { gzBytes += gz.length - prev.length; gzCache.set(key, gz); }
+        else { gzCache.set(key, gz); gzBytes += gz.length; }
+        while (gzBytes > GZ_BUDGET && gzCache.size > 1) {
+          const k0 = gzCache.keys().next().value; gzBytes -= gzCache.get(k0).length; gzCache.delete(k0);
+        }
       }
     }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -327,12 +336,18 @@ app.get('/api/merchants/:id', wrap(req => {
 // The candidate index lives in the database as an FTS5 table instead of a Map of Int32Arrays in the
 // heap. Same candidates, same scorer, same order: the row order is the catalogue order, which is what
 // the old index preserved so that equal scores tie-break the same way.
-const SEARCH_STATS = { rows: 0, tokens: 0 };
+const SEARCH_STATS = { rows: 0, tokens: 0, last: null };
+// The same word on the same catalogue is the same answer, so it is kept: a customer who types شيبسي twice,
+// or ten customers who ask for it, cost one ranking pass. The key carries the data version and the limit, so
+// an edited price is visible on the next request, and the map is bounded so it cannot grow with traffic.
+const SEARCH_CACHE = new Map();
+const SEARCH_CACHE_MAX = 200;
 function ftsWords(r) {
   return norm([r.name, r.name_ar, (/[a-z]/i.test(r.name_en || '') ? r.name_en : ''), r.category, r.subcategory, r.sku, r.unit]
     .filter(Boolean).join(' ')).split(' ').filter(Boolean);
 }
 function buildSearchFts(rows) {
+  FTS_ROWS = rows;
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(words, tokenize='unicode61 remove_diacritics 2')");
   const have = db.prepare('SELECT COUNT(*) c FROM search_fts').get().c;
   if (have !== rows.length) {
@@ -354,8 +369,16 @@ function buildSearchFts(rows) {
   return rows.length;
 }
 // Prefixes are matched by FTS5 itself ("بارا"*), so the 300-token walk the Map needed is gone.
+// The FTS table is built from the whole catalogue, and a rowid in it is a POSITION in that array. Handed a
+// different array - a store's shelf, a category page - those positions mean nothing: rowid 9000 in a 5,000
+// row shelf is undefined, and the ones that survive point at unrelated products. That is why a search inside
+// a store returned "nothing here" for a word the store stocks: every hit was dropped or scored zero. The
+// index answers only for the array it was built from; anything else falls through to the in-memory index or
+// a scan of the rows it was actually given.
+let FTS_ROWS = null;
 function ftsCandidates(rows, q) {
   if (!rows || !rows.length) return null;
+  if (rows !== FTS_ROWS) return null;
   const ts = T.queryTokens(q); if (!ts || !ts.length) return null;
   const terms = new Set();
   for (const t0 of ts) {
@@ -418,14 +441,31 @@ function storeHits(q) {
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return { products: [], stores: [] };
   const cap = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 40);
+  const ck = norm(q) + '|' + cap + '|' + dataVersion;
+  const memo = SEARCH_CACHE.get(ck);
+  if (memo) { SEARCH_STATS.last = { ...SEARCH_STATS.last, memo: true }; return memo; }
+  const T0 = Date.now();
   const rows = searchRows();
-  const products = searchRanked(rows, q).slice(0, cap).map(r => {
+  const T1 = Date.now();
+  const ranked = searchRanked(rows, q);
+  const T2 = Date.now();
+  const products = ranked.slice(0, cap).map(r => {
     const c = IMG.withPhoto(r, r.sector);
     return { id: c.id, name: c.name, name_en: cleanEn(c.name_en), price: c.price, emoji: c.emoji,
       merchant_id: c.merchant_id, merchant_name: c.merchant_name, cashback_bp: c.cashback_bp, in_stock: c.in_stock,
       image_url: c.image_url, image_fallback: c.image_fallback, no_photo: c.no_photo || 0 };
   });
-  return { products, stores: storeHits(q) };
+  const T3 = Date.now();
+  const stores = storeHits(q);
+  const T4 = Date.now();
+  // The breakdown the speed work is judged on, readable from /api/health: where the milliseconds went for
+  // the last search this box answered.
+  SEARCH_STATS.last = { q, ms: T4 - T0, rows: T1 - T0, rank: T2 - T1, map: T3 - T2, stores: T4 - T3,
+    candidates: ranked.length, shown: products.length, memo: false, at: new Date().toISOString() };
+  const body = { products, stores };
+  if (SEARCH_CACHE.size >= SEARCH_CACHE_MAX) SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);
+  SEARCH_CACHE.set(ck, body);
+  return body;
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',
@@ -1054,7 +1094,8 @@ app.get('/api/health', wrap(() => {
   const idx = SEARCH_STATS;
   return { ok: true, uptime_s: Math.round(process.uptime()), rows: idx.rows, tokens: idx.tokens,
     heap_mb: +(m.heapUsed / 1048576).toFixed(1), rss_mb: +(m.rss / 1048576).toFixed(1),
-    additions: ADDITIONS };
+    search_cache: SEARCH_CACHE.size, gzip_cache_kb: Math.round(gzBytes / 1024),
+    last_search: idx.last, additions: ADDITIONS };
 }));
 let ADDITIONS = { created: 0, existed: 0 };
 app.listen(PORT, () => {
