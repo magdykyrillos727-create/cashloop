@@ -83,18 +83,48 @@ const VARIETIES = ['لوز', 'صويا', 'جوز الهند', 'خالي اللا
 // A meal is not a shelf. In the hypermarket "برجر" is a frozen patty mix, so an ask that names food to
 // eat has to be answered by a restaurant or not at all - never by the supermarket next door.
 const MEALS = ['برجر', 'بيتزا', 'كشري', 'وجبه', 'ساندوتش', 'فطار', 'عشاء', 'غدا', 'مشويات', 'شاورما', 'كريب', 'فرايز', 'مطعم', 'دليفري', 'اكل'];
+// A complaint is not a word search. "دواء للصداع" used to match the word دواء and hand over whatever
+// carried it - a wrong medicine is worse than no answer, so a symptom ask may only be answered by a
+// medicine that treats that symptom, and says "not available" when the catalogue has none.
+// Words that carry no product meaning once the complaint is known.
+const ASK_FILLER = new Set(['حاجه', 'حاجا', 'دوا', 'دواء', 'علاج', 'حبوب', 'اقراص', 'قرص', 'شراب', 'لبوس', 'عندك', 'عندكم']);
+const SYMPTOMS = [
+  { words: ['صداع', 'شقيقه', 'ميجرين'], terms: ['باراسيتامول', 'بنادول', 'بانادول', 'كتافلام', 'سيتامول', 'بروفين', 'نوفالجين', 'سولبادين', 'ميجرانيل'], avoid: ['كولد', 'برد', 'زكام', 'رشح', 'احتقان', 'سعال', 'كحه'] },
+  { words: ['معده', 'معدل', 'حرقان', 'قولون', 'حموضه', 'انتفاخ'], terms: ['اوميبرازول', 'انتودين', 'مالوكس', 'دوجماتيل', 'موتيليوم', 'نيكسيوم', 'جاستروجارد'] },
+  { words: ['برد', 'زكام', 'رشح', 'انفلونزا'], terms: ['كونجستال', 'فلوتاب', 'بانادول كولد', 'سيلدين'] },
+  { words: ['سخونيه', 'حراره', 'حمي'], terms: ['باراسيتامول', 'بنادول', 'بانادول', 'سيتامول', 'بروفين'] },
+  { words: ['كحه', 'سعال'], terms: ['توسيفين', 'برونشيكيور', 'كودافين', 'ايزونيل', 'سيلجون', 'ميكوفين'] },
+  { words: ['حساسيه', 'حكه', 'هرش'], terms: ['كلاريتين', 'زيرتك', 'تلفاست', 'لوراتادين', 'سيتريزين', 'فينستيل'] },
+  { words: ['اسهال'], terms: ['انتينال', 'سميكتا', 'فلاجيل', 'زنتاك'] },
+  { words: ['الم', 'وجع', 'مغص'], terms: ['باراسيتامول', 'بنادول', 'بانادول', 'كتافلام', 'بروفين', 'ايبوبروفين'], avoid: ['كولد', 'برد', 'زكام', 'رشح', 'احتقان'] },
+];
+function symptomFor(seg) {
+  const qn = norm(seg);
+  return SYMPTOMS.find((sy) => sy.words.some((w) => qn.includes(w))) || null;
+}
 function sectorFor(seg) {
   const qn = norm(seg);
   if (MEALS.some((w) => qn.includes(w))) return 'restaurant';
+  if (symptomFor(seg)) return 'pharmacy';
   return null;
 }
 
-async function searchSegment(env, seg, limit, onlyMerchant, sector) {
+async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
   const shelf = shelfOf(seg);
   // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
   // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
-  const toks = words(seg).filter((t) => !(shelf && (shelfWords.has(t) || shelfWords.has(bare(t))))).slice(0, 4);
+  let toks = words(seg).filter((t) => !(shelf && (shelfWords.has(t) || shelfWords.has(bare(t))))).slice(0, 4);
+  // Once the complaint names the medicine, the words around it are grammar: "عندك حاجه للكحه" must not
+  // demand a product whose name contains حاجه.
+  if (sym) {
+    // The complaint decides the search: "دواء للصداع" is answered by the medicines that treat a headache,
+    // not by a product whose name contains للصداع. Ordinary words here only get in the way.
+    toks = [];
+  }
   const qn = norm(seg);
+  // A grown-up asking for a cough remedy is not asking for infant suppositories: the children's rows only
+  // answer a sentence that says a child.
+  const childAsk = /طفل|اطفال|أطفال|عيال|بيبي|رضع|صغير|مدرسه|مدرسة/.test(qn);
   const askedVariety = VARIETIES.filter((v) => qn.includes(v));
   const staples = toks.filter((t) => STAPLES.includes(t));
   const dropAsVariant = (hay) => staples.length > 0 && VARIETIES.some((v) => !askedVariety.includes(v) && hay.includes(v));
@@ -120,14 +150,21 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector) {
   // The merchant value goes in once, next to the other values, because the query is built twice below.
   if (onlyMerchant) args.push(onlyMerchant);
   if (sector) args.push(sector);
+  // A medicine has to treat the complaint: these are the only names allowed to answer the ask.
+  let mustWhere = null;
+  if (sym && sym.terms && sym.terms.length) {
+    mustWhere = '(' + sym.terms.map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)').join(' OR ') + ')';
+    args.push(...sym.terms.flatMap((m) => [`%${m}%`, `%${m}%`]));
+  }
 
   // Every word of one ask has to match when a row does that: "جبنة رومي" is not cheese-flavoured
   // crisps. When nothing matches all of them, the ask falls back to any of them rather than nothing.
   const build = (join) => {
-    let w = groups.length ? groups.join(join) : (shelfWhere ? '1' : '0');
+    let w = groups.length ? groups.join(join) : ((shelfWhere || mustWhere) ? '1' : '0');
     if (shelfWhere) w = `(${w}) AND ${shelfWhere}`;
     if (onlyMerchant) w = `(${w}) AND p.merchant_id = ?`;
     if (sector) w = `(${w}) AND m.sector = ?`;
+    if (mustWhere) w = `(${w}) AND ${mustWhere}`;
     return `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
             p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
             m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
@@ -144,7 +181,15 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector) {
   // A word that starts a word in the name beats one buried inside another word: "بيض" must find eggs,
   // not "أرز أبيض". Substring hits are kept only when nothing better exists, so a shelf with no real
   // match still answers with its closest rows instead of nothing at all.
-  const scored = (rows.results || [])
+  // A cold medicine carries بروفين in its name and treats the wrong thing: names that name another
+  // complaint are dropped before anything is scored.
+  const avoid = (sym && sym.avoid) || [];
+  // A dirty price and the wrong patient are both worse than an honest "not there": a complaint ask never
+  // answers with a one-piastre row, and a grown-up's ask never gets the children's row (or the reverse).
+  const kidRow = (r) => /(للاطفال|اطفال|أطفال|رضع|بيبي|حديثي|جونيور)/.test(norm(`${r.name_ar || ''} ${r.name_en || ''}`));
+  const usable = (r) => !sym || ((r.price_cents || 0) >= 100 && kidRow(r) === childAsk);
+  const clean = (rows.results || []).filter((r) => usable(r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
+  const scored = clean
     .filter((r) => !dropAsVariant(norm(`${r.name_ar || ''} ${r.name_en || ''}`)))
     .map((r) => {
       const hay = norm(`${r.name_ar || ''} ${r.name_en || ''}`);
@@ -159,6 +204,24 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector) {
         }
         score += best;
       }
+      // A complaint is answered by the medicine that treats it, so with no product words to score, the
+      // treatment's own name in the product name is what ranks: بنادول above a syrup that merely
+      // mentions بروفين somewhere inside another word.
+      if (sym && !toks.length) {
+        for (const m of sym.terms) {
+          const v = norm(m);
+          const esc2 = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (new RegExp(`(^|\\s)${esc2}`).test(hay)) { score = Math.max(score, 3); break; }
+          if (hay.includes(v)) score = Math.max(score, 1);
+        }
+        // The form matters as much as the molecule: a customer with a headache wants tablets, not an
+        // ampoule, and this catalogue prices a few rows at a hundredth of a pound.
+        if (/(اقراص|قرص|كبسول|بليستر|شريط|فوار|اكياس|أكياس)/.test(hay)) score += 2;
+        else if (/(لبوس|استحلاب)/.test(hay)) score += 1;
+        if (/(امبول|أمبول|حقن|فيال|وريدي|تنقيط|محلول)/.test(hay)) score -= 3;
+        if ((r.price_cents || 0) < 100) score -= 3;
+        if (/صداع|مسكن/.test(hay)) score += 1;
+      }
       // Infant formula lives at the pharmacy and its name still says لبن. For a plain staple the
       // pharmacy is the wrong shelf, so its rows rank below a grocery's, not above it.
       if ((staples.length || shelf) && r.merchant_sector === 'pharmacy') score -= 2;
@@ -169,7 +232,8 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector) {
   // brought cheese-flavoured crisps, because جبنة alone scores well on them; with it, the crisps stay
   // on their own shelf unless nothing better exists.
   const top = scored.length ? scored[0].score : 0;
-  const strong = scored.filter((x) => x.score >= Math.max(2, top - 1));
+  const band = (sym && !toks.length) ? Math.max(2, top - 2) : Math.max(2, top - 1);
+  const strong = scored.filter((x) => x.score >= band);
   // A named product with no real match is answered with nothing - "not available" beats a look-alike.
   // A shelf is different: it is a kind of thing, so its closest rows are a fair answer.
   const pick = strong.length ? strong : (shelf ? scored : []);
@@ -201,7 +265,7 @@ async function searchProducts(env, q, limit = 6) {
   const out = [];
   const seen = new Set();
   for (let i = 0; i < parts.length; i++) {
-    for (const r of await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]))) {
+    for (const r of await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), symptomFor(parts[i]))) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
       out.push({ ...r, ask: i });
@@ -261,7 +325,11 @@ function cashbackOf(basket) {
 }
 
 function answerFor(basket, hits, q) {
-  if (!hits.length) return `مفيش "${String(q).slice(0, 40)}" على الرف دلوقتي. جرّب كلمة تانية، أو ابعتلي اسم المنتج زي ما هو مكتوب.`;
+  if (!hits.length) {
+    // Quote the thing he asked for, not the sentence he said it in.
+    const what = words(q).slice(0, 3).join(' ') || String(q).slice(0, 40);
+    return `مفيش ${what} على الرف دلوقتي. جرّب كلمة تانية، أو ابعتلي اسم المنتج زي ما هو مكتوب.`;
+  }
   const cb = cashbackOf(basket);
   const lines = basket.items.slice(0, 3).map((i) => `${i.name} بـ${money(i.price)} جنيه`).join('، ');
   const head = `أه، ${lines} عند ${basket.merchant_name}.`;
