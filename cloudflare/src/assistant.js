@@ -1028,7 +1028,9 @@ async function orderWithModel(env, query, rows, ctx) {
     const r = await geminiJson(env, model, ORDER_SYSTEM, user, 250);
     if (r.json) {
       await logTokens(env, model, r.usage);
-      return { ...normaliseOrder(r.json), model, raw: r.text, usage: r.usage || null };
+      // The exact rows the model was shown travel back with the answer under the debug header, so a proof can
+      // show what it saw and not just what it said.
+      return { ...normaliseOrder(r.json), model, raw: r.text, usage: r.usage || null, sent: catalogue };
     }
     if (r.error && r.error.startsWith('http 429')) continue; // spent for the day: the next model may not be
   }
@@ -1377,6 +1379,7 @@ async function respondCore(env, q, pending, caller) {
       recommendations: inv.recs.map((r) => ({ product_id: r.row.id, name: r.row.name_ar, reason: r.reason })),
       note: `model:${order.model}`,
       model_tokens: order.usage,
+      model_rows: order.sent || null,
       model_json: order.raw,
     };
   }
