@@ -47,6 +47,18 @@ for (const [id, name, price, unit, category] of rows) {
     .run(id, 1, 'SKU-' + id, name, category, price, unit);
 }
 
+// The clothes shelf: a shirt is cut for a man or a woman, so the same word has two rows and the gender
+// in the sentence is what picks one. This is the shelf the ask-first question is about.
+db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback,emoji) VALUES(2,'محل الأناقة للملابس','clothes','ملابس',200,1,'👕')").run();
+for (const [id, name, price] of [
+  [9101, 'تيشيرت رجالي قطن كم قصير', 21200],
+  [9102, 'تيشيرت نسائي قطن كم قصير', 19900],
+  [9103, 'بنطلون رجالي قطن', 34900],
+]) {
+  db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,?,1)')
+    .run(id, 2, 'SKU-' + id, name, 'ملابس', price, 'قطعة');
+}
+
 const call = async (method, path, { body, headers = {}, e = env } = {}) => {
   const res = await worker.fetch(
     new Request('https://cashloop.test' + path, {
@@ -89,6 +101,17 @@ const milk = await call('POST', '/api/assistant', { body: { q: 'لبن' } });
 const milkNames = (milk.body.items || []).map((i) => i.name);
 check('"لبن" is plain milk, not almond or lactose-free', milk.body.items.length > 0 && /لبن جهينة/.test(milk.body.items[0].name) && !milkNames.some((n) => /لوز|لاكتوز/.test(n)), milkNames.join(' | '));
 check('"لبن اللوز" still finds almond milk when it is asked for by name', (await call('POST', '/api/assistant', { body: { q: 'لبن اللوز' } })).body.items.some((i) => /لوز/.test(i.name)));
+
+// The assistant asks instead of guessing: clothes with no gender are a question, the reply finishes it,
+// and a clear part of the same sentence is answered while only the unclear part waits.
+const q1 = await call('POST', '/api/assistant', { body: { q: 'عايز تيشيرت' } });
+check('a shirt with no gender is a question with no items', q1.body.mode === 'question' && q1.body.items.length === 0 && /رجالي ولا نسائي/.test(q1.body.answer) && q1.body.pending && q1.body.pending.need === 'audience', q1.body.answer.slice(0, 50));
+const q2 = await call('POST', '/api/assistant', { body: { q: 'رجالي', pending: q1.body.pending } });
+check('the one-word reply completes the shirt ask', q2.body.items.length > 0 && q2.body.items.every((i) => /رجالي/.test(i.name)), (q2.body.items || []).map((i) => i.name).join(' | ').slice(0, 80));
+const q3 = await call('POST', '/api/assistant', { body: { q: 'عايز لبن وتيشيرت' } });
+check('the milk is answered and only the shirt is asked about', q3.body.items.some((i) => /لبن/.test(i.name)) && /رجالي ولا نسائي/.test(q3.body.answer) && q3.body.pending && /تيشيرت/.test(q3.body.pending.ask) && !/لبن/.test(q3.body.pending.ask), q3.body.answer.slice(0, 60));
+const q4 = await call('POST', '/api/assistant', { body: { q: 'عايز حاجة' } });
+check('a sentence with no product in it is asked about, not refused', q4.body.mode === 'question' && !/مفيش/.test(q4.body.answer), q4.body.answer.slice(0, 40));
 
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);

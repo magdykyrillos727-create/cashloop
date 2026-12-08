@@ -71,6 +71,7 @@ R['/ai']=async q=>{window.__askPending=decodeURIComponent(q||'');return R['/voic
 // Without that the app looks dead and he gives up before the results arrive.
 // The assistant answers on the home page itself: a sentence plus the products it picked, each with a price and a
 // +, so recommending something never means leaving the page he is on.
+window.homeReply = (word) => { const inp = document.getElementById('hq'); if (inp) { inp.value = word; window.homeAsk(); } };
 window.homeAsk = async () => {
   const inp = document.getElementById('hq'); const out = document.getElementById('hans');
   if (!inp || !out) return;
@@ -81,12 +82,14 @@ window.homeAsk = async () => {
     // inside the same tap instead of showing him an error he has to react to.
     const t0 = Date.now();
     let r;
-    try { r = await api('/assistant', { method: 'POST', body: { q: v } }); }
+    try { r = await api('/assistant', { method: 'POST', body: { q: v, pending: window.__homePending || undefined } }); }
     catch (e) {
       if (Date.now() - t0 > 40000) throw e;
       await new Promise(x => setTimeout(x, 1200));
-      r = await api('/assistant', { method: 'POST', body: { q: v } });
+      r = await api('/assistant', { method: 'POST', body: { q: v, pending: window.__homePending || undefined } });
     }
+    // A question the assistant asked is finished by the next message: the pending part goes back with it.
+    window.__homePending = r.pending || null;
     // The assistant answers with what it found on the shelves; its rows do not carry a stock flag,
     // and a missing flag read as "out of stock" stamped غير متوفر on every item it recommended.
     const cards = (r.results || []).slice(0, 6).map(p => { const c = cardOf(p); if (c.in_stock == null) c.in_stock = 1; return prodRow(c, p.merchant_name); }).join('');
@@ -98,8 +101,12 @@ window.homeAsk = async () => {
     const foot = `<div class="row" style="justify-content:space-between;align-items:center;margin-top:10px;gap:10px">
       <div class="sub">${t('الإجمالي','Total')} <b>${fmt(Number(r.total) || 0)}</b>${cb ? ` · ${t('كاش باك','cashback')} ${fmt(cb)}` : ''}</div>
       ${pairs.length && mid ? `<button class="btn sm" onclick='addBasket(${mid},${JSON.stringify(pairs)})'>${t('راجع السلة','Review cart')}</button>` : ''}</div>`;
-    out.innerHTML = `<div class="card"><div class="sub">${esc(r.answer || r.spoken || '')}</div>${foot}</div>` + cards
-      + (cards ? '' : `<div class="card sub">${t('مفيش حاجة طلعت من البحث، جرّب كلمة تانية.','Nothing came back, try another word.')}</div>`);
+    // The answer to a question is one tap: the options are buttons that send that word.
+    const opts = (r.pending && r.options) ? `<div class="row" style="gap:8px;margin-top:10px">${r.options.map(o => `<button class="btn sm" onclick="homeReply('${esc(o)}')">${esc(o)}</button>`).join('')}</div>` : '';
+    out.innerHTML = `<div class="card"><div class="sub">${esc(r.answer || r.spoken || '')}</div>${opts}${pairs.length ? foot : ''}</div>` + cards
+      // A question is not an empty search: the assistant asked something, so the "nothing came back" line
+      // would contradict the question standing right above it.
+      + ((cards || r.pending) ? '' : `<div class="card sub">${t('مفيش حاجة طلعت من البحث، جرّب كلمة تانية.','Nothing came back, try another word.')}</div>`);
   } catch (e) { out.innerHTML = `<div class="card sub">${t('المساعد مش راد دلوقتي، جرّب تاني','The assistant is not answering, try again')}</div>`; }
 };
 // Typing must not fire a request per keystroke, a slow old answer must never overwrite a newer one, and

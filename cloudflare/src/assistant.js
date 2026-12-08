@@ -694,7 +694,7 @@ function questionOf(answer, extra = {}) {
     cashback: 0, show_cashback: 1, missing: [], results: [], ...extra,
   };
 }
-async function respond(env, q, pending) {
+async function respondCore(env, q, pending) {
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
@@ -820,6 +820,30 @@ async function respond(env, q, pending) {
     return { ...base, mode: 'model', answer: base.total ? `${model.text} ${CONFIRM_LINE} لو عاجبك.` : model.text, note: `model:${model.model}` };
   }
   return base;
+}
+
+// A sentence with one unclear part is not a blocked sentence. The parts that are clear are answered, the
+// unclear one (clothes with no gender) becomes a question, and `pending` carries only that part so the
+// customer's one-word reply completes it. A reply is joined to the part that was waiting.
+async function respond(env, q, pending) {
+  let query = String(q || '').trim().slice(0, 300);
+  if (!query) return respondCore(env, q, pending);
+  if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
+    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+  }
+  const parts = asksOf(query).length ? asksOf(query) : [query];
+  const unclear = parts.filter((pt) => sectorFor(pt) === 'clothes' && !audienceOf(norm(pt)));
+  const clear = parts.filter((pt) => !unclear.includes(pt));
+  if (!unclear.length || !clear.length) return respondCore(env, query);
+  const r = await respondCore(env, clear.join('، '));
+  if (r.error) return r;
+  const Q = 'رجالي ولا نسائي ولا أطفال؟';
+  return {
+    ...r,
+    answer: `${r.answer} ${words(unclear[0]).join(' ') || 'الهدوم'}: ${Q}`,
+    question: Q, options: ['رجالي', 'نسائي', 'أطفال'],
+    pending: { need: 'audience', ask: unclear.join('، ') },
+  };
 }
 
 export { respond, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE };
