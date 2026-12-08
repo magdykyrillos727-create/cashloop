@@ -453,6 +453,14 @@ app.get('/api/search', wrap(req => {
   if (SEARCH_CACHE.size > 400) SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);   // bounded, oldest first
   return out;
 }));
+// What the boot-time catalogue applier did on this deploy: applied, skipped with the reason, and the rows it
+// refused because they no longer matched the list. Read-only, no customer data, nothing writable behind it.
+app.get('/api/catalogue-report', wrap(() => {
+  try {
+    const f = require('path').join(__dirname, '..', 'data', 'catalogue-changes', 'last-report.json');
+    return JSON.parse(require('fs').readFileSync(f, 'utf8'));
+  } catch (e) { return { report: null, note: 'no catalogue change list has run on this deploy' }; }
+}));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',
   hold: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), remaining_deliveries: db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r })));

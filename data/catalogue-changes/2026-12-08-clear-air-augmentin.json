@@ -1,0 +1,209 @@
+{
+  "generated_at": "2026-12-08T14:48+02:00",
+  "target": "cashloop.apexweaveapp.com (live catalogue, read via public API /api/merchants/3 on 2026-12-08)",
+  "merchant": {
+    "id": 3,
+    "name": "صيدلية الشفاء",
+    "rows": 9940
+  },
+  "authority": "Staged only. User approved the data fix on 2026-12-08 14:38 (WhatsApp wamid ...RDc4RDM1Mw, relayed by main). Parent instruction 14:44: do not attempt writes; hand the list over. No row below has been applied.",
+  "apply_notes": [
+    "products.unit must not be written with علبة/شريط: it holds the count noun or weight and drives the kilo control and the /كجم suffix (7,080 rows already NULL).",
+    "Pack expression goes in product_variants (kind 'strip'|'box', per_count, unit_label, own price) via setUnits(); product-level pack_unit + pack_size only as fallback for single-pack items.",
+    "Nothing under 1.00 EGP should publish, and price_on_request rows should publish no number at all."
+  ],
+  "changes": [
+    {
+      "product_id": 16066,
+      "field": "record",
+      "old_value": "name=كلير اير 10مجم 14قرص, price=50.00, unit=null",
+      "new_value": "delete, merged into 16170 (same medicine, box of 14; 50.00 is the price of a strip of 7)",
+      "action": "merge_into",
+      "merge_target": 16170,
+      "sources": [
+        "https://www.lotusonline.com/ar/products/clear-air-10mg-14-tablet",
+        "https://www.dawaagate.com/medicine/clear-air-10mg-14-tab",
+        "https://magdyelhaddad.com/ar/products/%D9%83%D9%84%D9%8A%D8%B1-%D8%A7%D9%8A%D8%B1-10%D9%85%D8%AC%D9%85-14-%D9%82%D8%B1%D8%B5-48570",
+        "https://greendol.com/drug/clear-air-10-mg-14-tablets/"
+      ]
+    },
+    {
+      "product_id": 16170,
+      "field": "price",
+      "old_value": 100.0,
+      "new_value": 100.0,
+      "action": "keep",
+      "note": "correct box-of-14 price; verified against 4 sources",
+      "sources": [
+        "https://www.lotusonline.com/ar/products/clear-air-10mg-14-tablet",
+        "https://www.dawaagate.com/medicine/clear-air-10mg-14-tab"
+      ]
+    },
+    {
+      "product_id": 16170,
+      "field": "product_variants",
+      "old_value": "none",
+      "new_value": {
+        "kind": "box",
+        "per_count": 14,
+        "unit_label": "علبة 14 أقراص",
+        "price": 100.0
+      },
+      "action": "create_variant",
+      "sources": [
+        "https://www.lotusonline.com/ar/products/clear-air-10mg-14-tablet",
+        "https://www.dawaagate.com/medicine/clear-air-10mg-14-tab"
+      ]
+    },
+    {
+      "product_id": 16169,
+      "field": "product_variants",
+      "old_value": "standalone row, price 50.00",
+      "new_value": {
+        "kind": "strip",
+        "per_count": 7,
+        "unit_label": "شريط 7 أقراص",
+        "price": 50.0,
+        "parent": 16170
+      },
+      "action": "create_variant",
+      "sources": [
+        "https://magdyelhaddad.com/ar/products/%D9%83%D9%84%D9%8A%D8%B1-%D8%A7%D9%8A%D8%B1-10%D9%85%D8%AC%D9%85-14-%D9%82%D8%B1%D8%B5-48570"
+      ]
+    },
+    {
+      "product_id": 16060,
+      "field": "record",
+      "old_value": "name=اوجمنتين مضاد حيوي 312 مج لكل 5 مل 80 ملل, name_en=AUGMENTIN, sku=GRW-AUGMENTIN-80-ML, price=99.00",
+      "new_value": "delete, merged into 16059 (same 80 ml suspension; published price is 120.00)",
+      "action": "merge_into",
+      "merge_target": 16059,
+      "sources": [
+        "https://www.lotusonline.com/ar/products/augmentin-312mg-5ml-suspension-80ml",
+        "https://dwaprices.com/med.php?id=14626",
+        "https://www.dawaagate.com/medicine/augmentin-312-mg5ml-susp-80-ml",
+        "https://pharonline.com/dawa/augmentin-312-mg-5ml-suspension-11436"
+      ]
+    },
+    {
+      "product_id": 16059,
+      "field": "price",
+      "old_value": 120.0,
+      "new_value": 120.0,
+      "action": "keep",
+      "note": "matches 4 sources for the 80 ml pack",
+      "sources": [
+        "https://www.lotusonline.com/ar/products/augmentin-312mg-5ml-suspension-80ml",
+        "https://dwaprices.com/med.php?id=14626"
+      ]
+    },
+    {
+      "product_id": 16059,
+      "field": "sku",
+      "old_value": "GRW-AUGMENTIN-312-MG-5ML-SUSPENSION-60-ML",
+      "new_value": "GRW-AUGMENTIN-312-MG-5ML-SUSPENSION-80-ML",
+      "action": "update",
+      "note": "sku says 60 ML while name and price are the 80 ml pack; the surviving row must carry the 80 ml sku",
+      "sources": [
+        "https://www.lotusonline.com/ar/products/augmentin-312mg-5ml-suspension-80ml"
+      ]
+    },
+    {
+      "product_id": 6363,
+      "field": "price",
+      "old_value": 0.01,
+      "new_value": 102.0,
+      "action": "update",
+      "sources": [
+        "https://www.dawaagate.com/medicine/neurovit-30-sugar-coated-tab",
+        "https://pharonline.com/dawa/neurovit-9972"
+      ]
+    },
+    {
+      "product_id": 6363,
+      "field": "price_on_request",
+      "old_value": 1,
+      "new_value": 0,
+      "action": "update",
+      "note": "a real published price now exists, so the row no longer needs the price-on-request flag",
+      "sources": [
+        "https://www.dawaagate.com/medicine/neurovit-30-sugar-coated-tab"
+      ]
+    },
+    {
+      "product_id": 16172,
+      "field": "product_variants",
+      "old_value": "none",
+      "new_value": {
+        "kind": "box",
+        "per_count": 14,
+        "unit_label": "علبة 14 قرص مضغ",
+        "price": 58.0
+      },
+      "action": "create_variant",
+      "note": "price unchanged from the catalogue row; structure only",
+      "sources": [
+        "https://www.lotusonline.com/ar/products/clear-air-4mg-14-tablet"
+      ]
+    },
+    {
+      "product_id": 16171,
+      "field": "product_variants",
+      "old_value": "standalone row, price 29.00",
+      "new_value": {
+        "kind": "strip",
+        "per_count": 7,
+        "unit_label": "شريط 7 أقراص مضغ",
+        "price": 29.0,
+        "parent": 16172
+      },
+      "action": "create_variant",
+      "note": "price unchanged from the catalogue row; structure only",
+      "sources": [
+        "https://www.lotusonline.com/ar/products/clear-air-4mg-14-tablet"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "price_on_request rows publish no price at all; the app shows اسأل عن السعر instead of a number",
+      "rows_affected": 318,
+      "scope": "merchant 3",
+      "evidence": "all 318 rows flagged price_on_request carry price = 1 piastre and the API returns it (verified /api/search نيوروفيت -> 0.01)"
+    },
+    {
+      "id": "R2",
+      "rule": "no price below 1.00 EGP publishes",
+      "rows_affected": 320,
+      "scope": "all merchants",
+      "evidence": "320 rows sit under 1.00 EGP; 318 are R1, the other two are 4821 (0.55) and 618 (0.55)"
+    },
+    {
+      "id": "R3",
+      "rule": "pack is expressed in product_variants (kind strip|box, per_count, unit_label, own price) via setUnits(); products.unit is never written with علبة/شريط",
+      "rows_affected": 4,
+      "scope": "pharmacy",
+      "evidence": "only Clear Air 10 and Clear Air 4 exist as both strip and box today; the other 15 rows mentioning شريط are multi-strip boxes or non-medicines"
+    },
+    {
+      "id": "R4",
+      "rule": "no dedupe on clothing; require colour and size on every clothing row",
+      "rows_affected": 806,
+      "scope": "merchant 4",
+      "evidence": "806 rows; generic names repeat 4-5 times with prices from 279 to 1392 (e.g. بنطلون رجالي - أسود)"
+    },
+    {
+      "id": "R5",
+      "rule": "stop emitting /img/*.jpg placeholder URLs (all 15 paths return 404); render the neutral placeholder for no_photo rows",
+      "rows_affected": 15941,
+      "scope": "all merchants",
+      "evidence": "15,941 of 16,086 rows point at dead placeholders; only 145 rows have a real photo"
+    }
+  ],
+  "not_done": [
+    "no writes to the live catalogue",
+    "no deploy",
+    "no price invented for the 318 price_on_request rows"
+  ]
+}
