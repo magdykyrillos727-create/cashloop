@@ -1251,6 +1251,11 @@ async function respondCore(env, q, pending, caller) {
   const hits = await searchProducts(env, query, 8);
   const parts = askParts;
   let basket = basketOf(hits);
+  // Every ask that loses its item is reported: an answer that quietly drops half a sentence is the customer
+  // finding out at the door.
+  const covered = new Set(basket ? basket.items.map((i) => i.ask) : []);
+  const missing = parts.map((pt, i) => ({ i, pt })).filter(({ i }) => !covered.has(i))
+    .map(({ pt }) => ({ ask: itemWords(pt).join(' ') || pt, found_at: null, item: null }));
   const ctx = await orderContext(env, caller);
   const order = await orderWithModel(env, query, hits, ctx);
   const alt = null;
