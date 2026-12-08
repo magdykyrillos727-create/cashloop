@@ -112,7 +112,8 @@ function variants(tok) {
   const out = new Set([tok]);
   for (const syn of SHOE_SYNONYMS[tok] || []) out.add(syn);
   // The shelf may name it the other way round: this catalogue sells دجاج, and a customer says فراخ.
-  for (const syn of { فراخ: ['دجاج'], دجاج: ['فراخ'], لحمه: ['لحم'], لحم: ['لحمه'], لحوم: ['لحم'] }[tok] || []) out.add(syn);
+  for (const syn of { فراخ: ['دجاج'], دجاج: ['فراخ'], لحمه: ['لحم'], لحم: ['لحمه'], لحوم: ['لحم'],
+    تيشرت: ['تيشيرت'], تيشيرت: ['تيشرت'], بنطال: ['بنطلون'], بنطلون: ['بنطال'], بناطيل: ['بنطلون'] }[tok] || []) out.add(syn);
   // "لبن وبيض" arrives as one token, "وبيض". The conjunction is a prefix, not part of the name, so the
   // bare word is searched too - while a word that genuinely starts with و, like ورق, still matches itself.
   if (tok.length > 3 && tok[0] === 'و') out.add(tok.slice(1));
@@ -166,13 +167,45 @@ const MEALS = ['برجر', 'بيتزا', 'كشري', 'وجبه', 'ساندوتش
 // Clothes are a shelf as well, and a wardrobe word is not a product name: "هدوم" and "لبس" say which shop
 // the customer means, and "مقاس لارج" is a size the catalogue never records, so it cannot be answered by
 // a product whose name happens to hold the word. A pack of tissues is not a "طقم للبنات" either.
-const CLOTHES_SHELF = ['هدوم', 'ملابس', 'لبس', 'حوايج', 'اواعي', 'تيشيرت', 'تى شيرت', 'قميص', 'قمصان', 'بنطلون', 'بناطيل', 'جينز', 'شورت', 'فستان', 'فساتين', 'جاكيت', 'جاكت', 'بلوزه', 'تونيك', 'جيبه', 'جيبة', 'عبايه', 'عباية', 'طقم', 'بدله', 'بدلة', 'بيجامه', 'ترنج', 'سويت شيرت', 'هودي', 'كوتشي', 'جزمه', 'جزمة', 'حذاء', 'احذيه', 'شبشب', 'صندل', 'حزام', 'شنطه', 'كاب'];
+const CLOTHES_SHELF = ['هدوم', 'ملابس', 'لبس', 'حوايج', 'اواعي', 'تيشيرت', 'تيشرت', 'تى شيرت', 'قميص', 'قمصان', 'بنطلون', 'بنطال', 'بناطيل', 'جينز', 'شورت', 'فستان', 'فساتين', 'جاكيت', 'جاكت', 'بلوزه', 'تونيك', 'جيبه', 'جيبة', 'عبايه', 'عباية', 'طقم', 'بدله', 'بدلة', 'بيجامه', 'ترنج', 'سويت شيرت', 'هودي', 'كوتشي', 'جزمه', 'جزمة', 'حذاء', 'احذيه', 'شبشب', 'صندل', 'حزام', 'شنطه', 'كاب'];
 const CLOTHES_GENERIC = new Set(['هدوم', 'ملابس', 'لبس', 'حوايج', 'اواعي', 'حاجه', 'حاجا']);
 const AUDIENCE_WORDS = new Set(['رجالي', 'رجالى', 'رجال', 'للرجال', 'حريمي', 'نسائي', 'نساء', 'للنساء', 'ولادي', 'اولاد', 'للاولاد', 'بناتي', 'بنات', 'للبنات', 'اطفال', 'للاطفال', 'عيال', 'للعيال', 'شبابي', 'شباب', 'كبار', 'صغير', 'صغيره', 'ستاتي']);
+// A recognizer writes the same word more than one way: "تيشيرت" comes back "تيشرت" with a ي missing, and
+// "رجالي" comes back "رجاليا" with one added. Arabic itself writes the weak letters loosely, so two words
+// are the same word once ى/ي are set aside, ة and ه are one letter, and the hamza forms are all alef.
+const WEAK = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
+function spellKey(w) {
+  return norm(String(w || '').replace(WEAK, ''))
+    .replace(/[\u0649\u064A]/g, '')
+    .replace(/[\u0629\u0647]/g, '\u0647')
+    .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627');
+}
+const PREFIXES = ['وال', 'بال', 'لل', 'ال', 'و', 'ب', 'ل'];
+function bareToken(t) {
+  for (const p of PREFIXES) {
+    if (t.length > p.length + 2 && t.startsWith(p)) return t.slice(p.length);
+  }
+  return t;
+}
+// The same word, allowing one extra or one missing letter - which is exactly what the recognizer does.
+function sameWord(token, word) {
+  const t = spellKey(token), w = spellKey(word);
+  if (!t || !w) return false;
+  if (t === w) return true;
+  if (t.length < 4 || w.length < 4) return false;
+  return Math.abs(t.length - w.length) <= 1 && (t.startsWith(w) || w.startsWith(t));
+}
 function audienceOf(qn) {
-  if (/(عيال|للعيال|اطفال|للاطفال|ولادي|بناتي|للبنات|للاولاد|اولاد|بنات|رضع|بيبي|صغير)/.test(qn)) return 'kids';
-  if (/(حريمي|نسائي|للنساء|نساء|ستاتي)/.test(qn)) return 'women';
-  if (/(رجالي|رجالى|للرجال|رجال|شبابي|شباب)/.test(qn)) return 'men';
+  const toks = String(qn || '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  for (const raw of toks) {
+    for (const t of [raw, bareToken(raw)]) {
+      const k = spellKey(t);
+      if (!k) continue;
+      if (/(عيال|اطفال|ولاد|بنات|رضع|بيبي|صغير)/.test(k)) return 'kids';
+      if (/(حريم|نساء|ستات|نسوان)/.test(k)) return 'women';
+      if (/(رجال|شباب|كبار)/.test(k)) return 'men';
+    }
+  }
   return null;
 }
 const SPORTY = ['رياضي', 'رياضيه', 'جري', 'كوتشي', 'سبورت', 'sport', 'running', 'walk', 'trainer'];
@@ -222,8 +255,8 @@ function symptomFor(seg) {
 }
 // A shelf word is a whole word, with at most a prefix: "كاب" (a cap) is not "كابيكسي" (a shampoo brand).
 function hasWord(qn, list) {
-  const padded = ` ${qn.replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
-  return list.some((w) => ['', 'ل', 'ال', 'ب', 'و', 'لل', 'بال', 'وال'].some((pre) => padded.includes(` ${norm(pre + w)} `)));
+  const toks = String(qn || '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return list.some((w) => toks.some((t) => sameWord(t, w) || sameWord(bareToken(t), w)));
 }
 function sectorFor(seg) {
   const qn = norm(seg);

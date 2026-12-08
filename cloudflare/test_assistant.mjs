@@ -144,6 +144,22 @@ const sized = await call('POST', '/api/assistant', { body: { q: 'بنطلون ج
 check('a size is a size, not a quantity', (jeans.body.items || []).every((i) => i.qty === 1), (jeans.body.items || []).map((i) => i.qty).join(','));
 check('a size word never becomes the item in the reply', !/مفيش\s+مقاس/.test(sized.body.answer) && !/مفيش[^.]*مقاس\s*$/.test(sized.body.answer), sized.body.answer.slice(0, 80));
 
+// A recognizer writes the same word more than one way, and the commonest word in the wardrobe is the one it
+// writes short: "تيشيرت" comes back "تيشرت". Spelling must not decide whether the assistant asks or guesses.
+const shortShirt = await call('POST', '/api/assistant', { body: { q: 'عايز تيشرت' } });
+check('a shirt spelled short still asks for the gender', shortShirt.body.mode === 'question' && /رجالي ولا نسائي/.test(shortShirt.body.answer) && (shortShirt.body.items || []).length === 0, shortShirt.body.answer.slice(0, 50));
+check('and it carries the waiting part', shortShirt.body.pending && shortShirt.body.pending.need === 'audience');
+const shortShirtMen = await call('POST', '/api/assistant', { body: { q: 'عايز تيشرت رجالي' } });
+check('a short shirt with a gender answers with the shirt', (shortShirtMen.body.items || []).length > 0 && (shortShirtMen.body.items || []).every((i) => /تيشيرت/.test(i.name)), (shortShirtMen.body.items || []).map((i) => i.name).join(' | ').slice(0, 60));
+const alefMaqsura = await call('POST', '/api/assistant', { body: { q: 'عايز تيشيرت رجالى' } });
+check('a final ى instead of ي is the same word', (alefMaqsura.body.items || []).length > 0 && (alefMaqsura.body.items || []).every((i) => /رجال/.test(i.name)), (alefMaqsura.body.items || []).map((i) => i.name).join(' | ').slice(0, 60));
+const extraLetter = await call('POST', '/api/assistant', { body: { q: 'رجاليا', pending: { need: 'audience', ask: 'عايز تيشرت' } } });
+check('a one-word reply with an extra letter still finishes the ask', (extraLetter.body.items || []).length > 0, (extraLetter.body.items || []).map((i) => i.name).join(' | ').slice(0, 60));
+const pants = await call('POST', '/api/assistant', { body: { q: 'عايز بنطال رجالي' } });
+check('بنطال is the same garment as بنطلون', (pants.body.items || []).length > 0 && (pants.body.items || []).every((i) => /بنطلون/.test(i.name)), (pants.body.items || []).map((i) => i.name).join(' | ').slice(0, 60));
+const shoe = await call('POST', '/api/assistant', { body: { q: 'عايز جزمه' } });
+check('another wardrobe word spelled short also asks for the gender', shoe.body.mode === 'question' && /رجالي ولا نسائي/.test(shoe.body.answer), shoe.body.answer.slice(0, 50));
+
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);
 
