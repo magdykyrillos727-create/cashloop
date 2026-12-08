@@ -516,3 +516,22 @@ body{width:100%}
 .v-banner .v-b-char{position:absolute;inset-inline-end:0;bottom:0;height:100%;display:flex;align-items:flex-end;z-index:1}
 .v-banner .v-b-char img{height:100%;width:auto;display:block}
 .h-ai .char.mini,.h-ai .char.mini img{background:transparent!important;border:0!important;box-shadow:none!important}
+
+/* The order banner: one surface, the cut-out sitting on the card's own gradient (no panel, no edge),
+   the burgundy bag with its chips over it, and the AI mark inside the label. */
+.v-banner{display:block;height:172px;padding:0}
+.v-banner .v-b-copy{position:absolute;left:16px;right:45%;top:13px;display:flex;flex-direction:column;align-items:flex-start;gap:11px;z-index:3}
+.v-banner .v-b-char{position:absolute;bottom:0;height:100%;display:flex;align-items:flex-end;z-index:1;inset-inline:auto;left:auto;right:0}
+.v-banner .v-b-char img{height:100%;width:auto;display:block}
+.v-b-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 5px 4px 13px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.35);color:#f6d3da;font-size:11.5px;border-radius:999px}
+.v-b-chip .b-mark{width:23px;height:23px;border-radius:7px;background:#8d1830;display:flex;align-items:center;justify-content:center;color:#f3c9d1;flex:none}
+.v-b-chip .b-mark .ic{width:13px;height:13px}
+.v-b-ttl{font-size:17px;font-weight:700;line-height:1.35;position:relative;z-index:3}
+.v-b-mascot{position:absolute;left:53%;transform:translateX(-50%);bottom:-8px;z-index:2;display:flex;flex-direction:column;align-items:center;gap:0;width:180px}
+.v-chips{display:flex;align-items:flex-end;justify-content:center;gap:3px;position:relative;z-index:3;margin-bottom:3px}
+.v-chips .ic{width:13px;height:13px;padding:5px;border-radius:50%;background:#fff;color:#8d1830;box-sizing:content-box;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.v-chips .ic:nth-child(1),.v-chips .ic:nth-child(4){transform:translateY(9px)}
+.v-bag{position:relative;width:76px;height:74px;border-radius:15px 15px 0 0;background:linear-gradient(160deg,#cb5a70,#a01f38 45%,#7d1226);display:flex;align-items:center;justify-content:center;color:#fff}
+.v-bag .ic{width:19px;height:19px;padding:9px;border-radius:12px;background:#5a0c1a;box-sizing:content-box}
+.v-bag::before{content:'';position:absolute;top:-18px;left:50%;transform:translateX(-50%);width:52px;height:26px;border:5px solid #f0dde1;border-bottom:0;border-radius:20px 20px 0 0}
+.v-b-foot{position:absolute;inset-inline:auto;left:16px;right:auto;bottom:9px;z-index:3;font-size:10.5px;color:#d9b9c0}

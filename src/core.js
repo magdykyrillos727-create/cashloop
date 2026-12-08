@@ -568,6 +568,24 @@ function registerCustomer(db, { phone, name, password }) {
   })();
 }
 // The owner approves or refuses. Approval is what makes the login work.
+// Deleting a customer is the owner's last resort for an account that never ordered: the money trail stays,
+// so an account with orders, wallet movements or prescriptions is refused and told to be closed instead.
+function deleteCustomer(db, customer_id) {
+  return db.transaction(() => {
+    const c = db.prepare('SELECT * FROM customers WHERE id=?').get(customer_id);
+    if (!c) throw new Error('العميل مش موجود');
+    const held = t => { try { return db.prepare(`SELECT count(*) n FROM ${t} WHERE customer_id=?`).get(customer_id).n; } catch (e) { return 0; } };
+    if (held('orders') + held('wallet_transactions') + held('prescriptions')) {
+      throw new Error('العميل ده عليه طلبات أو فلوس، مش ينفع يتمسح. اقفله بدل ما تمسحه.');
+    }
+    for (const t of ['pack_purchases', 'savings_ledger', 'voice_confirmations', 'consultations', 'order_groups', 'addresses', 'lines']) {
+      try { db.prepare(`DELETE FROM ${t} WHERE customer_id=?`).run(customer_id); } catch (e) {}
+    }
+    db.prepare("DELETE FROM users WHERE role='customer' AND customer_id=?").run(customer_id);
+    db.prepare('DELETE FROM customers WHERE id=?').run(customer_id);
+    return { deleted: customer_id, phone: c.phone, name: c.name };
+  })();
+}
 function setCustomerStatus(db, customer_id, status) {
   if (!['approved', 'refused', 'pending'].includes(status)) throw new Error('حالة غير معروفة');
   return db.transaction(() => {
@@ -2473,7 +2491,7 @@ function referenceApprove(db, merchant_id, { item_key, product_id, price_egp }) 
 
 module.exports = {
   packLabel, referenceItems, upsertReference, referenceApprove, REFERENCE_LIFE_DAYS, REFERENCE_SOURCES, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
-  setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, setDriverFee, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
+  setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, deleteCustomer, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, setDriverFee, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, acceptOrder, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack, useDeliveryPass, returnDeliveryPass,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, savingsLedger, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,

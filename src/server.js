@@ -1085,6 +1085,8 @@ app.post('/api/admin/drivers/:id/active', adminOnly, wrap(req => { C.setDriverAc
 app.post('/api/admin/customers/:id/password', adminOnly, wrap(req => ({ login: C.setCustomerPassword(db, +req.params.id) })));
 app.get('/api/admin/customers/pending', adminOnly, wrap(() => C.pendingCustomers(db)));
 app.post('/api/admin/customers/:id/status', adminOnly, wrap(req => C.setCustomerStatus(db, +req.params.id, String(req.body.status || ''))));
+// The owner can delete an account that never ordered; one with orders or money on it is refused and closed instead.
+app.delete('/api/admin/customers/:id', adminOnly, wrap(req => C.deleteCustomer(db, +req.params.id)));
 app.get('/api/admin/users', adminOnly, wrap(req => C.listUsers(db, req.query.role || null)));
 app.post('/api/admin/users/:id/active', adminOnly, wrap(req => { C.setUserActive(db, +req.params.id, !!req.body.active); return { ok: true }; }));
 app.get('/api/admin/orders', adminOnly, wrap(req => db.prepare(`SELECT o.*, m.name merchant_name, c.name customer_name, c.phone customer_phone, d.name driver_name

@@ -53,7 +53,7 @@ async function loadMe(){try{ME=await api('/me');$('#who').innerHTML=sv('wallet')
 // A weighed line is one thing you picked, however much it weighs: 0.35 كجم of meat is one item in the cart bar.
 const isW=u=>/^(كجم|كيلو|كج|كيلوجرام|kg|kilo)$/i.test(String(u||''));
 const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+(Number.isInteger(b)&&b>=1?b:1),0);
-function cartBar(){const n=cartCount();document.body.classList.toggle('has-cart',!!n);$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>${sv('cart')} ${t('السلة','Cart')} (${AR(n)})</span><span>${t('عرض وتأكيد','Review and confirm')}</span></div>`:''}
+function cartBar(){const onVoice=/^#?\/voice/.test(location.hash||'');const n=onVoice?0:cartCount();document.body.classList.toggle('has-cart',!!n);$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>${sv('cart')} ${t('السلة','Cart')} (${AR(n)})</span><span>${t('عرض وتأكيد','Review and confirm')}</span></div>`:''}
 const R={};
 R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);MS=ms;
  const rate=s=>{const m=ms.find(x=>x.sector===s);return m?m.cashback_bp:0};
@@ -115,8 +115,10 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
   <span class="v-badge">${sv('spark')}</span>
  </div>
  <div class="v-banner">
-  <div class="v-b-chip">${t('كاش لوب AI','Cash Loop AI')}</div>
-  <b class="v-b-ttl">${t('مساعدك للطلب بالصوت','Your voice ordering assistant')}</b>
+  <div class="v-b-copy">
+   <div class="v-b-chip"><span class="b-mark">${sv('spark')}</span><span>${t('كاش لوب AI','Cash Loop AI')}</span></div>
+   <b class="v-b-ttl">${t('مساعدك للطلب بالصوت','Your voice ordering assistant')}</b>
+  </div>
   <div class="v-b-mascot"><div class="v-chips">${sv('cart')}${sv('fire')}${sv('note')}${sv('wallet')}</div><div class="v-bag">${sv('mic')}</div></div>
   <div class="v-b-char"><img src="/img/char/cl-cut.png" alt=""></div>
   <small class="v-b-foot">${t('محرك كاش لوب للفهم الصوتي','Cash Loop voice engine')}</small>
@@ -145,7 +147,7 @@ window.ai2Render=async function(){
  if(!qt||!qt.stores||!qt.stores.length) return;
  const lines=qt.stores.flatMap(st=>st.lines.map(l=>({...l,_st:st.name,_mid:st.id||st.merchant_id})));
  // the thumbnail comes from the product's own record, the same photo the shelf shows
- await Promise.all(lines.map(async l=>{ if(l._mid&&l.product_id){ try{ const pr=await api('/p/'+l._mid+'/'+l.product_id); l._img=(pr&&(pr.image_url||pr.image))||''; }catch(e){} } }));
+ await Promise.all(lines.map(async l=>{ if(l._mid&&l.product_id){ try{ const pr=await api('/p/'+l._mid+'/'+l.product_id); const pp=(pr&&pr.product)||pr||{}; l._img=pp.image_url||pp.image||''; }catch(e){} } }));
  const rows=lines.map(l=>`<div class="v-row">
    <span class="v-tick">${'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</span>
    <span class="v-total">${l.price_on_request?t('عند الطلب','on request'):fmt(l.line)}</span>
