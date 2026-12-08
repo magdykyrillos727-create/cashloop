@@ -267,6 +267,9 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
         if (!/(رجالي|رجالى|نسائي|حريمي)/.test(ar)) score += 2;
         else if (/(رجالي|رجالى)/.test(ar)) score += 1;
       }
+      // 360 catalogue rows carry a price of one piastre, which is an import default and not a price.
+      // They must never win a tie-break on price until the data is repaired.
+      if ((r.price_cents || 0) < 100) score -= 2;
       return { r, score };
     })
     .sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
