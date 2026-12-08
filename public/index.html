@@ -21,7 +21,7 @@ function balHtml(v){const s=String(fmt(v)).split(' ');return s.length>1?`<b>${s[
 function chart7(me){
  const v=(me&&Array.isArray(me.cash7))?me.cash7.map(x=>Number(x)||0):null;
  const top=v?Math.max.apply(null,v):0;
- const SIL=[22,14,18,12,16,13,100];
+ const SIL=[43,36,23,27,86,100,79];
  return Array.from({length:7},(_,i)=>{
    const val=v?v[i]:0;
    const pct=v?(top>0?Math.max(12,Math.round(val/top*100)):12):SIL[i];
@@ -84,7 +84,7 @@ const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيد
  <div id="results"></div>
  <a class="h-ai" href="#/voice" onclick="orbSet('listening')">
   <div class="h-ai-txt"><span class="h-chip">✦ ${t('كاش لوب AI','Cash Loop AI')}</span><b>${t('اطلب بصوتك','Order by voice')}</b><span class="h-ai-sub">${t('اتكلم عادي، وأنا أجهز السلة','Talk normally and I build the cart')}</span><em class="h-mic">${sv('mic')}<span>${t('اضغط واتكلم','Tap and talk')}</span></em></div>
-  <span class="char mini"><video src="/img/char/cl-idle-sm.mp4" poster="/img/char/cl-idle.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Cash Loop"></video></span></a>
+  <span class="char mini"><img src="/img/char/cl-cut.png" alt="Cash Loop" width="240" height="300"></span></a>
 
  <div class="h-wallet"><div class="h-w-main">
   <div class="h-w-top"><small>${t('محفظة الكاش باك','Cashback wallet')}</small>${me?`<span class="h-w-chip">${t('متاح','Available')}</span>`:''}</div>
@@ -118,6 +118,7 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
   <div class="v-b-chip">${t('كاش لوب AI','Cash Loop AI')}</div>
   <b class="v-b-ttl">${t('مساعدك للطلب بالصوت','Your voice ordering assistant')}</b>
   <div class="v-b-mascot"><div class="v-chips">${sv('cart')}${sv('fire')}${sv('note')}${sv('wallet')}</div><div class="v-bag">${sv('mic')}</div></div>
+  <div class="v-b-char"><img src="/img/char/cl-cut.png" alt=""></div>
   <small class="v-b-foot">${t('محرك كاش لوب للفهم الصوتي','Cash Loop voice engine')}</small>
  </div>
  <div id="ai2" class="v-log"></div>
