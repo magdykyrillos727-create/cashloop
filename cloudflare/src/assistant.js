@@ -1114,9 +1114,29 @@ async function respondCore(env, q, pending) {
       pending: { need: 'audience', ask: query },
     });
   }
+  // The model reads the sentence before the shelf is searched, on every request. It says what to look up, or
+  // asks the one question that settles it. The catalogue still does the matching and still owns every price
+  // and every name; what this stops is a word the recogniser mangled - "مشتغلش", "كلوب" - being taken for a
+  // product name and answered with tea or with two blood-pressure drugs.
+  const read = await interpret(env, query);
+  // Nothing to look up and a question to ask: the sentence was not a product request. Ask it, and put
+  // nothing on the invoice because the matcher found a syllable.
+  if (read && !read.search && read.question) {
+    return questionOf(read.question, { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
+  }
   const hits = await searchProducts(env, query);
   const parts = askParts;
   let basket = basketOf(hits);
+  // The model's words win when it found something the shelf actually has. A clear shelf match on the words
+  // the customer said still stands if the model's reading comes up empty.
+  if (read && read.search && norm(read.search) !== norm(query)) {
+    const fromModel = await searchProducts(env, read.search);
+    const modelBasket = basketOf(fromModel);
+    if (modelBasket && modelBasket.items.length) {
+      basket = modelBasket;
+      hits.splice(0, hits.length, ...fromModel);
+    }
+  }
   if (!basket && hits.ambiguous) {
     const [a, b] = hits.ambiguous;
     return {
@@ -1175,9 +1195,7 @@ async function respondCore(env, q, pending) {
   // what to look up, or the one question that settles it - and then the catalogue answers, prices and all.
   const fuzzyOnly = !!(basket && basket._hits && basket._hits.some((h) => h._fix));
   const alt = null;
-  let read = null;
   if (!basket || fuzzyOnly) {
-    read = await interpret(env, query);
     if (read && read.search && (!basket || norm(read.search) !== norm(query))) {
       const again = await searchProducts(env, read.search);
       const second = basketOf(again);
