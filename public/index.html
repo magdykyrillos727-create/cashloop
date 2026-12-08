@@ -24,20 +24,32 @@ function chart7(me){
  return Array.from({length:7},(_,i)=>{
    const val=v?v[i]:0, pct=v&&top>0?Math.max(10,Math.round(val/top*100)):(v?8:18);
    const op=v?(0.35+0.09*i).toFixed(2):'0.35';
-   return `<span style="height:${pct}%;opacity:${op}"${v?` title="${AR(val)}"`:''}></span>`;
+   return `<i><span style="height:${pct}%;opacity:${op}"${v?` title="${AR(val)}"`:''}></span></i>`;
  }).join('');
 }
 const saveCart=()=>localStorage.cart=JSON.stringify(cart);
 const api=(p,o)=>apiCall(p,o,localStorage.token?{'x-token':localStorage.token}:{});
 const greet=()=>new Date().getHours()<12?t('صباح الخير','Good morning'):t('مساء الخير','Good evening');
 const SECT=[['all','الكل'],['hyper','هايبر'],['pharmacy','صيدلية'],['clothes','ملابس وأحذية'],['restaurant','مطاعم']];
-function nav(){const r=location.hash||'#/';const it=[['#/','🏠',t('الرئيسية','Home')],['#/orders','📦',t('طلباتي','Orders')],['#/rx','📋',t('روشتتي','Prescription')],['#/wallet','👛',t('المحفظة','Wallet')],['#/pass','🚚',t('باقة التوصيل','Delivery pass')]];
- $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${e}</span>${t}</a>`).join('')}
+const SVG={home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>',
+ box:'<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
+ note:'<path d="M8 4h9a1 1 0 0 1 1 1v15l-5-3-5 3V4z"/>',
+ wallet:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12h3"/>',
+ truck:'<path d="M3 7h10v9H3z"/><path d="M13 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>',
+ mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+ pin:'<path d="M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/>',
+ fire:'<path d="M12 3s5 4 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1 0 1-4 1-8z"/>',
+ steth:'<path d="M6 3v6a4 4 0 0 0 8 0V3"/><path d="M10 13v3a4 4 0 0 0 8 0v-2"/><circle cx="18" cy="12" r="2"/>',
+ cart:'<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 11.5h11L21 7H6"/>',
+ chev:'<path d="M14 6l-6 6 6 6"/>'};
+const sv=(k,cls='ic')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${SVG[k]||''}</svg>`;
+function nav(){const r=location.hash||'#/';const it=[['#/','home',t('الرئيسية','Home')],['#/orders','box',t('طلباتي','Orders')],['#/rx','note',t('روشتتي','Prescription')],['#/wallet','wallet',t('المحفظة','Wallet')],['#/pass','truck',t('باقة التوصيل','Delivery pass')]];
+ $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${sv(e)}</span>${t}</a>`).join('')}
 async function loadMe(){try{ME=await api('/me');$('#who').innerHTML='👛 '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
 // A weighed line is one thing you picked, however much it weighs: 0.35 كجم of meat is one item in the cart bar.
 const isW=u=>/^(كجم|كيلو|كج|كيلوجرام|kg|kilo)$/i.test(String(u||''));
 const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+(Number.isInteger(b)&&b>=1?b:1),0);
-function cartBar(){const n=cartCount();document.body.classList.toggle('has-cart',!!n);$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>🛒 ${t('السلة','Cart')} (${AR(n)})</span><span>${t('عرض وتأكيد','Review and confirm')}</span></div>`:''}
+function cartBar(){const n=cartCount();document.body.classList.toggle('has-cart',!!n);$('#cartbar').innerHTML=n?`<div class="cartbar" onclick="openCart()"><span>${sv('cart')} ${t('السلة','Cart')} (${AR(n)})</span><span>${t('عرض وتأكيد','Review and confirm')}</span></div>`:''}
 const R={};
 R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);MS=ms;
  const rate=s=>{const m=ms.find(x=>x.sector===s);return m?m.cashback_bp:0};
@@ -61,14 +73,14 @@ const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيد
  return `<div class="h-head">
   <div class="h-av">${esc(me&&me.name?String(me.name).trim().slice(0,1):'ك')}</div>
   <div class="grow"><div class="h-hi">${t('أهلاً','Welcome')} ${esc(me?me.name:t('بيك',''))}</div>
-  <div class="h-sub">📍 ${esc(t('المنيا','Minya'))}${win?' · '+t('توصيل خلال','delivery in')+' '+esc(win):' · '+t('توصيل لحد باب البيت','delivered to your door')}</div></div>
+  <div class="h-sub">${sv('pin','ic sm')} ${esc(t('المنيا','Minya'))}${win?' · '+t('توصيل خلال','delivery in')+' '+esc(win):' · '+t('توصيل لحد باب البيت','delivered to your door')}</div></div>
   <button class="h-bell" type="button" onclick="route('#/orders')" aria-label="${t('الإشعارات','Notifications')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 13 6 9z"/><path d="M10 18a2 2 0 0 0 4 0"/></svg><i></i></button>
  </div>
  <div class="h-search"><input class="search" id="q" placeholder="${t('بتدور على إيه النهاردة؟','What are you after today?')}" oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><button class="h-filter" type="button" onclick="toggleCats()" aria-label="${t('الأقسام','Categories')}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button></div>
  <div id="results"></div>
  <div class="p-name">${t('كل طلب بيرجعلك فلوس','Every order pays you back')}</div>
  <a class="h-ai" href="#/voice" onclick="orbSet('listening')">
-  <div class="h-ai-txt"><span class="h-chip">✦ ${t('كاش لوب AI','Cash Loop AI')}</span><b>${t('اطلب بصوتك','Order by voice')}</b><span class="h-ai-sub">${t('اتكلم عادي، وأنا أجهز السلة','Talk normally and I build the cart')}</span><em class="h-mic">🎙️ ${t('اضغط واتكلم','Tap and talk')}</em></div>
+  <div class="h-ai-txt"><span class="h-chip">✦ ${t('كاش لوب AI','Cash Loop AI')}</span><b>${t('اطلب بصوتك','Order by voice')}</b><span class="h-ai-sub">${t('اتكلم عادي، وأنا أجهز السلة','Talk normally and I build the cart')}</span><em class="h-mic">${sv('mic')}<span>${t('اضغط واتكلم','Tap and talk')}</span></em></div>
   <span class="char mini"><video src="/img/char/cl-idle-sm.mp4" poster="/img/char/cl-idle.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Cash Loop"></video></span></a>
  <div class="card" id="hask"><div class="row"><input class="search" id="hq" placeholder="${t('اكتب اللي محتاجه وأنا أرشحلك','Type what you need and I will pick it')}" onkeydown="if(event.key==='Enter')homeAsk()"><button class="btn sm alt" onclick="homeAsk()">${t('ابعت','Send')}</button></div><div id="hans"></div></div>
  <div class="h-wallet"><div class="h-w-main">
@@ -82,11 +94,11 @@ const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيد
   </div></div>
  <div class="p-sec"><h3>${t('الأقسام','Categories')}</h3><button class="p-clear" onclick="sector='all';route()">${t('الكل','All')}</button></div>
  <div class="p-cats" id="catrow">${S4.map(([k,label,ic])=>`<button class="p-cat ${sector===k?'on':''}" onclick="sector='${sector===k?'all':k}';route()"><div>${icSvg(k)}</div>${label}${rate(k)?`<em>${pc(rate(k))}</em>`:''}</button>`).join('')}</div>
- <a class="h-pass" href="#/pass"><div class="h-pass-ic">🎟️</div><div class="grow"><b>${t('الباقة الشهرية','The monthly pass')}</b><span>${t('توصيل مجاني + خصم 10% على كل أوردر','Free delivery plus 10% off every order')}</span></div><em class="h-pass-pr">${fmt(SETTINGS?SETTINGS.pack_price:3000)}<small>/${t('شهر','mo')}</small></em></a>
- <a class="p-banner offers" href="#/offers"><div>🔥</div><div><b>${t('عروض النهاردة','Today\'s offers')}</b><span>${t('خصومات من المحلات حواليك، والكود معاك في التطبيق','Discounts from shops near you, with your code in the app')}</span></div></a>
+ <a class="h-pass" href="#/pass"><div class="h-pass-ic">${sv('truck')}</div><div class="grow"><b>${t('الباقة الشهرية','The monthly pass')}</b><span>${t('توصيل مجاني + خصم 10% على كل أوردر','Free delivery plus 10% off every order')}</span></div><em class="h-pass-pr">${fmt(SETTINGS?SETTINGS.pack_price:3000)}<small>/${t('شهر','mo')}</small></em></a>
+ <a class="p-banner offers" href="#/offers"><div>${sv('fire')}</div><div><b>${t('عروض النهاردة','Today\'s offers')}</b><span>${t('خصومات من المحلات حواليك، والكود معاك في التطبيق','Discounts from shops near you, with your code in the app')}</span></div></a>
  <div id="stores"><div class="p-sec"><h3>${sector==='all'?t('الأقرب لك','Closest to you'):esc(secName(sector))}</h3>${sector==='all'?'<a class="p-clear" href="#/offers">'+t('شوف الكل','See all')+'</a>':'<button class="p-clear" onclick="sector=\'all\';route()">'+t('الكل','All')+'</button>'}</div>
  <div class="h-stores">${shown.map(m=>`<a href="#/s/${m.id}" class="h-store"><div class="h-st-badge ${m.cashback_bp&&m.show_cashback?'cb':'of'}">${m.cashback_bp&&m.show_cashback?pc(m.cashback_bp)+' '+t('كاش باك','cashback'):(m.open?t('مفتوح','Open'):t('مقفول','Closed'))}</div><div class="h-st-av">${esc(String(m.name).trim().slice(0,1))}</div><b>${esc(m.name)}</b><span>${esc(secName(m.sector))}</span></a>`).join('')}</div></div>
- <a class="p-consult" href="#/consult"><div>🩺</div><div><b>${t('استشارة دكتور متخصص','A specialist consultation')}</b><span>${t('ابعت الحالة، والدكتور يرد عليك في التطبيق · تتحاسب من المحفظة أو كاش','Send your case and a doctor answers in the app · pay from the wallet or cash')}</span></div></a>
+ <a class="p-consult" href="#/consult"><div>${sv('steth')}</div><div><b>${t('استشارة دكتور متخصص','A specialist consultation')}</b><span>${t('ابعت الحالة، والدكتور يرد عليك في التطبيق · تتحاسب من المحفظة أو كاش','Send your case and a doctor answers in the app · pay from the wallet or cash')}</span></div></a>
  ${me&&me.remaining_deliveries>0?`<a class="p-banner" href="#/pass"><div>🚚</div><div><b>${t('باقة التوصيل شغالة','Delivery pass active')}</b><span>${AR(me.remaining_deliveries)} ${t('توصيلة مجانية متبقية','free deliveries left')}</span></div></a>`:''}`};
 window.toggleCats=()=>{const r=document.getElementById('catrow');if(r)r.scrollIntoView({block:'center',behavior:'smooth'});const q=document.getElementById('q');if(q)q.focus()};
 // Deep link: #/ai/<query> opens the home screen with the assistant already answering.

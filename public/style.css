@@ -341,3 +341,14 @@ body.wide .card .warn{color:var(--c42)}
 .h-ai-txt b{margin-top:6px}
 .h-st-badge{inset-inline-start:auto}
 .h-stores{align-items:flex-start}
+
+.ic{width:20px;height:20px;flex:none;display:inline-block;vertical-align:-4px}
+.ic.sm{width:14px;height:14px;vertical-align:-2px;color:var(--red)}
+nav.tabs .ic{width:22px;height:22px;vertical-align:0}
+.h-mic{display:inline-flex;align-items:center;gap:6px}
+.h-mic .ic{width:16px;height:16px;vertical-align:0}
+.h-pass-ic .ic,.p-banner>div .ic,.p-consult>div .ic{width:20px;height:20px;color:currentColor;vertical-align:0}
+.h-w-chart i{flex:1;max-width:9px;height:100%;display:flex;align-items:flex-end;background:rgba(255,255,255,.10);border-radius:4px;overflow:hidden}
+.h-w-chart i span{display:block;width:100%;border-radius:4px;background:linear-gradient(180deg,#e0708a,#8d1830);min-height:4px}
+.p-cats,.h-stores{padding-inline:14px;scroll-padding-inline:14px}
+.p-banner.offers span{color:rgba(255,255,255,.92)}
