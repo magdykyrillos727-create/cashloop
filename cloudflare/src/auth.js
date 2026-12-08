@@ -4,7 +4,12 @@
 // a customer who signs in keeps that session across a Worker restart, a redeploy and a cold start -
 // the thing the old host could not do. Nothing here writes money or order state.
 
-const ITERATIONS = 210000;
+// Cloudflare's WebCrypto refuses any PBKDF2 count above 100,000 - "iteration counts above 100000 are
+// not supported" - and throws instead of hashing, which reaches the customer as a 1101 error with no
+// explanation. 100,000 is the strongest count the platform will run, so that is the count, and the
+// stored string keeps recording it so a hash made elsewhere still verifies.
+const ITERATIONS = 100000;
+const MAX_ITERATIONS = 100000;
 const SALT_BYTES = 16;
 const KEY_BITS = 256;
 const PHONE_RE = /^01\d{9}$/;
@@ -27,6 +32,9 @@ async function verifyPassword(password, stored) {
   if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
   const iterations = Number(parts[1]) || 0;
   if (iterations < 10000) return false;
+  // A hash made with a count the platform will not run cannot be verified here; refusing is honest,
+  // and no account in this database has one.
+  if (iterations > MAX_ITERATIONS) return false;
   const salt = unb64(parts[2]);
   const want = unb64(parts[3]);
   const key = await crypto.subtle.importKey('raw', enc.encode(String(password)), 'PBKDF2', false, ['deriveBits']);

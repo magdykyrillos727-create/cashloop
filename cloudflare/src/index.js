@@ -320,6 +320,7 @@ async function handle(req, env, url) {
       if (path.startsWith('/staff/') || path.startsWith('/admin/')) {
         return await staffRoute(req, env, url, path);
       }
+      if (path === '/version' && req.method === 'GET') return json({ build: 'cf-auth-2026-12-08', routes: ['auth/register', 'auth/login', 'auth/me', 'assistant'] });
       if (path === '/health') {
         // No COUNT(*) here: counting products scans the whole table, and a health check that
         // costs 50,000 row reads at target scale is a liability, not a check.

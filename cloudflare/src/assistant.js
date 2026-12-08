@@ -78,9 +78,9 @@ function shelfOf(q) {
 // A generic staple means the plain line. "لبن" is milk; almond milk, lactose-free and flavoured milk are
 // different products and come back only when the customer says so. Same for rice, sugar, oil and cheese.
 const STAPLES = ['لبن', 'حليب', 'ارز', 'سكر', 'زيت', 'جبنه', 'دقيق', 'مكرونه', 'صلصه', 'ملح', 'قهوه'];
-const VARIETIES = ['لوز', 'صويا', 'جوز الهند', 'خالي اللاكتوز', 'لاكتوز', 'لايت', 'خفيف', 'قليل الدسم', 'منزوع', 'مكثف', 'مبخر', 'بودره', 'نباتي', 'فانيليا', 'شوكولاته', 'فراوله', 'مانجو', 'موز', 'عسل', 'دايت', 'بسمتي'];
+const VARIETIES = ['لوز', 'صويا', 'جوز الهند', 'خالي اللاكتوز', 'لاكتوز', 'لايت', 'خفيف', 'قليل الدسم', 'منزوع', 'مكثف', 'مبخر', 'بودره', 'نباتي', 'فانيليا', 'شوكولاته', 'فراوله', 'مانجو', 'موز', 'عسل', 'دايت', 'بسمتي', 'اطفال', 'للاطفال', 'مراحل', 'بريبيو', 'ابتاميل', 'بيبي', 'بيبيلاك', 'نوتري', 'لاكتو', 'جونيور', 'رقم'];
 
-async function searchSegment(env, seg, limit) {
+async function searchSegment(env, seg, limit, onlyMerchant) {
   const shelf = shelfOf(seg);
   // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
   // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
@@ -99,17 +99,23 @@ async function searchSegment(env, seg, limit) {
   if (shelf) {
     // The category is the shelf when the catalogue carries one; the name words are the fallback for a
     // row whose category was never filled in, so a shelf is never empty only because of a missing column.
-    const cat = shelf.categories.map(() => 'p.category = ?').join(' OR ');
-    const nameArgs = shelf.names.flatMap((n) => variants(n).flatMap((v) => [`%${v}%`, `%${v}%`]));
-    const name = shelf.names.flatMap((n) => variants(n).map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)')).join(' OR ');
-    const shelfWhere = `(${cat} OR ${name})`;
+    // The name decides, not the category. This catalogue's categories are dirty - the hypermarket's
+    // "مشروبات" shelf holds coffee capsules and cotton pads - so a shelf built from the category alone
+    // answers a cold drink with a face cream. A drink is a row whose name says what it is.
+    // Word-start only: a bare substring answers "كولا" with "والكولاجين", which is how a cold drink
+    // became a face cream. A drink word has to begin a word in the name.
+    const pats = (n) => variants(n).flatMap((v) => [`${v}%`, `% ${v}%`]);
+    const nameArgs = shelf.names.flatMap((n) => pats(n).flatMap((v) => [v, v]));
+    const name = shelf.names.flatMap((n) => pats(n).map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)')).join(' OR ');
+    const shelfWhere = `(${name})`;
     where = where ? `(${where}) AND ${shelfWhere}` : shelfWhere;
-    args.push(...shelf.categories, ...nameArgs);
+    args.push(...nameArgs);
   }
+  if (onlyMerchant) { where = where ? `(${where}) AND p.merchant_id = ?` : 'p.merchant_id = ?'; args.push(onlyMerchant); }
   if (!where) return [];
   const rows = await env.DB.prepare(
     `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
-            p.price_on_request, p.merchant_id, m.name AS merchant_name, m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
+            p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
        FROM products p JOIN merchants m ON m.id = p.merchant_id
       WHERE p.in_stock = 1 AND (${where})
       LIMIT 60`
@@ -132,6 +138,9 @@ async function searchSegment(env, seg, limit) {
         }
         score += best;
       }
+      // Infant formula lives at the pharmacy and its name still says لبن. For a plain staple the
+      // pharmacy is the wrong shelf, so its rows rank below a grocery's, not above it.
+      if ((staples.length || shelf) && r.merchant_sector === 'pharmacy') score -= 2;
       return { r, score };
     })
     .sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
@@ -149,11 +158,11 @@ async function searchProducts(env, q, limit = 6) {
   const cap = Math.max(limit, parts.length * 2);
   const out = [];
   const seen = new Set();
-  for (const seg of parts) {
-    for (const r of await searchSegment(env, seg, limit)) {
+  for (let i = 0; i < parts.length; i++) {
+    for (const r of await searchSegment(env, parts[i], limit)) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
-      out.push(r);
+      out.push({ ...r, ask: i });
     }
   }
   return out.slice(0, cap);
@@ -162,14 +171,24 @@ async function searchProducts(env, q, limit = 6) {
 // One shop per answer. Splitting a basket across shops means two deliveries and two fees, and the
 // customer asked one question; the shop with the most matches is the one that answers it.
 function basketOf(hits) {
+  // The shop that answers the most parts of the sentence wins, not the shop with the most rows: a
+  // pharmacy can hold five kinds of baby formula and still be the wrong shop for milk, eggs and cheese.
   const byShop = new Map();
-  for (const h of hits) byShop.set(h.merchant_id, (byShop.get(h.merchant_id) || 0) + 1);
+  for (const h of hits) {
+    const cur = byShop.get(h.merchant_id) || { rows: 0, asks: new Set() };
+    cur.rows += 1;
+    cur.asks.add(h.ask == null ? 0 : h.ask);
+    byShop.set(h.merchant_id, cur);
+  }
   let best = null;
-  for (const [mid, n] of byShop) if (!best || n > best.n) best = { mid, n };
+  for (const [mid, v] of byShop) {
+    const cand = { mid, asks: v.asks.size, rows: v.rows };
+    if (!best || cand.asks > best.asks || (cand.asks === best.asks && cand.rows > best.rows)) best = cand;
+  }
   if (!best) return null;
   const lines = hits.filter((h) => h.merchant_id === best.mid);
   const items = lines.map((h) => ({
-    product_id: h.id, name: h.name_ar, name_en: h.name_en, qty: 1, unit: h.unit,
+    product_id: h.id, name: h.name_ar, name_en: h.name_en, qty: 1, unit: h.unit, ask: h.ask,
     price: h.price_cents, line_total: h.price_cents, image_url: h.image_url, emoji: h.emoji,
     price_on_request: h.price_on_request ? 1 : 0,
   }));
@@ -178,7 +197,7 @@ function basketOf(hits) {
   return {
     merchant_id: best.mid, merchant_name: first.merchant_name, merchant_emoji: first.merchant_emoji,
     cashback_bp: first.cashback_bp || 0, show_cashback: first.show_cashback == null ? 1 : first.show_cashback,
-    items, total,
+    items, total, _hits: lines,
   };
 }
 
@@ -242,7 +261,21 @@ async function respond(env, q) {
   }
 
   const hits = await searchProducts(env, query);
-  const basket = basketOf(hits);
+  let basket = basketOf(hits);
+  // One shop answers the whole sentence. When the shop that covers the most parts of it has nothing for
+  // one of the parts - the hypermarket has the milk, the eggs and the cheese, but its drinks ranked below
+  // a pharmacy's - the missing part is looked up inside that same shop instead of being dropped.
+  if (basket) {
+    const parts = String(query).split(/[،,؛;\n]+/).map((x) => x.trim()).filter(Boolean);
+    const covered = new Set(basket.items.map((i) => i.ask));
+    const extra = [];
+    for (let i = 0; i < parts.length; i++) {
+      if (covered.has(i)) continue;
+      const found = await searchSegment(env, parts[i], 2, basket.merchant_id);
+      if (found.length) extra.push({ ...found[0], ask: i });
+    }
+    if (extra.length) basket = basketOf([...basket._hits, ...extra]);
+  }
   const base = {
     mode: 'search', intent: 'search',
     answer: basket ? answerFor(basket, hits, query) : answerFor(null, [], query),
