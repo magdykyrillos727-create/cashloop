@@ -15,6 +15,18 @@ let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWall
 // Cancelling is offered exactly while the order's own state allows it: before the shop starts preparing.
 // The button is not behind a flag, it is behind the ladder - the same rule the server enforces.
 let QT=null;                       // the quote the basket is showing, so a confirm can tell it changed
+// The wallet card's 7-day bar chart, to the mockup: one bar per day, height against the best day.
+// Signed out it draws the same seven bars flat and muted, so the card never looks broken or empty.
+function balHtml(v){const s=String(fmt(v)).split(' ');return s.length>1?`<b>${s[0]}</b><small>${s.slice(1).join(' ')}</small>`:`<b>${s[0]}</b>`;}
+function chart7(me){
+ const v=(me&&Array.isArray(me.cash7))?me.cash7.map(x=>Number(x)||0):null;
+ const top=v?Math.max.apply(null,v):0;
+ return Array.from({length:7},(_,i)=>{
+   const val=v?v[i]:0, pct=v&&top>0?Math.max(10,Math.round(val/top*100)):(v?8:18);
+   const op=v?(0.35+0.09*i).toFixed(2):'0.35';
+   return `<span style="height:${pct}%;opacity:${op}"${v?` title="${AR(val)}"`:''}></span>`;
+ }).join('');
+}
 const saveCart=()=>localStorage.cart=JSON.stringify(cart);
 const api=(p,o)=>apiCall(p,o,localStorage.token?{'x-token':localStorage.token}:{});
 const greet=()=>new Date().getHours()<12?t('صباح الخير','Good morning'):t('مساء الخير','Good evening');
@@ -31,7 +43,15 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  const rate=s=>{const m=ms.find(x=>x.sector===s);return m?m.cashback_bp:0};
  // Only a section that actually has a store behind it is offered: a tile that opens an empty shelf is worse
  // than no tile. The rate on the tile is the real cashback of that section, not a promise.
- const S4=[['hyper',t('سوبر ماركت','Hypermarket'),'🛒'],['pharmacy',t('صيدلية','Pharmacy'),'💊'],['restaurant',t('مطاعم','Restaurants'),'🍽️'],['clothes',t('ملابس وأحذية','Clothes and shoes'),'👕'],['lab',t('معمل تحاليل','Labs'),'🧪'],['cosmetics',t('كوزمتكس','Cosmetics'),'💄']]
+ const IC={
+ hyper:'<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 11.5h11L21 7H6"/>',
+ pharmacy:'<rect x="4" y="9.5" width="16" height="5" rx="2.5" transform="rotate(-45 12 12)"/><path d="M8.5 8.5l7 7"/>',
+ restaurant:'<path d="M6 3v7a2 2 0 0 0 4 0V3M8 12v9"/><path d="M17 3c1.6 1.6 2 3.2 2 5s-.4 3.4-2 3.4V21"/>',
+ clothes:'<path d="M8 3l4 2 4-2 4 3-2 3-1-.7V21H7V8.3L6 9 4 6z"/>',
+ lab:'<path d="M9 3h6M10 3v6L5.2 19a2 2 0 0 0 1.8 3h10a2 2 0 0 0 1.8-3L14 9V3"/>',
+ cosmetics:'<rect x="8" y="8" width="8" height="13" rx="2"/><path d="M10 8V5h4v3"/>'};
+const icSvg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${IC[k]||IC.hyper}</svg>`;
+const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيدلية','Pharmacy')],['restaurant',t('مطاعم','Restaurants')],['clothes',t('ملابس وأحذية','Clothes and shoes')],['lab',t('معمل تحاليل','Labs')],['cosmetics',t('كوزمتكس','Cosmetics')]]
    .filter(([k])=>ms.some(m=>m.sector===k));
  const shown=ms.filter(m=>sector==='all'||m.sector===sector);
  // A delivery window and a per-store arrival time are only printed when the owner has set them; nothing
@@ -42,21 +62,27 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
   <div class="h-av">${esc(me&&me.name?String(me.name).trim().slice(0,1):'ك')}</div>
   <div class="grow"><div class="h-hi">${t('أهلاً','Welcome')} ${esc(me?me.name:t('بيك',''))}</div>
   <div class="h-sub">📍 ${esc(t('المنيا','Minya'))}${win?' · '+t('توصيل خلال','delivery in')+' '+esc(win):' · '+t('توصيل لحد باب البيت','delivered to your door')}</div></div>
+  <button class="h-bell" type="button" onclick="route('#/orders')" aria-label="${t('الإشعارات','Notifications')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 13 6 9z"/><path d="M10 18a2 2 0 0 0 4 0"/></svg><i></i></button>
  </div>
  <div class="h-search"><input class="search" id="q" placeholder="${t('بتدور على إيه النهاردة؟','What are you after today?')}" oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><button class="h-filter" type="button" onclick="toggleCats()" aria-label="${t('الأقسام','Categories')}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button></div>
  <div id="results"></div>
  <div class="p-name">${t('كل طلب بيرجعلك فلوس','Every order pays you back')}</div>
  <a class="h-ai" href="#/voice" onclick="orbSet('listening')">
-  <div class="h-ai-txt"><span class="h-chip">✦ ${t('كاش لوب AI','Cash Loop AI')}</span><b>${t('اطلب بصوتك','Order by voice')}</b><span>${t('اتكلم عادي، وأنا أجهز السلة','Talk normally and I build the cart')}</span><em class="h-mic">🎙️ ${t('اضغط واتكلم','Tap and talk')}</em></div>
+  <div class="h-ai-txt"><span class="h-chip">✦ ${t('كاش لوب AI','Cash Loop AI')}</span><b>${t('اطلب بصوتك','Order by voice')}</b><span class="h-ai-sub">${t('اتكلم عادي، وأنا أجهز السلة','Talk normally and I build the cart')}</span><em class="h-mic">🎙️ ${t('اضغط واتكلم','Tap and talk')}</em></div>
   <span class="char mini"><video src="/img/char/cl-idle-sm.mp4" poster="/img/char/cl-idle.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Cash Loop"></video></span></a>
  <div class="card" id="hask"><div class="row"><input class="search" id="hq" placeholder="${t('اكتب اللي محتاجه وأنا أرشحلك','Type what you need and I will pick it')}" onkeydown="if(event.key==='Enter')homeAsk()"><button class="btn sm alt" onclick="homeAsk()">${t('ابعت','Send')}</button></div><div id="hans"></div></div>
- <div class="h-wallet"><div class="h-w-top"><small>${t('محفظة الكاش باك','Cashback wallet')}</small><span class="h-w-chip">${me?t('متاح','Available'):t('سجّل دخول','Log in')}</span></div>
-  <div class="h-w-bal">${me?fmt(me.wallet):t('سجّل دخول','Log in')}</div>
-  <div class="h-w-sub">${t('كاش باك على الأوردرات، وبيتصرف في المحلات الشريكة','Cashback on your orders, spendable at partner stores')}</div>
-  <div class="h-w-row"><a class="h-w-btn" href="${me?'#/wallet':'#/login'}">${t('اسحب','Withdraw')}</a><a class="h-w-pill" href="#/savings">${t('عداد التوفير','Savings meter')}</a></div></div>
+ <div class="h-wallet"><div class="h-w-main">
+  <div class="h-w-top"><small>${t('محفظة الكاش باك','Cashback wallet')}</small>${me?`<span class="h-w-chip">${t('متاح','Available')}</span>`:''}</div>
+  <div class="h-w-bal${me?'':' out'}">${me?balHtml(me.wallet):t('سجّل دخول','Log in')}</div>
+  <div class="h-w-sub">${t('كاش باك 3% على الأوردرات الكاش','3% cashback on cash orders')}</div>
+  </div><div class="h-w-l">
+  <a class="h-w-btn" href="${me?'#/wallet':'#/login'}">${me?t('اسحب','Withdraw'):t('سجّل دخول','Log in')}</a>
+  <div class="h-w-chart">${chart7(me)}</div>
+  <small class="h-w-cap">${t('آخر 7 أيام','Last 7 days')}</small>
+  </div></div>
  <div class="p-sec"><h3>${t('الأقسام','Categories')}</h3><button class="p-clear" onclick="sector='all';route()">${t('الكل','All')}</button></div>
- <div class="p-cats" id="catrow">${S4.map(([k,label,ic])=>`<button class="p-cat ${sector===k?'on':''}" onclick="sector='${sector===k?'all':k}';route()"><div>${ic}</div>${label}${rate(k)?`<em>${pc(rate(k))}</em>`:''}</button>`).join('')}</div>
- <a class="h-pass" href="#/pass"><div class="h-pass-ic">🎟️</div><div class="grow"><b>${t('الباقة الشهرية','The monthly pass')}</b><span>${AR(SETTINGS?SETTINGS.pack_deliveries:15)} ${t('توصيلة مجانية','free deliveries')} ${t('في الشهر','a month')}</span></div><em>${fmt(SETTINGS?SETTINGS.pack_price:3000)}<small>/${t('شهر','mo')}</small></em></a>
+ <div class="p-cats" id="catrow">${S4.map(([k,label,ic])=>`<button class="p-cat ${sector===k?'on':''}" onclick="sector='${sector===k?'all':k}';route()"><div>${icSvg(k)}</div>${label}${rate(k)?`<em>${pc(rate(k))}</em>`:''}</button>`).join('')}</div>
+ <a class="h-pass" href="#/pass"><div class="h-pass-ic">🎟️</div><div class="grow"><b>${t('الباقة الشهرية','The monthly pass')}</b><span>${t('توصيل مجاني + خصم 10% على كل أوردر','Free delivery plus 10% off every order')}</span></div><em class="h-pass-pr">${fmt(SETTINGS?SETTINGS.pack_price:3000)}<small>/${t('شهر','mo')}</small></em></a>
  <a class="p-banner offers" href="#/offers"><div>🔥</div><div><b>${t('عروض النهاردة','Today\'s offers')}</b><span>${t('خصومات من المحلات حواليك، والكود معاك في التطبيق','Discounts from shops near you, with your code in the app')}</span></div></a>
  <div id="stores"><div class="p-sec"><h3>${sector==='all'?t('الأقرب لك','Closest to you'):esc(secName(sector))}</h3>${sector==='all'?'<a class="p-clear" href="#/offers">'+t('شوف الكل','See all')+'</a>':'<button class="p-clear" onclick="sector=\'all\';route()">'+t('الكل','All')+'</button>'}</div>
  <div class="h-stores">${shown.map(m=>`<a href="#/s/${m.id}" class="h-store"><div class="h-st-badge ${m.cashback_bp&&m.show_cashback?'cb':'of'}">${m.cashback_bp&&m.show_cashback?pc(m.cashback_bp)+' '+t('كاش باك','cashback'):(m.open?t('مفتوح','Open'):t('مقفول','Closed'))}</div><div class="h-st-av">${esc(String(m.name).trim().slice(0,1))}</div><b>${esc(m.name)}</b><span>${esc(secName(m.sector))}</span></a>`).join('')}</div></div>

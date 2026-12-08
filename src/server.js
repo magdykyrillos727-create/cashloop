@@ -487,7 +487,19 @@ app.get('/api/catalogue-report', wrap(() => {
     return JSON.parse(require('fs').readFileSync(f, 'utf8'));
   } catch (e) { return { report: null, note: 'no catalogue change list has run on this deploy' }; }
 }));
-app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
+// The last seven days of cashback earned, oldest first, for the wallet card's bar chart.
+function cash7(cid) {
+  const out = [0,0,0,0,0,0,0], today = new Date(); today.setHours(0,0,0,0);
+  const rows = db.prepare("SELECT amount, ts FROM wallet_transactions WHERE customer_id=? AND type='EARN'").all(cid);
+  for (const r of rows) {
+    const d = new Date(r.ts); if (isNaN(d)) continue;
+    d.setHours(0,0,0,0);
+    const back = Math.round((today - d) / 86400000);
+    if (back >= 0 && back < 7) out[6 - back] += Number(r.amount) || 0;
+  }
+  return out;
+}
+app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id), cash7: cash7(req.customer.id),
   assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',
   hold: C.balance(db, 'ORDER_HOLD', { customer_id: req.customer.id }), remaining_deliveries: db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r })));
 // The assistant's name is the customer's own: it is the wake word and what it calls itself.
