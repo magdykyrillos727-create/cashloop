@@ -1,0 +1,18 @@
+{
+ "generated_at": "2026-12-07",
+ "geography_note": "Minya governorate markets; reference band only, not a shop price",
+ "note": "المصري اليوم (سعيد نافع), Minya poultry. Four-day life: quoted twice a week. The farm and market prices are separate rows, because a merchant sells one of them, not the average.",
+ "retire": ["poultry_pane"],
+ "rows": [
+  { "item_key": "poultry_white", "name_ar": "فراخ بيضاء (للمستهلك)", "category": "دواجن", "unit": "كيلو", "price_egp": 72,
+    "basis": "سعر السوق للمستهلك", "max_age_days": 4,
+    "source_name": "المصري اليوم - أسعار الفراخ بأسواق المنيا", "source_url": "https://www.almasryalyoum.com/news/details/4428163",
+    "read_date": "2026-12-04", "confidence": "high",
+    "geography": "محافظة المنيا (أسواق ومحلات الدواجن)" },
+  { "item_key": "poultry_farm", "name_ar": "فراخ بيضاء (مزرعة)", "category": "دواجن", "unit": "كيلو", "price_egp": 64,
+    "basis": "سعر المزرعة", "max_age_days": 4,
+    "source_name": "المصري اليوم - أسعار الفراخ بأسواق المنيا", "source_url": "https://www.almasryalyoum.com/news/details/4428163",
+    "read_date": "2026-12-04", "confidence": "high",
+    "geography": "محافظة المنيا (مزارع الدواجن)" }
+ ]
+}

@@ -67,4 +67,8 @@ fi
 # Products the owner names by hand. Idempotent: a row already on the shelf is left alone, so this runs
 # on every boot and a batch of twenty medicines is one file and one deploy.
 for f in data/additions/*.json; do [ -f "$f" ] && node src/import-additions.js "$f" 2>&1 | tail -1; done
+# The reference band's readings, one file per source and reading date. Loading is idempotent (upsert by
+# item_key) and cheap, so every boot re-applies the newest readings and retires a key its source stopped
+# publishing. A reading past its source's life is hidden by the app, never deleted here.
+node src/reference-load.js --apply 2>&1 | tail -1 || echo "boot: reference readings skipped"
 exec node --max-old-space-size=56 --max-semi-space-size=2 src/server.js

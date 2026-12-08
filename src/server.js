@@ -114,8 +114,6 @@ app.use(express.json({ limit: '6mb' }));
 // keyed by the URL and a counter that moves whenever an admin or a shop changes anything, so a price
 // edit is visible on the next request rather than a minute later.
 const gzCache = new Map();
-let gzBytes = 0;
-const GZ_BUDGET = 8 * 1024 * 1024;
 let dataVersion = 0;
 app.use((req, res, next) => {
   if (req.method !== 'GET' && /^\/api\/(admin|staff)/.test(req.path)) {
@@ -153,15 +151,8 @@ app.use((req, res, next) => {
     if (!gz) {
       gz = zlib.gzipSync(raw, { level: 6 });
       if (cacheable && raw.length > 256 * 1024) {
-        // A count of entries says nothing about memory: twenty-four copies of the pharmacy shelf is tens of
-        // megabytes on a box with a 128 MB cap, and the container was paying for it in page faults. The cache
-        // now holds a byte budget, oldest out first.
-        const prev = gzCache.get(key);
-        if (prev) { gzBytes += gz.length - prev.length; gzCache.set(key, gz); }
-        else { gzCache.set(key, gz); gzBytes += gz.length; }
-        while (gzBytes > GZ_BUDGET && gzCache.size > 1) {
-          const k0 = gzCache.keys().next().value; gzBytes -= gzCache.get(k0).length; gzCache.delete(k0);
-        }
+        gzCache.set(key, gz);
+        if (gzCache.size > 24) gzCache.delete(gzCache.keys().next().value);
       }
     }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -289,17 +280,7 @@ app.get('/api/merchants/:id', wrap(req => {
   let shelf, page, total, categories;
   if (req.query.q) {
     shelf = C.storeShelf(db, m.id, req.query.category || null, gridSel);
-    // A store's shelf is up to ten thousand rows and scoring all of them on every keystroke is what made a
-    // search inside the pharmacy take half a minute on this box. The index narrows the shelf first, and only
-    // if it has nothing to offer does the whole shelf get scored.
-    searchRows();
-    const ids = ftsProductIds(req.query.q);
-    const pool = ids && ids.size ? shelf.products.filter(p => ids.has(p.id)) : shelf.products;
-    let hits = searchRanked(pool, req.query.q);
-    // The index only knows the words in a product's name; a word that lives in its category is scored by the
-    // full shelf. On a small shelf that second pass is cheap, so it runs when the index found nothing; on a
-    // ten thousand row shelf it would put the half minute back, so the index's answer stands.
-    if (!hits.length && pool !== shelf.products && shelf.products.length <= 3000) hits = searchRanked(shelf.products, req.query.q);
+    const hits = searchRanked(shelf.products, req.query.q);
     // the count the customer reads is about the shelf in front of them, so it is counted after the
     // category and search filters: "120 من 352" for shoes, not the whole 594 item catalogue.
     total = hits.length;
@@ -346,18 +327,12 @@ app.get('/api/merchants/:id', wrap(req => {
 // The candidate index lives in the database as an FTS5 table instead of a Map of Int32Arrays in the
 // heap. Same candidates, same scorer, same order: the row order is the catalogue order, which is what
 // the old index preserved so that equal scores tie-break the same way.
-const SEARCH_STATS = { rows: 0, tokens: 0, last: null };
-// The same word on the same catalogue is the same answer, so it is kept: a customer who types شيبسي twice,
-// or ten customers who ask for it, cost one ranking pass. The key carries the data version and the limit, so
-// an edited price is visible on the next request, and the map is bounded so it cannot grow with traffic.
-const SEARCH_CACHE = new Map();
-const SEARCH_CACHE_MAX = 200;
+const SEARCH_STATS = { rows: 0, tokens: 0 };
 function ftsWords(r) {
   return norm([r.name, r.name_ar, (/[a-z]/i.test(r.name_en || '') ? r.name_en : ''), r.category, r.subcategory, r.sku, r.unit]
     .filter(Boolean).join(' ')).split(' ').filter(Boolean);
 }
 function buildSearchFts(rows) {
-  FTS_ROWS = rows;
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(words, tokenize='unicode61 remove_diacritics 2')");
   const have = db.prepare('SELECT COUNT(*) c FROM search_fts').get().c;
   if (have !== rows.length) {
@@ -379,18 +354,8 @@ function buildSearchFts(rows) {
   return rows.length;
 }
 // Prefixes are matched by FTS5 itself ("بارا"*), so the 300-token walk the Map needed is gone.
-// The FTS table is built from the whole catalogue, and a rowid in it is a POSITION in that array. Handed a
-// different array - a store's shelf, a category page - those positions mean nothing: rowid 9000 in a 5,000
-// row shelf is undefined, and the ones that survive point at unrelated products. That is why a search inside
-// a store returned "nothing here" for a word the store stocks: every hit was dropped or scored zero. The
-// index answers only for the array it was built from; anything else falls through to the in-memory index or
-// a scan of the rows it was actually given.
-let FTS_ROWS = null;
-// The product ids the FTS index matches for this query, or null when it has nothing to say. The rowids in
-// search_fts are positions in the catalogue array, so they are turned back into products here, once, and the
-// caller gets ids it can match against any array of its own.
-function ftsProductIds(q) {
-  if (!FTS_ROWS) return null;
+function ftsCandidates(rows, q) {
+  if (!rows || !rows.length) return null;
   const ts = T.queryTokens(q); if (!ts || !ts.length) return null;
   const terms = new Set();
   for (const t0 of ts) {
@@ -402,21 +367,14 @@ function ftsProductIds(q) {
   if (!terms.size) return null;
   const expr = [...terms].map(t => '"' + String(t).replace(/"/g, '') + '"*').join(' OR ');
   const ids = db.prepare('SELECT rowid FROM search_fts WHERE search_fts MATCH ? ORDER BY rowid').all(expr);
-  const out = new Set();
-  for (const r of ids) { const row = FTS_ROWS[r.rowid - 1]; if (row) out.add(row.id); }
-  return out;
-}
-function ftsCandidates(rows, q) {
-  if (!rows || !rows.length) return null;
-  if (rows !== FTS_ROWS) return null;
-  const ids = ftsProductIds(q); if (!ids) return null;
-  return rows.filter(r => ids.has(r.id));
+  return ids.map(r => rows[r.rowid - 1]).filter(Boolean);
 }
 T.setCandidateProvider(ftsCandidates);
 
 // The suggestion box asks on every keystroke, so the catalogue is read once and kept for a minute: the
 // rows are the same objects every time, which is also what lets the scorer cache its per-row strings.
 let SEARCH_ROWS = null, SEARCH_ROWS_AT = 0, SEARCH_COUNT = 0;
+let REBUILD_PENDING = false;
 function searchRows() {
   // The catalogue rows and the inverted index are built ONCE and kept. A search is then a lookup, not
   // a rebuild: nothing here grows with the number of searches, which is what took the box down. They
@@ -424,6 +382,17 @@ function searchRows() {
   if (SEARCH_ROWS && Date.now() - SEARCH_ROWS_AT < 600000) return SEARCH_ROWS;
   const rowCount = db.prepare('SELECT COUNT(*) c FROM products').get().c;
   if (SEARCH_ROWS && rowCount === SEARCH_COUNT) { SEARCH_ROWS_AT = Date.now(); return SEARCH_ROWS; }
+  // The catalogue changed. A customer's search must not pay for rebuilding the whole index - on a small
+  // box that is the better part of a second, landing on whoever asked at that moment. Serve the index we
+  // have and rebuild behind the request; the next search gets the new one.
+  if (SEARCH_ROWS && !REBUILD_PENDING) {
+    REBUILD_PENDING = true;
+    setImmediate(() => { REBUILD_PENDING = false; try { buildSearchRows(); } catch (e) { console.log('search: rebuild failed', e.message); } });
+    return SEARCH_ROWS;
+  }
+  return buildSearchRows();
+}
+function buildSearchRows() {
   SEARCH_ROWS = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp, m.sector
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
@@ -438,8 +407,14 @@ function searchRows() {
   SEARCH_ROWS_AT = Date.now();
   SEARCH_STATS.tokens = freq.size;
   console.log(`search: fts index ready, ${SEARCH_ROWS.length} products, ${freq.size} words, rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`);
+  SEARCH_CACHE.clear();   // a new catalogue means new answers
   return SEARCH_ROWS;
 }
+// The suggestion box asks on every keystroke and asks for the same prefixes again and again. A query's
+// answer is kept for a minute: the catalogue behind it changes at most that often, and a search that is
+// typed twice should not be paid for twice.
+const SEARCH_CACHE = new Map();
+const SEARCH_CACHE_MS = 60000;
 // Shops answer to their name too, with the same tolerance: "صدلية" finds صيدلية الشفاء and "سوبر" finds the
 // hypermarket. A shop is only offered when every word the customer said is on its name.
 function storeHits(q) {
@@ -461,31 +436,20 @@ function storeHits(q) {
 app.get('/api/search', wrap(req => {
   const q = req.query.q || ''; if (!norm(q)) return { products: [], stores: [] };
   const cap = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 40);
-  const ck = norm(q) + '|' + cap + '|' + dataVersion;
-  const memo = SEARCH_CACHE.get(ck);
-  if (memo) { SEARCH_STATS.last = { ...SEARCH_STATS.last, memo: true }; return memo; }
-  const T0 = Date.now();
+  const cacheKey = norm(q) + '|' + cap;
+  const cached = SEARCH_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) return cached.val;
   const rows = searchRows();
-  const T1 = Date.now();
-  const ranked = searchRanked(rows, q);
-  const T2 = Date.now();
-  const products = ranked.slice(0, cap).map(r => {
+  const products = searchRanked(rows, q).slice(0, cap).map(r => {
     const c = IMG.withPhoto(r, r.sector);
     return { id: c.id, name: c.name, name_en: cleanEn(c.name_en), price: c.price, emoji: c.emoji,
       merchant_id: c.merchant_id, merchant_name: c.merchant_name, cashback_bp: c.cashback_bp, in_stock: c.in_stock,
       image_url: c.image_url, image_fallback: c.image_fallback, no_photo: c.no_photo || 0 };
   });
-  const T3 = Date.now();
-  const stores = storeHits(q);
-  const T4 = Date.now();
-  // The breakdown the speed work is judged on, readable from /api/health: where the milliseconds went for
-  // the last search this box answered.
-  SEARCH_STATS.last = { q, ms: T4 - T0, rows: T1 - T0, rank: T2 - T1, map: T3 - T2, stores: T4 - T3,
-    candidates: ranked.length, shown: products.length, memo: false, at: new Date().toISOString() };
-  const body = { products, stores };
-  if (SEARCH_CACHE.size >= SEARCH_CACHE_MAX) SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);
-  SEARCH_CACHE.set(ck, body);
-  return body;
+  const out = { products, stores: storeHits(q) };
+  SEARCH_CACHE.set(cacheKey, { at: Date.now(), val: out });
+  if (SEARCH_CACHE.size > 400) SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);   // bounded, oldest first
+  return out;
 }));
 app.get('/api/me', auth, wrap(req => ({ name: req.customer.name, phone: req.customer.phone, wallet: C.walletBalance(db, req.customer.id),
   assistant_name: req.customer.assistant_name || C.setting(db, 'default_assistant_name') || 'كاشلوب',
@@ -630,11 +594,16 @@ app.get('/api/prescriptions/:id/photo', auth, wrap(req => {
 }));
 app.post('/api/prescriptions/:id/confirm', auth, wrap(req => ({ order_id: C.confirmPrescriptionQuote(db, req.customer.id, +req.params.id, req.body || {}) })));
 app.post('/api/orders/:id/cancel', auth, wrap(req => {
-  const o = db.prepare('SELECT * FROM orders WHERE id=? AND customer_id=?').get(req.params.id, req.customer.id);
-  if (!o || o.status !== 'placed') throw new Error('لا يمكن إلغاء الأوردر بعد بدء التجهيز');
-  C.cancelOrder(db, o.id); return { ok: true };
+  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
+  if (!o || o.customer_id !== req.customer.id) throw fail('الأوردر مش موجود', 404);
+  // The customer cancels an invoice, not one shop's share of it: every sub-order of the group goes together,
+  // or none does. Cancelling one and leaving the rest alive is how a customer ends up with half an order.
+  const rows = o.group_id ? db.prepare('SELECT * FROM orders WHERE group_id=? ORDER BY id').all(o.group_id) : [o];
+  const reason = String((req.body || {}).reason || '').trim() || 'العميل ألغى الأوردر';
+  const results = db.transaction(() => rows.map(r => C.cancelOrder(db, r.id, { by: `customer:${req.customer.id}`, reason })))();
+  return { cancelled: results.length, orders: results };
 }));
-app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id, { method: req.body.method, reference: req.body.reference }), note: 'الباقة اتفعلت' })));
+app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id, { method: req.body.method, reference: req.body.reference }), note: 'الباقة بانتظار المطابقة: التوصيلات بتنزل بعد ما نتأكد من التحويل' })));
 // The pass screen has to answer "where did my deliveries go": how many were used out of the ones bought,
 // and when the last one went. Used is what was bought minus what is left, so stacked passes still add up.
 app.get('/api/pack', auth, wrap(req => {
@@ -785,9 +754,16 @@ app.get('/api/staff/orders', both, wrap(req => {
 app.post('/api/staff/orders/:id/status', both, wrap(req => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id); ownsOrder(req, o);
   const s = req.body.status;
-  if (s === 'cancelled') { if (req.staff.role === 'merchant' && o.status !== 'placed') throw new Error('التاجر يرفض الأوردر الجديد فقط'); C.cancelOrder(db, o.id); }
+  if (s === 'cancelled') {
+    if (req.staff.role === 'merchant' && o.status !== 'placed') throw new Error('التاجر يرفض الأوردر الجديد فقط');
+    const who = req.staff.role === 'merchant' ? `merchant:${req.staff.merchant_id}` : `admin:${req.staff.username || req.staff.role}`;
+    const why = String(req.body.reason || '').trim() || (req.staff.role === 'merchant' ? 'التاجر رفض الأوردر' : 'الإدارة ألغت الأوردر');
+    if (req.staff.role === 'admin' && ['claimed', 'picked_up', 'on_way'].includes(o.status) && !String(req.body.reason || '').trim())
+      throw new Error('الأوردر مع المندوب: اكتب سبب الإلغاء');
+    C.cancelOrder(db, o.id, { by: who, reason: why, override: req.staff.role === 'admin' });
+  }
   else if (s === 'delivered') { if (req.staff.role !== 'admin') throw new Error('التسليم وتحصيل الكاش بتأكيد الإدارة/المندوب'); C.completeOrderAndSettle(db, o.id); }
-  else C.setOrderStatus(db, o.id, s);
+  else C.setOrderStatus(db, o.id, s, req.staff.role === 'merchant' ? `merchant:${req.staff.merchant_id}` : `admin:${req.staff.username || req.staff.role}`);
   return { ok: true };
 }));
 // The pharmacist's confirmation for a prescription-only line. It is a handover step, not a refusal: the
@@ -807,7 +783,7 @@ app.post('/api/staff/pickup/verify', both, wrap(req => {
 // (the cash it collected for the returned items) is carried until it remits or the settlement nets it off.
 app.post('/api/staff/orders/:id/return', both, wrap(req => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(+req.params.id); ownsOrder(req, o);
-  return C.returnOrder(db, o.id, { amount: req.body.amount == null ? null : Math.round(+req.body.amount), items: req.body.items || null, reason: req.body.reason });
+  return C.returnOrder(db, o.id, { amount: req.body.amount == null ? null : Math.round(+req.body.amount), items: req.body.items || null, reason: req.body.reason, by: `admin:${req.staff.username || req.staff.role}` });
 }));
 app.get('/api/staff/returns{/:mid}', both, wrap(req => {
   const mid = scopeMerchant(req);
@@ -844,7 +820,7 @@ app.get('/api/admin/dashboard', adminOnly, wrap(req => {
     wallets: tr.wallets, cash: tr.cash, wallet_covered: tr.wallet_covered, coverage_note: tr.coverage_note } };
 }));
 app.get('/api/admin/merchant-due', adminOnly, wrap(() => ({ due: C.merchantCashDue(db), ...C.merchantCashDueRows(db) })));
-app.get('/api/customer/savings', auth, wrap(req => C.savingsTotal(db, req.customer.id, { as_of: req.query.as_of || null })));
+app.get('/api/customer/savings', auth, wrap(req => ({ ...C.savingsTotal(db, req.customer.id, { as_of: req.query.as_of || null }), entries: C.savingsLedger(db, req.customer.id) })));
 
 // statements (JSON or ?format=csv), default period = current week
 app.get('/api/staff/statement{/:mid}', both, wrap((req, res) => {
@@ -936,6 +912,15 @@ app.post('/api/staff/product/:id/edit', both, wrap(req => {
   if (b.name !== undefined && String(b.name).trim()) db.prepare('UPDATE products SET name=? WHERE id=?').run(String(b.name).trim().slice(0, 120), id);
   return { ok: true, product: C.storeProduct(db, mid, id) };
 }));
+// ---------- reference band: merchant and admin only ----------
+// The market reading behind a merchant's own price. It is never returned by a customer route, and a reading
+// older than four days is not returned at all; the admin can ask for the expired ones for an audit.
+app.get('/api/staff/reference', both, wrap(req => C.referenceItems(db, { includeExpired: req.staff.role === 'admin' && req.query.show === 'expired' })));
+// The merchant approves their own price for the item: that price is what a customer sees, the band stays behind it.
+app.post('/api/staff/reference/approve', both, wrap(req => {
+  const r = C.referenceApprove(db, midOf(req), { item_key: req.body.item_key, product_id: req.body.product_id, price_egp: req.body.price_egp });
+  return { ...r, items: C.referenceItems(db, { includeExpired: req.staff.role === 'admin' }).items };
+}));
 app.post('/api/staff/product/:id/stock', both, wrap(req => {
   const mid = scopeMerchant(req);
   const r = db.prepare('UPDATE store_products SET in_stock=? WHERE merchant_id=? AND product_id=?').run(req.body.in_stock ? 1 : 0, mid, +req.params.id);
@@ -956,7 +941,7 @@ app.get('/api/staff/sales{/:mid}', both, wrap(req => {
   const month = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
     WHERE merchant_id=? AND status='delivered' AND strftime('%Y-%m',delivered_at)=strftime('%Y-%m','now')`).get(mid);
   const pending = db.prepare(`SELECT COALESCE(SUM(gross),0) gross, COUNT(*) orders FROM orders
-    WHERE merchant_id=? AND status IN ('placed','preparing','ready')`).get(mid);
+    WHERE merchant_id=? AND status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way')`).get(mid);
   return { today: day, month, pending };
 }));
 
@@ -1088,7 +1073,7 @@ app.post('/api/admin/settings', adminOnly, wrap(req => { for (const [k, v] of Ob
   if (k in C.DEFAULT_TEXT_SETTINGS) C.setTsetting(db, k, v); else C.setSetting(db, k, Math.round(+v)); } return { ok: true }; }));
 app.get('/api/admin/packs', adminOnly, wrap(() => db.prepare("SELECT p.*, c.name customer_name, c.phone FROM pack_purchases p JOIN customers c ON c.id=p.customer_id ORDER BY (status='active' AND verified=0) DESC, p.id DESC LIMIT 150").all()));
 app.post('/api/admin/packs/:id/verify', adminOnly, wrap(req => { C.verifyPack(db, +req.params.id); return { ok: true }; }));
-app.post('/api/admin/packs/:id/revoke', adminOnly, wrap(req => { C.revokePack(db, +req.params.id); return { ok: true }; }));
+app.post('/api/admin/packs/:id/revoke', adminOnly, wrap(req => C.revokePack(db, +req.params.id, { reason: String(req.body && req.body.reason || '') })));
 app.get('/api/admin/settlement', adminOnly, wrap(req => ({ merchants: C.settlementView(db, req.query), treasury: C.treasury(db),
   history: db.prepare('SELECT s.*, m.name merchant_name FROM settlements s JOIN merchants m ON m.id=s.merchant_id ORDER BY s.id DESC LIMIT 30').all() })));
 app.post('/api/admin/settle/:merchantId', adminOnly, wrap(req => ({ settlement_id: C.settleMerchant(db, +req.params.merchantId, req.body || {}) })));
@@ -1114,8 +1099,7 @@ app.get('/api/health', wrap(() => {
   const idx = SEARCH_STATS;
   return { ok: true, uptime_s: Math.round(process.uptime()), rows: idx.rows, tokens: idx.tokens,
     heap_mb: +(m.heapUsed / 1048576).toFixed(1), rss_mb: +(m.rss / 1048576).toFixed(1),
-    search_cache: SEARCH_CACHE.size, gzip_cache_kb: Math.round(gzBytes / 1024),
-    last_search: idx.last, additions: ADDITIONS };
+    additions: ADDITIONS };
 }));
 let ADDITIONS = { created: 0, existed: 0 };
 app.listen(PORT, () => {
@@ -1123,6 +1107,9 @@ app.listen(PORT, () => {
   // products the owner names by hand are merged here, not only in the shell boot script: a deploy that
   // starts the app another way must still put them on the shelf
   try { ADDITIONS = require('./additions').applyAdditions(db); } catch (e) { console.log('additions failed: ' + e.message); }
+  // the market readings behind the reference band, for the same reason: a start that skips the shell
+  // boot script must still leave the tab with something to show
+  try { const r = require('./reference-boot').applyIfEmpty(db); if (r.loaded) console.log('reference: ' + r.loaded + ' readings loaded from ' + r.files + ' files'); } catch (e) { console.log('reference: load failed ' + e.message); }
   // The junk flag the paged shelf will filter on: computed once here, and again after any catalogue write.
   try { const n = C.refreshJunk(db); console.log('junk: ' + n + ' flags set'); } catch (e) { console.log('junk refresh failed: ' + e.message); }
   try { require('./apply-image-manifest').applyImageManifest(db); } catch (e) { console.log('images: manifest failed ' + e.message); }

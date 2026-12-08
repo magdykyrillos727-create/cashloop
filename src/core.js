@@ -29,7 +29,7 @@ const DEFAULT_SETTINGS = { pack_price: 3000, pack_deliveries: 15, fallback_deliv
 // Named-product lookup is unaffected by this setting.
 // sms_verify is the phone-verification switch: 'off' today, so nothing is sent and sign-in is exactly as it is.
 // At launch the owner sets sms_provider and sms_key and switches it on - configuration, not a code change.
-const DEFAULT_TEXT_SETTINGS = { instapay_handle: '', vodafone_cash_number: '', cancel_cutoff: 'picked_up', symptom_basket: 'children',
+const DEFAULT_TEXT_SETTINGS = { instapay_handle: '01272788080', vodafone_cash_number: '01272788080', cancel_cutoff: 'picked_up', symptom_basket: 'children',
   sms_verify: 'off', sms_provider: '', sms_key: '' };   // customer may cancel until the driver picks up
 
 // Schedule / controlled drugs (ادوية الجدول) are never sellable in the app.
@@ -52,9 +52,14 @@ CREATE TABLE IF NOT EXISTS merchants(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','merchant')), username TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL,
   token TEXT UNIQUE, merchant_id INTEGER REFERENCES merchants(id), CHECK((role='merchant' AND merchant_id IS NOT NULL) OR (role='admin' AND merchant_id IS NULL)));
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, name_ar TEXT, name_en TEXT, description TEXT, category TEXT, subcategory TEXT,
-  unit TEXT, price INTEGER NOT NULL CHECK(price>0), image_url TEXT, emoji TEXT, active INTEGER NOT NULL DEFAULT 1, rx INTEGER NOT NULL DEFAULT 0, controlled INTEGER NOT NULL DEFAULT 0);
+  unit TEXT, price INTEGER NOT NULL CHECK(price>0), image_url TEXT, emoji TEXT, active INTEGER NOT NULL DEFAULT 1, rx INTEGER NOT NULL DEFAULT 0, controlled INTEGER NOT NULL DEFAULT 0,
+  category_grid TEXT);
 CREATE TABLE IF NOT EXISTS store_sections(merchant_id INTEGER NOT NULL REFERENCES merchants(id), category TEXT NOT NULL,
   label TEXT, position INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(merchant_id, category));
+CREATE TABLE IF NOT EXISTS reference_prices(id INTEGER PRIMARY KEY, item_key TEXT UNIQUE NOT NULL, name_ar TEXT NOT NULL,
+  category TEXT NOT NULL, unit TEXT NOT NULL, price INTEGER NOT NULL CHECK(price>0), price_low INTEGER, price_high INTEGER, basis TEXT,
+  source_name TEXT NOT NULL, source_url TEXT NOT NULL, read_date TEXT NOT NULL, confidence TEXT, geography TEXT,
+  max_age_days INTEGER, kind_ar TEXT, product_id INTEGER, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS store_products(merchant_id INTEGER NOT NULL REFERENCES merchants(id), product_id INTEGER NOT NULL REFERENCES products(id),
   price INTEGER CHECK(price IS NULL OR price>0), in_stock INTEGER NOT NULL DEFAULT 1, rx INTEGER CHECK(rx IS NULL OR rx IN (0,1)), PRIMARY KEY(merchant_id, product_id));
 CREATE TABLE IF NOT EXISTS prescriptions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), order_id INTEGER, merchant_id INTEGER,
@@ -70,13 +75,14 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, role TEXT NOT NULL CHEC
   customer_id INTEGER REFERENCES customers(id), merchant_id INTEGER REFERENCES merchants(id), driver_id INTEGER REFERENCES drivers(id),
   active INTEGER NOT NULL DEFAULT 1, created_at TEXT);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
-  status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','delivered','cancelled','returned')),
+  status TEXT NOT NULL CHECK(status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned')),
   collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
   returned_amount INTEGER NOT NULL DEFAULT 0, cashback_offset INTEGER NOT NULL DEFAULT 0,
   gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
   commission INTEGER NOT NULL, cashback INTEGER NOT NULL CHECK(cashback>=0), merchant_due INTEGER NOT NULL, commission_bp INTEGER NOT NULL, cashback_bp INTEGER NOT NULL,
   delivery_fee INTEGER NOT NULL DEFAULT 0 CHECK(delivery_fee>=0), pass_used INTEGER NOT NULL DEFAULT 0,
-  address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, CHECK(cash_due=gross-wallet_used));
+  address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT,
+  cancelled_by TEXT, cancel_reason TEXT, cancelled_at TEXT, CHECK(cash_due=gross-wallet_used));
 CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), product_id INTEGER, name TEXT, qty INTEGER NOT NULL CHECK(qty>0), unit_price INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS product_variants(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), colour TEXT, colour_ar TEXT, size TEXT,
   stock INTEGER NOT NULL DEFAULT 0 CHECK(stock>=0), UNIQUE(product_id,colour,size));
@@ -161,6 +167,9 @@ function open(file = ':memory:') {
   const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c);
   if (!has('product_variants', 'price')) db.exec('ALTER TABLE product_variants ADD COLUMN price INTEGER');
   if (!has('products', 'ingredient_ar')) db.exec('ALTER TABLE products ADD COLUMN ingredient_ar TEXT');
+  // The shelf's tiles read this column. It used to be added only by the importer and the classifier, so a
+  // fresh database - a new host, a restore, a test - opened without it and the first shelf request failed.
+  if (!has('products', 'category_grid')) db.exec('ALTER TABLE products ADD COLUMN category_grid TEXT');
   // sellable units of a medicine (strip / box): a unit is a variant with a kind, a count per pack and its own price
   if (!has('product_variants', 'kind')) db.exec('ALTER TABLE product_variants ADD COLUMN kind TEXT');
   if (!has('product_variants', 'per_count')) db.exec('ALTER TABLE product_variants ADD COLUMN per_count INTEGER');
@@ -238,6 +247,14 @@ function open(file = ':memory:') {
   // of this: it is counted at the counter.
   if (!has('orders', 'payment_method')) db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
   if (!has('orders', 'payment_ref')) db.exec('ALTER TABLE orders ADD COLUMN payment_ref TEXT');
+  // A cancellation names who did it and why, the same way a return records its reason: afterwards the first
+  // question is always "who cancelled this, and on what grounds".
+  for (const c of ['cancelled_by', 'cancel_reason', 'cancelled_at', 'confirmed_at', 'confirmed_by'])
+    if (!has('orders', c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} TEXT`);
+  // The reference band carries readings from several sources now, and each source moves at its own pace:
+  // poultry and eggs twice a week, meat and fish weekly. The life belongs to the reading, not to the app.
+  if (!has('reference_prices', 'max_age_days')) db.exec('ALTER TABLE reference_prices ADD COLUMN max_age_days INTEGER');
+  if (!has('reference_prices', 'kind_ar')) db.exec('ALTER TABLE reference_prices ADD COLUMN kind_ar TEXT');
   if (!has('orders', 'payment_verified')) db.exec('ALTER TABLE orders ADD COLUMN payment_verified INTEGER NOT NULL DEFAULT 1');
   // A lab sells a visit, not a delivery: the day and window the customer is coming in.
   if (!has('orders', 'booking_at')) db.exec('ALTER TABLE orders ADD COLUMN booking_at TEXT');
@@ -265,6 +282,15 @@ function open(file = ':memory:') {
   if (!has('orders', 'driver_fee')) db.exec('ALTER TABLE orders ADD COLUMN driver_fee INTEGER NOT NULL DEFAULT 0');
   if (!has('orders', 'delivery_status')) db.exec('ALTER TABLE orders ADD COLUMN delivery_status TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
+  // A pack that is bought is not a pack that is granted. granted_at marks the moment the deliveries landed;
+  // used counts what was spent; both are what a cancellation reports and returns.
+  if (!has('pack_purchases', 'granted_at')) {
+    db.exec('ALTER TABLE pack_purchases ADD COLUMN granted_at TEXT');
+    // packs bought before the matching rule were granted on the reference alone - they stay granted
+    db.prepare("UPDATE pack_purchases SET granted_at=created_at WHERE status='active' AND verified=0").run();
+  }
+  if (!has('pack_purchases', 'used')) db.exec('ALTER TABLE pack_purchases ADD COLUMN used INTEGER NOT NULL DEFAULT 0');
+  if (!has('pack_purchases', 'revoked_note')) db.exec('ALTER TABLE pack_purchases ADD COLUMN revoked_note TEXT');
   // A shop applies from a public form; nothing is live and no login exists until the owner approves it.
   db.exec(`CREATE TABLE IF NOT EXISTS merchant_applications(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sector TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'local', fulfilment TEXT NOT NULL DEFAULT 'DELIVERED', collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED',
@@ -314,20 +340,48 @@ function open(file = ':memory:') {
       db.exec('DROP TABLE IF EXISTS orders_new');
       db.pragma('foreign_keys = OFF');
       db.exec(`CREATE TABLE orders_new(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), merchant_id INTEGER NOT NULL REFERENCES merchants(id),
-        status TEXT NOT NULL CHECK(status IN ('placed','preparing','ready','delivered','cancelled','returned')),
+        status TEXT NOT NULL CHECK(status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned')),
         gross INTEGER NOT NULL CHECK(gross>0), wallet_used INTEGER NOT NULL CHECK(wallet_used>=0 AND wallet_used<=gross), cash_due INTEGER NOT NULL CHECK(cash_due>=0),
         commission INTEGER NOT NULL, cashback INTEGER NOT NULL CHECK(cashback>=0), merchant_due INTEGER NOT NULL, commission_bp INTEGER NOT NULL, cashback_bp INTEGER NOT NULL,
         delivery_fee INTEGER NOT NULL DEFAULT 0 CHECK(delivery_fee>=0), pass_used INTEGER NOT NULL DEFAULT 0,
-        address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, rx_required INTEGER NOT NULL DEFAULT 0, driver_id INTEGER REFERENCES drivers(id), driver_fee INTEGER NOT NULL DEFAULT 0, delivery_status TEXT, group_id INTEGER REFERENCES order_groups(id), payment_method TEXT NOT NULL DEFAULT 'cash', payment_ref TEXT, payment_verified INTEGER NOT NULL DEFAULT 1, booking_at TEXT,
+        address TEXT, settlement_id INTEGER, created_at TEXT NOT NULL, delivered_at TEXT, rx_required INTEGER NOT NULL DEFAULT 0, rx_confirmed_at TEXT, rx_confirmed_by TEXT, driver_id INTEGER REFERENCES drivers(id), driver_fee INTEGER NOT NULL DEFAULT 0, delivery_status TEXT, group_id INTEGER REFERENCES order_groups(id), payment_method TEXT NOT NULL DEFAULT 'cash', payment_ref TEXT, payment_verified INTEGER NOT NULL DEFAULT 1, booking_at TEXT, pickup_code TEXT, pickup_code_used_at TEXT, cancelled_by TEXT, cancel_reason TEXT, cancelled_at TEXT, confirmed_at TEXT, confirmed_by TEXT, cashback_offset INTEGER NOT NULL DEFAULT 0,
         collection_mode TEXT NOT NULL DEFAULT 'PLATFORM_COLLECTED' CHECK(collection_mode IN ('PLATFORM_COLLECTED','MERCHANT_COLLECTED')),
         returned_amount INTEGER NOT NULL DEFAULT 0, CHECK(cash_due=gross-wallet_used))`);
-      const keep = ['id','customer_id','merchant_id','status','gross','wallet_used','cash_due','commission','cashback','merchant_due','commission_bp','cashback_bp','delivery_fee','pass_used','address','settlement_id','created_at','delivered_at','rx_required','driver_id','driver_fee','delivery_status','group_id','payment_method','payment_ref','payment_verified','booking_at'];
+      const keep = ['id','customer_id','merchant_id','status','gross','wallet_used','cash_due','commission','cashback','merchant_due','commission_bp','cashback_bp','delivery_fee','pass_used','address','settlement_id','created_at','delivered_at','rx_required','rx_confirmed_at','rx_confirmed_by','driver_id','driver_fee','delivery_status','group_id','payment_method','payment_ref','payment_verified','booking_at','pickup_code','pickup_code_used_at','cancelled_by','cancel_reason','cancelled_at','confirmed_at','confirmed_by','cashback_offset','collection_mode','returned_amount'];
       const have = keep.filter(k => cols.includes(k));
       db.exec(`INSERT INTO orders_new(${have.join(',')}) SELECT ${have.join(',')} FROM orders`);
       db.exec('DROP TABLE orders'); db.exec('ALTER TABLE orders_new RENAME TO orders');
       db.exec('CREATE INDEX IF NOT EXISTS ix_orders_m ON orders(merchant_id,status,delivered_at)');
       db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
       db.pragma('foreign_keys = ON');
+    }
+  }
+  // The driver's stages are steps on the order's own ladder now, not a second column, so the status CHECK has to
+  // admit them. SQLite cannot alter a CHECK, so the table is rebuilt from its own definition - every column, index
+  // and constraint comes along, instead of a hand-kept list that silently drops the ones added since.
+  {
+    const def = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='orders'").get() || {}).sql || '';
+    const want = "CHECK(status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned'))";
+    // The word "confirmed" also lives in the confirmed_at and confirmed_by columns, so testing the whole
+    // definition skipped the rebuild on every database that already had those columns, and the ladder then
+    // wrote statuses the old CHECK refused. Only the status list itself decides.
+    const statusList = (def.match(/CHECK\(status IN \(([^)]*)\)\)/) || [])[1] || '';
+    if (def && statusList && !/'confirmed'/.test(statusList)) {
+      const next = def.replace(/CHECK\(status IN \([^)]*\)\)/, want);
+      if (next !== def) {
+        const fk = db.pragma('foreign_keys', { simple: true });
+        db.pragma('foreign_keys = OFF');
+        db.exec('DROP TABLE IF EXISTS orders_new');
+        db.transaction(() => {
+          db.exec(next.replace(/^CREATE TABLE\s+(IF NOT EXISTS\s+)?["'`]?orders["'`]?/i, 'CREATE TABLE orders_new'));
+          db.exec('INSERT INTO orders_new SELECT * FROM orders');
+          db.exec('DROP TABLE orders');
+          db.exec('ALTER TABLE orders_new RENAME TO orders');
+          db.exec('CREATE INDEX IF NOT EXISTS ix_orders_m ON orders(merchant_id,status,delivered_at)');
+          db.exec('CREATE INDEX IF NOT EXISTS orders_driver ON orders(driver_id)');
+        })();
+        db.pragma(`foreign_keys = ${fk ? 'ON' : 'OFF'}`);
+      }
     }
   }
   for (const [col, ddl] of [['cashback_offset', 'INTEGER NOT NULL DEFAULT 0'], ['returned_amount', 'INTEGER NOT NULL DEFAULT 0'],
@@ -355,7 +409,10 @@ function open(file = ':memory:') {
     customer_id INTEGER NOT NULL, merchant_id INTEGER NOT NULL, amount INTEGER NOT NULL, commission INTEGER NOT NULL,
     merchant_share INTEGER NOT NULL, wallet_share INTEGER NOT NULL, merchant_cash_refund_due INTEGER NOT NULL,
     clawback INTEGER NOT NULL, wallet_credit INTEGER NOT NULL, clawback_taken INTEGER NOT NULL DEFAULT 0, clawback_pending INTEGER NOT NULL DEFAULT 0,
-    collection_mode TEXT NOT NULL, items TEXT, reason TEXT, status TEXT NOT NULL DEFAULT 'returned', cleared_at TEXT, created_at TEXT NOT NULL)`);
+    collection_mode TEXT NOT NULL, items TEXT, reason TEXT, returned_by TEXT, status TEXT NOT NULL DEFAULT 'returned', cleared_at TEXT, created_at TEXT NOT NULL)`);
+  // Who took the return back, the way a cancel names who cancelled. Added here, after the table exists.
+  if (!db.prepare('PRAGMA table_info(returns)').all().some(c => c.name === 'returned_by'))
+    db.exec('ALTER TABLE returns ADD COLUMN returned_by TEXT');
   // Offers: a shop publishes its own discount, the customer gets a single-use code and pays at the counter.
   // No money passes through Cashloop, so the only thing we are owed is the commission on the full price
   // before the discount: it is recorded as a receivable the moment the code is redeemed, and cleared when
@@ -425,6 +482,14 @@ function open(file = ':memory:') {
   const ins = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) ins.run(k, v);
   const insT = db.prepare('INSERT OR IGNORE INTO text_settings(key,value) VALUES(?,?)');
+  // The owner's transfer destination: one number for both InstaPay and Vodafone Cash. Filled once, and only
+  // where it is still empty, so a database that already carries it - or a number he changes later - is left
+  // alone. A marker row keeps a deliberate clear from being re-filled on the next boot.
+  if (!db.prepare("SELECT 1 FROM text_settings WHERE key='transfer_dest_seeded'").get()) {
+    for (const k of ['instapay_handle', 'vodafone_cash_number'])
+      db.prepare("UPDATE text_settings SET value=? WHERE key=? AND (value IS NULL OR value='')").run('01272788080', k);
+    db.prepare("INSERT OR REPLACE INTO text_settings(key,value) VALUES('transfer_dest_seeded','1')").run();
+  }
   for (const [k, v] of Object.entries(DEFAULT_TEXT_SETTINGS)) insT.run(k, v);
   // The constraints the database itself enforces: unique codes, one cashback per order, whole piastres,
   // a wallet that cannot be written negative. Idempotent, so every open applies them and changes nothing twice.
@@ -980,7 +1045,7 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
     const cust = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(customer_id);
     const del = deliveryFor(db, { delivers, pass_remaining: cust.r });
     const delivery_fee = del.fee, pass_used = del.pass_used;
-    if (pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id);
+    if (pass_used) useDeliveryPass(db, customer_id);
     const id = db.prepare(`INSERT INTO orders(customer_id,merchant_id,status,gross,wallet_used,cash_due,commission,cashback,merchant_due,commission_bp,cashback_bp,delivery_fee,pass_used,address,created_at,rx_required,payment_method,payment_ref,payment_verified,booking_at,collection_mode)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(customer_id, merchant_id, 'placed', gross, wallet_used, cash_due, commission, cashback, gross - commission, m.commission_bp, m.cashback_bp, delivery_fee, pass_used, address, now(), rx_required, pay.method, pay.ref, pay.verified, booking_at, cmode).lastInsertRowid;
     const insPr = db.prepare("INSERT INTO prescriptions(customer_id,order_id,merchant_id,product_id,data,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)");
@@ -1000,12 +1065,47 @@ function createOrder(db, customer_id, { merchant_id, items, use_wallet = false, 
   })();
 }
 
-const STATUS_FLOW = { placed: ['preparing', 'ready'], preparing: ['ready'], ready: [] };
-function setOrderStatus(db, orderId, status) { // non-financial progress: placed -> preparing -> ready
-  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-  if (!o || !(STATUS_FLOW[o.status] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
-  db.prepare('UPDATE orders SET status=? WHERE id=?').run(status, orderId);
+// One ladder for an order, and this is the only place it moves. The driver's stages are steps on the same
+// ladder - claimed, picked_up, on_way - so "where is this order" has one answer instead of a status column
+// and a delivery_status column that can disagree. delivery_status is written from the status here, because the
+// driver board still reads a stage per store.
+const ORDER_FLOW = {
+  placed: ['confirmed', 'preparing', 'ready', 'claimed', 'delivered', 'cancelled'],
+  confirmed: ['preparing', 'ready', 'cancelled'],
+  preparing: ['ready', 'claimed', 'delivered', 'cancelled'],
+  ready: ['claimed', 'delivered', 'cancelled'],
+  claimed: ['picked_up', 'on_way', 'delivered'],
+  picked_up: ['on_way', 'delivered'],
+  on_way: ['delivered'],
+  delivered: ['returned'],
+  cancelled: [],
+  returned: []
+};
+const DELIVERY_STAGE = { claimed: 'claimed', picked_up: 'picked_up', on_way: 'on_way', delivered: 'delivered', returned: 'delivered' };
+const deliveryStage = status => DELIVERY_STAGE[status] || null;
+// The one write. `at` lets a caller stamp the moment it already decided on (a delivery's timestamp is the same
+// one its wallet rows carry), so the state and the money never disagree about when it happened.
+function advanceOrder(db, orderId, to, { at = null, by = null, override = false } = {}) {
+  const o = db.prepare('SELECT status, confirmed_at FROM orders WHERE id=?').get(+orderId);
+  if (!o) throw new Error('الأوردر مش موجود');
+  if (o.status === to) return to;
+  // `override` is the owner's one exception - cancelling an order a driver already holds - and cancelOrder is
+  // the only caller that may pass it, after checking the name and the reason.
+  if (!(ORDER_FLOW[o.status] || []).includes(to) && !(override && to === 'cancelled')) throw new Error('تغيير الحالة غير مسموح');
+  const ts = at || now();
+  db.prepare(`UPDATE orders SET status=?, delivery_status=?,
+      delivered_at=CASE WHEN ?=1 THEN COALESCE(delivered_at,?) ELSE delivered_at END WHERE id=?`)
+    .run(to, deliveryStage(to), to === 'delivered' ? 1 : 0, ts, +orderId);
+  // The shop accepting an order is a step with a person behind it, so it carries a name and a moment. A shop
+  // that goes straight to preparing still gets the stamp: preparation is the acceptance.
+  if ((to === 'confirmed' || to === 'preparing') && !o.confirmed_at)
+    db.prepare('UPDATE orders SET confirmed_at=COALESCE(confirmed_at,?), confirmed_by=COALESCE(confirmed_by,?) WHERE id=?')
+      .run(ts, String(by || 'system').slice(0, 60), +orderId);
+  return to;
 }
+// The shop accepts the order. Nothing expires it: an unconfirmed order waits, it is never cancelled on a timer.
+const acceptOrder = (db, orderId, by) => advanceOrder(db, orderId, 'confirmed', { by });
+const setOrderStatus = (db, orderId, status, by) => advanceOrder(db, orderId, status, { by });
 
 // A prescription-only line waits for a pharmacist before it is handed over. This is the one place the rule
 // lives, so delivery, pickup and any future handover all obey it, and the setting (off by default, his decision:
@@ -1030,7 +1130,7 @@ function confirmRx(db, orderId, by) {
 function completeOrderAndSettle(db, orderId) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-    if (!o || !['placed', 'preparing', 'ready'].includes(o.status)) throw new Error('الأوردر لا يمكن تسليمه');
+    if (!o || !(ORDER_FLOW[o.status] || []).includes('delivered')) throw new Error('الأوردر لا يمكن تسليمه');
     rxGate(db, o);
     // A transfer that no one has confirmed yet is not money: no cashback on it, no payout to the store.
     if (o.payment_method !== 'cash' && !o.payment_verified) throw new Error('التحويل لسه مش متأكد: أكّد رقم العملية الأول');
@@ -1073,7 +1173,7 @@ function completeOrderAndSettle(db, orderId) {
     if (savedDelivery) db.prepare("INSERT INTO savings_ledger(customer_id,order_id,kind,amount,ts) VALUES(?,?,'DELIVERY',?,?)").run(o.customer_id, o.id, savedDelivery, ts);
     if (o.driver_id && o.driver_fee > 0) post(db, 'driver_fee', o.id, `order #${o.id}: driver fee`, [
       { account: 'DRIVER_FEE_EXPENSE', debit: o.driver_fee }, { account: 'DRIVER_PAYABLE', credit: o.driver_fee }]);
-    db.prepare("UPDATE orders SET status='delivered', delivered_at=? WHERE id=?").run(ts, o.id);
+    advanceOrder(db, o.id, 'delivered', { at: ts });
   })();
 }
 
@@ -1128,7 +1228,7 @@ function createGroupOrder(db, customer_id, { lines, items, use_wallet = false, a
     const delivers = stores.some(st => !noDelivery(st.m));
     const del = deliveryFor(db, { delivers, pass_remaining: cust.r });
     const delivery_fee = del.fee, pass_used = del.pass_used;
-    if (pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries-1 WHERE id=?').run(customer_id);
+    if (pass_used) useDeliveryPass(db, customer_id);
     const feeIndex = Math.max(0, stores.findIndex(st => !noDelivery(st.m)));   // -1 when nothing is delivered
     const ts = now();
     const gid = db.prepare(`INSERT INTO order_groups(customer_id,gross,wallet_used,cash_due,delivery_fee,pass_used,address,status,created_at)
@@ -1182,12 +1282,13 @@ function verifyOrderPayment(db, orderId, { by = 'admin' } = {}) {
 // (merchant_cash_refund_due) comes back to us either as a remittance or netted off the weekly settlement.
 // The cashback already earned on the returned part is clawed back first; the wallet never goes negative,
 // and whatever the wallet cannot cover becomes pending_clawback_due, taken off the next delivered order.
-function returnOrder(db, orderId, { amount = null, items = null, reason = '' } = {}) {
+function returnOrder(db, orderId, { amount = null, items = null, reason = '', by = 'system' } = {}) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
     if (!o) throw new Error('الأوردر غير موجود');
     if (o.status !== 'delivered') throw new Error('الاسترجاع بعد التسليم بس');
-    let amt = Math.round(+amount || 0), lines = null;
+    // No amount and no items means the whole thing came back: the remaining value of the order is the refund.
+    let amt = amount == null && !(items && items.length) ? Math.max(0, o.gross - o.returned_amount) : Math.round(+amount || 0), lines = null;
     if (items && items.length) {
       const rows = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(o.id);
       amt = 0; lines = [];
@@ -1241,57 +1342,113 @@ function returnOrder(db, orderId, { amount = null, items = null, reason = '' } =
     const tx = (type, amount) => { if (amount) db.prepare('INSERT INTO wallet_transactions(customer_id,order_id,type,amount,ts) VALUES(?,?,?,?,?)').run(o.customer_id, o.id, type, amount, ts); };
     tx('REFUND', wallet_credit); tx('CLAWBACK', taken);
     const total_returned = o.returned_amount + amt;
-    db.prepare('UPDATE orders SET returned_amount=?, status=? WHERE id=?').run(total_returned, total_returned >= o.gross ? 'returned' : 'delivered', o.id);
+    db.prepare('UPDATE orders SET returned_amount=? WHERE id=?').run(total_returned, o.id);
+    if (total_returned >= o.gross) advanceOrder(db, o.id, 'returned');
+    const who = String(by || 'system').trim().slice(0, 60);
+    // The whole order came back, so the trip is not paid for either: the driver's fee is reversed out of what
+    // we owe him. A partial return keeps it - he did the delivery, and only part of it was refused.
+    const driver_reversed = total_returned >= o.gross && o.driver_id && o.driver_fee > 0 ? o.driver_fee : 0;
+    if (driver_reversed) post(db, 'driver_fee_reversed', o.id, `order #${o.id}: returned in full, driver fee reversed`, [
+      { account: 'DRIVER_PAYABLE', debit: driver_reversed }, { account: 'DRIVER_FEE_EXPENSE', credit: driver_reversed }]);
     const rid = db.prepare(`INSERT INTO returns(order_id,customer_id,merchant_id,amount,commission,merchant_share,wallet_share,merchant_cash_refund_due,
-      clawback,wallet_credit,clawback_taken,clawback_pending,collection_mode,items,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      clawback,wallet_credit,clawback_taken,clawback_pending,collection_mode,items,reason,status,created_at,returned_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(o.id, o.customer_id, o.merchant_id, amt, commission, merchant_share, wallet_share, cash_refund_due, clawback, wallet_credit, taken, pending,
-        o.collection_mode, lines ? JSON.stringify(lines) : null, String(reason || '').slice(0, 200), 'returned', ts).lastInsertRowid;
+        o.collection_mode, lines ? JSON.stringify(lines) : null, String(reason || '').slice(0, 200), 'returned', ts, who).lastInsertRowid;
     return { return_id: rid, amount: amt, commission, merchant_share, wallet_share, merchant_cash_refund_due: cash_refund_due,
       clawback, wallet_credit, clawback_taken: taken, clawback_pending: pending, wallet_after: walletBalance(db, o.customer_id),
-      fully_returned: total_returned >= o.gross };
+      driver_fee_reversed: driver_reversed, returned_by: who, fully_returned: total_returned >= o.gross };
   })();
 }
 
-function cancelOrder(db, orderId) {
+// Cancelling. The ladder decides for the customer and the shop. The owner has one more path: he may cancel an
+// order a driver has already taken, but only with a written reason, and the order keeps his name against it.
+// Nothing is left hanging when he does: the wallet hold is released, the pass that paid for the delivery comes
+// back, no cashback is credited (it is only ever credited at delivery), and the driver is not paid for a trip
+// whose order was cancelled - his fee is booked at delivery, so cancelling before it means there is nothing to
+// reverse, and cancelling after it is a return, not a cancel.
+const DRIVER_STAGES = ['claimed', 'picked_up', 'on_way'];
+function cancelOrder(db, orderId, { by = 'system', reason = '', override = false } = {}) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-    if (!o || !['placed', 'preparing', 'ready'].includes(o.status)) throw new Error('الأوردر لا يمكن إلغاؤه');
+    if (!o) throw new Error('الأوردر مش موجود');
+    const driverHasIt = DRIVER_STAGES.includes(o.status);
+    if (driverHasIt) {
+      if (!override || !String(by || '').startsWith('admin:')) throw new Error('الأوردر مع المندوب: الإدارة بس تقدر تلغيه، بسبب مكتوب');
+      if (!String(reason || '').trim()) throw new Error('لازم تكتب سبب الإلغاء');
+    } else if (!(ORDER_FLOW[o.status] || []).includes('cancelled')) throw new Error('الأوردر لا يمكن إلغاؤه');
+    const who = String(by || 'system').trim().slice(0, 60);
+    const why = String(reason || '').trim().slice(0, 200);
     if (o.wallet_used) post(db, 'wallet_release', o.id, `order #${o.id}: cancelled, held wallet returned`, [
       { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used }, { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: o.wallet_used }]);
-    if (o.pass_used) db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+1 WHERE id=?').run(o.customer_id);
-    db.prepare("UPDATE orders SET status='cancelled' WHERE id=?").run(o.id);
+    if (o.pass_used) returnDeliveryPass(db, o.customer_id);
+    db.prepare('UPDATE orders SET cancelled_by=?, cancel_reason=?, cancelled_at=? WHERE id=?').run(who, why, now(), o.id);
+    advanceOrder(db, o.id, 'cancelled', { override: driverHasIt });
+    return { order_id: o.id, cancelled_by: who, cancel_reason: why, was_with_driver: driverHasIt ? o.status : null };
   })();
 }
 
-// Delivery pass: self-activated. The customer transfers the price (InstaPay / Vodafone Cash) and enters the transaction reference; the pass
-// activates at once. Until the admin verifies the transfer arrived, the amount counts as UNVERIFIED cash (see treasury). Admin can revoke.
+// Delivery pass: nothing activates on a typed reference. The purchase sits بانتظار المطابقة until an admin
+// matches the transfer to the account; only then do the deliveries land and the 30 EGP is booked as revenue.
+// A pack also keeps its own count of what was used, so cancelling it can say exactly what it returns.
 const PACK_METHODS = ['instapay', 'vodafone_cash'];
+const PACK_DEST = { instapay: 'instapay_handle', vodafone_cash: 'vodafone_cash_number' };
 function buyDeliveryPack(db, customer_id, { method, reference } = {}) {
   return db.transaction(() => {
     reference = String(reference || '').trim();
     if (!PACK_METHODS.includes(method)) throw new Error('اختار طريقة الدفع: انستا باي أو فودافون كاش');
+    // No address to send the money to means no pass to sell: the flow is closed, not a button that does nothing.
+    if (!tsetting(db, PACK_DEST[method])) throw new Error('الدفع بالطريقة دي مش متاح دلوقتي');
     if (reference.length < 4 || reference.length > 40) throw new Error('اكتب رقم العملية بشكل صحيح');
     if (db.prepare('SELECT 1 FROM pack_purchases WHERE reference=?').get(reference)) throw new Error('رقم العملية ده مستخدم قبل كده');
     const price = setting(db, 'pack_price'), deliveries = setting(db, 'pack_deliveries');
-    const id = db.prepare('INSERT INTO pack_purchases(customer_id,price,deliveries,method,reference,status,verified,created_at) VALUES(?,?,?,?,?,?,0,?)').run(customer_id, price, deliveries, method, reference, 'active', now()).lastInsertRowid;
-    post(db, 'pack_paid', null, `delivery pack #${id} (${method} ${reference}), unverified`, [{ account: 'CASH', debit: price }, { account: 'SUBSCRIPTION_REVENUE', credit: price }]);
-    db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+? WHERE id=?').run(deliveries, customer_id);
-    return id;
+    return db.prepare('INSERT INTO pack_purchases(customer_id,price,deliveries,method,reference,status,verified,created_at) VALUES(?,?,?,?,?,?,0,?)')
+      .run(customer_id, price, deliveries, method, reference, 'active', now()).lastInsertRowid;
   })();
 }
-function verifyPack(db, id) {
-  const r = db.prepare("UPDATE pack_purchases SET verified=1, verified_at=? WHERE id=? AND status='active' AND verified=0").run(now(), id);
-  if (!r.changes) throw new Error('لا يمكن تأكيد هذه الباقة');
+// A delivery spends the newest pass that was actually granted, so each pass knows how many of its own
+// deliveries were used - that count is what makes a cancellation honest later.
+function useDeliveryPass(db, customer_id) {
+  const p = db.prepare(`SELECT * FROM pack_purchases WHERE customer_id=? AND status='active' AND granted_at IS NOT NULL AND used<deliveries ORDER BY id DESC LIMIT 1`).get(customer_id);
+  db.prepare('UPDATE customers SET remaining_deliveries=MAX(0,remaining_deliveries-1) WHERE id=?').run(customer_id);
+  if (p) db.prepare('UPDATE pack_purchases SET used=used+1 WHERE id=?').run(p.id);
 }
-// Transfer never arrived: reverse the books and take back the remaining deliveries (deliveries already used stay used).
-function revokePack(db, id) {
+// An order that is cancelled or returned hands its delivery back, and the pass that paid for it gets it back too.
+function returnDeliveryPass(db, customer_id) {
+  db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+1 WHERE id=?').run(customer_id);
+  const p = db.prepare(`SELECT * FROM pack_purchases WHERE customer_id=? AND used>0 ORDER BY id DESC LIMIT 1`).get(customer_id);
+  if (p) db.prepare('UPDATE pack_purchases SET used=used-1 WHERE id=?').run(p.id);
+}
+function verifyPack(db, id) {
   return db.transaction(() => {
     const p = db.prepare("SELECT * FROM pack_purchases WHERE id=? AND status='active'").get(id);
     if (!p) throw new Error('الباقة غير موجودة أو ملغية');
-    if (p.verified) throw new Error('الباقة مؤكدة الاستلام ولا يمكن إلغاؤها');
-    post(db, 'pack_revoked', null, `delivery pack #${id} revoked: transfer not received`, [{ account: 'SUBSCRIPTION_REVENUE', debit: p.price }, { account: 'CASH', credit: p.price }]);
-    db.prepare('UPDATE customers SET remaining_deliveries=MAX(0,remaining_deliveries-?) WHERE id=?').run(p.deliveries, p.customer_id);
-    db.prepare("UPDATE pack_purchases SET status='revoked', revoked_at=? WHERE id=?").run(now(), id);
+    if (p.verified) throw new Error('الباقة دي متطابقة قبل كده');
+    const ts = now();
+    db.prepare('UPDATE pack_purchases SET verified=1, verified_at=?, granted_at=COALESCE(granted_at,?) WHERE id=?').run(ts, ts, id);
+    // A pack bought under the old rule was granted the moment the reference was typed; only the ones that
+    // were not granted need the deliveries and the revenue now.
+    if (!p.granted_at) {
+      db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+? WHERE id=?').run(p.deliveries, p.customer_id);
+      post(db, 'pack_paid', null, `delivery pack #${id} matched: ${p.method} ${p.reference}`, [{ account: 'CASH', debit: p.price }, { account: 'SUBSCRIPTION_REVENUE', credit: p.price }]);
+    }
+    return { id, deliveries: p.deliveries, granted: !p.granted_at };
+  })();
+}
+// Cancelling a pack says what it took back: what was bought, what was used, what returns, and whether the
+// money booked for it is reversed. A verified pack can be revoked too - that is how a transfer that never
+// arrived is undone after the fact.
+function revokePack(db, id, { reason = '' } = {}) {
+  return db.transaction(() => {
+    const p = db.prepare("SELECT * FROM pack_purchases WHERE id=? AND status='active'").get(id);
+    if (!p) throw new Error('الباقة غير موجودة أو ملغية');
+    const used = Math.min(p.used || 0, p.deliveries), remaining = p.deliveries - used;
+    if (p.granted_at && remaining) db.prepare('UPDATE customers SET remaining_deliveries=MAX(0,remaining_deliveries-?) WHERE id=?').run(remaining, p.customer_id);
+    const reversed = p.verified ? p.price : 0;
+    if (reversed) post(db, 'pack_revoked', null, `delivery pack #${id} cancelled: ${used} used, ${remaining} returned`,
+      [{ account: 'SUBSCRIPTION_REVENUE', debit: p.price }, { account: 'CASH', credit: p.price }]);
+    db.prepare("UPDATE pack_purchases SET status='revoked', revoked_at=?, revoked_note=? WHERE id=?")
+      .run(now(), String(reason || '').slice(0, 200), id);
+    return { id, purchased: p.deliveries, used, remaining, money_reversed: reversed };
   })();
 }
 
@@ -1665,33 +1822,48 @@ function driverBoard(db, driver_id) {
   const mine = invoiceRows(db, 'WHERE o.driver_id=?', [driver_id]);
   return { ready, mine: mine.sort((a, b) => (a.delivery_status === 'delivered') - (b.delivery_status === 'delivered') || a.id - b.id) };
 }
+// A group id and an order id come from two different sequences. Ask the group table which one we were handed,
+// so a group call can never reach an unrelated order that happens to carry the same number.
+function invoiceRows(db, gid) {
+  return db.prepare('SELECT 1 x FROM order_groups WHERE id=?').get(gid)
+    ? db.prepare('SELECT * FROM orders WHERE group_id=? ORDER BY id').all(gid)
+    : db.prepare('SELECT * FROM orders WHERE id=?').all(gid);
+}
 function claimOrder(db, driver_id, gid) {
   return db.transaction(() => {
     const d = db.prepare('SELECT * FROM drivers WHERE id=? AND active=1').get(driver_id);
     if (!d) throw new Error('السائق غير متاح');
-    const rows = db.prepare('SELECT * FROM orders WHERE COALESCE(group_id,id)=? ORDER BY id').all(gid);
+    const rows = invoiceRows(db, gid);
     if (!rows.length) throw new Error('الأوردر غير موجود');
     if (rows.some(o => o.status !== 'ready')) throw new Error('الأوردر مش جاهز للاستلام');
     if (rows.some(o => o.driver_id)) throw new Error('الأوردر اتاخد من سائق تاني');
-    rows.forEach((o, i) => db.prepare("UPDATE orders SET driver_id=?, driver_fee=?, delivery_status='claimed' WHERE id=?")
-      .run(driver_id, i === 0 ? d.fee_per_order : 0, o.id));   // the fee is earned once per invoice, not once per store
+    rows.forEach((o, i) => {
+      db.prepare('UPDATE orders SET driver_id=?, driver_fee=? WHERE id=?')
+        .run(driver_id, i === 0 ? d.fee_per_order : 0, o.id);   // the fee is earned once per invoice, not once per store
+      advanceOrder(db, o.id, 'claimed');
+    });
     db.prepare('UPDATE order_groups SET driver_id=? WHERE id=?').run(driver_id, gid);
     return { order_id: gid, driver_fee: d.fee_per_order, delivery_status: 'claimed' };
   })();
 }
+// The driver's own steps, on the same ladder: he cannot skip one, and a group takes every step together.
 const DRIVER_FLOW = { claimed: ['picked_up'], picked_up: ['on_way'], on_way: ['delivered'] };
+// One invoice is delivered all-or-nothing: every store settles inside this one transaction, so a refusal on the
+// second store rolls the first one back instead of leaving the customer's single invoice half delivered.
 function driverSetStatus(db, driver_id, gid, status) {
-  const rows = db.prepare('SELECT * FROM orders WHERE COALESCE(group_id,id)=? ORDER BY id').all(gid);
-  if (!rows.length) throw new Error('الأوردر غير موجود');
-  if (rows.some(o => o.driver_id !== driver_id)) throw new Error('الأوردر مش بتاعك');
-  const cur = (rows.find(o => o.delivery_status) || {}).delivery_status;
-  if (!(DRIVER_FLOW[cur] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
-  if (status === 'delivered') {
-    for (const o of rows) { completeOrderAndSettle(db, o.id); db.prepare("UPDATE orders SET delivery_status='delivered' WHERE id=?").run(o.id); }
-    return { order_id: gid, delivery_status: 'delivered' };
-  }
-  db.prepare('UPDATE orders SET delivery_status=? WHERE COALESCE(group_id,id)=?').run(status, gid);
-  return { order_id: gid, delivery_status: status };
+  return db.transaction(() => {
+    const rows = invoiceRows(db, gid);
+    if (!rows.length) throw new Error('الأوردر غير موجود');
+    if (rows.some(o => o.driver_id !== driver_id)) throw new Error('الأوردر مش بتاعك');
+    const cur = deliveryStage((rows.find(o => deliveryStage(o.status)) || {}).status);
+    if (!(DRIVER_FLOW[cur] || []).includes(status)) throw new Error('تغيير الحالة غير مسموح');
+    if (status === 'delivered') {
+      for (const o of rows) completeOrderAndSettle(db, o.id);   // settles and moves the ladder in one transaction
+      return { order_id: gid, delivery_status: 'delivered' };
+    }
+    for (const o of rows) advanceOrder(db, o.id, status);
+    return { order_id: gid, delivery_status: status };
+  })();
 }
 const driverEarnings = (db, driver_id) => db.prepare(`SELECT COUNT(*) orders, COALESCE(SUM(driver_fee),0) earned FROM orders WHERE driver_id=? AND status='delivered'`).get(driver_id);
 
@@ -2049,6 +2221,20 @@ function treasury(db) {
     required: owed, unverified_pack_cash: unverified, covered: cash + receivable + merchantReceivable >= owed, spec_covered: cash + merchantDue.total >= wallets + hold + retained, // spec form: cash >= wallet liabilities (+ retained). unverified_pack_cash is part of cash and of retained revenue, flagged until verified
     surplus: cash + receivable + merchantReceivable - owed, equation_ok: cash + receivable + merchantReceivable === owed, books_balanced: dr.d === dr.c };
 }
+// The rows behind the savings meter: one line per order, cashback and delivery saving, so the number on the
+// screen can be pointed at and found in the ledger. It counts what was actually earned on delivered orders,
+// never a quote for a basket that has not been ordered.
+function savingsLedger(db, customer_id, { limit = 60 } = {}) {
+  const rows = db.prepare('SELECT order_id, kind, amount, ts FROM savings_ledger WHERE customer_id=? ORDER BY ts DESC, id DESC LIMIT ?')
+    .all(customer_id, +limit);
+  const by = new Map();
+  for (const r of rows) {
+    if (!by.has(r.order_id)) by.set(r.order_id, { order_id: r.order_id, ts: r.ts, cashback: 0, delivery: 0 });
+    const e = by.get(r.order_id);
+    if (r.kind === 'CASHBACK') e.cashback += r.amount; else e.delivery += r.amount;
+  }
+  return [...by.values()].map(e => ({ ...e, total: e.cashback + e.delivery }));
+}
 // ---- shop onboarding: a login per shop, and the seed shops as an archivable group ----
 // The password is generated here and handed back once; only its hash is stored.
 const PW_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2136,10 +2322,109 @@ function walletConsistency(db) {
   });
 }
 
-module.exports = { storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+// ---------- reference band: the market reading that sits behind a merchant's own price ----------
+// It is never a sale price and never reaches a customer. How long a reading stays visible belongs to its
+// source: poultry is quoted twice a week and goes stale in four days, eggs move daily and go stale in two,
+// meat and fish come weekly and last ten. His rule stands either way: a number never looks fresher than it
+// is, and a blank beats a wrong one.
+const REFERENCE_LIFE_DAYS = { 'لحوم': 10, 'أسماك': 10, 'دواجن': 4, 'بيض': 2 };
+// Vegetables and fruit are out on purpose: those wait for the merchant's own list, not a newspaper roundup.
+const REFERENCE_CATEGORIES = ['لحوم', 'دواجن', 'بيض', 'أسماك'];
+// Where each category's reading comes from, and how often. Printed on the tab so the merchant can judge it.
+const REFERENCE_SOURCES = [
+  { category: 'دواجن', source_ar: 'المصري اليوم - أسعار الفراخ بأسواق المنيا', cadence_ar: 'مرتين في الأسبوع', life_days: 4 },
+  { category: 'بيض', source_ar: 'بورصة البيض (سعر بورصة، مش سعر محل في المنيا)', cadence_ar: 'يوميًا', life_days: 2 },
+  { category: 'لحوم', source_ar: 'الوفد - أسعار اللحوم بالمنيا', cadence_ar: 'كل أسبوع', life_days: 10 },
+  { category: 'أسماك', source_ar: 'الوفد - أسعار الأسماك بالمنيا', cadence_ar: 'كل أسبوع', life_days: 10 },
+];
+const refLifeDays = row => Number(row && row.max_age_days) > 0 ? Number(row.max_age_days) : (REFERENCE_LIFE_DAYS[row && row.category] || 4);
+
+function referenceDays(fromDate, toDate) {
+  const a = Date.parse(fromDate + 'T00:00:00Z'), b = Date.parse(toDate + 'T00:00:00Z');
+  if (!(a === a) || !(b === b)) return null;
+  return Math.round((b - a) / 864e5);
+}
+// What a merchant or the admin sees: the current readings, or every reading for an audit.
+function referenceItems(db, { includeExpired = false, today = cairoDay().date } = {}) {
+  const rows = db.prepare('SELECT * FROM reference_prices ORDER BY category, name_ar').all();
+  const all = rows.map(r => {
+    const age = referenceDays(r.read_date, today);
+    const life = refLifeDays(r);
+    return { ...r, age_days: age, life_days: life, expired: age === null || age > life };
+  });
+  return {
+    policy: { today,
+      // per-source life, printed on the tab: a ten-day meat reading and a four-day poultry reading are both
+      // honest as long as each says its own date and its own limit
+      sources: REFERENCE_SOURCES,
+      // when the newest reading was taken, so the screen can say why the band is empty without showing a price
+      last_read_date: rows.length ? rows.map(r => r.read_date).sort().pop() : null,
+      note_ar: 'سعر مرجعي من السوق، مش سعر بيع. كل قراءة بتفضل ظاهرة لحد ما تنتهي مدتها حسب مصدرها، وبتتشال بعد كده من غير ما نعرض رقم قديم.' },
+    items: includeExpired ? all : all.filter(i => !i.expired),
+    // The items the band covers whose reading has lapsed: name and unit only, never the old number, so a
+    // merchant still knows what the band tracks and can set their own price while the reading is missing.
+    tracked: includeExpired ? [] : all.filter(i => i.expired).map(i => ({ item_key: i.item_key, name_ar: i.name_ar, category: i.category, unit: i.unit, last_read_date: i.read_date, life_days: i.life_days, product_id: i.product_id })),
+    expired_count: all.filter(i => i.expired).length,
+  };
+}
+// Loading a reading. Every row must carry its own source and the day it was read; anything that does not is
+// refused rather than guessed, and a category outside the four is refused too.
+function upsertReference(db, rows) {
+  const ins = db.prepare(`INSERT INTO reference_prices(item_key,name_ar,category,unit,price,price_low,price_high,basis,
+      source_name,source_url,read_date,confidence,geography,max_age_days,kind_ar,created_at)
+    VALUES(@item_key,@name_ar,@category,@unit,@price,@price_low,@price_high,@basis,@source_name,@source_url,@read_date,@confidence,@geography,@max_age_days,@kind_ar,@created_at)
+    ON CONFLICT(item_key) DO UPDATE SET name_ar=excluded.name_ar, category=excluded.category, unit=excluded.unit, price=excluded.price,
+      price_low=excluded.price_low, price_high=excluded.price_high, basis=excluded.basis, source_name=excluded.source_name,
+      source_url=excluded.source_url, read_date=excluded.read_date, confidence=excluded.confidence, geography=excluded.geography,
+      max_age_days=excluded.max_age_days, kind_ar=excluded.kind_ar`);
+  const out = { loaded: 0, refused: [] };
+  const run = db.transaction(() => {
+    for (const r of rows) {
+      const key = String(r.item_key || r.id || '').trim();
+      const name = String(r.name_ar || '').trim();
+      const cat = String(r.category || '').trim();
+      const egp = Number(r.price_egp);
+      const why = !key ? 'no item_key'
+        : !name ? 'no Arabic name'
+        : !REFERENCE_CATEGORIES.includes(cat) ? 'category outside meat, poultry, eggs, fish: ' + cat
+        : !(egp > 0) ? 'no price'
+        : !String(r.source_name || '').trim() ? 'no source'
+        : !/^https?:\/\//.test(String(r.source_url || '')) ? 'no source link'
+        : !/^\d{4}-\d{2}-\d{2}$/.test(String(r.read_date || '')) ? 'no read date'
+        : null;
+      if (why) { out.refused.push({ item_key: key || name || '?', why }); continue; }
+      const p = v => (v === null || v === undefined || v === '' || !(Number(v) > 0)) ? null : Math.round(Number(v) * 100);
+      ins.run({ item_key: key, name_ar: name, category: cat, unit: String(r.unit || 'كيلو'), price: Math.round(egp * 100),
+        price_low: p(r.price_low), price_high: p(r.price_high), basis: r.basis || null,
+        source_name: String(r.source_name).trim(), source_url: String(r.source_url).trim(), read_date: String(r.read_date),
+        confidence: r.confidence || null, geography: r.geography || null,
+        max_age_days: Number(r.max_age_days) > 0 ? Math.round(Number(r.max_age_days)) : null,
+        kind_ar: r.kind_ar ? String(r.kind_ar).trim() : null, created_at: now() });
+      out.loaded++;
+    }
+  });
+  run();
+  return out;
+}
+// The merchant's own price for the item the reading is about. That price is what a customer sees; the band
+// stays behind it, for the merchant and the admin only.
+function referenceApprove(db, merchant_id, { item_key, product_id, price_egp }) {
+  const item = db.prepare('SELECT * FROM reference_prices WHERE item_key=?').get(String(item_key || ''));
+  if (!item) throw Object.assign(new Error('البند المرجعي مش موجود'), { status: 404 });
+  const pid = +product_id;
+  if (!db.prepare('SELECT 1 x FROM store_products WHERE merchant_id=? AND product_id=?').get(merchant_id, pid)) throw Object.assign(new Error('المنتج مش في متجرك'), { status: 403 });
+  const price = Math.round(Number(price_egp) * 100);
+  if (!(price > 0)) throw Object.assign(new Error('السعر غير صالح'), { status: 400 });
+  const base = db.prepare('SELECT price FROM products WHERE id=?').get(pid).price;
+  db.prepare('UPDATE store_products SET price=? WHERE merchant_id=? AND product_id=?').run(price === base ? null : price, merchant_id, pid);
+  db.prepare('UPDATE reference_prices SET product_id=? WHERE item_key=?').run(pid, item.item_key);
+  return { item_key: item.item_key, product_id: pid, approved_price: price };
+}
+
+module.exports = { referenceItems, upsertReference, referenceApprove, REFERENCE_LIFE_DAYS, REFERENCE_SOURCES, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
-  openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack,
-  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
+  openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, acceptOrder, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack, useDeliveryPass, returnDeliveryPass,
+  noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, savingsLedger, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
   acceptConsultation, closeConsultation, collectConsultCash, cancelConsultation, openConsults, queueConsults, SPECIALTY_FEE,
   isWeighed, saleQty, lineTotal, qtyLabel, basketCounts, junkName, refreshJunk, addDoctor, setDoctor, setDoctorLogin, listDoctors, doctorOwed, doctorConsultations, settleDoctor, doctorSettlements,

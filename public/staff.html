@@ -14,11 +14,11 @@ const wk=()=>{const d=new Date(),dow=(d.getDay()+1)%7;const s=new Date(d);s.setD
 function rangeQS(){const [a,b]=wk();const f=F.from||a,t=F.to||b;return `from=${encodeURIComponent(new Date(f+'T00:00:00+02:00').toISOString())}&to=${encodeURIComponent(new Date(t+'T00:00:00+02:00').toISOString())}`}
 const rangeBar=(extra='')=>{const [a,b]=wk();return `<div class="admin-bar no-print"><div><label>من</label><input type="date" value="${F.from||a}" onchange="F.from=this.value;route()"></div><div><label>إلى (غير شامل)</label><input type="date" value="${F.to||b}" onchange="F.to=this.value;route()"></div>${extra}</div><div class="hint no-print">الافتراضي: الأسبوع الحالي (سبت إلى جمعة) بتوقيت القاهرة.</div>`};
 const ACC={CASH:'الخزنة (كاش)',WALLET_LIAB:'أرصدة العملاء',ORDER_HOLD:'محفوظ لأوردرات',MERCHANT_PAYABLE:'مستحق للتجار',COMMISSION_REVENUE:'إيراد العمولة',CASHBACK_EXPENSE:'كاش باك صادر',SUBSCRIPTION_REVENUE:'إيراد الباقات',DELIVERY_FEE_REVENUE:'إيراد رسوم التوصيل',CONSULT_REVENUE:'إيراد الاستشارات',CONSULT_DOCTOR_EXPENSE:'نصيب الأطباء',DOCTOR_PAYABLE:'مستحق للأطباء'};
-const stAr={placed:'جديد',preparing:'بيتجهّز',ready:'جاهز',delivered:'تم التسليم',cancelled:'ملغي'};
-function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['sheet','شيت الأسعار'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
+const stAr={placed:'جديد',confirmed:'اتقبل، مستني التجهيز',preparing:'بيتجهّز',ready:'جاهز',claimed:'مع المندوب',picked_up:'المندوب استلم',on_way:'في الطريق',delivered:'تم التسليم',cancelled:'ملغي',returned:'مرتجع'};
+function nav(){const tabs=S?(S.role==='admin'?[['dash','لوحة الأرقام'],['aoffers','العروض'],['settlement','التسوية'],['treasury','تقرير الخزنة'],['orders','الأوردرات'],['drivers','المناديب'],['users','المستخدمون'],['rx','الروشتات'],['consults','الاستشارات'],['doctors','الأطباء'],['merchants','التجار والنسب'],['apps','طلبات المحلات'],['products','المنتجات'],['sheet','شيت الأسعار'],['ref','الأسعار المرجعية'],['packs','باقات التوصيل'],['ledger','دفتر القيد'],['settings','الإعدادات'],['synonyms','المرادفات'],['examples','الأمثلة الخمسة']]
  :S.role==='driver'?[['board','الأوردرات المتاحة'],['mywork','شغلي'],['earnings','حسابي']]
  :S.role==='doctor'?[['desk','شغلي'],['dmoney','حسابي']]
- :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['returns','المرتجعات'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات'],['sheet','شيت الأسعار']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
+ :[['dash','الأرقام'],['offers','العروض'],['orders','الأوردرات الواردة'],['returns','المرتجعات'],['rx','الروشتات'],['statement','كشف التسوية'],['products','المنتجات'],['sheet','شيت الأسعار'],['ref','الأسعار المرجعية']].filter(([k])=>k!=='rx'||S.sector==='pharmacy')):[];
  $('#nav').innerHTML=tabs.map(([k,t])=>`<a href="#" class="${tab===k?'on':''}" onclick="tab='${k}';route();return false">${t}</a>`).join('');$('#out').style.display=S?'':'none';$('#role').textContent=S?(S.role==='admin'?'الإدارة':S.role==='driver'?'بوابة المندوب':S.role==='doctor'?'بوابة الدكتور':'بوابة التاجر'):''}
 window.logout=()=>{sessionStorage.removeItem('staff');S=null;route()};
 const T={};
@@ -35,12 +35,14 @@ const mid=()=>S.role==='admin'?'/'+MID:'';
 // ---- orders (merchant + admin)
 T.orders=async()=>{const os=await api('/staff/orders');
  const act=o=>{const b=[];const s=(st,t,c='')=>b.push(`<button class="btn sm ${c}" onclick="setSt(${o.id},'${st}')">${t}</button>`);
-  if(o.status==='placed'){s('preparing','قبول وتجهيز');s('ready','جاهز')}if(o.status==='preparing')s('ready','جاهز للتوصيل');
-  if(S.role==='admin'&&['placed','preparing','ready'].includes(o.status))s('delivered','تم التسليم وتحصيل الكاش');
-  if(o.status==='placed'||(S.role==='admin'&&['preparing','ready'].includes(o.status)))s('cancelled',S.role==='admin'?'إلغاء':'رفض','alt');
+  if(o.status==='placed')s('confirmed','قبول الأوردر');if(o.status==='confirmed')s('preparing','ابدأ التجهيز');if(o.status==='preparing')s('ready','جاهز للتوصيل');
+  if(S.role==='admin'&&['placed','confirmed','preparing','ready'].includes(o.status))s('delivered','تم التسليم وتحصيل الكاش');
+  // an order a driver already holds: the owner can still cancel it, but the reason is not optional
+  if(S.role==='admin'&&['claimed','picked_up','on_way'].includes(o.status))b.push(`<button class="btn sm alt" onclick="adminCancel(${o.id})">إلغاء (مع المندوب)</button>`);
+  if(o.status==='placed'||o.status==='confirmed'||(S.role==='admin'&&['preparing','ready'].includes(o.status)))s('cancelled',S.role==='admin'?'إلغاء':'رفض','alt');
   // a prescription-only order waits for the pharmacist: the button records who confirmed it, and the
   // handover button refuses until it is pressed
-  if(o.rx_required&&o.rx_confirm_on&&!o.rx_confirmed_at&&['placed','preparing','ready'].includes(o.status))b.push(`<button class="btn sm" onclick="rxConfirm(${o.id})">تأكيد الصرف</button>`);
+  if(o.rx_required&&o.rx_confirm_on&&!o.rx_confirmed_at&&['placed','confirmed','preparing','ready'].includes(o.status))b.push(`<button class="btn sm" onclick="rxConfirm(${o.id})">تأكيد الصرف</button>`);
   if(o.status==='delivered'&&o.gross-o.returned_amount>0)b.push(`<button class="btn sm alt" onclick="RT={oid:${o.id},q:{},reason:''};route()">رجّع صنف</button>`);return b.join(' ')};
  const pick=`<div class="card"><b>كود الاستلام</b><div class="sub">الكاشير بيكتب الستة أرقام اللي على موبايل العميل، والأوردر بيتسلّم ويتحصّل في نفس اللحظة.</div>
   <div class="grid2" style="align-items:end"><div><label>الكود</label><input id="pkc" inputmode="numeric" maxlength="6" placeholder="٦ أرقام" dir="ltr"></div><div><button class="btn" onclick="pkVerify()">تسليم الأوردر</button></div></div><div id="pkres"></div></div>`;
@@ -76,6 +78,8 @@ window.doReturn=async id=>{const items=Object.entries(RT.q).filter(([,q])=>q>0).
   if(!items.length)return toast('اختار كمية من صنف واحد على الأقل');
   try{const r=await api(`/staff/orders/${id}/return`,{method:'POST',body:{items,reason:(RT.reason||'').trim()}});
    toast('المرتجع اتسجّل: '+r.amount/100+' ج');RT=null;route()}catch(e){toast(e.message)}};
+window.adminCancel=async id=>{const why=prompt('سبب إلغاء أوردر مع المندوب؟ مطلوب وهيتسجل باسمك.');if(!why||!why.trim())return;
+ try{await api(`/staff/orders/${id}/status`,{method:'POST',body:{status:'cancelled',reason:why}});toast('اتلغى والمحفظة رجعت');route()}catch(e){toast(e.message)}};
 window.setSt=async(id,status)=>{if(status==='delivered'&&!confirm('تأكيد التسليم وتحصيل الكاش؟ العملية تسجل العمولة والكاش باك ولا يمكن التراجع.'))return;
  try{await api(`/staff/orders/${id}/status`,{method:'POST',body:{status}});toast('تم');route()}catch(e){toast(e.message)}};
 window.rxConfirm=async id=>{try{await api(`/staff/orders/${id}/rx-confirm`,{method:'POST'});toast('الصيدلي أكد الصرف');route()}catch(e){toast(e.message)}};
@@ -369,6 +373,83 @@ T.aoffers=async()=>{
    <div class="card"><h3>تسويات اتعملت</h3></div>${st||'<div class="card"><div class="sub">مفيش تسويات لسه.</div></div>'}`;
 };
 window.offerSettle=async mid=>{if(!confirm('تأكيد تسوية عمولة العروض؟'))return;try{await api('/admin/offers/settle',{method:'POST',body:{merchant_id:mid,method:'cash_at_shop'}});toast('اتسوّت');route()}catch(e){toast(e.message)}};
+// ---------- الأسعار المرجعية ----------
+// قراءة أسواق المنيا للحوم والدواجن والبيض والأسماك. سعر مرجعي فقط: مش سعر بيع، ولا بيوصل للعميل في أي شاشة.
+// اللي العميل بيشوفه هو سعر التاجر اللي بيعتمده هنا بنفسه. ومدة بقاء القراءة بتاعة مصدرها: الدواجن والبيض ٤ أيام، اللحوم والأسماك ١٠.
+// the full source name lives in the header, per category; the row only needs enough to point at it
+const refShort=nm=>String(nm||'').split(' - ')[0];
+const refDateAr=d=>{if(!d)return '—';try{return new Date(d+'T12:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'})}catch(e){return d}};
+// how the same item is written on the shelf: eggs come from the importer in Latin, meat does not
+const refEn={meat_kandooz:['kandooz','beef'],meat_betalo:['veal','betalo'],meat_lamb:['lamb'],meat_minced:['minced'],poultry_white:['chicken'],poultry_farm:['chicken'],eggs_white_30:['eggs','egg'],eggs_red_30:['eggs','egg'],fish_tilapia:['tilapia','bolti'],fish_mullet:['mullet','bouri'],fish_sardine:['sardine'],fish_mackerel:['mackerel']};
+const refWords=nm=>String(nm||'').replace(/[()،,]/g,' ').split(/\s+/).filter(w=>w.length>=3&&!['بلدي','للمستهلك','كرتونة','كيلو'].includes(w));
+window.refToggle=()=>{F.refexpired=!F.refexpired;route()};
+// one source of truth for the button's availability: the field's own value
+window.refBtn=key=>{const i=document.getElementById('refv_'+key),b=document.getElementById('refb_'+key);if(i&&b)b.disabled=!(parseFloat(i.value)>0)};
+window.refApprove=async key=>{const sel=document.getElementById('refp_'+key),inp=document.getElementById('refv_'+key);
+ const pid=sel?+sel.value:0,v=inp?parseFloat(inp.value):NaN;
+ if(!pid){toast('اختار المنتج اللي البند ده بيتكلم عنه');return}
+ if(!(v>0)){toast('اكتب سعرك انت');return}
+ try{await api('/staff/reference/approve',{method:'POST',body:{item_key:key,product_id:pid,price_egp:v}});toast('تم اعتماد سعرك، والعميل هيشوف السعر ده');route()}catch(e){toast(e.message)}};
+T.ref=async()=>{
+ if(S.role==='admin'&&!MID){MERCHANTS=await api('/admin/merchants');MID=MID||MERCHANTS[0].id}
+ const d=await api('/staff/reference'+(F.refexpired?'?show=expired':''));
+ let ps=[];try{ps=await api('/staff/products'+mid())}catch(e){}
+ const byId={};ps.forEach(x=>byId[x.id]=x);
+ const items=d.items||[],tracked=d.tracked||[],pol=d.policy||{};
+ // When every reading has lapsed the tab is empty by rule, not by fault: say so about the source, not the app.
+ const lastRead=tracked.reduce((a,it)=>{const v=String(it.last_read_date||'');return v>a?v:a},'');
+ // the limits come from the policy, not from a sentence typed here: changing a source's life changes this line
+ const lifeGroups={};(pol.sources||[]).forEach(s=>{(lifeGroups[s.life_days]=lifeGroups[s.life_days]||[]).push('لل'+s.category)});
+ const lifeText=Object.keys(lifeGroups).map(Number).sort((a,b)=>a-b).map(k=>`${AR(k)} أيام ${lifeGroups[k].join(' و')}`).join('، ');
+ const lapsedAll=!items.length&&tracked.length?`<div class="hint" style="margin:10px 0 0;padding:8px 10px;border-right:3px solid #c46a00;background:#fff7e6">مفيش قراءة سارية دلوقتي: كل قراءة عدّت مدة صلاحيتها (${lifeText}). آخر قراءة وصلتنا كانت ${refDateAr(lastRead)}، وأول قراءة جديدة هتملا الجدول تاني.</div>`:'';
+ const srcLines=(pol.sources||[]).map(s=>`<div class="sub">${esc(s.category)}: ${esc(s.source_ar)} — قراءة بتفضل ${AR(s.life_days)} أيام · ${esc(s.cadence_ar)}</div>`).join('');
+ const head=`<h2>الأسعار المرجعية — لحوم ودواجن وبيض وأسماك</h2>
+ <div class="card"><div class="hint" style="margin:0 0 6px">${esc(pol.note_ar||'')}</div>
+ ${srcLines}
+ <div class="hint" style="margin:6px 0 0">سعر مرجعي، مش سعر بيع. كل قراءة مكتوب عليها تاريخها، ومدة بقائها حسب مصدرها.</div>
+ ${S.role==='admin'?`<div style="margin-top:8px"><button class="btn sm alt" onclick="refToggle()">${F.refexpired?'اعرض الحديث فقط':'اعرض القراءات المنتهية'}</button>${d.expired_count?` <span class="sub">${AR(d.expired_count)} قراءة منتهية</span>`:''}</div>`:''}${lapsedAll}</div>`;
+ // Only products whose name actually carries the item's own word: nothing is preselected by guesswork.
+ const picker=it=>{const words=refWords(it.name_ar),en=refEn[it.item_key]||[];
+  // Latin hints match whole words only: "egg" must not pull in "Eggplant".
+  const cand=ps.filter(x=>words.some(w=>String(x.name_ar||x.name||'').includes(w))
+    ||en.some(h=>new RegExp('\\b'+h+'\\b','i').test(String(x.name_en||x.name||'')))).slice(0,40);
+  if(!cand.length)return `<span class="sub">مفيش منتج مطابق في متجرك<div class="sub">ضيفه من تبويب المنتجات الأول</div></span>`;
+  const chosen=it.product_id||'';
+  // the product already linked to this item stays in the list even when its name no longer matches
+  if(chosen&&!cand.some(x=>x.id===chosen)){const linked=byId[chosen];if(linked)cand.unshift(linked);}
+  const label=x=>{const t=String(x.name_ar||x.name_en||x.name||'').trim();return t.length>26?t.slice(0,26)+'…':t};
+  return `<select id="refp_${esc(it.item_key)}" title="اختار المنتج اللي البند ده بيتكلم عنه" style="max-width:150px">
+   <option value="">— اختار —</option>${cand.map(x=>`<option value="${x.id}" ${x.id===chosen?'selected':''}>${esc(label(x))}</option>`).join('')}</select>`;
+ };
+ // The button is unavailable until the field holds a real number: no price can be approved from an empty
+ // field, and the server refuses anything that is not > 0 even if a stale page slips past this.
+ const priceCell=it=>{const my=it.product_id?byId[it.product_id]:null;
+  const val=my&&my.price>0?(my.price/100):'';
+  const ok=parseFloat(val)>0;
+  return `<div style="display:flex;align-items:center;gap:5px;white-space:nowrap">${my?fmt(my.price):'<span class="sub">مش محدد</span>'}
+   <input id="refv_${esc(it.item_key)}" type="number" step="0.25" style="width:66px" value="${val}" placeholder="سعري" oninput="refBtn('${esc(it.item_key)}')">
+   <button id="refb_${esc(it.item_key)}" class="btn sm" ${ok?'':'disabled'} title="${ok?'':'اكتب سعرك في الخانة الأول'}" onclick="refApprove('${esc(it.item_key)}')">اعتمد</button></div>`;};
+ const liveRows=items.map(it=>{
+  const band=(it.price_low&&it.price_high)?`${fmt(it.price_low)} – ${fmt(it.price_high)}`:fmt(it.price);
+  return `<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
+   <td>${band}<div class="sub">${esc(it.basis||'')}</div></td>
+   <td>${it.kind_ar?`<span class="bad" style="background:#e8eefc;color:#234">${esc(it.kind_ar)}</span> `:''}سعر مرجعي، آخر تحديث ${refDateAr(it.read_date)}
+     <div class="sub">بيفضل ظاهر ${AR(it.life_days)} أيام · <a href="${esc(it.source_url)}" target="_blank" rel="noopener">${esc(refShort(it.source_name))}</a></div></td>
+   <td class="no-print">${picker(it)}</td><td>${priceCell(it)}</td></tr>`;
+ }).join('');
+ const staleRows=tracked.map(it=>`<tr><td>${esc(it.name_ar)}<div class="sub">${esc(it.category)} · ${esc(it.unit)}</div></td>
+   <td><span class="sub">—</span></td>
+   <td><span class="bad">القراءة أقدم من ${AR(it.life_days||4)} أيام</span><div class="sub">آخر قراءة ${refDateAr(it.last_read_date)}${lapsedAll?'':' — اتشالت، ومش بنعرض رقم قديم'}</div></td>
+   <td class="no-print">${picker(it)}</td><td>${priceCell(it)}</td></tr>`).join('');
+ if(!liveRows&&!staleRows){
+  return (S.role==='admin'?mSel():'')+head+`<div class="card"><b>مفيش قراءة مسجلة</b>
+   <div class="sub" style="margin-top:6px">لسه محمّلناش أي قراءة. كل قراءة بتيجي بمصدرها وتاريخها.</div></div>`;
+ }
+ return (S.role==='admin'?mSel():'')+head+`<div class="card"><table>
+ <tr><th>البند</th><th>النطاق المرجعي</th><th>القراءة والمصدر</th><th class="no-print">المنتج في متجرك</th><th>سعري أنا</th></tr>
+ ${liveRows}${staleRows}</table>
+ <div class="hint">سعرك اللي بتعتمده هنا هو اللي العميل بيشوفه. النطاق المرجعي جنبه للمقارنة بس، ومش بيظهر للعميل في أي مكان، ولا بيتحوّل لسعر بيع لوحده.</div></div>`;
+};
 T.statement=async()=>{if(S.role==='admin'&&!MID)MID=MERCHANTS[0].id;const st=await api(`/staff/statement${mid()}?${rangeQS()}`);const t=st.totals;
  return rangeBar(`<button class="btn sm" onclick="dlStatement()">تصدير CSV</button><button class="btn sm alt" onclick="print()">طباعة</button>`)+mSel()+
  `<div class="card"><h3>كشف تسوية: ${esc(st.merchant.name)}</h3><div class="sub">${dday(st.from)} إلى ${dday(st.to)}</div>
@@ -516,7 +597,7 @@ T.settlement=async()=>{const d=await api('/admin/settlement?'+rangeQS());
  `<h2>سجل التسويات</h2><div class="card"><table><tr><th>#</th><th>التاجر</th><th>أوردرات</th><th>الإجمالي</th><th>المدفوع</th><th>التاريخ</th></tr>${d.history.map(s=>`<tr><td>${AR(s.id)}</td><td>${esc(s.merchant_name)}</td><td>${AR(s.orders_count)}</td><td>${fmt(s.gross)}</td><td>${fmt(s.payout)}</td><td>${dt(s.created_at)}</td></tr>`).join('')}</table></div>`};
 const treas=t=>{const ok=t.covered&&t.equation_ok&&t.books_balanced;return `<div class="card"><b>الفحص المحاسبي: <span class="${ok?'ok':'bad'}">${ok?'سليم ✓':'خلل ✗'}</span></b>
  <div class="grid2"><div class="tot"><span>الكاش في الخزنة</span><span>${fmt(t.cash)}</span></div><div class="tot"><span>أرصدة محافظ العملاء</span><span>${fmt(t.wallets)}</span></div><div class="tot"><span>محفوظ لأوردرات قيد التوصيل</span><span>${fmt(t.hold)}</span></div>
- <div class="tot"><span>مستحق للتجار (لم يُدفع)</span><span>${fmt(t.payable)}</span></div><div class="tot"><span>أرباح العمولات (بعد الكاش باك)</span><span>${fmt(t.profit)}</span></div><div class="tot"><span>إيراد الباقات</span><span>${fmt(t.subscription_revenue)}</span></div><div class="tot"><span>إيراد رسوم التوصيل</span><span>${fmt(t.delivery_fee_revenue)}</span></div><div class="tot"><span>إيراد الاستشارات</span><span>${fmt(t.consult_revenue)}</span></div><div class="tot"><span>مستحق للأطباء</span><span>${fmt(t.doctor_payable)}</span></div></div>
+ <div class="tot"><span>مستحق للتجار (لم يُدفع)</span><span>${fmt(t.payable)}</span></div><div class="tot"><span>أرباح العمولات (بعد الكاش باك)</span><span>${fmt(t.profit)}</span></div><div class="tot"><span>إيراد الباقات (المطابقة بس)</span><span>${fmt(t.subscription_revenue)}</span></div>${t.unverified_pack_cash?`<div class="tot"><span>باقات بانتظار المطابقة (مش إيراد لسه)</span><span class="warn">${fmt(t.unverified_pack_cash)}</span></div>`:''}<div class="tot"><span>إيراد رسوم التوصيل</span><span>${fmt(t.delivery_fee_revenue)}</span></div><div class="tot"><span>إيراد الاستشارات</span><span>${fmt(t.consult_revenue)}</span></div><div class="tot"><span>مستحق للأطباء</span><span>${fmt(t.doctor_payable)}</span></div></div>
  <div class="sub">القاعدة: الكاش ≥ أرصدة المحافظ + المحجوز + المستحق للتجار + الأرباح. الفرق: ${fmt(t.surplus)}</div></div>`};
 window.settle=async id=>{if(!confirm('تأكيد دفع مستحقات التاجر وتسوية الأوردرات؟'))return;try{await api('/admin/settle/'+id,{method:'POST',body:JSON.parse(JSON.stringify({from:F.from?new Date(F.from+'T00:00:00+02:00').toISOString():null,to:F.to?new Date(F.to+'T00:00:00+02:00').toISOString():null}))});toast('تمت التسوية');route()}catch(e){toast(e.message)}};
 T.treasury=async()=>{const r=await api('/admin/treasury-report?'+rangeQS());const p=r.period,t=r.treasury,h=r.health;
@@ -759,11 +840,11 @@ T.packs=async()=>{const ps=await api('/admin/packs');const cfg=await apiCall('/s
  return `<h2>باقات التوصيل</h2>
  <div class="card"><div class="tot"><span>باقات مفعّلة لسه متطابقتش</span><span class="b">${AR(unv.length)} باقة · ${fmt(unvSum)}</span></div>
  <div class="sub">العميل بيفعّل الباقة بنفسه بعد التحويل. راجع التحويل على: انستا باي ${cfg.instapay_handle?esc(cfg.instapay_handle):'<span class="warn">لسه متسجلش</span>'} · فودافون كاش ${cfg.vodafone_cash_number?esc(cfg.vodafone_cash_number):'<span class="warn">لسه متسجلش</span>'} (بتتعدل من الإعدادات).</div>
- <div class="hint">التحويل وصل: دوس "مطابقة" والباقة تفضل زي ما هي. التحويل مجاش: دوس "إلغاء" فترجع القيود وتترجع التوصيلات المتبقية، والتوصيلات اللي استخدمها العميل بتتحسب عليه.</div></div>
+ <div class="hint">مفيش حاجة بتتفعّل بمجرد رقم عملية: الباقة بتفضل بانتظار المطابقة، والتوصيلات والـ ٣٠ جنيه مبيتحسبوش غير لما تدوس "مطابقة". التحويل مجاش: دوس "إلغاء"، والباقة بتقول اشتري كام واستخدم كام ورجع كام، والفلوس المحجوزة بترجع من إيراد الباقات.</div></div>
  <div class="card"><table><tr><th>#</th><th>العميل</th><th>الطريقة</th><th>رقم العملية</th><th>المبلغ</th><th>توصيلات</th><th>التاريخ</th><th>الحالة</th><th class="no-print">إجراء</th></tr>
  ${ps.map(p=>{const [t,c]=stt(p);const open=p.status==='active'&&!p.verified;
-  return `<tr><td>${AR(p.id)}</td><td>${esc(p.customer_name)}<div class="sub">${esc(p.phone)}</div></td><td>${PM[p.method]||esc(p.method)}</td><td><b>${esc(p.reference)}</b></td><td>${fmt(p.price)}</td><td>${AR(p.deliveries)}</td><td>${dt(p.created_at)}</td><td class="${c}">${t}</td>
-  <td class="no-print">${open?`<button class="btn sm" onclick="verifyPack(${p.id})">مطابقة</button> <button class="btn sm alt" onclick="revokePack(${p.id})">إلغاء</button>`:''}</td></tr>`}).join('')||'<tr><td colspan=9>لا توجد باقات</td></tr>'}</table></div>`};
+  return `<tr><td>${AR(p.id)}</td><td>${esc(p.customer_name)}<div class="sub">${esc(p.phone)}</div></td><td>${PM[p.method]||esc(p.method)}</td><td><b>${esc(p.reference)}</b></td><td>${fmt(p.price)}</td><td>${AR(p.deliveries)}<div class="sub">اتستخدم ${AR(p.used||0)} · باقي ${AR(p.deliveries-(p.used||0))}</div></td><td>${dt(p.created_at)}</td><td class="${c}">${t}</td>
+  <td class="no-print">${open?`<button class="btn sm" onclick="verifyPack(${p.id})">مطابقة</button> `:''}${p.status==='active'?`<button class="btn sm alt" onclick="revokePack(${p.id})">إلغاء</button>`:''}</td></tr>`}).join('')||'<tr><td colspan=9>لا توجد باقات</td></tr>'}</table></div>`};
 window.verifyPack=async id=>{if(!confirm('تأكيد إن التحويل وصل فعلًا؟'))return;try{await api(`/admin/packs/${id}/verify`,{method:'POST'});toast('تمت المطابقة');route()}catch(e){toast(e.message)}};
 window.revokePack=async id=>{if(!confirm('إلغاء الباقة؟ هترجع القيود وتترجع التوصيلات المتبقية.'))return;try{await api(`/admin/packs/${id}/revoke`,{method:'POST'});toast('تم إلغاء الباقة');route()}catch(e){toast(e.message)}};
 T.ledger=async()=>{const d=await api('/admin/ledger');return treas(d.treasury)+`<h2>دفتر القيد المزدوج</h2>`+d.journal.map(j=>`<div class="card"><div class="row"><b>#${AR(j.id)} ${esc(j.kind)}</b><span class="sub">${esc(j.memo)}</span></div><table><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr>${j.lines.map(l=>`<tr><td>${ACC[l.account]}${l.customer_id?' (عميل '+AR(l.customer_id)+')':''}${l.merchant_id?' (تاجر '+AR(l.merchant_id)+')':''}</td><td>${l.debit?fmt(l.debit):''}</td><td>${l.credit?fmt(l.credit):''}</td></tr>`).join('')}</table></div>`).join('')};

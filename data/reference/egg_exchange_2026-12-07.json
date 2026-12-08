@@ -1,0 +1,17 @@
+{
+ "generated_at": "2026-12-07",
+ "geography_note": "National egg exchange, not a Minya shop price: the exchange price is what moves daily, a Minya shop's carton is not.",
+ "note": "بورصة البيض. Four-day life. This is an exchange price per carton, and the tab says so: a merchant must never read it as what the shop across the street charges.",
+ "rows": [
+  { "item_key": "eggs_white_30", "name_ar": "بيض أبيض (كرتونة)", "category": "بيض", "unit": "كرتونة", "price_egp": 112,
+    "basis": "سعر البورصة للكرتونة", "max_age_days": 2, "kind_ar": "بورصة",
+    "source_name": "بورصة البيض - سعر كرتونة البيض", "source_url": "https://www.elmorshdledwagn.com/prices/5",
+    "read_date": "2026-12-07", "confidence": "medium",
+    "geography": "بورصة البيض (سعر تداول)، مش سعر محل في المنيا" },
+  { "item_key": "eggs_red_30", "name_ar": "بيض أحمر (كرتونة)", "category": "بيض", "unit": "كرتونة", "price_egp": 120,
+    "basis": "سعر البورصة للكرتونة", "max_age_days": 2, "kind_ar": "بورصة",
+    "source_name": "بورصة البيض - سعر كرتونة البيض", "source_url": "https://www.elmorshdledwagn.com/prices/5",
+    "read_date": "2026-12-07", "confidence": "medium",
+    "geography": "بورصة البيض (سعر تداول)، مش سعر محل في المنيا" }
+ ]
+}

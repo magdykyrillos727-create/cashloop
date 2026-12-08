@@ -45,7 +45,12 @@ function seed(db, { demoHistory = true, demo = true } = {}) {
   C.migrateUsers(db);
   C.setCustomerPassword(db, cust.id, process.env.CUSTOMER_DEMO_PASSWORD || 'demo123');
   if (!demoHistory) return;
-  const pk = C.buyDeliveryPack(db, cust.id, { method: 'instapay', reference: 'DEMO-0001' }); C.verifyPack(db, pk);
+  // The demo customer already holds a matched pass. The seed does not invent a transfer number to sell it
+  // through: a pack with no address to send money to is not a pack anyone can buy.
+  const ts0 = new Date().toISOString();
+  db.prepare(`INSERT INTO pack_purchases(customer_id,price,deliveries,method,reference,status,verified,created_at,verified_at,granted_at)
+    VALUES(?,?,?,'instapay','DEMO-0001','active',1,?,?,?)`).run(cust.id, C.setting(db, 'pack_price'), C.setting(db, 'pack_deliveries'), ts0, ts0, ts0);
+  db.prepare('UPDATE customers SET remaining_deliveries=remaining_deliveries+? WHERE id=?').run(C.setting(db, 'pack_deliveries'), cust.id);
   const prod = (m, i) => db.prepare('SELECT product_id id FROM store_products WHERE merchant_id=? ORDER BY product_id LIMIT 1 OFFSET ?').get(m, i).id;
   const o1 = C.createOrder(db, cust.id, { merchant_id: ids[0], items: [{ product_id: prod(ids[0], 1), qty: 10 }, { product_id: prod(ids[0], 0), qty: 10 }] }); C.completeOrderAndSettle(db, o1);
   const o2 = C.createOrder(db, cust.id, { merchant_id: ids[2], items: [{ product_id: prod(ids[2], 0), qty: 1 }, { product_id: prod(ids[2], 3), qty: 1 }] }); C.completeOrderAndSettle(db, o2);

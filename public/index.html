@@ -12,9 +12,8 @@
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
 let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=false,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
-// The cancel button is hidden until the ledger path behind it is finished. cancelO, the /orders/:id/cancel
-// route and the ledger entries it writes are untouched: turning this back on is one word, not a rebuild.
-const CANCEL_BUTTON=false;
+// Cancelling is offered exactly while the order's own state allows it: before the shop starts preparing.
+// The button is not behind a flag, it is behind the ladder - the same rule the server enforces.
 let QT=null;                       // the quote the basket is showing, so a confirm can tell it changed
 const saveCart=()=>localStorage.cart=JSON.stringify(cart);
 const api=(p,o)=>apiCall(p,o,localStorage.token?{'x-token':localStorage.token}:{});
@@ -191,7 +190,7 @@ let SP = [], SPi = 0, IO = null;
 const cardOf = p => ({ ...p, cashback_bp: p.show_cashback === 0 ? 0 : p.cashback_bp });
 const shelfSub = p => [p.category, p.subcategory].filter(x => x && /[\u0600-\u06FF]/.test(x)).join(' · ');
 // الرف بيوصل من السيرفر شحنة شحنة: أول ٤٠ منتج، وأول ما العميل ينزل لآخرهم بنجيب اللي بعدهم.
-let SPM = { id: null, name: '', cb: 0, showcb: 1, sector: null, more: false, off: 0, loading: false };
+let SPM = { id: null, cb: 0, showcb: 1, sector: null, more: false, off: 0, loading: false };
 let storeGridSel = '';
 const storeUrl = (id, off) => `/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}&grid=${encodeURIComponent(storeGridSel)}&limit=${SHELF_STEP}&offset=${off}`;
 const shelfCard = p => ({ ...p, merchant_id: p.merchant_id ?? SPM.id, cashback_bp: SPM.showcb ? SPM.cb : 0, service: SPM.sector === 'lab' });
@@ -227,11 +226,11 @@ window.shelfWatch = () => {
 R['/s']=async id=>{const m=await api(storeUrl(id,0));
  // a lab row is a booking, not a count: marked here so the shelf, the search results and the cart agree
  (m.products||[]).forEach(p=>{p.service=m.sector==='lab'});
- SPM = { id:+id, name:m.name||'', cb:m.cashback_bp||0, showcb:m.show_cashback?1:0, sector:m.sector, more:!!m.has_more, off:(m.products||[]).length, loading:false };
+ SPM = { id:+id, cb:m.cashback_bp||0, showcb:m.show_cashback?1:0, sector:m.sector, more:!!m.has_more, off:(m.products||[]).length, loading:false };
  SP = (m.products || []).map(shelfCard); SPi = Math.min(SHELF_STEP, SP.length);
  return `<h2>${m.emoji} ${esc(m.name)} ${m.cashback_bp?`<span class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${t('كاش باك','cashback')} ${pc(m.cashback_bp)}`:t('بدون كاش باك','no cashback')}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
- <input class="search" id="sq" value="${esc(storeQ)}" placeholder="${t('ابحث عن منتج في كل المتاجر...','Search a product in every store...')}" oninput="storeSearch(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();storeSearch(this,true)}">
+ <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" oninput="storeSearch(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();storeSearch(this,true)}">
  <div id="storebrowse"${storeQ?' style="display:none"':''}> ${storeGridSel ? `<div class="gridback"><button class="chip on" onclick="setGrid('')">‹ ${t('كل الأقسام','All sections')}</button></div>`
    : (m.grid && m.grid.length > 1 ? `<div class="tilegrid">${m.grid.map(g => `<button class="tile" onclick="setGrid('${esc(g.key)}')">
        <span class="tileimg">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()">` : `<em>${esc(g.emoji || '🩺')}</em>`}</span>
@@ -241,73 +240,43 @@ R['/s']=async id=>{const m=await api(storeUrl(id,0));
 </div>
  <div id="shelf">${SP.slice(0,SHELF_STEP).map(p=>prodRow(p,shelfSub(p))).join('')||`<div class="card">${t('مفيش منتجات','No products yet')}</div>`}</div>
  <div id="shelfmore"></div>`};
-// A search on a store page searches the whole marketplace. A customer who types شيبسي inside a pharmacy is
-// asking where it is, not whether the pharmacy stocks it, and the old box answered "nothing here" and stopped.
-// Every result now carries the store it is in and opens that store, and a chip narrows the answer to the store
-// he is standing in. The ranking comes from /api/search, which searches the whole catalogue, so a word that is
-// not on the first page of the shelf is still found.
-let storeOnly = false, sqLast = null, sqTimer = null;
-window.setStoreOnly = on => { storeOnly = !!on; renderStoreSearch(); };
+// Typing in a store search filters the shelf as he types. It used to listen on "change", which on a phone only
+// fires when the keyboard closes, so a typed word looked like it did nothing at all.
+let sqTimer = null;
 window.storeSearch = (el, now) => {
   storeQ = el.value;
   clearTimeout(sqTimer);
   const q0 = storeQ.trim();
+  // The store search answers in 15-20 seconds on this box. Say it is working the instant he types, right
+  // under the box, and take the category tiles away so the answer is the first thing on the screen.
   const browse = document.getElementById('storebrowse');
-  const more0 = document.getElementById('shelfmore');
-  if (!q0) { storeOnly = false; sqLast = null; if (browse) browse.style.display = ''; if (more0) more0.innerHTML = ''; route(true); return; }
-  if (browse) browse.style.display = 'none';
-  if (more0) more0.innerHTML = '';
   const shelf0 = document.getElementById('shelf');
-  if (shelf0) shelf0.innerHTML = `<div class="card sub" id="shelfwait">🔎 ${t('بيدور…','Searching…')}</div>`;
+  const more0 = document.getElementById('shelfmore');
+  if (q0) {
+    if (browse) browse.style.display = 'none';
+    if (more0) more0.innerHTML = '';
+    if (shelf0) shelf0.innerHTML = `<div class="card sub" id="shelfwait">🔎 ${t('بيدور…','Searching…')}</div>`;
+  } else if (browse) browse.style.display = '';
   const run = async () => {
-    const box = document.getElementById('shelf');
-    if (!box || !SPM || !SPM.id) return;
+    const shelf = document.getElementById('shelf');
+    if (!shelf || !SPM || !SPM.id) return;
     try {
-      const res = await api('/search?q=' + encodeURIComponent(q0) + '&limit=40');
+      const m = await api(storeUrl(SPM.id, 0));
       if (storeQ.trim() !== q0) return;
-      sqLast = { q: q0, products: res.products || [] };
-      renderStoreSearch();
+      (m.products || []).forEach(p => { p.service = m.sector === 'lab'; });
+      SPM = { ...SPM, more: !!m.has_more, off: (m.products || []).length };
+      SP = (m.products || []).map(p => cardOf({ ...shelfCard(p), cashback_bp: m.show_cashback ? (m.cashback_bp || 0) : 0, merchant_name: m.name }));
+      SPi = Math.min(SHELF_STEP, SP.length);
+      const box = document.getElementById('shelf');
+      if (!box) return;
+      box.innerHTML = SP.slice(0, SHELF_STEP).map(p => prodRow(p, p.merchant_name || m.name)).join('')
+        || `<div class="card"><b>${t('مفيش نتايج','No results')}</b><div class="sub">${storeQ ? t('مفيش حاجة بالاسم ده في المحل. جرّب اسم تاني أو امسح البحث.','Nothing in this shop matches that. Try another word or clear the search.') : t('مفيش منتجات','No products yet')}</div></div>`;
+      const more = document.getElementById('shelfmore'); if (more) more.innerHTML = '';
       if (now) el.focus();
-    } catch (e) {
-      // A host that serves only the static copy has no /api/search. Rather than dead-end the customer, the
-      // store's own search answers and the box says the answer is this shop only.
-      try {
-        const m2 = await api(storeUrl(SPM.id, 0));
-        if (storeQ.trim() !== q0) return;
-        (m2.products || []).forEach(p => { p.merchant_name = m2.name; p.service = m2.sector === 'lab'; });
-        sqLast = { q: q0, products: m2.products || [], local: true };
-        renderStoreSearch();
-      } catch (e2) {
-        const b = document.getElementById('shelf');
-        if (b && storeQ.trim() === q0) b.innerHTML = `<div class="card"><b>${t('حصل خطأ، جرّب تاني','Something went wrong, try again')}</b><div class="sub">${esc(q0)}</div></div>`;
-      }
-    }
+    } catch (e) { /* a slow search must not break the page */ }
   };
   sqTimer = setTimeout(run, now ? 0 : 260);
 };
-function renderStoreSearch() {
-  const box = document.getElementById('shelf');
-  if (!box || !sqLast) return;
-  const all = sqLast.products;
-  const mine = all.filter(p => +p.merchant_id === +SPM.id);
-  const shown = storeOnly ? mine : all;
-  const names = [...new Set(all.map(p => p.merchant_name).filter(Boolean))];
-  const chip = sqLast.local
-    ? `<div class="chips" style="margin-bottom:8px"><span class="chip on">${t('بحث في المحل ده بس','This shop only')}</span></div>`
-    : `<div class="chips" style="margin-bottom:8px">
-    <button class="chip ${storeOnly ? 'on' : ''}" onclick="setStoreOnly(true)">${t('في','In')} ${esc(SPM.name || '')}</button>
-    <button class="chip ${storeOnly ? '' : 'on'}" onclick="setStoreOnly(false)">${t('كل المتاجر','All stores')}</button></div>`;
-  const row = p => `<div class="card row" onclick="location.hash='#/s/${p.merchant_id}'" style="cursor:pointer">
-    <div class="emoji">${thumb(p)}</div>
-    <div class="grow">${nameHtml(p.name, p.name_ar, p.name_en)}
-      <div class="sub">${esc(p.merchant_name || '')}${p.in_stock ? '' : ' · ' + t('غير متوفر','out of stock')}</div>
-      <div class="sub"><b>${fmt(p.price)}</b></div></div>
-    <span class="sub">‹</span></div>`;
-  let head = '';
-  if (!all.length) head = `<div class="card"><b>${t('مفيش نتايج','No results')}</b><div class="sub">${esc(sqLast.q)}</div></div>`;
-  else if (!mine.length) head = `<div class="card sub">${t('مفيش في','Not in')} ${esc(SPM.name || '')} — ${t('موجود في','it is in')} ${esc(names.join('، '))}</div>`;
-  box.innerHTML = chip + head + shown.map(row).join('');
-}
 window.setGrid = k => { storeGridSel = k; storeCat = ''; const y = scrollY; route(true).then(() => scrollTo(0, y)); };
 window.bookTest=(m,k)=>{if(cart.i[k])delete cart.i[k];else{cart.m=m;cart.i[k]=1}if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.chg=(m,k,d)=>{cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();
@@ -434,7 +403,7 @@ window.place=async from=>{
  if(LAB_NEEDED&&!(labSlot&&labSlot.day&&labSlot.hour)){toast(t('اختار يوم السحب والميعاد الأول','Pick your lab day and window first'));return}
  const booking_at=LAB_NEEDED&&labSlot?`${labSlot.day}T${labSlot.hour}:00`:null;
  const o=await api('/orders',{method:'POST',body:{items,use_wallet:useWallet,address:addr,prescriptions,booking_at}});cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();toast('تم الطلب رقم '+AR(o.id));location.hash='#/orders'}catch(e){if(e.status===401)location.hash='#/login';else toast(e.message)}finally{VOICE.placing=false}};
-const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في الطريق','Ready, on the way'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled')};
+const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في انتظار المندوب','Ready, waiting for the driver'),claimed:t('المندوب استلم الأوردر','Driver took the order'),picked_up:t('المندوب في المحل','Driver at the store'),on_way:t('في الطريق إليك','On the way to you'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled'),returned:t('مرتجع','Returned')};
 // ---- offers: the customer takes a code, pays the discounted price at the counter ----
 // Code 39 as inline SVG: the shop scans it off the phone, or types the eight characters under it.
 const C39={'0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
@@ -496,7 +465,7 @@ R['/orders']=async()=>{const os=await api('/orders');await loadMe();
  <div class="tot"><span>${t('رجع رصيد للمحفظة','Back to your wallet')}</span><span>+${fmt(o.returned.wallet_credit)}</span></div>
  ${o.returned.clawback?`<div class="sub">${t('منها','of which')} ${fmt(o.returned.clawback)} ${t('كاش باك اتخصم مع الاسترجاع','cashback was taken back with the return')}</div>`:''}`:''}
 
- ${CANCEL_BUTTON&&o.status==='placed'?`<button class="btn sm alt" onclick="cancelO(${o.id})">${t('إلغاء الطلب','Cancel order')}</button>`:''}</div>`).join('')||`<div class="card">${t('لسه مفيش طلبات','No orders yet')}</div>`) };
+ ${['placed','confirmed'].includes(o.status)?`<button class="btn sm alt" onclick="cancelO(${o.id})">${t('إلغاء الطلب','Cancel order')}</button>`:''}</div>`).join('')||`<div class="card">${t('لسه مفيش طلبات','No orders yet')}</div>`) };
 window.bookingLabel=iso=>{try{const [d,h]=String(iso).split('T');const dt=new Date(d+'T00:00:00');const today=new Date();
  const same=(a,b)=>a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
  const tmr=new Date(today.getTime()+864e5);
@@ -505,15 +474,18 @@ window.bookingLabel=iso=>{try{const [d,h]=String(iso).split('T');const dt=new Da
 window.cancelO=async id=>{try{await api(`/orders/${id}/cancel`,{method:'POST'});toast(t('تم الإلغاء','Cancelled'));route()}catch(e){toast(e.message)}};
 // عداد التوفير: each item's cashback, then the cashback total, the delivery saving, then the grand total.
 R['/savings']=async()=>{const me=await loadMe();if(!me){location.hash='#/login';return}
- const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
- let qt=null;if(items.length)qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});
- const rows=qt?qt.stores.flatMap(st=>st.lines.map(l=>`<div class="tot"><span>${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}${st.show_cashback&&l.cashback?` <span class="cbline">${fmt(l.cashback)}</span>`:''}</span><span>${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`)).join(''):'';
- const cb=qt?qt.new_cashback:0, saving=qt?qt.delivery_saving:0;
- return `<div class="hero"><small>${t('عداد التوفير','Savings meter')}</small><b>${fmt(cb+saving)}</b><small>${t('كاش باك','Cashback')} ${fmt(cb)} + ${t('توصيل','delivery')} ${fmt(saving)}</small></div>
- ${qt?`<div class="card"><b>${t('تفصيل السلة الحالية','Your current cart')}</b>${rows}
-  <div class="tot green"><span>${t('إجمالي الكاش باك','Total cashback')}</span><span>+${fmt(cb)}</span></div>
-  ${saving?`<div class="tot green"><span>${t('توفير التوصيل','Delivery saving')}</span><span>+${fmt(saving)}</span></div>`:''}
-  <div class="tot b"><span>${t('إجمالي التوفير','Total saved')}</span><span>${fmt(cb+saving)}</span></div></div>`:`<div class="card">${t('السلة فاضية. ضيف حاجة وشوف توفيرك هنا.','Your cart is empty. Add something and see your savings here.')}</div>`}
+ // The meter counts what was actually earned, from the ledger, never a quote for a basket nobody ordered.
+ const sv=await api('/customer/savings');
+ const rows=(sv.entries||[]).map(e=>`<div class="tot"><span>${e.order_id?t('أوردر','Order')+' #'+AR(e.order_id):t('توفير','Saving')} <span class="sub">${dlong(e.ts)}</span></span><span class="ok">+${fmt(e.total)}${e.delivery&&e.cashback?` <span class="sub">(${t('كاش باك','cashback')} ${fmt(e.cashback)} + ${t('توصيل','delivery')} ${fmt(e.delivery)})</span>`:''}</span></div>`).join('');
+ return `<div class="hero"><small>${t('عداد التوفير','Savings meter')}</small><b>${fmt(sv.total)}</b><small>${t('كاش باك','Cashback')} ${fmt(sv.cashback)} + ${t('توصيل','delivery')} ${fmt(sv.delivery)}</small></div>
+ <div class="card"><b>${t('من فين الرقم ده','Where the number comes from')}</b>
+  <div class="tot"><span>${t('كاش باك اتحسب على أوردراتك','Cashback earned on your orders')}</span><span>${fmt(sv.cashback)}</span></div>
+  <div class="tot"><span>${t('توفير توصيل (باقات)','Delivery saved on passes')}</span><span>${fmt(sv.delivery)}</span></div>
+  <div class="tot"><span>${t('الشهر ده','This month')}</span><span>${fmt(sv.this_month)}</span></div>
+  <div class="tot"><span>${t('السنة دي','This year')}</span><span>${fmt(sv.this_year)}</span></div>
+  <div class="tot b"><span>${t('الإجمالي من أول أوردر','Total since your first order')}</span><span>${fmt(sv.total)}</span></div>
+  <div class="hint">${t('الرقم ده من الحركات اللي اتقيدت فعلًا، مش من سلة لسه ما اتعملتش. كل جنيه فيه ليه سطر تحت.','This is counted from entries actually posted, not from a basket you have not ordered. Every pound of it has a line below.')}</div></div>
+ <div class="card"><b>${t('الحركات','The entries')}</b>${rows||`<div class="sub">${t('لسه مفيش توفير متقيد. أول أوردر يتسلّم هيظهر هنا.','Nothing posted yet. Your first delivered order shows up here.')}</div>`}</div>
  <div class="card"><b>${t('رصيدك المتاح','Your available balance')}</b><div class="tot b"><span>${t('المحفظة','Wallet')}</span><span>${fmt(me.wallet||0)}</span></div>
   <div class="sub">${t('الكاش باك بيتحسب على الكاش المدفوع بس، مش على الرصيد اللي بتستخدمه.','Cashback is calculated on the cash you actually pay, not on the balance you redeem.')}</div></div>`};
 R['/wallet']=async()=>{const w=await api('/wallet');await loadMe();
