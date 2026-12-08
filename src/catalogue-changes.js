@@ -53,6 +53,23 @@ function applyChanges(db, dir) {
       try { spec = JSON.parse(fs.readFileSync(path.join(folder, f), 'utf8')); } catch (e) { log({ file: f, result: 'unreadable: ' + e.message }); continue; }
       const list = spec.changes || (Array.isArray(spec) ? spec : []);
       for (const c of list) {
+        // A rule that sweeps the catalogue names no single row, so it runs before the row lookup.
+        // A price below one pound is not a price anyone can pay, so it stops publishing a number and the
+        // shelf asks the pharmacist instead. It is a rule, not a one-off edit: it sweeps every row that
+        // qualifies on each boot, so a later import cannot slip one back onto the shelf. Every id it
+        // touches is logged.
+        if (c.action === 'price_floor') {
+          const floor = piastres(c.min_egp == null ? 1 : c.min_egp);
+          const rows = db.prepare('SELECT id, name_ar, name, price FROM products WHERE active=1 AND price>0 AND price<? AND COALESCE(price_on_request,0)=0').all(floor);
+          if (!rows.length) { out.already++; log({ file: f, action: 'price_floor', result: 'nothing under ' + (floor / 100) }); continue; }
+          const set = db.prepare('UPDATE products SET price_on_request=1 WHERE id=?');
+          for (const r of rows) set.run(r.id);
+          out.applied++;
+          log({ file: f, action: 'price_floor', count: rows.length, result: 'no number published for ' + rows.length + ' row(s) under ' + (floor / 100) + ': ' + rows.slice(0, 20).map(r => r.id + ' ' + (r.name_ar || r.name) + ' ' + (r.price / 100)).join(' | ') + (rows.length > 20 ? ' | +' + (rows.length - 20) + ' more' : '') });
+          continue;
+        }
+
+
         const p = getP.get(c.product_id);
         if (!p) { out.skipped++; log({ file: f, id: c.product_id, field: c.field, action: c.action, result: 'no such product' }); continue; }
 
