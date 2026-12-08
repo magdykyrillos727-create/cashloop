@@ -996,7 +996,10 @@ async function orderWithModel(env, query, rows, ctx) {
   return null;
 }
 
-// Every number on the invoice comes from here, from the catalogue rows and the settings table.
+// Every number on the invoice comes from here, from the catalogue rows and the settings table. One picked
+// row is one line: three things asked for in one breath are three lines with their own qty and their own
+// price. Going through the single-shop basket here was what collapsed them - every pick carried the same ask
+// index and the builder keeps one line per ask.
 function invoiceFromOrder(rows, order, ctx) {
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const picked = [];
@@ -1004,22 +1007,38 @@ function invoiceFromOrder(rows, order, ctx) {
     const row = byId.get(String(it && it.product_id));
     if (!row) continue; // an id the catalogue never sent is not a line
     const qty = Math.max(1, Math.min(20, Math.round(Number(it.qty) || 1)));
-    picked.push({ ...row, ask: 0, want_qty: qty, want_grams: null });
+    if (picked.some((p) => String(p.id) === String(row.id))) {
+      const same = picked.find((p) => String(p.id) === String(row.id));
+      same.qty = Math.max(same.qty, qty);
+      continue;
+    }
+    picked.push({ ...row, qty });
   }
   const recs = [];
   for (const rc of (order.recommendations || []).slice(0, 3)) {
     const row = byId.get(String(rc && rc.product_id));
-    if (row && !picked.some((p) => p.id === row.id)) recs.push({ row, reason: String(rc.reason || '').slice(0, 80) });
+    if (row && !picked.some((p) => String(p.id) === String(row.id))) recs.push({ row, reason: String(rc.reason || '').slice(0, 80) });
   }
-  const basket = picked.length ? basketOf(picked) : null;
-  const goods = basket ? basket.total : 0;
+  const items = picked.map((p) => ({
+    product_id: p.id, name: p.name_ar, name_en: p.name_en, qty: p.qty, unit: p.unit,
+    price: p.price_cents, line_total: Math.round(p.price_cents * p.qty),
+    merchant: p.merchant_name, image_url: p.image_url, emoji: p.emoji,
+    price_on_request: p.price_on_request ? 1 : 0, fixed_from: null,
+  }));
+  const goods = items.reduce((a, i) => a + i.line_total, 0);
   const wallet = Math.max(0, Number(ctx.wallet_cents) || 0);
   const walletUsed = Math.min(wallet, goods);
   const cashGoods = goods - walletUsed;
   const delivery = goods ? (ctx.pass ? 0 : ctx.delivery_fee) : 0;
   const cashToPay = cashGoods + delivery;
   const cashback = Math.floor((cashGoods * ctx.cashback_bp) / 10000);
-  return { basket, recs, goods, walletUsed, cashGoods, delivery, cashToPay, cashback };
+  const shops = [...new Set(picked.map((p) => p.merchant_name).filter(Boolean))];
+  const first = picked[0] || null;
+  return {
+    items, recs, goods, walletUsed, cashGoods, delivery, cashToPay, cashback, shops,
+    merchant: first ? { id: first.merchant_id, name: first.merchant_name } : null,
+    show_cashback: first && first.show_cashback == null ? 1 : (first ? first.show_cashback : 1),
+  };
 }
 
 async function askModel(env, q, hits) {
@@ -1249,7 +1268,7 @@ async function respondCore(env, q, pending, caller) {
   // from those rows and the settings table. When no model can answer (the free tier gives 20 requests a day
   // per model), nothing is guessed: a row that only came from a corrected word is dropped, because a word the
   // catalogue does not have must get nothing rather than the nearest neighbour.
-  const hits = await searchProducts(env, query, 8);
+  const hits = await searchProducts(env, query, 12);
   const parts = askParts;
   let basket = basketOf(hits);
   // Every ask that loses its item is reported: an answer that quietly drops half a sentence is the customer
@@ -1262,23 +1281,25 @@ async function respondCore(env, q, pending, caller) {
   const alt = null;
   if (order) {
     const inv = invoiceFromOrder(hits, order, ctx);
-    const lines = inv.basket ? inv.basket.items : [];
+    const lines = inv.items;
     let said = String(order.reply || '').trim();
     // Second net: the model was told not to name a price, and if it names one that is not on the invoice the
     // sentence is not read out. The numbers the customer sees are the invoice's.
-    if (said && !pricesAreReal(said, inv.basket)) said = said.replace(/\d+(?:[.,]\d+)?\s*(?:جنيه|ج(?:\s|$|[.)،]))/g, '').replace(/\s{2,}/g, ' ').trim();
-    const head = said || (lines.length ? answerFor(inv.basket, hits, query, [], null) : 'مفيش الحاجة دي عندنا.');
+    const guard = { items: lines, total: inv.goods };
+    if (said && !pricesAreReal(said, guard)) said = said.replace(/\d+(?:[.,]\d+)?\s*(?:جنيه|ج(?:\s|$|[.)،]))/g, '').replace(/\s{2,}/g, ' ').trim();
+    const head = said || (lines.length ? lines.map((i) => `${i.name} ${i.qty}`).join('، ') : 'مفيش الحاجة دي عندنا.');
     return {
       mode: lines.length ? 'search' : 'question',
       intent: 'search',
       answer: lines.length ? `${head} ${CONFIRM_LINE} لو عاجبك.` : head,
       confirm_line: lines.length ? CONFIRM_LINE : null,
       needs_confirm: !!lines.length,
-      merchant: inv.basket ? { id: inv.basket.merchant_id, name: inv.basket.merchant_name } : null,
+      merchant: inv.merchant,
+      merchants: inv.shops,
       items: lines,
       total: inv.goods,
       cashback: inv.cashback,
-      show_cashback: inv.basket ? inv.basket.show_cashback : 1,
+      show_cashback: inv.show_cashback,
       delivery_fee: inv.delivery,
       wallet_used: inv.walletUsed,
       cash_goods: inv.cashGoods,
@@ -1387,4 +1408,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio };
+export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio };
