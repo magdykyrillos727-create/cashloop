@@ -114,6 +114,11 @@ for (const [method, path, body] of [
 // A staff route has no customer caller at all: it must still reach its own token check, not this one.
 const staff = await call('GET', '/api/staff/sheet?merchant=1');
 check('a staff route with no token answers 401 from its own check', staff.status === 401, `status ${staff.status}`);
+// The build and health answers are public: a live check has no session, and neither does a monitor.
+const ver = await call('GET', '/api/version');
+check('the build answer needs no caller', ver.status === 200 && !!ver.body.build, `status ${ver.status}`);
+const health = await call('GET', '/api/health');
+check('the health answer needs no caller', health.status === 200 && health.body.ok === true, `status ${health.status}`);
 
 handle.close();
 console.log(out.join('\n'));

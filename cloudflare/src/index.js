@@ -226,8 +226,8 @@ async function handle(req, env, url) {
     // Everything below this line names a caller: the basket, the wallet, the quote, the order being
     // cancelled. A request with neither a session nor a device id has no caller, and must be told that
     // instead of crashing on a null. Staff routes are the exception - they carry a staff token of their
-    // own - so they are let through to their own check.
-    if (!who && !path.startsWith('/staff/') && !path.startsWith('/admin/')) {
+    // own - so they are let through to their own check, and the build and health answers stay public.
+    if (!who && !path.startsWith('/staff/') && !path.startsWith('/admin/') && path !== '/version' && path !== '/health') {
       return bad('محتاج تسجيل دخول أو device id', 401);
     }
 
