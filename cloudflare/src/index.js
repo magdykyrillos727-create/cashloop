@@ -1,5 +1,5 @@
-import { placeOrder, markDelivered, cancelOrder } from './orders.js';
-import { staffRoute } from './staff.js';
+import { placeOrder, markDelivered, cancelOrder, deliverGuard } from './orders.js';
+import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { respond as assistantRespond } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
@@ -375,7 +375,14 @@ async function handle(req, env, url) {
       }
       const od = path.match(/^\/orders\/(\d+)\/deliver$/);
       if (od && req.method === 'POST') {
-        const r = await markDelivered(env, { orderId: Number(od[1]), actor: 'admin' });
+        // Delivering is the only thing that puts cashback in a wallet, so it takes a staff token:
+        // before this, anyone who could reach the internet could deliver any order and mint wallet
+        // money for its customer. A merchant token may only deliver its own shop's orders.
+        const staff = await staffWho(req, env);
+        if (!staff) return bad('غير مصرح', 401);
+        const gate = await deliverGuard(env, Number(od[1]), staff);
+        if (gate.error) return bad(gate.error, gate.code || 400);
+        const r = await markDelivered(env, { orderId: Number(od[1]), actor: staff.label || staff.role });
         return r.error ? bad(r.error, r.code || 400) : json(r);
       }
       if (path === '/wallet' && req.method === 'GET') {

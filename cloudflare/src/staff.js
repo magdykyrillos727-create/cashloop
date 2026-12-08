@@ -42,7 +42,7 @@ async function sha256hex(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function staffWho(req, env) {
+export async function staffWho(req, env) {
   const h = req.headers.get('authorization') || '';
   const token = (h.replace(/^Bearer\s+/i, '').trim() || req.headers.get('x-staff-token') || '').trim();
   if (!token) return null;

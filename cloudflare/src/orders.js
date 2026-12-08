@@ -175,6 +175,24 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   };
 }
 
+// Who may mark an order delivered. Delivering is a shop's act: it is what creates cashback in the
+// customer's wallet, so it cannot be something a stranger can trigger over the internet. An admin
+// token may deliver anything; a merchant token only an order that shop is on - either the whole
+// order (one store) or one of its lines (a basket that spans stores).
+export async function deliverGuard(env, orderId, staff) {
+  const order = await env.DB.prepare('SELECT id, merchant_id FROM orders WHERE id=?').bind(orderId).first();
+  if (!order) return { error: 'الطلب مش موجود', code: 404 };
+  if (staff.role === 'admin') return { ok: true, order };
+  if (order.merchant_id) {
+    return order.merchant_id === staff.merchant_id
+      ? { ok: true, order }
+      : { error: 'الطلب مش تابع للمحل ده', code: 403 };
+  }
+  const line = await env.DB.prepare('SELECT 1 AS x FROM order_items WHERE order_id=? AND merchant_id=? LIMIT 1')
+    .bind(orderId, staff.merchant_id).first();
+  return line ? { ok: true, order } : { error: 'الطلب مش تابع للمحل ده', code: 403 };
+}
+
 // Delivered: this is the only place cashback is created for an order.
 export async function markDelivered(env, { orderId, actor }) {
   const order = await env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(orderId).first();
