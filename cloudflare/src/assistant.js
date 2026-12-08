@@ -80,7 +80,16 @@ function shelfOf(q) {
 const STAPLES = ['لبن', 'حليب', 'ارز', 'سكر', 'زيت', 'جبنه', 'دقيق', 'مكرونه', 'صلصه', 'ملح', 'قهوه'];
 const VARIETIES = ['لوز', 'صويا', 'جوز الهند', 'خالي اللاكتوز', 'لاكتوز', 'لايت', 'خفيف', 'قليل الدسم', 'منزوع', 'مكثف', 'مبخر', 'بودره', 'نباتي', 'فانيليا', 'شوكولاته', 'فراوله', 'مانجو', 'موز', 'عسل', 'دايت', 'بسمتي', 'اطفال', 'للاطفال', 'مراحل', 'بريبيو', 'ابتاميل', 'بيبي', 'بيبيلاك', 'نوتري', 'لاكتو', 'جونيور', 'رقم'];
 
-async function searchSegment(env, seg, limit, onlyMerchant) {
+// A meal is not a shelf. In the hypermarket "برجر" is a frozen patty mix, so an ask that names food to
+// eat has to be answered by a restaurant or not at all - never by the supermarket next door.
+const MEALS = ['برجر', 'بيتزا', 'كشري', 'وجبه', 'ساندوتش', 'فطار', 'عشاء', 'غدا', 'مشويات', 'شاورما', 'كريب', 'فرايز', 'مطعم', 'دليفري', 'اكل'];
+function sectorFor(seg) {
+  const qn = norm(seg);
+  if (MEALS.some((w) => qn.includes(w))) return 'restaurant';
+  return null;
+}
+
+async function searchSegment(env, seg, limit, onlyMerchant, sector) {
   const shelf = shelfOf(seg);
   // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
   // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
@@ -110,6 +119,7 @@ async function searchSegment(env, seg, limit, onlyMerchant) {
   }
   // The merchant value goes in once, next to the other values, because the query is built twice below.
   if (onlyMerchant) args.push(onlyMerchant);
+  if (sector) args.push(sector);
 
   // Every word of one ask has to match when a row does that: "جبنة رومي" is not cheese-flavoured
   // crisps. When nothing matches all of them, the ask falls back to any of them rather than nothing.
@@ -117,6 +127,7 @@ async function searchSegment(env, seg, limit, onlyMerchant) {
     let w = groups.length ? groups.join(join) : (shelfWhere ? '1' : '0');
     if (shelfWhere) w = `(${w}) AND ${shelfWhere}`;
     if (onlyMerchant) w = `(${w}) AND p.merchant_id = ?`;
+    if (sector) w = `(${w}) AND m.sector = ?`;
     return `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
             p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
             m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
@@ -190,7 +201,7 @@ async function searchProducts(env, q, limit = 6) {
   const out = [];
   const seen = new Set();
   for (let i = 0; i < parts.length; i++) {
-    for (const r of await searchSegment(env, parts[i], limit)) {
+    for (const r of await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]))) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
       out.push({ ...r, ask: i });
