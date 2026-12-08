@@ -22,7 +22,10 @@ const norm = (s) => String(s || '')
   .toLowerCase()
   .trim();
 
-const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w));
+// A conjunction is a prefix, so "وحاجة" is the same ask as "حاجة" and must be dropped like one, or it
+// survives as a product word and the shelf filter finds nothing.
+const bare = (w) => (w.length > 3 && w[0] === 'و' ? w.slice(1) : w);
+const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)));
 const money = (cents) => {
   const v = (Number(cents) || 0) / 100;
   return Number.isInteger(v) ? String(v) : v.toFixed(2);
@@ -54,15 +57,56 @@ function variants(tok) {
   return [...out];
 }
 
-async function searchProducts(env, q, limit = 6) {
-  const toks = words(q).slice(0, 4);
-  if (!toks.length) return [];
+// A customer names a shelf, not a product. "حاجة ساقعة" is Egyptian for a cold drink; read word by
+// word, ساقعة looks like the opposite of حار and a matcher answers it with noodles, spicy tuna and hot
+// mustard. So a shelf phrase constrains the candidates to that shelf before any word ranking happens,
+// and the ranking then happens inside the shelf.
+const SHELVES = [
+  {
+    key: 'مشروبات',
+    phrases: ['حاجه ساقعه', 'حاجه بارده', 'حاجه للعيال', 'حاجه للاولاد', 'ساقعه', 'ساقع', 'بارده', 'مشروب', 'مشروبات', 'عصير', 'عصائر'],
+    categories: ['مشروبات'],
+    names: ['مياه', 'ميه', 'عصير', 'بيبسي', 'كولا', 'شويبس', 'فانتا', 'سفن', 'صودا', 'مشروب', 'جالون', 'مياه غازيه'],
+  },
+];
+const shelfWords = new Set(SHELVES.flatMap((s) => s.phrases.flatMap((p) => p.split(' '))));
+function shelfOf(q) {
+  const n = norm(q);
+  return SHELVES.find((s) => s.phrases.some((p) => n.includes(p))) || null;
+}
+
+// A generic staple means the plain line. "لبن" is milk; almond milk, lactose-free and flavoured milk are
+// different products and come back only when the customer says so. Same for rice, sugar, oil and cheese.
+const STAPLES = ['لبن', 'حليب', 'ارز', 'سكر', 'زيت', 'جبنه', 'دقيق', 'مكرونه', 'صلصه', 'ملح', 'قهوه'];
+const VARIETIES = ['لوز', 'صويا', 'جوز الهند', 'خالي اللاكتوز', 'لاكتوز', 'لايت', 'خفيف', 'قليل الدسم', 'منزوع', 'مكثف', 'مبخر', 'بودره', 'نباتي', 'فانيليا', 'شوكولاته', 'فراوله', 'مانجو', 'موز', 'عسل', 'دايت', 'بسمتي'];
+
+async function searchSegment(env, seg, limit) {
+  const shelf = shelfOf(seg);
+  // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
+  // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
+  const toks = words(seg).filter((t) => !(shelf && (shelfWords.has(t) || shelfWords.has(bare(t))))).slice(0, 4);
+  const qn = norm(seg);
+  const askedVariety = VARIETIES.filter((v) => qn.includes(v));
+  const staples = toks.filter((t) => STAPLES.includes(t));
+  const dropAsVariant = (hay) => staples.length > 0 && VARIETIES.some((v) => !askedVariety.includes(v) && hay.includes(v));
+
   const groups = toks.map((t) => {
     const vs = variants(t);
     return '(' + vs.map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)').join(' OR ') + ')';
   });
-  const where = groups.join(' OR ');
   const args = toks.flatMap((t) => variants(t).flatMap((v) => [`%${v}%`, `%${v}%`]));
+  let where = groups.join(' OR ');
+  if (shelf) {
+    // The category is the shelf when the catalogue carries one; the name words are the fallback for a
+    // row whose category was never filled in, so a shelf is never empty only because of a missing column.
+    const cat = shelf.categories.map(() => 'p.category = ?').join(' OR ');
+    const nameArgs = shelf.names.flatMap((n) => variants(n).flatMap((v) => [`%${v}%`, `%${v}%`]));
+    const name = shelf.names.flatMap((n) => variants(n).map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)')).join(' OR ');
+    const shelfWhere = `(${cat} OR ${name})`;
+    where = where ? `(${where}) AND ${shelfWhere}` : shelfWhere;
+    args.push(...shelf.categories, ...nameArgs);
+  }
+  if (!where) return [];
   const rows = await env.DB.prepare(
     `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
             p.price_on_request, p.merchant_id, m.name AS merchant_name, m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
@@ -73,24 +117,46 @@ async function searchProducts(env, q, limit = 6) {
   // A word that starts a word in the name beats one buried inside another word: "بيض" must find eggs,
   // not "أرز أبيض". Substring hits are kept only when nothing better exists, so a shelf with no real
   // match still answers with its closest rows instead of nothing at all.
-  const scored = (rows.results || []).map((r) => {
-    const hay = norm(`${r.name_ar || ''} ${r.name_en || ''}`);
-    let score = 0;
-    for (const t of toks) {
-      let best = 0;
-      for (const v of variants(t)) {
-        const esc = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (new RegExp(`(^|\\s)${esc}(\\s|$)`).test(hay)) best = Math.max(best, 3);
-        else if (new RegExp(`(^|\\s)${esc}`).test(hay)) best = Math.max(best, 2);
-        else if (hay.includes(v)) best = Math.max(best, 1);
+  const scored = (rows.results || [])
+    .filter((r) => !dropAsVariant(norm(`${r.name_ar || ''} ${r.name_en || ''}`)))
+    .map((r) => {
+      const hay = norm(`${r.name_ar || ''} ${r.name_en || ''}`);
+      let score = 0;
+      for (const t of toks) {
+        let best = 0;
+        for (const v of variants(t)) {
+          const esc = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (new RegExp(`(^|\\s)${esc}(\\s|$)`).test(hay)) best = Math.max(best, 3);
+          else if (new RegExp(`(^|\\s)${esc}`).test(hay)) best = Math.max(best, 2);
+          else if (hay.includes(v)) best = Math.max(best, 1);
+        }
+        score += best;
       }
-      score += best;
-    }
-    return { r, score };
-  }).sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
+      return { r, score };
+    })
+    .sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
   const strong = scored.filter((x) => x.score >= 2);
-  const pick = (strong.length ? strong : scored).slice(0, limit);
-  return pick.map((x) => x.r);
+  return (strong.length ? strong : scored).slice(0, limit).map((x) => x.r);
+}
+
+// A sentence can ask for several things and only one of them may name a shelf. "لبن وبيض وجبنة رومي،
+// وحاجة ساقعة للعيال" is four asks: the drinks shelf constrains the cold drink and must not hide the
+// milk, the eggs or the cheese. So the sentence is split where the customer pauses, each part is
+// searched on its own shelf, and the parts are joined back into one basket.
+async function searchProducts(env, q, limit = 6) {
+  const segs = String(q || '').split(/[،,؛;\n]+/).map((x) => x.trim()).filter(Boolean);
+  const parts = segs.length ? segs : [String(q || '')];
+  const cap = Math.max(limit, parts.length * 2);
+  const out = [];
+  const seen = new Set();
+  for (const seg of parts) {
+    for (const r of await searchSegment(env, seg, limit)) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      out.push(r);
+    }
+  }
+  return out.slice(0, cap);
 }
 
 // One shop per answer. Splitting a basket across shops means two deliveries and two fees, and the
@@ -198,4 +264,4 @@ async function respond(env, q) {
   return base;
 }
 
-export { respond, searchProducts, basketOf, cashbackOf, answerFor, norm, words, CONFIRM_LINE };
+export { respond, searchProducts, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE };

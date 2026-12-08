@@ -29,14 +29,22 @@ const env = { DB };
 
 db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback,emoji) VALUES(1,'هايبر بني مزار','hyper','هايبر',300,1,'🛒')").run();
 const rows = [
-  [9001, 'لبن جهينة كامل الدسم ١ لتر', 3200, 'لتر'],
-  [9002, 'بيض بلدي طبق ٣٠', 12500, 'طبق'],
-  [9003, 'جبنة رومي قديمة كجم', 34000, 'كجم'],
-  [9004, 'أرز أبيض الساعة ١ كجم', 3850, 'كجم'],
+  [9001, 'لبن جهينة كامل الدسم ١ لتر', 3200, 'لتر', 'ألبان'],
+  [9002, 'بيض بلدي طبق ٣٠', 12500, 'طبق', 'بيض'],
+  [9003, 'جبنة رومي قديمة كجم', 34000, 'كجم', 'ألبان'],
+  [9004, 'أرز أبيض الساعة ١ كجم', 3850, 'كجم', 'بقالة'],
+  // The shelf that made the live assistant answer a cold drink with noodles: the plain staples, their
+  // variants, the drinks shelf, and the hot/spicy rows that used to win on the word ساقعة.
+  [9005, 'لبن اللوز لمار ١ لتر', 12450, 'لتر', 'ألبان'],
+  [9006, 'لبن خالي اللاكتوز ١ لتر', 4500, 'لتر', 'ألبان'],
+  [9007, 'عصير مانجو بيتي ١ لتر', 3500, 'لتر', 'مشروبات'],
+  [9008, 'مياه معدنية نستله ١.٥ لتر', 700, 'لتر', 'مشروبات'],
+  [9009, 'ساميانج معكرونة حارة ١٤٠ جم', 16900, 'كيس', 'وجبات خفيفة'],
+  [9010, 'تونة مبشورة حارة ٢٠٠ جم', 5485, 'علبة', 'بقالة'],
 ];
-for (const [id, name, price, unit] of rows) {
-  db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,1)')
-    .run(id, 1, 'SKU-' + id, name, price, unit);
+for (const [id, name, price, unit, category] of rows) {
+  db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,?,1)')
+    .run(id, 1, 'SKU-' + id, name, category, price, unit);
 }
 
 const call = async (method, path, { body, headers = {}, e = env } = {}) => {
@@ -64,6 +72,23 @@ check('no model key means no model claim', a.body.mode === 'search' && !a.body.n
 
 const none = await call('POST', '/api/assistant', { body: { q: 'عايز شوكولاتة جالاكسي' } });
 check('a product that is not on the shelf is refused, not swapped', none.status === 200 && none.body.items.length === 0 && /مفيش/.test(none.body.answer), none.body.answer.slice(0, 80));
+
+// The live sentence that started this: a cold drink for the kids came back as noodles and spicy tuna.
+const HOT = ['حار', 'حارة', 'مكرونة', 'تونة', 'مايونيز', 'مستردة'];
+const sentence = 'عايز لبن وبيض وجبنة رومي، وحاجة ساقعة للعيال';
+const s1 = await call('POST', '/api/assistant', { body: { q: sentence } });
+const s1names = (s1.body.items || []).map((i) => i.name);
+check('the full sentence keeps the staples it asked for', s1.body.items.some((i) => /لبن جهينة/.test(i.name)) && s1.body.items.some((i) => /بيض/.test(i.name)) && s1.body.items.some((i) => /رومي/.test(i.name)), s1names.join(' | '));
+check('the cold drink is a drink, never a hot or spicy row', s1.body.items.some((i) => /عصير|مياه|مشروب/.test(i.name)) && !s1names.some((n) => HOT.some((h) => n.includes(h))), s1names.join(' | '));
+
+const cold = await call('POST', '/api/assistant', { body: { q: 'حاجة ساقعة للعيال' } });
+const coldNames = (cold.body.items || []).map((i) => i.name);
+check('"حاجة ساقعة للعيال" alone answers from the drinks shelf only', cold.body.items.length > 0 && coldNames.every((n) => /عصير|مياه|مشروب/.test(n)), coldNames.join(' | '));
+
+const milk = await call('POST', '/api/assistant', { body: { q: 'لبن' } });
+const milkNames = (milk.body.items || []).map((i) => i.name);
+check('"لبن" is plain milk, not almond or lactose-free', milk.body.items.length > 0 && /لبن جهينة/.test(milk.body.items[0].name) && !milkNames.some((n) => /لوز|لاكتوز/.test(n)), milkNames.join(' | '));
+check('"لبن اللوز" still finds almond milk when it is asked for by name', (await call('POST', '/api/assistant', { body: { q: 'لبن اللوز' } })).body.items.some((i) => /لوز/.test(i.name)));
 
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);
