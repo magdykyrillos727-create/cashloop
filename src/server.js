@@ -257,7 +257,11 @@ app.post('/api/login', wrap(() => { throw fail('سجّل دخول برقمك و�
 app.get('/api/settings', wrap(() => ({ pack_price: C.setting(db, 'pack_price'), pack_deliveries: C.setting(db, 'pack_deliveries'), fallback_delivery_fee: C.setting(db, 'fallback_delivery_fee'),
   instapay_handle: C.tsetting(db, 'instapay_handle'), vodafone_cash_number: C.tsetting(db, 'vodafone_cash_number'),
   symptom_basket: C.tsetting(db, 'symptom_basket') })));
-app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji,open,show_cashback FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
+// The arrival time a store promises its customers is the owner's to set per store; the home screen prints
+// it only when it is there, so nothing invents a number.
+try { db.exec('ALTER TABLE merchants ADD COLUMN eta_min INTEGER'); } catch (e) {}
+try { db.exec("INSERT OR IGNORE INTO settings(key,value) VALUES('delivery_window','')"); } catch (e) {}
+app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji,open,show_cashback,eta_min FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
 const GRID_CACHE = new Map();
 function gridTiles(merchantId) {
   const hit = GRID_CACHE.get(merchantId);
