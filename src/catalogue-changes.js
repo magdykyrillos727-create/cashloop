@@ -144,6 +144,18 @@ function applyChanges(db, dir) {
           continue;
         }
 
+        // A duplicate row goes off the shelf and stays in the table for the orders that name it. It is only
+        // touched while it still holds the name and price the list read from live, so a duplicate list
+        // cannot take down a row that has since changed.
+        if (c.action === 'retire_row') {
+          if (p.active === 0) { out.already++; log({ file: f, id: p.id, action: 'retire_row', result: 'already off (' + (p.name_ar || p.name) + ')' }); continue; }
+          if (!sameRow(p, c.old_value)) { out.skipped++; log({ file: f, id: p.id, result: 'row is not the duplicate this change describes (' + (p.name_ar || p.name) + ', ' + (p.price / 100) + ')' }); continue; }
+          off.run(p.id); delist.run(p.id);
+          out.applied++;
+          log({ file: f, id: p.id, action: 'retire_row', name: p.name_ar || p.name, price_egp: p.price / 100, kept: c.keep_id || null, result: 'retired, kept ' + (c.keep_id || 'none') });
+          continue;
+        }
+
         if (c.action === 'keep') { out.already++; log({ file: f, id: p.id, field: c.field, result: 'keep' }); continue; }
 
         if (c.action === 'update') {
