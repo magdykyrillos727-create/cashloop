@@ -437,7 +437,10 @@ window.place=async from=>{
  try{const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
  if(LAB_NEEDED&&!(labSlot&&labSlot.day&&labSlot.hour)){toast(t('اختار يوم السحب والميعاد الأول','Pick your lab day and window first'));return}
  const booking_at=LAB_NEEDED&&labSlot?`${labSlot.day}T${labSlot.hour}:00`:null;
- const r=await fetch(window.__API_BASE+'/api/orders/direct',{method:'POST',headers:{'content-type':'application/json','x-device-id':window.__DEVICE},body:JSON.stringify({items:items.map(i=>({merchant_id:i.merchant_id,product_id:i.product_id,qty:i.qty})),address:addr,payment:'cash',idem_key:window.__placeKey})});
+ // The session goes with the order. This one request is a raw fetch, not the api() helper, so without
+ // the token a signed-in customer's order was filed under the guest device: it reached the shop, and
+ // "طلباتي" then showed them nothing. The device id stays, so a guest's order still works.
+ const r=await fetch(window.__API_BASE+'/api/orders/direct',{method:'POST',headers:{'content-type':'application/json','x-device-id':window.__DEVICE,...(localStorage.token?{'x-token':localStorage.token}:{})},body:JSON.stringify({items:items.map(i=>({merchant_id:i.merchant_id,product_id:i.product_id,qty:i.qty})),address:addr,payment:'cash',idem_key:window.__placeKey})});
  const d=await r.json().catch(()=>({}));
  if(!r.ok)throw new Error(d.error||t('الطلب مامشيش، جرب تاني','The order did not go through, try again'));
  const o=d.order||{};

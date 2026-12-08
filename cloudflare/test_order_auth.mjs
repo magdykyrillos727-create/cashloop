@@ -82,7 +82,9 @@ check('another device sees none of it', Array.isArray(guestList) && !guestList.s
 // customer's order under the guest device - it reaches the shop and their own list stays empty.
 const shell = readFileSync(join(here, 'site', 'index.html'), 'utf8');
 const placeFetch = (shell.match(/fetch\(window\.__API_BASE\+'\/api\/orders\/direct'[\s\S]{0,400}?body:/) || [''])[0];
-const sendsToken = /x-token/.test(placeFetch) && /localStorage\.token/.test(placeFetch);
+// A bearer token, not x-token: the API's CORS allow-list has authorization and not x-token, so an
+// x-token header on this cross-origin request fails the preflight and the order never goes out.
+const sendsToken = /authorization:'Bearer '\+localStorage\.token/.test(placeFetch) && !/x-token/.test(placeFetch);
 check('the storefront sends the session with the order it places', sendsToken, sendsToken ? '' : (placeFetch ? 'no token header on orders/direct' : 'orders/direct fetch not found'));
 check('the storefront still sends the device id, so a guest can order', /x-device-id/.test(placeFetch));
 
