@@ -224,7 +224,13 @@ async function doQuote(items, useWallet){
   });
   const subtotal = stores.reduce((a,s)=>a+s.gross, 0);
   const allCollectOnly = stores.length>0 && stores.every(s=>s.sector==='lab' || s.pickup===1);
-  const delivery = allCollectOnly ? 0 : ((man.settings||{}).fallback_delivery_fee || 2000);
+  const fee = (man.settings||{}).fallback_delivery_fee || 2000;
+  // The delivery pass decides the delivery line before he confirms, not after: how many deliveries are
+  // left is the customer's own count, read from the live API, and a pass delivery is free here too.
+  let passLeft = 0;
+  try { const ps = await worker('/api/pass'); passLeft = (ps && ps.deliveries_left) || 0; } catch(e) { passLeft = 0; }
+  const passActive = !allCollectOnly && passLeft > 0;
+  const delivery = allCollectOnly ? 0 : (passActive ? 0 : fee);
   const cashback = stores.reduce((a,s)=>a+s.cashback, 0);
   const total = subtotal + delivery;
   const balance = await balanceNow();
@@ -234,10 +240,10 @@ async function doQuote(items, useWallet){
   const walletUsed = (useWallet && walletAllowed) ? total : 0;
   return {
     stores, subtotal,
-    delivery_fee: delivery, pass_active: false, remaining_deliveries: 0,
+    delivery_fee: allCollectOnly ? 0 : fee, pass_active: passActive, remaining_deliveries: passLeft,
     wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
     cash_to_pay: total - walletUsed,
-    new_cashback: cashback, delivery_saving: 0,
+    new_cashback: cashback, delivery_saving: passActive ? fee : 0,
     has_price_on_request: por,
   };
 }
@@ -309,6 +315,8 @@ window.fetch = async function(u, o){
       try { return resp((await worker('/api/orders')).map(orderOut)); } catch(e){ return resp([]); }
     }
     if(path==='pack') return resp({purchases:[],summary:{bought:0,remaining:0,used:0,last_used_at:null}});
+    // the delivery pass belongs to the signed-in customer, so it is always the live API that answers
+    if(path==='pass' && method==='GET') return resp(await worker('/api/pass'));
     if(path==='offers'||path==='orders'||path==='prescriptions') return resp([]);
     if(path==='consult/specialties') return resp([]);
     if(path==='search') return resp(await doSearch(params.get('q')||''));

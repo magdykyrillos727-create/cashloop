@@ -346,7 +346,8 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}${storeCount>1?` <span class="sub">(${AR(storeCount)} ${t('متاجر','stores')})</span>`:''}</h2>
  <div class="card">${itemsHtml}
  <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}</span><span>${fmt(qt.subtotal)}</span></div>
- ${(LAB_ONLY||PICKUP)?'':`<div class="tot"><span>${t('التوصيل','Delivery')} ${qt.pass_active?`<span class="tag">${t('باقة: متبقي','pass: left')} ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?t('مجاني','free'):fmt(qt.delivery_fee)}</span></div>`}
+ ${(LAB_ONLY||PICKUP)?'':`<div class="tot"><span>${t('التوصيل','Delivery')} ${qt.pass_active?`<span class="tag">${t('باقة: متبقي','pass: left')} ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?t('مجاني (باقة)','free (pass)'):fmt(qt.delivery_fee)}</span></div>
+ ${qt.pass_active?`<div class="sub">${t('باقي في باقتك','Left on your pass')}: <b>${AR(qt.remaining_deliveries)}</b> ${t('توصيلة، والتوصيل ده واحد منهم.','deliveries, and this delivery is one of them.')}</div>`:''}`}
  ${qt.wallet_allowed===0?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
  ${useWallet&&qt.wallet_allowed!==0?`<div class="tot"><span>${t('خصم من المحفظة','Paid from your balance')}</span><span>−${fmt(qt.wallet_used)}</span></div>`:''}
  <div class="tot b"><span>${(PICKUP||LAB_ONLY)?t('تدفع كاش لما تستلم','Pay cash when you collect'):t('تدفع كاش عند الاستلام','Cash on delivery')}</span><span>${fmt(qt.cash_to_pay)}</span></div>

@@ -2,12 +2,13 @@ import { placeOrder, markDelivered, cancelOrder } from './orders.js';
 import { staffRoute } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { respond as assistantRespond } from './assistant.js';
-import { passLeft, passesFor } from './passes.js';
+import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
 // src/wallet.js. No handler here writes money or order state.
 
+const DELIVERY_FEE = 2000;   // the 20 EGP delivery line, same number the order charges
 const ALLOWED = ['https://cashloop.pages.dev', 'https://cashloop-checkout.pages.dev', 'http://localhost:8787', 'http://127.0.0.1:8787'];
 const cors = (req) => {
   const o = req.headers.get('origin') || '';
@@ -235,6 +236,63 @@ async function handle(req, env, url) {
           return await setQty(b, env, Number(m[1]));
         }
         return await setQty(req, env, Number(m[1]));
+      }
+      // The quote the drawer shows before he confirms. It prices the basket from the shelf, adds the
+      // delivery line unless a pass covers it, and says how many deliveries are left - the same
+      // numbers the order charges, so the basket never reads one thing and the order another.
+      if (path === '/quote' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const items = (b && Array.isArray(b.items)) ? b.items : [];
+        if (!items.length) return bad('items مطلوبين');
+        const ids = [...new Set(items.map(i => Number(i.product_id)).filter(Boolean))];
+        const rows = await env.DB.prepare(
+          `SELECT p.id, p.merchant_id, p.name_ar, p.unit, p.price_cents, p.price_on_request, p.in_stock,
+                  m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp
+             FROM products p JOIN merchants m ON m.id = p.merchant_id
+            WHERE p.id IN (${ids.map(() => '?').join(',')})`
+        ).bind(...ids).all();
+        const by = new Map((rows.results || []).map(r => [r.id, r]));
+        const groups = new Map();
+        let por = 0;
+        for (const it of items) {
+          const p = by.get(Number(it.product_id));
+          if (!p) continue;
+          const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
+          if (p.price_on_request) por = 1;
+          const g = groups.get(p.merchant_id) || {
+            id: p.merchant_id, name: p.merchant_name, emoji: p.merchant_emoji, sector: p.sector,
+            pickup: p.pickup, cashback_bp: p.cashback_bp || 0, lines: [], gross: 0,
+          };
+          const line = p.price_cents * qty;
+          g.gross += line;
+          g.lines.push({ product_id: p.id, name: p.name_ar, price: p.price_cents, qty, line, unit: p.unit, price_on_request: !!p.price_on_request });
+          groups.set(p.merchant_id, g);
+        }
+        const stores = [...groups.values()].map(g => ({
+          id: g.id, name: g.name, emoji: g.emoji, sector: g.sector, pickup: g.pickup,
+          lines: g.lines, gross: g.gross, cash: g.gross,
+          cashback: Math.floor((g.gross * g.cashback_bp) / 10000),
+        }));
+        const subtotal = stores.reduce((a, s) => a + s.gross, 0);
+        const allCollectOnly = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup === 1);
+        const uid = who.userId || ('guest:' + who.deviceId);
+        const left = allCollectOnly ? 0 : await passLeft(env, uid);
+        const passActive = !allCollectOnly && left > 0;
+        const delivery = allCollectOnly ? 0 : (passActive ? 0 : DELIVERY_FEE);
+        const cashback = stores.reduce((a, s) => a + s.cashback, 0);
+        const total = subtotal + delivery;
+        const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
+        const balance = bal ? bal.b : 0;
+        const walletAllowed = balance >= total && total > 0 ? 1 : 0;
+        const walletUsed = (b && b.use_wallet && walletAllowed) ? total : 0;
+        return json({
+          stores, subtotal,
+          delivery_fee: allCollectOnly ? 0 : DELIVERY_FEE, pass_active: passActive, remaining_deliveries: left,
+          wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
+          cash_to_pay: total - walletUsed,
+          new_cashback: cashback, delivery_saving: passActive ? DELIVERY_FEE : 0,
+          has_price_on_request: !!por,
+        });
       }
       if (path === '/orders' && req.method === 'POST') {
         const b = await req.json().catch(() => null);
