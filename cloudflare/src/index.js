@@ -1,7 +1,7 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard } from './orders.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
-import { respond as assistantRespond } from './assistant.js';
+import { respond as assistantRespond, transcribeAudio } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -213,6 +213,17 @@ async function handle(req, env, url) {
       if (!b) return bad('البيانات ناقصة', 400);
       const r = await assistantRespond(env, b.q || b.text, b.pending);
       return r.error ? bad(r.error, r.code || 400) : json(r);
+    }
+    // The recording, not the phone's guess at it. A recogniser turns "يا كاشلوب" into "لك شروق" and the
+    // sentence is lost before any of this can help; the audio itself still carries the words. A failure
+    // here returns nothing and the app falls back to its own recogniser, so this is never a dead mic.
+    if (path === '/stt' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b || !b.audio) return bad('التسجيل ناقص', 400);
+      const audio = String(b.audio);
+      if (audio.length > 2400000) return bad('التسجيل طويل', 413);
+      const r = await transcribeAudio(env, audio, b.mime || 'audio/webm');
+      return r ? json({ text: r.text, model: r.model }) : bad('مقدرتش أسمع التسجيل', 502);
     }
     // The voice screen's path, spoken or typed. It answers a sentence with the shelf's own lines and
     // never places an order, so it is open to a guest: a customer who has not signed up yet must still

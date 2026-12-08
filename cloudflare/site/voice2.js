@@ -268,7 +268,103 @@ function ai2MicFail(message, hint) {
   ai2Render();
   setTimeout(() => { try { const q = document.getElementById('a2q'); if (q) { q.scrollIntoView({ block: 'center' }); q.focus(); } } catch (e) {} }, 60);
 }
+// The recording is the first choice, not the phone's recogniser. A recogniser heard "يا كاشلوب عايز بخاخ فكس"
+// as "لك شروق عايز بخاخ فكس" and the sentence was already lost before the server saw it; the audio still
+// carries the words, so the audio is what gets transcribed. Everything here degrades: no recorder, a
+// refused microphone or a failed transcription all hand over to the recogniser, and the recogniser hands
+// over to the honest dead-mic line. He is never left on a listening screen that answers nothing.
 function ai2Start(handsFree) {
+  AI2.micError = null;
+  AI2.micHint = null;
+  AI2.armed = true;
+  AI2.awake = true;
+  AI2.handsFree = !!handsFree;
+  AI2.oneshot = !handsFree;
+  AI2.heard = false;
+  ai2WarmVoice();
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) { ai2StartRecorder(); return; }
+  ai2StartRecogniser(handsFree);
+}
+
+// Record, listen for the end of the sentence, send the audio, and answer what it says.
+function ai2StartRecorder() {
+  orbSet('listening');
+  ai2Render();
+  navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+    if (!AI2.armed) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const mime = (window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) ? 'audio/webm;codecs=opus' : '';
+    let rec;
+    try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+    catch (e) { stream.getTracks().forEach((t) => t.stop()); ai2StartRecogniser(AI2.handsFree); return; }
+    const chunks = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+      clearInterval(AI2.vad); clearTimeout(AI2.cap);
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      if (!AI2.armed) return;
+      if (blob.size < 1200) { ai2AfterNoSpeech(); return; }
+      ai2Transcribe(blob);
+    };
+    // A sentence ends when the sound stops: 1.2 s of quiet after speech, and never more than 15 s of it.
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const an = ctx.createAnalyser(); an.fftSize = 1024; src.connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    let spokeAt = 0, quietSince = 0;
+    AI2.vad = setInterval(() => {
+      an.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+      const now = Date.now();
+      if (peak > 12) { spokeAt = now; quietSince = 0; }
+      else if (spokeAt && !quietSince) quietSince = now;
+      if (spokeAt && quietSince && now - quietSince > 1200) { try { rec.stop(); } catch (e) {} }
+    }, 100);
+    AI2.cap = setTimeout(() => { try { rec.stop(); } catch (e) {} }, 15000);
+    AI2.recorder = rec;
+    AI2.audioCtx = ctx;
+    try { rec.start(); } catch (e) { try { rec.stop(); } catch (e2) {} ai2StartRecogniser(AI2.handsFree); }
+  }).catch(() => {
+    // The microphone was refused: the phone's own recogniser may still have permission of its own.
+    ai2StartRecogniser(AI2.handsFree);
+  });
+}
+
+// The audio goes to the Worker, which sends it to Gemini and returns the sentence as it was said.
+async function ai2Transcribe(blob) {
+  AI2.busy = true; orbSet('thinking'); ai2Render();
+  try {
+    const audio = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result).split(',')[1] || '');
+      fr.onerror = rej;
+      fr.readAsDataURL(blob);
+    });
+    const r = await api('/stt', { method: 'POST', body: { audio, mime: blob.type || 'audio/webm' } });
+    const said = (r && r.text) || '';
+    AI2.busy = false;
+    if (!said) { ai2AfterNoSpeech(); return; }
+    ai2Say(said, null, true);
+  } catch (e) {
+    AI2.busy = false;
+    // The transcription failed: the phone's recogniser is the next best ear, and the text box after it.
+    ai2StartRecogniser(AI2.handsFree);
+  }
+}
+
+// Nothing was said, or what was said could not be read: keep the mic open and ask, rather than sit silent.
+function ai2AfterNoSpeech() {
+  AI2.busy = false;
+  AI2.armed = true;
+  orbSet('listening');
+  ai2Render();
+  AI2.log.push({ me: false, t: 'مسمعتش حاجة. اضغط المايك وقول طلبك تاني، أو اكتبه تحت.' });
+  if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
+  ai2Render();
+}
+
+function ai2StartRecogniser(handsFree) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { ai2MicFail(MIC_DOWN); return; }
   ai2WarmVoice();               // a tap is the only moment iOS lets the first utterance out
@@ -304,7 +400,11 @@ function ai2Start(handsFree) {
   };
   try { rec.start(); AI2.rec = rec; orbSet('listening'); ai2Render(); } catch (e) { ai2MicFail(MIC_DOWN); }
 }
-function ai2Stop() { AI2.armed = false; AI2.awake = false; AI2.oneshot = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null; try { window.speechSynthesis.cancel(); } catch (e) {} orbSet('idle'); ai2Render(); }
+function ai2Stop() { AI2.armed = false; AI2.awake = false; AI2.oneshot = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null;
+  clearInterval(AI2.vad); clearTimeout(AI2.cap);
+  try { AI2.recorder && AI2.recorder.state === 'recording' && AI2.recorder.stop(); } catch (e) {}
+  AI2.recorder = null;
+  try { AI2.audioCtx && AI2.audioCtx.close(); } catch (e) {} AI2.audioCtx = null; try { window.speechSynthesis.cancel(); } catch (e) {} orbSet('idle'); ai2Render(); }
 
 // One line of the invoice is a product card in the conversation: the photo, the name, what it costs,
 // and what comes back on it. Same numbers the invoice totals are built from, never a separate guess.

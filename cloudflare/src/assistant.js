@@ -898,6 +898,48 @@ function questionOf(answer, extra = {}) {
   };
 }
 
+
+// The phone's own recogniser hears "يا كاشلوب" as "لك شروق" and there is no way back from that: only the
+// transcript ever reaches us. So the sentence is transcribed from the audio itself, on the same key the
+// model already uses, and the app sends the recording instead of the phone's guess.
+//
+// This is the one place audio comes in, and it is deliberately small: a short clip, a fixed instruction,
+// no thinking, and a plain string back. Any failure returns null and the app carries on with what it has.
+async function transcribeAudio(env, base64, mime) {
+  const key = env && env.GEMINI_API_KEY;
+  if (!key || !base64) return null;
+  const model = (env.STT_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
+  const body = {
+    contents: [{ role: 'user', parts: [
+      { text: 'اكتب بالحرف اللي بيتقال في التسجيل ده، بالمصري زي ما هو. ممنوع تترجم أو تلخص أو تصلّح. لو مفيش كلام اكتب: مفيش كلام.' },
+      { inlineData: { mimeType: mime || 'audio/webm', data: base64 } },
+    ] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 120, thinkingConfig: { thinkingBudget: 0 } },
+  };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
+      && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
+    if (!text) return null;
+    const clean = text.replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
+    if (!clean || /^مفيش كلام\.?$/.test(clean)) return null;
+    return { text: clean, model };
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Everyday Egyptian complaints and needs, translated into the words the catalogue itself uses. This is not
 // a product list and it is not built by hand over thousands of rows: it is the dozen phrases a customer
 // says when he does not know the shelf's name for what he wants ("حاجة للصداع", "حاجة للبرد"). The shelf
@@ -1215,4 +1257,4 @@ async function respond(env, q, pending) {
   };
 }
 
-export { respond, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE };
+export { respond, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio };
