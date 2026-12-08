@@ -211,7 +211,7 @@ async function handle(req, env, url) {
     if (path === '/assistant' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
-      const r = await assistantRespond(env, b.q || b.text);
+      const r = await assistantRespond(env, b.q || b.text, b.pending);
       return r.error ? bad(r.error, r.code || 400) : json(r);
     }
     // The voice screen's typed path. It needs a signed-in customer because the cart it points at is
@@ -220,7 +220,7 @@ async function handle(req, env, url) {
       if (!who || !who.session) return bad('سجّل دخول الأول', 401);
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
-      const r = await assistantRespond(env, b.text || b.q);
+      const r = await assistantRespond(env, b.text || b.q, b.pending);
       return r.error ? bad(r.error, r.code || 400) : json(r);
     }
     if (path.startsWith('/cart') && !who) return bad('محتاج تسجيل دخول أو device id', 401);

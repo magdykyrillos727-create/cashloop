@@ -660,7 +660,7 @@ async function askModel(env, q, hits) {
   const facts = hits.slice(0, 6).map((h) => `- ${h.name_ar} | ${money(h.price_cents)} جنيه | ${h.merchant_name}`).join('\n') || '(لا يوجد شيء مطابق على الرف)';
   const body = {
     contents: [{ role: 'user', parts: [{ text: `سؤال العميل: ${q}\n\nالمنتجات المتاحة على الرف:\n${facts}` }] }],
-    systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. استخدم الأسعار والأسماء اللي في القائمة بس. لو مفيش منتج مطابق قول كده بصراحة وما تخترعش حاجة. ما تدّيش نصيحة طبية.' }] },
+    systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. استخدم الأسعار والأسماء اللي في القائمة بس. لو مفيش منتج مطابق قول كده بصراحة وما تخترعش حاجة. ما تدّيش نصيحة طبية. لو مش فاهم الطلب، أو الزبون سايب حاجة محتاجها (زي رجالي ولا نسائي، أو المقاس)، اسأله سؤال قصير بدل ما تفترض. التخمين غلط والسؤال هو الصح.' }] },
     generationConfig: { temperature: 0.4, maxOutputTokens: 220 },
   };
   const ctl = new AbortController();
@@ -684,9 +684,23 @@ async function askModel(env, q, hits) {
   }
 }
 
-async function respond(env, q) {
-  const query = String(q || '').trim().slice(0, 300);
+// The assistant asks instead of guessing. A question is an answer with nothing in the basket: it says
+// what is missing and hands back `pending`, which the app sends with the customer's next message so a
+// one-word reply ("رجالي") finishes the request that was started.
+function questionOf(answer, extra = {}) {
+  return {
+    mode: 'question', intent: 'question', answer,
+    confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
+    cashback: 0, show_cashback: 1, missing: [], results: [], ...extra,
+  };
+}
+async function respond(env, q, pending) {
+  let query = String(q || '').trim().slice(0, 300);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
+  // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
+  if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
+    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+  }
 
   // Confirming is a cart action, not a chat action: the assistant points at the cart and never
   // places an order from a sentence.
@@ -701,8 +715,23 @@ async function respond(env, q) {
       confirm_line: CONFIRM_LINE, needs_confirm: false, items: [], total: 0, cashback: 0, results: [] };
   }
 
+  const askParts = asksOf(query).length ? asksOf(query) : [query];
+  // Nothing in the sentence could be a product: "عايز حاجة". Ask what, do not answer "not available".
+  const anyProduct = askParts.some((pt) => words(pt).length || shelfOf(pt) || symptomFor(pt) || sectorFor(pt));
+  if (!anyProduct) {
+    return questionOf('تحب تاخد إيه بالظبط؟ قوللي اسم المنتج أو نوعه.', { need: 'product' });
+  }
+  // Clothes are cut for a man, a woman or a child, and the sentence did not say which. Listing anything
+  // is a guess, so the customer is asked first.
+  const noAudience = askParts.find((pt) => sectorFor(pt) === 'clothes' && !audienceOf(norm(pt)));
+  if (noAudience) {
+    return questionOf('رجالي ولا نسائي ولا أطفال؟', {
+      need: 'audience', options: ['رجالي', 'نسائي', 'أطفال'],
+      pending: { need: 'audience', ask: query },
+    });
+  }
   const hits = await searchProducts(env, query);
-  const parts = asksOf(query).length ? asksOf(query) : [query];
+  const parts = askParts;
   let basket = basketOf(hits);
   if (!basket && hits.ambiguous) {
     const [a, b] = hits.ambiguous;
