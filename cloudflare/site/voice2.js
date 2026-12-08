@@ -2,7 +2,7 @@
 // then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
 // Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
-const AI2 = { sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
+const AI2 = { opts: [], sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
 
 // The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
 // so the home entry point and the assistant page always show the same thing.
@@ -109,7 +109,7 @@ async function ai2Say(text, pick, typed) {
     ai2Speak('رجعت اللي قبله يا فندم.'); return;
   }
   const before = JSON.stringify(cart);
-  AI2.busy = true; orbSet('thinking');
+  AI2.busy = true; AI2.opts = []; orbSet('thinking');
   // say she is working the moment he sends: a 12 second wait with a frozen screen reads as broken
   const thinkingAt = AI2.log.length;
   AI2.log.push({ me: true, t: clean }, { me: false, t: 'بفكر...', thinking: true }); ai2Render();
@@ -121,6 +121,9 @@ async function ai2Say(text, pick, typed) {
     // The assistant may answer a sentence with a question ("رجالي ولا نسائي؟"): the waiting part goes back
     // with the next thing the customer says, so a one-word answer finishes the request.
     window.__aiPending = r.pending || null;
+    // A question the assistant asked comes back with its options. They are taps on this screen, the same
+    // way the home ask shows them: one tap answers what she asked instead of the customer having to speak it.
+    AI2.opts = (r.pending && Array.isArray(r.options)) ? r.options.slice(0, 4) : [];
     const wItems = Array.isArray(r.items) ? r.items : [];
     if (!r.spoken && r.answer) r.spoken = r.answer;
     if (!r.invoice && wItems.length) {
@@ -244,6 +247,7 @@ function ai2Render() {
   el.innerHTML = `
    <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد جاهز'}<button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
    <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
+   ${AI2.opts && AI2.opts.length ? `<div class="row" style="gap:8px;margin:8px 0 2px">${AI2.opts.map(o => `<button class="btn sm" onclick="ai2Say('${esc(o)}',null,true)">${esc(o)}</button>`).join('')}</div>` : ''}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
      const cb = p.show_cashback && p.cashback_bp ? Math.floor(p.price * p.cashback_bp / 10000) : 0;
      const img = p.image_url || p.image_fallback || '';

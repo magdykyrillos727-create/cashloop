@@ -905,6 +905,10 @@ async function respondCore(env, q, pending) {
   // something nobody asked for.
   if (!productWords(query).length) {
     const toks = spokenTokens(query);
+    // The recognizer hears ميه as a hundred, and the commonest sentence in the shop arrives that way. With
+    // no product word in the sentence at all, a hundred is water: the answer is the water, and the customer
+    // corrects it in the cart if he really meant a hundred.
+    if (toks.some((t) => /^(100|١٠٠|مائة|مئه|مائه)$/.test(t))) return respondCore(env, 'ميه', null);
     const saysRequest = toks.some((t) => REQUEST_VERB.test(t) || REQUEST_VERB.test(bare(t)));
     // "عايز حاجة" is a request with nothing named yet, so it is asked about. "عايز تلاته" said a count and
     // lost what to count, which is the microphone, not the customer: it is asked to be said again.
@@ -912,26 +916,21 @@ async function respondCore(env, q, pending) {
     if (saysRequest && !counted && toks.length > 1) {
       return questionOf('تحب تاخد إيه بالظبط؟ قوللي اسم المنتج أو نوعه.', { need: 'product', pending: { need: 'product', ask: query } });
     }
-    // The recognizer hears ميه as a hundred: the commonest sentence in the shop arrives as a bare number.
-    // Nothing is added from a number, but the customer is asked what they meant, with water offered first
-    // because that is what the sound usually is, and one line for saying the item again.
-    const bareNumber = toks.length === 1 && isNumberWord(toks[0]);
-    if (bareNumber) {
-      // Clothes are left out: a number next to a shirt is a size, and "تقصد 32 تيشرت" asks the wrong question.
-      const earlier = pending && pending.ask && !CLOTHES_WORD_RE.test(norm(pending.ask)) ? itemWords(pending.ask).join(' ') : '';
-      const n = quantityOf(query).count;
-      if (earlier && n) {
-        return questionOf(`تقصد ${ar(n)} ${earlier}؟ لو مش كده قوللي اسم الحاجة تاني.`, {
-          need: 'product', options: [`${ar(n)} ${earlier}`], pending: { need: 'product', ask: pending.ask },
-        });
-      }
-      return questionOf('مسمعتكش. تقصد ميه؟ ولا قوللي اسم الحاجة اللي عايزها تاني.', {
-        need: 'product', options: ['ميه'], pending: { need: 'product', ask: query },
+    // A bare number that follows an earlier ask is the count for that ask, still as a question. Clothes are
+    // left out: a number next to a shirt is a size, and "تقصد 32 تيشرت" asks the wrong question.
+    const earlier = pending && pending.ask && !CLOTHES_WORD_RE.test(norm(pending.ask)) ? itemWords(pending.ask).join(' ') : '';
+    const n = quantityOf(query).count;
+    if (earlier && n) {
+      return questionOf(`تقصد ${ar(n)} ${earlier}؟ لو مش كده قوللي اسم الحاجة تاني.`, {
+        need: 'product', options: [`${ar(n)} ${earlier}`], pending: { need: 'product', ask: pending.ask },
       });
     }
-    return questionOf('مسمعتكش، قولي تاني.', { need: 'product', pending: { need: 'product', ask: query } });
+    // Every "did not hear you" offers water as a tap, because that is what the lost sound usually is, and
+    // says the item can be said again. Nothing is ever added from the number.
+    return questionOf('مسمعتكش. تقصد ميه؟ ولا قوللي اسم الحاجة اللي عايزها تاني.', {
+      need: 'product', options: ['ميه'], pending: { need: 'product', ask: query },
+    });
   }
-
   const askParts = asksOf(query).length ? asksOf(query) : [query];
   // Nothing in the sentence could be a product: "عايز حاجة". Ask what, do not answer "not available".
   const anyProduct = askParts.some((pt) => words(pt).length || shelfOf(pt) || symptomFor(pt) || sectorFor(pt));

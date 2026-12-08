@@ -202,8 +202,17 @@ for (const f of ['تلاته', 'خمسه', 'عشرين']) {
 
 // The recognizer hears ميه as a hundred, so the commonest sentence in the shop arrives as a bare number.
 // Nothing is added from a number, but the customer is asked what they meant, water offered first.
-const hundred = await call('POST', '/api/assistant', { body: { q: '100' } });
-check('a bare number asks what was meant, water first', hundred.body.mode === 'question' && (hundred.body.items || []).length === 0 && (hundred.body.options || []).includes('ميه') && /تقصد ميه/.test(hundred.body.answer), `${hundred.body.mode} | ${(hundred.body.options || []).join(',')} | ${hundred.body.answer.slice(0, 50)}`);
+// The recognizer hears ميه as a hundred: "عايز ميه" arrives as "عايز 100". With no product word in the
+// sentence that is water, and the answer is the water.
+for (const q of ['100', 'عايز 100', '١٠٠']) {
+  const hundred = await call('POST', '/api/assistant', { body: { q } });
+  check(`a hundred with nothing else is water: "${q}"`, (hundred.body.items || []).length > 0 && /مياه/.test(hundred.body.items[0].name), `${hundred.body.mode} | ${(hundred.body.items || []).map((i) => i.name).join(',')}`);
+}
+// Every other "did not hear you" offers ميه as a tap, and never builds anything.
+for (const q of ['32', 'مقاس', 'تلاته']) {
+  const lost = await call('POST', '/api/assistant', { body: { q } });
+  check(`a lost sentence offers ميه as a tap: "${q}"`, lost.body.mode === 'question' && (lost.body.items || []).length === 0 && (lost.body.options || []).includes('ميه') && /تقصد ميه/.test(lost.body.answer), `${lost.body.mode} | ${(lost.body.options || []).join(',')} | ${lost.body.answer.slice(0, 40)}`);
+}
 const tapped = await call('POST', '/api/assistant', { body: { q: 'ميه' } });
 check('and the tap on ميه answers water', (tapped.body.items || []).length > 0 && /مياه/.test(tapped.body.items[0].name), (tapped.body.items || []).map((i) => i.name).join(' | ').slice(0, 50));
 const countForEarlier = await call('POST', '/api/assistant', { body: { q: '2', pending: { need: 'product', ask: 'عايز لبن' } } });
