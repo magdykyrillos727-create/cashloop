@@ -91,6 +91,8 @@ const SHOE_SYNONYMS = { جزمه: ['حذاء'], جزمة: ['حذاء'], كوتش
 function variants(tok) {
   const out = new Set([tok]);
   for (const syn of SHOE_SYNONYMS[tok] || []) out.add(syn);
+  // The shelf may name it the other way round: this catalogue sells دجاج, and a customer says فراخ.
+  for (const syn of { فراخ: ['دجاج'], دجاج: ['فراخ'], لحمه: ['لحم'], لحم: ['لحمه'], لحوم: ['لحم'] }[tok] || []) out.add(syn);
   // "لبن وبيض" arrives as one token, "وبيض". The conjunction is a prefix, not part of the name, so the
   // bare word is searched too - while a word that genuinely starts with و, like ورق, still matches itself.
   if (tok.length > 3 && tok[0] === 'و') out.add(tok.slice(1));
@@ -121,6 +123,13 @@ const SHELVES = [
   },
 ];
 const shelfWords = new Set(SHELVES.flatMap((s) => s.phrases.flatMap((p) => p.split(' '))));
+// A raw ingredient is not a dish. "فراخ" and "لحمة" mean the butcher's counter, and a shelf that has
+// no fresh chicken or meat must say so instead of answering with شاورما or حواوشي. The words here are
+// only read as raw when they are the whole ask: "شاورما فراخ" and "مكعبات مرقة دجاج" name products.
+// فراخ and دجاج are one thing, and so are لحمة, لحم and لحوم: the shelf may name it either way.
+const RAW_GROUPS = [['فراخ', 'دجاج'], ['لحمه', 'لحم', 'لحوم'], ['سمك'], ['مفروم'], ['كبد'], ['بانيه']];
+const RAW = RAW_GROUPS.flat();
+const FRESH = ['طازه', 'طازج', 'فريش', 'بلدي', 'مجمده', 'مثلج', 'طبيعي', 'طبيعيه'];
 function shelfOf(q) {
   const n = norm(q);
   return SHELVES.find((s) => s.phrases.some((p) => n.includes(p))) || null;
@@ -182,6 +191,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want) {
     .filter((t) => !(shelf && (shelfWords.has(t) || shelfWords.has(bare(t)))))
     .filter((t) => !CLOTHES_GENERIC.has(t) && !CLOTHES_GENERIC.has(bare(t)) && !AUDIENCE_WORDS.has(t) && !AUDIENCE_WORDS.has(bare(t)))
     .filter((t) => !(t in NUM_WORDS) && !(bare(t) in NUM_WORDS))
+    .filter((t) => !FRESH.includes(t))
     .slice(0, 8);
   // Once the complaint names the medicine, the words around it are grammar: "عندك حاجه للكحه" must not
   // demand a product whose name contains حاجه.
@@ -191,6 +201,12 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want) {
     toks = [];
   }
   const qn = norm(seg);
+  // The raw ask, decided before anything is scored: every word of it is a raw ingredient (or a word
+  // about how fresh it is), so no prepared dish can answer it.
+  const rawToks = toks.filter((t) => !FRESH.includes(t));
+  const rawAsk = rawToks.length > 0 && rawToks.every((t) => RAW.includes(t));
+  const rawAsked = RAW_GROUPS.filter((g) => g.some((w) => rawToks.includes(w))).flat();
+
   // A grown-up asking for a cough remedy is not asking for infant suppositories: the children's rows only
   // answer a sentence that says a child.
   const childAsk = /طفل|اطفال|أطفال|عيال|بيبي|رضع|صغير|مدرسه|مدرسة/.test(qn);
@@ -298,7 +314,19 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want) {
   const kidRow = (r) => /(للاطفال|اطفال|أطفال|رضع|بيبي|حديثي|جونيور)/.test(norm(`${r.name_ar || ''} ${r.name_en || ''}`));
   // A price-on-request row has no price to quote, and the assistant never quotes one it does not have.
   const usable = (r) => !r.price_on_request && (!sym || ((r.price_cents || 0) >= 100 && kidRow(r) === childAsk));
-  const clean = (rows.results || []).filter((r) => usable(r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
+  // A raw ingredient is answered only by a row that is that ingredient - never by a restaurant dish,
+  // a flavour, or a pack that mentions it.
+  const rawOk = (r) => {
+    if (!rawAsk) return true;
+    if (r.merchant_sector === 'restaurant') return false;
+    // The ingredient has to be what the row is, not a word buried in it: "لحم مفروم بلدي" is meat,
+    // "أكوا بريميوم لحم تونا" is canned tuna, and neither is a dish.
+    const head = norm(String(r.name_ar || '')).split(/[^\p{L}\p{N}]+/u).slice(0, 2);
+    // The ingredient leads the name, or the name is two raw words ("لحم مفروم"): "مرقة دجاج ماجي" and
+    // "بهارات لحم" only mention it, and they are not chicken or meat.
+    return rawAsked.includes(head[0]) || (RAW.includes(head[0]) && rawAsked.some((w) => head.includes(w)));
+  };
+  const clean = (rows.results || []).filter((r) => usable(r) && rawOk(r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
   const scored = clean
     .filter((r) => !dropAsVariant(norm(`${r.name_ar || ''} ${r.name_en || ''}`)))
     .map((r) => {
@@ -349,6 +377,9 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want) {
       // The name that starts with the word asked for is the thing itself: "أرز مصري" is rice, and
       // "معكرونة أرز" is pasta that mentions rice.
       if (toks.length && hay.startsWith(toks[0])) score += 2;
+      // Whole chicken beats breaded fillets for "فراخ": the row that leads with the ingredient is the
+      // plain thing, and a cut of it is a different product.
+      if (rawAsk && rawAsked.includes(hay.split(/[^\p{L}\p{N}]+/u)[0] || '')) score += 2;
       if (sector === 'clothes' && sporty && SPORTY.some((w) => hay.includes(w))) score += 2;
       if (sector === 'clothes' && !audienceOf(qn)) {
         // Only the Arabic name is read here: every English women's name holds the letters of "men's".
