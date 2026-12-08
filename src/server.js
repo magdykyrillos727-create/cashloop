@@ -594,10 +594,14 @@ app.get('/api/prescriptions/:id/photo', auth, wrap(req => {
 }));
 app.post('/api/prescriptions/:id/confirm', auth, wrap(req => ({ order_id: C.confirmPrescriptionQuote(db, req.customer.id, +req.params.id, req.body || {}) })));
 app.post('/api/orders/:id/cancel', auth, wrap(req => {
-  const o = db.prepare('SELECT * FROM orders WHERE id=? AND customer_id=?').get(req.params.id, req.customer.id);
-  if (!o || !['placed', 'confirmed'].includes(o.status)) throw new Error('لا يمكن إلغاء الأوردر بعد بدء التجهيز');
-  // who cancelled and why is written on the order, so the shop and the admin can answer for it later
-  return C.cancelOrder(db, o.id, { by: `customer:${req.customer.id}`, reason: String((req.body || {}).reason || '').trim() || 'العميل ألغى الأوردر' });
+  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
+  if (!o || o.customer_id !== req.customer.id) throw fail('الأوردر مش موجود', 404);
+  // The customer cancels an invoice, not one shop's share of it: every sub-order of the group goes together,
+  // or none does. Cancelling one and leaving the rest alive is how a customer ends up with half an order.
+  const rows = o.group_id ? db.prepare('SELECT * FROM orders WHERE group_id=? ORDER BY id').all(o.group_id) : [o];
+  const reason = String((req.body || {}).reason || '').trim() || 'العميل ألغى الأوردر';
+  const results = db.transaction(() => rows.map(r => C.cancelOrder(db, r.id, { by: `customer:${req.customer.id}`, reason })))();
+  return { cancelled: results.length, orders: results };
 }));
 app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, req.customer.id, { method: req.body.method, reference: req.body.reference }), note: 'الباقة بانتظار المطابقة: التوصيلات بتنزل بعد ما نتأكد من التحويل' })));
 // The pass screen has to answer "where did my deliveries go": how many were used out of the ones bought,
@@ -753,7 +757,10 @@ app.post('/api/staff/orders/:id/status', both, wrap(req => {
   if (s === 'cancelled') {
     if (req.staff.role === 'merchant' && o.status !== 'placed') throw new Error('التاجر يرفض الأوردر الجديد فقط');
     const who = req.staff.role === 'merchant' ? `merchant:${req.staff.merchant_id}` : `admin:${req.staff.username || req.staff.role}`;
-    C.cancelOrder(db, o.id, { by: who, reason: String(req.body.reason || '').trim() || (req.staff.role === 'merchant' ? 'التاجر رفض الأوردر' : 'الإدارة ألغت الأوردر') });
+    const why = String(req.body.reason || '').trim() || (req.staff.role === 'merchant' ? 'التاجر رفض الأوردر' : 'الإدارة ألغت الأوردر');
+    if (req.staff.role === 'admin' && ['claimed', 'picked_up', 'on_way'].includes(o.status) && !String(req.body.reason || '').trim())
+      throw new Error('الأوردر مع المندوب: اكتب سبب الإلغاء');
+    C.cancelOrder(db, o.id, { by: who, reason: why, override: req.staff.role === 'admin' });
   }
   else if (s === 'delivered') { if (req.staff.role !== 'admin') throw new Error('التسليم وتحصيل الكاش بتأكيد الإدارة/المندوب'); C.completeOrderAndSettle(db, o.id); }
   else C.setOrderStatus(db, o.id, s, req.staff.role === 'merchant' ? `merchant:${req.staff.merchant_id}` : `admin:${req.staff.username || req.staff.role}`);
@@ -776,7 +783,7 @@ app.post('/api/staff/pickup/verify', both, wrap(req => {
 // (the cash it collected for the returned items) is carried until it remits or the settlement nets it off.
 app.post('/api/staff/orders/:id/return', both, wrap(req => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(+req.params.id); ownsOrder(req, o);
-  return C.returnOrder(db, o.id, { amount: req.body.amount == null ? null : Math.round(+req.body.amount), items: req.body.items || null, reason: req.body.reason });
+  return C.returnOrder(db, o.id, { amount: req.body.amount == null ? null : Math.round(+req.body.amount), items: req.body.items || null, reason: req.body.reason, by: `admin:${req.staff.username || req.staff.role}` });
 }));
 app.get('/api/staff/returns{/:mid}', both, wrap(req => {
   const mid = scopeMerchant(req);

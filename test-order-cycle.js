@@ -64,10 +64,9 @@ const drv3 = C.addDriver(db, { name: 'مندوب تاني', fee_per_order: 1000 
 C.claimOrder(db, drv3, o3);
 const claimed = db.prepare('SELECT status, delivery_status FROM orders WHERE id=?').get(o3);
 assert.deepEqual([claimed.status, claimed.delivery_status], ['claimed', 'claimed'], 'claiming moves the one ladder');
-assert.throws(() => C.cancelOrder(db, o3, { by: 'customer:7' }), /لا يمكن إلغاؤه/, 'once the driver has it, it is a return, not a cancel');
+assert.throws(() => C.cancelOrder(db, o3, { by: 'customer:7' }), /مع المندوب/, 'once the driver has it, the customer cannot cancel: it is the admin path or a return');
 C.driverSetStatus(db, drv3, o3, 'picked_up');
 assert.equal(db.prepare('SELECT delivery_status d FROM orders WHERE id=?').get(o3).d, 'picked_up', 'each driver step lands on both');
-console.log('order cycle tests passed');
 
 // ---- 4. the shop accepts the order, and the acceptance has a name on it ----
 const o4 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id: pA, qty: 1 }] });
@@ -106,4 +105,35 @@ assert.equal(db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?
 assert.equal(C.treasury(db).subscription_revenue, rev0, 'the 30 EGP leaves subscription revenue');
 assert(C.treasury(db).books_balanced, 'the books still balance');
 C.setTsetting(db, 'instapay_handle', '');
+
+// ---- 6. the admin can cancel an order a driver holds, with a reason and a name ----
+const o6 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id: pA, qty: 2 }], use_wallet: 0 });
+C.setOrderStatus(db, o6, 'preparing'); C.setOrderStatus(db, o6, 'ready');
+const drv6 = C.addDriver(db, { name: 'مندوب ٦', fee_per_order: 900 });
+C.claimOrder(db, drv6, o6);
+const walletBefore = C.walletBalance(db, cust.id);
+assert.throws(() => C.cancelOrder(db, o6, { by: 'customer:1' }), /مع المندوب/, 'the customer still cannot cancel once a driver has it');
+assert.throws(() => C.cancelOrder(db, o6, { by: 'admin:owner' }), /سبب/, 'the admin cannot cancel it without a written reason');
+const cancel6 = C.cancelOrder(db, o6, { by: 'admin:owner', reason: 'المندوب اتأخر ساعة والعميل مشي', override: true });
+assert.equal(cancel6.cancelled_by, 'admin:owner', 'the cancel carries the admin name');
+assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(o6).status, 'cancelled', 'and the order is cancelled');
+assert.equal(db.prepare('SELECT cancel_reason FROM orders WHERE id=?').get(o6).cancel_reason, 'المندوب اتأخر ساعة والعميل مشي', 'with the reason on it');
+assert.equal(C.walletBalance(db, cust.id), walletBefore, 'no cashback was credited for a cancelled order');
+assert(C.treasury(db).books_balanced, 'the books balance after an override cancel');
+
+// ---- 7. a return names who took it back, and a full return gives the driver's fee back ----
+const o7 = C.createOrder(db, cust.id, { merchant_id: shopA, items: [{ product_id: pA, qty: 3 }] });
+C.setOrderStatus(db, o7, 'preparing'); C.setOrderStatus(db, o7, 'ready');
+const drv7 = C.addDriver(db, { name: 'مندوب ٧', fee_per_order: 700 });
+const owedBefore = C.balance(db, 'DRIVER_PAYABLE');
+C.claimOrder(db, drv7, o7);
+C.driverSetStatus(db, drv7, o7, 'picked_up'); C.driverSetStatus(db, drv7, o7, 'on_way'); C.driverSetStatus(db, drv7, o7, 'delivered');
+assert.equal(C.balance(db, 'DRIVER_PAYABLE') - owedBefore, 700, 'the driver is owed his fee after delivering');
+const r7 = C.returnOrder(db, o7, { reason: 'العميل رجّع الأوردر كله', by: 'admin:owner' });
+assert.equal(r7.returned_by, 'admin:owner', 'the return records who took it back');
+assert.equal(r7.driver_fee_reversed, 700, 'a full return reverses the driver fee');
+assert.equal(C.balance(db, 'DRIVER_PAYABLE') - owedBefore, 0, 'so nothing is left owed to him for a returned order');
+assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(o7).status, 'returned', 'and the order is returned');
+assert(C.treasury(db).books_balanced, 'the books balance after a full return');
+
 console.log('order cycle tests passed');

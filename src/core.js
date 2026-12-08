@@ -405,7 +405,10 @@ function open(file = ':memory:') {
     customer_id INTEGER NOT NULL, merchant_id INTEGER NOT NULL, amount INTEGER NOT NULL, commission INTEGER NOT NULL,
     merchant_share INTEGER NOT NULL, wallet_share INTEGER NOT NULL, merchant_cash_refund_due INTEGER NOT NULL,
     clawback INTEGER NOT NULL, wallet_credit INTEGER NOT NULL, clawback_taken INTEGER NOT NULL DEFAULT 0, clawback_pending INTEGER NOT NULL DEFAULT 0,
-    collection_mode TEXT NOT NULL, items TEXT, reason TEXT, status TEXT NOT NULL DEFAULT 'returned', cleared_at TEXT, created_at TEXT NOT NULL)`);
+    collection_mode TEXT NOT NULL, items TEXT, reason TEXT, returned_by TEXT, status TEXT NOT NULL DEFAULT 'returned', cleared_at TEXT, created_at TEXT NOT NULL)`);
+  // Who took the return back, the way a cancel names who cancelled. Added here, after the table exists.
+  if (!db.prepare('PRAGMA table_info(returns)').all().some(c => c.name === 'returned_by'))
+    db.exec('ALTER TABLE returns ADD COLUMN returned_by TEXT');
   // Offers: a shop publishes its own discount, the customer gets a single-use code and pays at the counter.
   // No money passes through Cashloop, so the only thing we are owed is the commission on the full price
   // before the discount: it is recorded as a receivable the moment the code is redeemed, and cleared when
@@ -1078,11 +1081,13 @@ const DELIVERY_STAGE = { claimed: 'claimed', picked_up: 'picked_up', on_way: 'on
 const deliveryStage = status => DELIVERY_STAGE[status] || null;
 // The one write. `at` lets a caller stamp the moment it already decided on (a delivery's timestamp is the same
 // one its wallet rows carry), so the state and the money never disagree about when it happened.
-function advanceOrder(db, orderId, to, { at = null, by = null } = {}) {
+function advanceOrder(db, orderId, to, { at = null, by = null, override = false } = {}) {
   const o = db.prepare('SELECT status, confirmed_at FROM orders WHERE id=?').get(+orderId);
   if (!o) throw new Error('الأوردر مش موجود');
   if (o.status === to) return to;
-  if (!(ORDER_FLOW[o.status] || []).includes(to)) throw new Error('تغيير الحالة غير مسموح');
+  // `override` is the owner's one exception - cancelling an order a driver already holds - and cancelOrder is
+  // the only caller that may pass it, after checking the name and the reason.
+  if (!(ORDER_FLOW[o.status] || []).includes(to) && !(override && to === 'cancelled')) throw new Error('تغيير الحالة غير مسموح');
   const ts = at || now();
   db.prepare(`UPDATE orders SET status=?, delivery_status=?,
       delivered_at=CASE WHEN ?=1 THEN COALESCE(delivered_at,?) ELSE delivered_at END WHERE id=?`)
@@ -1273,12 +1278,13 @@ function verifyOrderPayment(db, orderId, { by = 'admin' } = {}) {
 // (merchant_cash_refund_due) comes back to us either as a remittance or netted off the weekly settlement.
 // The cashback already earned on the returned part is clawed back first; the wallet never goes negative,
 // and whatever the wallet cannot cover becomes pending_clawback_due, taken off the next delivered order.
-function returnOrder(db, orderId, { amount = null, items = null, reason = '' } = {}) {
+function returnOrder(db, orderId, { amount = null, items = null, reason = '', by = 'system' } = {}) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
     if (!o) throw new Error('الأوردر غير موجود');
     if (o.status !== 'delivered') throw new Error('الاسترجاع بعد التسليم بس');
-    let amt = Math.round(+amount || 0), lines = null;
+    // No amount and no items means the whole thing came back: the remaining value of the order is the refund.
+    let amt = amount == null && !(items && items.length) ? Math.max(0, o.gross - o.returned_amount) : Math.round(+amount || 0), lines = null;
     if (items && items.length) {
       const rows = db.prepare('SELECT * FROM order_items WHERE order_id=?').all(o.id);
       amt = 0; lines = [];
@@ -1334,28 +1340,46 @@ function returnOrder(db, orderId, { amount = null, items = null, reason = '' } =
     const total_returned = o.returned_amount + amt;
     db.prepare('UPDATE orders SET returned_amount=? WHERE id=?').run(total_returned, o.id);
     if (total_returned >= o.gross) advanceOrder(db, o.id, 'returned');
+    const who = String(by || 'system').trim().slice(0, 60);
+    // The whole order came back, so the trip is not paid for either: the driver's fee is reversed out of what
+    // we owe him. A partial return keeps it - he did the delivery, and only part of it was refused.
+    const driver_reversed = total_returned >= o.gross && o.driver_id && o.driver_fee > 0 ? o.driver_fee : 0;
+    if (driver_reversed) post(db, 'driver_fee_reversed', o.id, `order #${o.id}: returned in full, driver fee reversed`, [
+      { account: 'DRIVER_PAYABLE', debit: driver_reversed }, { account: 'DRIVER_FEE_EXPENSE', credit: driver_reversed }]);
     const rid = db.prepare(`INSERT INTO returns(order_id,customer_id,merchant_id,amount,commission,merchant_share,wallet_share,merchant_cash_refund_due,
-      clawback,wallet_credit,clawback_taken,clawback_pending,collection_mode,items,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      clawback,wallet_credit,clawback_taken,clawback_pending,collection_mode,items,reason,status,created_at,returned_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(o.id, o.customer_id, o.merchant_id, amt, commission, merchant_share, wallet_share, cash_refund_due, clawback, wallet_credit, taken, pending,
-        o.collection_mode, lines ? JSON.stringify(lines) : null, String(reason || '').slice(0, 200), 'returned', ts).lastInsertRowid;
+        o.collection_mode, lines ? JSON.stringify(lines) : null, String(reason || '').slice(0, 200), 'returned', ts, who).lastInsertRowid;
     return { return_id: rid, amount: amt, commission, merchant_share, wallet_share, merchant_cash_refund_due: cash_refund_due,
       clawback, wallet_credit, clawback_taken: taken, clawback_pending: pending, wallet_after: walletBalance(db, o.customer_id),
-      fully_returned: total_returned >= o.gross };
+      driver_fee_reversed: driver_reversed, returned_by: who, fully_returned: total_returned >= o.gross };
   })();
 }
 
-function cancelOrder(db, orderId, { by = 'system', reason = '' } = {}) {
+// Cancelling. The ladder decides for the customer and the shop. The owner has one more path: he may cancel an
+// order a driver has already taken, but only with a written reason, and the order keeps his name against it.
+// Nothing is left hanging when he does: the wallet hold is released, the pass that paid for the delivery comes
+// back, no cashback is credited (it is only ever credited at delivery), and the driver is not paid for a trip
+// whose order was cancelled - his fee is booked at delivery, so cancelling before it means there is nothing to
+// reverse, and cancelling after it is a return, not a cancel.
+const DRIVER_STAGES = ['claimed', 'picked_up', 'on_way'];
+function cancelOrder(db, orderId, { by = 'system', reason = '', override = false } = {}) {
   return db.transaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(orderId);
-    if (!o || !(ORDER_FLOW[o.status] || []).includes('cancelled')) throw new Error('الأوردر لا يمكن إلغاؤه');
+    if (!o) throw new Error('الأوردر مش موجود');
+    const driverHasIt = DRIVER_STAGES.includes(o.status);
+    if (driverHasIt) {
+      if (!override || !String(by || '').startsWith('admin:')) throw new Error('الأوردر مع المندوب: الإدارة بس تقدر تلغيه، بسبب مكتوب');
+      if (!String(reason || '').trim()) throw new Error('لازم تكتب سبب الإلغاء');
+    } else if (!(ORDER_FLOW[o.status] || []).includes('cancelled')) throw new Error('الأوردر لا يمكن إلغاؤه');
     const who = String(by || 'system').trim().slice(0, 60);
     const why = String(reason || '').trim().slice(0, 200);
     if (o.wallet_used) post(db, 'wallet_release', o.id, `order #${o.id}: cancelled, held wallet returned`, [
       { account: 'ORDER_HOLD', customer_id: o.customer_id, debit: o.wallet_used }, { account: 'WALLET_LIAB', customer_id: o.customer_id, credit: o.wallet_used }]);
     if (o.pass_used) returnDeliveryPass(db, o.customer_id);
     db.prepare('UPDATE orders SET cancelled_by=?, cancel_reason=?, cancelled_at=? WHERE id=?').run(who, why, now(), o.id);
-    advanceOrder(db, o.id, 'cancelled');
-    return { order_id: o.id, cancelled_by: who, cancel_reason: why };
+    advanceOrder(db, o.id, 'cancelled', { override: driverHasIt });
+    return { order_id: o.id, cancelled_by: who, cancel_reason: why, was_with_driver: driverHasIt ? o.status : null };
   })();
 }
 
