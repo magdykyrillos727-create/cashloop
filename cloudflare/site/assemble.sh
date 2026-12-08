@@ -17,4 +17,7 @@ if [ -d ../public/img ]; then cp -r ../public/img "$OUT"/img; fi
 for extra in manifest.webmanifest favicon-32.png icon-192.png icon-512.png; do
   [ -f "../public/$extra" ] && cp "../public/$extra" "$OUT"/ || true
 done
+# Every script and stylesheet link carries its own content hash. A fixed ?v= means a phone that cached
+# yesterday's script keeps it: the fix is live and the customer never sees it.
+python3 stamp_assets.py "$OUT"
 echo "site/out: $(find "$OUT" -type f | wc -l) files, $(du -sh "$OUT" | cut -f1)"
