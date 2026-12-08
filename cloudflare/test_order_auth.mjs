@@ -77,6 +77,15 @@ const guest = await call('GET', '/api/orders', { headers: { 'x-device-id': 'some
 const guestList = (guest.body && guest.body.orders) || guest.body || [];
 check('another device sees none of it', Array.isArray(guestList) && !guestList.some((o) => o.id === (placed && placed.id)));
 
+// The storefront has to send that session with the order. It builds this one request by hand instead of
+// through its api() helper, so the token is easy to leave out, and leaving it out files a signed-in
+// customer's order under the guest device - it reaches the shop and their own list stays empty.
+const shell = readFileSync(join(here, 'site', 'index.html'), 'utf8');
+const placeFetch = (shell.match(/fetch\(window\.__API_BASE\+'\/api\/orders\/direct'[\s\S]{0,400}?body:/) || [''])[0];
+const sendsToken = /x-token/.test(placeFetch) && /localStorage\.token/.test(placeFetch);
+check('the storefront sends the session with the order it places', sendsToken, sendsToken ? '' : (placeFetch ? 'no token header on orders/direct' : 'orders/direct fetch not found'));
+check('the storefront still sends the device id, so a guest can order', /x-device-id/.test(placeFetch));
+
 const wallet = await call('GET', '/api/wallet', { headers: auth });
 check('the wallet belongs to the customer', wallet.status === 200 && typeof wallet.body.balance_cents === 'number', JSON.stringify(wallet.body).slice(0, 80));
 
