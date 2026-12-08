@@ -45,6 +45,7 @@ function imageFor(p, sector) {
 // A path is only a photo if the file is really there: a card must never point at an image that 404s and
 // leave an empty box where the product should be.
 const fs = require('fs');
+const NEUTRAL = '/img/placeholder.svg';   // shipped, checked in: the one image a card may fall back to
 const path = require('path');
 const IMG_DIR = path.join(__dirname, '..', 'public', 'img');
 // A path counts only if the file is really there, subdirectories included: /img/pharmacy/… is as real as
@@ -61,9 +62,14 @@ const exists = u => {
 // Keep the source photo when it is a usable URL, otherwise give the category photo.
 function withPhoto(p, sector) {
   const own = String((p && p.image_url) || '');
-  const fallback = imageFor(p, sector);
+  // A category photo is only a fallback if the file is really there. The sector slugs are not all shipped
+  // (chicken-sandwich.jpg, meal-box.jpg and friends never were), so a card could point at a 404 and leave an
+  // empty box where the product should be. When the slug is missing, one neutral placeholder that does exist
+  // is used instead: a burgundy line icon on white, never a photo of some other product.
+  const wanted = imageFor(p, sector);
+  const fallback = exists(wanted) ? wanted : NEUTRAL;
   const usable = (/^https?:\/\//i.test(own) || /^\/img\//.test(own)) && exists(own);
-  return { ...p, image_url: usable ? own : fallback, image_fallback: fallback };
+  return { ...p, image_url: usable ? own : fallback, image_fallback: fallback, no_photo: usable ? 0 : 1 };
 }
 const withPhotos = (rows, sector) => rows.map(r => withPhoto(r, sector));
 

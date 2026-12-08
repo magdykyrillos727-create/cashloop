@@ -296,9 +296,9 @@ app.get('/api/merchants/:id', wrap(req => {
   const shown = page.length;
   const vmap = new Map();
   const ids = page.map(p => p.id);
-  const vrows = ids.length ? db.prepare(`SELECT v.id,v.product_id,v.colour,v.colour_ar,v.size,v.stock,v.price
+  const vrows = ids.length ? db.prepare(`SELECT v.id,v.product_id,v.colour,v.colour_ar,v.size,v.stock,v.price,v.kind,v.per_count,v.unit_label
       FROM product_variants v JOIN store_products sp ON sp.product_id=v.product_id
-      WHERE sp.merchant_id=? AND v.product_id IN (${ids.map(() => '?').join(',')}) ORDER BY v.colour,v.size`).all(m.id, ...ids) : [];
+      WHERE sp.merchant_id=? AND v.product_id IN (${ids.map(() => '?').join(',')}) ORDER BY v.kind IS NULL, v.kind, v.per_count, v.colour, v.size`).all(m.id, ...ids) : [];
   for (const v of vrows) {
     if (!vmap.has(v.product_id)) vmap.set(v.product_id, []);
     vmap.get(v.product_id).push(v);
@@ -306,6 +306,7 @@ app.get('/api/merchants/:id', wrap(req => {
   const cards = page.map(p => {
     const card = { id: p.id, merchant_id: m.id, sku: p.sku, name: p.name, name_ar: p.name_ar, name_en: cleanEn(p.name_en),
       category: p.category, subcategory: p.subcategory, unit: p.unit, price: p.price, price_override: p.price_override,
+      pack_label: C.packLabel(p),
       image_url: p.image_url, emoji: p.emoji, description: p.description, in_stock: p.in_stock, rx: p.rx,
       price_on_request: p.price_on_request ? 1 : 0 };
     const vs = vmap.get(p.id);
@@ -393,7 +394,7 @@ function searchRows() {
   return buildSearchRows();
 }
 function buildSearchRows() {
-  SEARCH_ROWS = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
+  SEARCH_ROWS = db.prepare(`SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.category,p.subcategory,p.unit,p.pack_unit,p.pack_size,p.image_url,p.emoji,
     COALESCE(sp.price,p.price) AS price, sp.in_stock, sp.merchant_id, m.name merchant_name, m.cashback_bp, m.sector
     FROM products p JOIN store_products sp ON sp.product_id=p.id JOIN merchants m ON m.id=sp.merchant_id
     WHERE m.active=1 AND p.active=1`).all();
@@ -443,6 +444,7 @@ app.get('/api/search', wrap(req => {
   const products = searchRanked(rows, q).slice(0, cap).map(r => {
     const c = IMG.withPhoto(r, r.sector);
     return { id: c.id, name: c.name, name_en: cleanEn(c.name_en), price: c.price, emoji: c.emoji,
+      unit: c.unit, pack_label: C.packLabel(c),
       merchant_id: c.merchant_id, merchant_name: c.merchant_name, cashback_bp: c.cashback_bp, in_stock: c.in_stock,
       image_url: c.image_url, image_fallback: c.image_fallback, no_photo: c.no_photo || 0 };
   });
