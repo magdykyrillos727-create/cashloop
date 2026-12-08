@@ -851,6 +851,176 @@ function pricesAreReal(text, basket) {
   return said.every((n) => [...inEgp].some((r) => Math.abs(r - n) < 0.5));
 }
 
+
+// ---------------------------------------------------------------------------------------------------------
+// The order path he asked for: the catalogue is searched first, the matched rows go to the model, and the
+// model answers with JSON that names product_id and qty only. Every piaster - line total, goods total,
+// delivery fee, wallet, cash to pay, cashback - is computed here from the database rows, never read from the
+// model. A product_id the catalogue did not send is dropped, so a made-up id cannot become an invoice line.
+// ---------------------------------------------------------------------------------------------------------
+
+// A number in the admin settings is the number the app uses: changing it there changes it here at once.
+async function settingNumber(env, key, fallback) {
+  try {
+    const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first();
+    const n = row ? Number(row.value) : NaN;
+    return Number.isFinite(n) ? n : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+// One counter per model per day, so the app itself knows when it has spent the day. The free tier gives 20
+// requests a day on each flash model and the whole app shares them; past the limit the model is not called
+// and the answer is built without it instead of every request paying for a 429.
+async function modelBudget(env, model, kind) {
+  const day = new Date().toISOString().slice(0, 10);
+  const limit = await settingNumber(env, `model_daily_limit_${kind}`, 20);
+  try {
+    const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ?').bind(day, model).first();
+    if (row && Number(row.calls) >= limit) return false;
+    await env.DB.prepare(
+      'INSERT INTO model_usage (day, model, calls) VALUES (?, ?, 1) ON CONFLICT(day, model) DO UPDATE SET calls = calls + 1'
+    ).bind(day, model).run();
+    return true;
+  } catch (e) {
+    return true; // a counter that cannot be written must not stop an answer
+  }
+}
+
+// One JSON call, no prose. responseMimeType makes the reply valid JSON with no fences, and thinking is off
+// because a flash model that thinks spends the whole budget and answers nothing.
+async function geminiJson(env, model, system, user, maxTokens = 700) {
+  const key = env && env.GEMINI_API_KEY;
+  if (!key) return { error: 'no key' };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
+      }),
+      signal: ctl.signal,
+    });
+    if (!res.ok) return { error: `http ${res.status}`, body: (await res.text().catch(() => '')).slice(0, 400) };
+    const data = await res.json();
+    const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
+    const clean = String(text).replace(/^```json\s*|```\s*$/g, '').trim();
+    try {
+      return { json: JSON.parse(clean), text: clean };
+    } catch (e) {
+      // A reply cut off at the last token still carries the reply and the items: read them out instead of
+      // throwing the whole order away.
+      const reply = (clean.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/) || [])[1] || '';
+      const ids = [...clean.matchAll(/"product_id"\s*:\s*"?(\d+)"?/g)].map((m) => Number(m[1]));
+      const qtys = [...clean.matchAll(/"qty"\s*:\s*(\d+)/g)].map((m) => Number(m[1]));
+      if (!reply && !ids.length) return { error: 'unparseable', body: clean.slice(0, 200) };
+      return { json: { reply: reply.replace(/\\"/g, '"').replace(/\\n/g, ' '), items: ids.map((id, i) => ({ product_id: id, qty: qtys[i] || 1 })), recommendations: [] }, text: clean };
+    }
+  } catch (e) {
+    return { error: String(e && e.message || e).slice(0, 160) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const ORDER_SYSTEM = `أنت مساعد الطلبات الذكي لتطبيق Cash Loop في بني مزار.
+مهمتك: 1. فهم طلب العميل والرد عليه بأسلوب ودود ومباشر بالعامية المصرية. 2. مطابقة الأصناف المطلوبة مع قائمة "الكتالوج المتاح" فقط (ممنوع تأليف أصناف أو أسعار). 3. ترشيح 1 إلى 3 أصناف إضافية أو بديلة مناسبة من الكتالوج المتاح فقط.
+قواعد أساسية: أرجع النتيجة بصيغة JSON فقط بدون أي نص خارجي. لو صنف غير متوفر، وضّح ده في الـ reply ورشّح أقرب بديل في recommendations. الكاش باك 3% على قيمة السلع المدفوعة كاش فقط (التوصيل والدفع من المحفظة لا يحصلان على كاش باك).
+الشكل المطلوب للـ JSON:
+{ "reply": "...", "items": [ { "product_id": "...", "qty": 1 } ], "recommendations": [ { "product_id": "...", "reason": "..." } ] }
+ممنوع تكتب أي سعر أو رقم جنيه في الـ reply: الكود هو اللي بيحسب السعر والإجمالي والتوصيل والكاش باك ويعرضهم للعميل. اكتب في الـ reply اسم الصنف وكميته بس.
+لو العميل مش طالب حاجة تتباع (شكوى أو سؤال عن التطبيق أو كلام مش مفهوم) سيب items فاضية واسأله في الـ reply سؤال قصير واحد عن اللي عايزه.
+كل product_id لازم يكون من الكتالوج اللي اتبعتلك بالظبط، والكمية رقم صحيح من 1 لـ20.
+لو الكلمة اللي قالها العميل مش موجودة في الكتالوج خالص، قوله إنها مش موجودة عندنا ورشّح من الكتالوج بس. ممنوع تقرب الكلمة لحاجة تانية من غير ما تقول إنها مش هي.`;
+
+// The models, in the order they are tried. A free-tier model answers 20 requests a day and then refuses, so
+// the next one in the list is tried instead of handing the customer an error.
+function modelChain(env) {
+  const listed = String(env.GEMINI_MODEL || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const base = ['gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.6-flash'];
+  return [...new Set([...listed, ...base])];
+}
+
+// What the caller has today: the wallet balance and whether a delivery pass is paying for delivery. Both are
+// read here so the invoice lines and the model's context are the same numbers the app would charge.
+async function orderContext(env, caller) {
+  const delivery_fee = await settingNumber(env, 'delivery_fee_cents', 2000);
+  const cashback_bp = await settingNumber(env, 'cashback_bp', 300);
+  let wallet_cents = 0;
+  let pass = false;
+  try {
+    const uid = caller && caller.userId;
+    if (uid) {
+      const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
+      wallet_cents = Math.max(0, Number(bal && bal.b) || 0);
+      const p = await env.DB.prepare('SELECT COALESCE(SUM(deliveries_left),0) AS left FROM delivery_passes WHERE user_id=?').bind(uid).first();
+      pass = Number(p && p.left) > 0;
+    }
+  } catch (e) {
+    // A guest has no wallet and no pass: the invoice is the goods plus delivery, and that is not an error.
+  }
+  return { wallet_cents, pass, delivery_fee, cashback_bp };
+}
+
+// The model's order, with its ids checked against the rows it was shown.
+async function orderWithModel(env, query, rows, ctx) {
+  if (!rows.length) return null;
+  const catalogue = rows.slice(0, 30).map((r) => ({
+    product_id: r.id,
+    name: r.name_ar,
+    price_piasters: r.price_cents,
+    unit: r.unit || null,
+    category: r.category || null,
+    merchant: r.merchant_name,
+  }));
+  const user = JSON.stringify({
+    userMessage: query,
+    catalogue,
+    hasDeliveryPass: !!ctx.pass,
+    walletBalancePiasters: ctx.wallet_cents || 0,
+    deliveryFeePiasters: ctx.delivery_fee,
+    cashbackRateBp: ctx.cashback_bp,
+  });
+  for (const model of modelChain(env)) {
+    if (!(await modelBudget(env, model, 'order'))) continue;
+    const r = await geminiJson(env, model, ORDER_SYSTEM, user);
+    if (r.json) return { ...r.json, model, raw: r.text };
+    if (r.error && r.error.startsWith('http 429')) continue; // spent for the day: the next model may not be
+  }
+  return null;
+}
+
+// Every number on the invoice comes from here, from the catalogue rows and the settings table.
+function invoiceFromOrder(rows, order, ctx) {
+  const byId = new Map(rows.map((r) => [String(r.id), r]));
+  const picked = [];
+  for (const it of (order.items || []).slice(0, 12)) {
+    const row = byId.get(String(it && it.product_id));
+    if (!row) continue; // an id the catalogue never sent is not a line
+    const qty = Math.max(1, Math.min(20, Math.round(Number(it.qty) || 1)));
+    picked.push({ ...row, ask: 0, want_qty: qty, want_grams: null });
+  }
+  const recs = [];
+  for (const rc of (order.recommendations || []).slice(0, 3)) {
+    const row = byId.get(String(rc && rc.product_id));
+    if (row && !picked.some((p) => p.id === row.id)) recs.push({ row, reason: String(rc.reason || '').slice(0, 80) });
+  }
+  const basket = picked.length ? basketOf(picked) : null;
+  const goods = basket ? basket.total : 0;
+  const wallet = Math.max(0, Number(ctx.wallet_cents) || 0);
+  const walletUsed = Math.min(wallet, goods);
+  const cashGoods = goods - walletUsed;
+  const delivery = goods ? (ctx.pass ? 0 : ctx.delivery_fee) : 0;
+  const cashToPay = cashGoods + delivery;
+  const cashback = Math.floor((cashGoods * ctx.cashback_bp) / 10000);
+  return { basket, recs, goods, walletUsed, cashGoods, delivery, cashToPay, cashback };
+}
+
 async function askModel(env, q, hits) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return null;
@@ -1078,6 +1248,8 @@ async function respondCore(env, q, pending, caller) {
   // from those rows and the settings table. When no model can answer (the free tier gives 20 requests a day
   // per model), nothing is guessed: a row that only came from a corrected word is dropped, because a word the
   // catalogue does not have must get nothing rather than the nearest neighbour.
+  const hits = await searchProducts(env, query, 8);
+  const parts = askParts;
   const ctx = await orderContext(env, caller);
   const order = await orderWithModel(env, query, hits, ctx);
   const alt = null;
