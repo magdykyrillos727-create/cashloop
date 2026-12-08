@@ -263,8 +263,8 @@ try { db.exec('ALTER TABLE merchants ADD COLUMN eta_min INTEGER'); } catch (e) {
 // The delivery window the header promises is the one the owner's mockup carries; it lives in settings so he
 // can change it without a deploy, and an empty value prints no window at all.
 try {
-  db.exec("INSERT OR IGNORE INTO settings(key,value) VALUES('delivery_window','25-35 دقيقة')");
-  db.prepare("UPDATE settings SET value=? WHERE key='delivery_window' AND trim(COALESCE(value,''))=''").run('25-35 دقيقة');
+  db.exec("INSERT OR IGNORE INTO settings(key,value) VALUES('delivery_window','٣٠ دقيقة')");
+  db.prepare("UPDATE settings SET value=? WHERE key='delivery_window' AND trim(COALESCE(value,'')) IN ('','25-35 دقيقة')").run('٣٠ دقيقة');
 } catch (e) {}
 app.get('/api/merchants', wrap(() => db.prepare('SELECT id,name,sector,cashback_bp,emoji,open,show_cashback,eta_min FROM merchants WHERE active=1 AND COALESCE(open,1)=1').all().map(m => ({ ...m, sector_ar: C.SECTORS[m.sector].ar }))));
 const GRID_CACHE = new Map();
