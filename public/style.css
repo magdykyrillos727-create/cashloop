@@ -416,3 +416,7 @@ body.home #app{padding-top:0}
 .h-stores{padding-bottom:10px}
 .h-w-chart i{background:rgba(255,255,255,.22)}
 .h-w-chart i span{min-height:8px}
+
+html,body{overflow-x:hidden;max-width:100%}
+body{width:100%}
+#app{max-width:100%;overflow-x:clip}
