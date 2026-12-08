@@ -132,10 +132,21 @@ const DEVICE = (function(){
   return v;
 })();
 window.__DEVICE = DEVICE;
+// The session lives in this browser and travels as a bearer token, which is the only thing the Worker
+// trusts to name a customer. The device id goes along on every call so the basket built before signing
+// in is adopted by the account on sign-in, instead of being left behind.
+let TOKEN = '';
+try { TOKEN = localStorage.getItem('cl_token') || ''; } catch(e){ TOKEN = ''; }
+function setToken(t){
+  TOKEN = t || '';
+  try { if (TOKEN) localStorage.setItem('cl_token', TOKEN); else localStorage.removeItem('cl_token'); } catch(e){}
+}
 async function worker(path, method, body){
+  const headers = {'content-type':'application/json', 'x-device-id': DEVICE};
+  if (TOKEN) headers.authorization = 'Bearer ' + TOKEN;
   const r = await origFetch(API_BASE + path, {
     method: method || 'GET',
-    headers: {'content-type':'application/json', 'x-device-id': DEVICE},
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   const d = await r.json().catch(()=>({}));
@@ -239,9 +250,34 @@ window.fetch = async function(u, o){
   try{
     if(path==='merchants') return resp(man.merchants.map(m=>{const c=Object.assign({},m); delete c.chunks; delete c.chunkSize; delete c.idxChars; return c;}));
     if(path==='settings') return resp(man.settings);
+    // Sign-up and sign-in go to the Worker; the token it returns is what makes the rest of the app
+    // belong to that customer. A signed-in "me" is the real account, a guest "me" is the empty one the
+    // storefront has always answered with.
+    if(path==='auth/register' && method==='POST'){
+      const r = await worker('/api/auth/register','POST', body || {});
+      if (r && r.token) setToken(r.token);
+      return resp({user: r.user});
+    }
+    if(path==='auth/login' && method==='POST'){
+      const r = await worker('/api/auth/login','POST', body || {});
+      if (r && r.token) setToken(r.token);
+      return resp({user: r.user});
+    }
+    if(path==='auth/logout' && method==='POST'){
+      try { await worker('/api/auth/logout','POST',{}); } catch(e){}
+      setToken('');
+      return resp({ok:true});
+    }
     if(path==='me'){
-      try { const w = await worker('/api/wallet'); return resp(Object.assign({}, EMPTY_ME, {wallet: w.balance_cents||0})); }
-      catch(e){ return resp(EMPTY_ME); }
+      if (TOKEN) {
+        try {
+          const who = await worker('/api/auth/me');
+          const w = await worker('/api/wallet').catch(()=>({balance_cents:0}));
+          return resp(Object.assign({}, EMPTY_ME, who.user, {wallet: w.balance_cents||0, signed_in:true}));
+        } catch(e) { if (e && e.status === 401) setToken(''); }
+      }
+      try { const w = await worker('/api/wallet'); return resp(Object.assign({}, EMPTY_ME, {wallet: w.balance_cents||0, signed_in:false})); }
+      catch(e){ return resp(Object.assign({}, EMPTY_ME, {signed_in:false})); }
     }
     if(path==='wallet'){
       try {
@@ -284,4 +320,12 @@ window.fetch = async function(u, o){
   }
 };
 window.__PREVIEW = true;
+// The storefront's screens call these directly: sign in, sign up, sign out, and read who is signed in.
+window.__auth = {
+  signIn: (identifier, password) => window.fetch('/api/auth/login', {method:'POST', body: JSON.stringify({identifier, password})}).then(r=>r.json()),
+  signUp: (phone, name, password) => window.fetch('/api/auth/register', {method:'POST', body: JSON.stringify({phone, name, password})}).then(r=>r.json()),
+  signOut: () => window.fetch('/api/auth/logout', {method:'POST', body: '{}'}).then(r=>r.json()),
+  whoami: () => window.fetch('/api/me').then(r=>r.json()),
+  token: () => TOKEN,
+};
 })();
