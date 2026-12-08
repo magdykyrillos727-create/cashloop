@@ -291,9 +291,26 @@ window.fetch = async function(u, o){
     if(path==='wallet'){
       try {
         const w = await worker('/api/wallet');
+        // The ledger rows carry what the API actually knows. The screen used to receive only an
+        // amount and a note, so every row fell back to "balance used", printed a minus on a credit,
+        // and its running balance was NaN because balance_after was never sent at all.
+        const entries=(w.entries||[]).map(e=>({
+          type:e.type||null, order_id:e.order_id||null, amount:e.amount_cents,
+          balance_after:(typeof e.balance_after==='number'&&isFinite(e.balance_after))?e.balance_after:null,
+          note:e.note||null, at:e.created_at||null,
+        }));
+        // Savings are the cashback the customer actually earned, not a hardcoded zero next to a
+        // balance that is not zero. Delivery savings need order data this layer does not read.
+        const now=new Date(), ym=now.toISOString().slice(0,7), y=ym.slice(0,4);
+        const earned=entries.filter(e=>e.type==='EARN');
+        const sum=a=>a.reduce((n,e)=>n+Math.abs(Number(e.amount)||0),0);
+        const inRange=f=>sum(earned.filter(f));
+        const cashback=sum(earned);
         return resp({available: w.balance_cents||0, held:0,
-          savings:{total:0,cashback:0,delivery:0,this_month:0,this_year:0},
-          entries:(w.entries||[]).map(e=>({amount:e.amount_cents, note:e.note, at:e.created_at}))});
+          savings:{total:cashback,cashback,delivery:0,
+            this_month:inRange(e=>String(e.at||'').slice(0,7)===ym),
+            this_year:inRange(e=>String(e.at||'').slice(0,4)===y)},
+          entries});
       } catch(e){ return resp({available:0,held:0,savings:{total:0,cashback:0,delivery:0,this_month:0,this_year:0},entries:[]}); }
     }
     if(/^orders\/[A-Za-z0-9-]+\/cancel$/.test(path) && method==='POST'){

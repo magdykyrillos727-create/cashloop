@@ -265,12 +265,14 @@ window.fetch = async function(u, o){
     if(path==='auth/register' && method==='POST'){
       const r = await worker('/api/auth/register','POST', body || {});
       if (r && r.token) setToken(r.token);
-      return resp({user: r.user});
+      // the screen stores this token itself: handing back only the user left localStorage.token
+      // empty, so the session lived in memory and a reload signed the customer straight back out.
+      return resp({user: r.user, token: r.token});
     }
     if(path==='auth/login' && method==='POST'){
       const r = await worker('/api/auth/login','POST', body || {});
       if (r && r.token) setToken(r.token);
-      return resp({user: r.user});
+      return resp({user: r.user, token: r.token});
     }
     if(path==='auth/logout' && method==='POST'){
       try { await worker('/api/auth/logout','POST',{}); } catch(e){}
