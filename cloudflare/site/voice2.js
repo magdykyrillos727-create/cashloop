@@ -2,7 +2,7 @@
 // then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
 // Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
-const AI2 = { opts: [], micError: null, oneshot: false, heard: false, sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
+const AI2 = { opts: [], micError: null, micHint: null, oneshot: false, heard: false, sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
 
 // The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
 // so the home entry point and the assistant page always show the same thing.
@@ -191,9 +191,10 @@ function ai2KeepAwake() { clearTimeout(AI2.quiet); AI2.quiet = setTimeout(() => 
 // or end the moment it starts. When that happens the screen says so in plain Arabic and puts the text
 // box in front of him. A listening screen that never answers is the worst thing this page can show.
 const MIC_DOWN = 'الميك مش شغال في المتصفح ده، اكتب طلبك';
-const MIC_BLOCKED = 'الميك مش مسموح. اسمح بالميك من إعدادات المتصفح، أو اكتب طلبك';
-function ai2MicFail(message) {
+const MIC_HINT = 'ولو الميك متقفل، اسمح بيه من إعدادات المتصفح.';
+function ai2MicFail(message, hint) {
   AI2.micError = message;
+  AI2.micHint = hint || null;
   AI2.armed = false;
   AI2.awake = false;
   AI2.oneshot = false;
@@ -207,6 +208,7 @@ function ai2Start(handsFree) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { ai2MicFail(MIC_DOWN); return; }
   AI2.micError = null;
+  AI2.micHint = null;
   AI2.armed = true;
   // awake here is what removes the wake word: the next sentence is taken as it comes
   AI2.awake = true;
@@ -223,7 +225,8 @@ function ai2Start(handsFree) {
   rec.onstart = () => { startedAt = Date.now(); orbSet('listening'); };
   rec.onerror = ev => {
     const e = (ev && ev.error) || '';
-    if (e === 'not-allowed' || e === 'service-not-allowed' || e === 'audio-capture') ai2MicFail(e === 'audio-capture' ? MIC_DOWN : MIC_BLOCKED);
+    if (e === 'not-allowed' || e === 'service-not-allowed') ai2MicFail(MIC_DOWN, MIC_HINT);
+    else if (e === 'audio-capture') ai2MicFail(MIC_DOWN);
     else if (e === 'network') ai2MicFail(MIC_DOWN);
     // "no-speech" and "aborted" are the customer being quiet or us closing it: not a broken browser
   };
@@ -335,7 +338,7 @@ function ai2Render() {
    ${AI2.consult && AI2.consult.available ? `<a class="btn alt" href="#/consult" style="display:block;text-align:center;text-decoration:none">${t('احجز استشارة دكتور', 'Book a doctor consultation')}${AI2.consult.from ? ' · ' + t('من ', 'from ') + fmt(AI2.consult.from) : ''}</a>` : ''}
    <button id="ai2mic" class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
    ${AI2.micError
-     ? `<div class="sub v2-note" id="ai2micerr" style="color:#b3261e;font-weight:700">${esc(AI2.micError)}</div>`
+     ? `<div class="sub v2-note" id="ai2micerr" style="color:#b3261e;font-weight:700">${esc(AI2.micError)}</div>${AI2.micHint ? `<div class="sub v2-note">${esc(AI2.micHint)}</div>` : ''}`
      : `<div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`}`;
   // the newest reply is the one being read: the panel scrolls itself to the bottom on every render
   const lg = el.querySelector('.v2-log');
