@@ -1,0 +1,11 @@
+{
+  "note": "Undo of the run in archive/2026-12-08-clear-air-augmentin.json. Its product ids were read from a snapshot that does not match the live catalogue, so its create_variant entries attached Clear Air and Augmentin box/strip prices to two unrelated medicines (16170 جراليبنتين, 16172 جوافليكس) and retired two rows (16169, 16171). This removes exactly those four variants, only while they still carry the product, kind and price named here, and brings the two rows back.",
+  "changes": [
+    { "action": "remove_variant", "variant_id": 6355, "product_id": 16170, "old_value": { "kind": "box", "price": 100 } },
+    { "action": "remove_variant", "variant_id": 6356, "product_id": 16170, "old_value": { "kind": "strip", "price": 50 } },
+    { "action": "remove_variant", "variant_id": 6357, "product_id": 16172, "old_value": { "kind": "box", "price": 58 } },
+    { "action": "remove_variant", "variant_id": 6358, "product_id": 16172, "old_value": { "kind": "strip", "price": 29 } },
+    { "action": "restore_row", "product_id": 16169 },
+    { "action": "restore_row", "product_id": 16171 }
+  ]
+}
