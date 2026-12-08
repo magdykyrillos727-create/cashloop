@@ -840,12 +840,15 @@ function answerFor(basket, hits, q, missing, alt) {
 async function askModel(env, q, hits) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return null;
-  const model = (env.GEMINI_MODEL || 'gemini-flash-latest').split(',')[0].trim();
+  // gemini-flash-latest is the alias Google points at, but on this key it answers 503 "high demand" and
+  // gemini-3.8-flash spends its budget thinking and hands back one letter. gemini-3.5-flash with thinking
+  // switched off answers in under a second with a real Egyptian sentence, which is what the app reads out.
+  const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
   const facts = hits.slice(0, 6).map((h) => `- ${h.name_ar} | ${money(h.price_cents)} جنيه | ${h.merchant_name}`).join('\n') || '(لا يوجد شيء مطابق على الرف)';
   const body = {
     contents: [{ role: 'user', parts: [{ text: `سؤال العميل: ${q}\n\nالمنتجات المتاحة على الرف:\n${facts}` }] }],
     systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. استخدم الأسعار والأسماء اللي في القائمة بس. لو مفيش منتج مطابق قول كده بصراحة وما تخترعش حاجة. ما تدّيش نصيحة طبية. لو مش فاهم الطلب، أو الزبون سايب حاجة محتاجها (زي رجالي ولا نسائي، أو المقاس)، اسأله سؤال قصير بدل ما تفترض. التخمين غلط والسؤال هو الصح.' }] },
-    generationConfig: { temperature: 0.4, maxOutputTokens: 220 },
+    generationConfig: { temperature: 0.4, maxOutputTokens: 220, thinkingConfig: { thinkingBudget: 0 } },
   };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 12000);
