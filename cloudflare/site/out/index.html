@@ -289,6 +289,33 @@ window.setGrid = k => { storeGridSel = k; storeCat = ''; const y = scrollY; rout
 window.bookTest=(m,k)=>{if(cart.i[k])delete cart.i[k];else{cart.m=m;cart.i[k]=1}if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.chg=(m,k,d)=>{cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete cart.i[k];if(!cartCount())cart={m:null,i:{}};saveCart();
  const y=scrollY;route(true).then(()=>scrollTo(0,y))};
+// The cart line's own minus, plus and bin. They work on the same cart the rest of the app reads, and
+// every change goes back through openCart(), so the numbers on screen are the ones the server quotes.
+const TRASH_SVG='<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M6.5 7l.8 11.4c.05.9.8 1.6 1.7 1.6h6c.9 0 1.65-.7 1.7-1.6L17.5 7M10.2 11v5.4M13.8 11v5.4"/></svg>';
+const cartLineKey=(mid,pid)=>Object.keys(cart.i).find(k=>{const p=parseKey(k);return +p.merchant_id===+mid&&+p.product_id===+pid;});
+const cartRedraw=async()=>{
+  saveCart(); if(typeof cartBar==='function')cartBar();
+  if(cartCount()) await openCart(); else { closeCart(); if(typeof cartBar==='function')cartBar(); }
+};
+window.cartQty=async(mid,pid,d,w)=>{
+  if(window.__cartBusy)return;
+  const k=cartLineKey(mid,pid); if(!k)return;
+  window.__cartBusy=true;
+  try{
+    const step=w?0.25:1, cur=Number(cart.i[k])||0;
+    const q=Math.round((cur+d*step)*1000)/1000;
+    if(q<=0) delete cart.i[k]; else cart.i[k]=Math.min(w?50:99,q);
+    if(!cartCount())cart={m:null,i:{}};
+    await cartRedraw();
+  } finally { window.__cartBusy=false; }
+};
+window.cartDel=async(mid,pid)=>{
+  if(window.__cartBusy)return;
+  const k=cartLineKey(mid,pid); if(!k)return;
+  window.__cartBusy=true;
+  try{ delete cart.i[k]; if(!cartCount())cart={m:null,i:{}}; await cartRedraw(); }
+  finally { window.__cartBusy=false; }
+};
 window.chgW=(m,k,d)=>{const q=Math.round(((cart.i[k]||0)+d)*1000)/1000;if(q>0)cart.i[k]=q;else delete cart.i[k];
  if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.setW=(m,k,v)=>{const raw=String(v).replace(/[٠-٩]/g,ch=>String(ch.charCodeAt(0)-0x0660)).replace(',','.').trim();
@@ -330,10 +357,19 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  // items are grouped under the store they come from, with that store's own subtotal, so nobody has to
  // guess which shop a line belongs to. Underneath it is still one order and one cash payment.
  // A weighed line reads the way it was bought: 0.35 كجم × 539.95 = 188.98, never "× 1".
- const lineRow=l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} ${isW(l.unit)?`<span class="wline"><bdi>${num(l.qty)}</bdi> ${t('كجم','kg')} × ${fmt(l.price)}</span>`:`× ${AR(l.qty)}`}</span></div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`;
+ // A line is edited where it stands: minus, plus and a bin under the name, the price on the far side.
+ // Every press re-prices the basket from the shelf (one /quote), so the subtotal, the delivery, the
+ // cashback and the total are never a guess made in the browser, and the bar count follows the same cart.
+ const lineRow=(l,mid)=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} ${isW(l.unit)?`<span class="wline"><bdi>${num(l.qty)}</bdi> ${t('كجم','kg')} × ${fmt(l.price)}</span>`:`× ${AR(l.qty)}`}</span>
+ <span class="iline-ctl">
+  <button class="icb" onclick="cartQty(${mid},${l.product_id},-1,${isW(l.unit)?1:0})" aria-label="${t('أقل','Less')}">−</button>
+  <b>${isW(l.unit)?num(l.qty):AR(l.qty)}</b>
+  <button class="icb" onclick="cartQty(${mid},${l.product_id},1,${isW(l.unit)?1:0})" aria-label="${t('أكتر','More')}">+</button>
+  <button class="icdel" onclick="cartDel(${mid},${l.product_id})" aria-label="${t('احذف الصنف','Remove item')}" title="${t('احذف الصنف','Remove item')}">${TRASH_SVG}</button>
+ </span></div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`;
  const itemsHtml=storeCount>1
-  ? qt.stores.map(st=>`<div class="storegroup"><div class="storehead"><span>${st.emoji||'🛒'} ${esc(st.name)} ${st.cashback?`<span class="cb amount">+${fmt(st.cashback)}</span>`:''}</span><span class="sub">${fmt(st.gross)}</span></div>${st.lines.map(lineRow).join('')}</div>`).join('')
-  : qt.stores.flatMap(st=>st.lines.map(lineRow)).join('');
+  ? qt.stores.map(st=>`<div class="storegroup"><div class="storehead"><span>${st.emoji||'🛒'} ${esc(st.name)} ${st.cashback?`<span class="cb amount">+${fmt(st.cashback)}</span>`:''}</span><span class="sub">${fmt(st.gross)}</span></div>${st.lines.map(l=>lineRow(l,st.id)).join('')}</div>`).join('')
+  : qt.stores.flatMap(st=>st.lines.map(l=>lineRow(l,st.id))).join('');
  const orderTotal=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
  // the read-back says the same numbers the invoice shows, piasters included, never a rounded 109.9
  const cash2 = v => (Math.round(v) / 100).toFixed(2);

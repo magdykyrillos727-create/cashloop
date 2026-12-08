@@ -535,3 +535,20 @@ body{width:100%}
 .v-bag .ic{width:19px;height:19px;padding:9px;border-radius:12px;background:#5a0c1a;box-sizing:content-box}
 .v-bag::before{content:'';position:absolute;top:-18px;left:50%;transform:translateX(-50%);width:52px;height:26px;border:5px solid #f0dde1;border-bottom:0;border-radius:20px 20px 0 0}
 .v-b-foot{position:absolute;inset-inline:auto;left:16px;right:auto;bottom:9px;z-index:3;font-size:10.5px;color:#d9b9c0}
+
+/* A cart line is edited where it stands: minus, plus, bin. Thumb-sized on a phone, burgundy on white
+   like the steppers on the product cards, and the bin quieter than the two steppers so the one that
+   destroys a line is not the easiest thing to hit. */
+.iline-ctl{display:flex;align-items:center;gap:6px;margin-top:5px}
+.iline-ctl .icb{width:34px;height:34px;border:0;border-radius:10px;background:var(--red);color:var(--white);
+  font:inherit;font-size:19px;font-weight:700;line-height:1;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center}
+.iline-ctl .icb:active{transform:scale(.95)}
+.iline-ctl b{min-width:24px;text-align:center;font-size:15px;font-feature-settings:"tnum"}
+.iline-ctl .icdel{margin-inline-start:6px;width:34px;height:34px;border:1px solid var(--c84);border-radius:10px;
+  background:transparent;color:var(--red);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.iline-ctl .icdel:active{background:var(--creamb)}
+@media (pointer:coarse){
+  .iline-ctl .icb,.iline-ctl .icdel{width:42px;height:42px;border-radius:12px}
+  .iline-ctl .icb{font-size:22px}
+}
