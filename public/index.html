@@ -172,7 +172,11 @@ function prodRow(p,sub){
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
  const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
- const sizes=sortSizes(vs.filter(v=>((v.colour||v.colour_ar||'—')===col)));
+ const allSizes=sortSizes(vs.filter(v=>((v.colour||v.colour_ar||'—')===col)));
+ // Only the sizes this product actually sells: a chip that is neither in stock nor priced is an empty
+ // button, and a one-size product does not need a chip row at all.
+ const sellableSizes=allSizes.filter(x=>x.stock>0||x.price>0);
+ const sizes=sellableSizes.length?sellableSizes:allSizes;
  // never land on a size with no stock: fall back to one the customer can actually buy
  // the default size is the cheapest one in stock, not the first letter in the alphabet:
  // a printed menu lists سنجل / دابل / تريبل and the smallest is the one a customer means
@@ -183,8 +187,8 @@ function prodRow(p,sub){
  return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
  <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,v)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
  ${colours.length>1?`<div class="chiprow"><span class="chiplabel">اللون</span>${colours.map(c=>`<button class="chip col ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')"><i class="swatch" data-c="${esc(c)}"></i>${esc(colourAr({colour:c}))}</button>`).join('')}</div>`:''}
- <div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>
- <div class="row">${v?`<div class="sub">${esc(colourAr(v))}${v.size?' · '+esc(sizeLabel(v.size)):''} · ${v.stock<1?'خلص':v.stock<=2?'آخر قطعة':'متوفر'}</div>`:'<div class="sub">مفيش مقاسات</div>'}
+ ${sizes.length>1?`<div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:''}
+ <div class="row">${v?`<div class="sub">${esc([colourAr(v),sizeLabel(v.size)].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join(' · '))} · ${v.stock<1?'خلص':v.stock<=2?'آخر قطعة':'متوفر'}</div>`:'<div class="sub">مفيش مقاسات</div>'}
  ${soldout?'':qtyCtl(p,k,q)}</div></div>`}
 // منتج من غير صورة بتاعته: بنرسم شنطة بسيطة بدل ما نسيب خانة فاضية أو نستلف صورة منتج تاني.
 // الرسمة SVG جوّه الصفحة، مش حرف ولا إيموجي، عشان تطلع زي ما هي على أي موبايل.
