@@ -877,14 +877,20 @@ async function interpret(env, q) {
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0, maxOutputTokens: 160, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
+          generationConfig: { temperature: 0, maxOutputTokens: 500, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
         }),
         signal: ctl.signal,
       });
       if (res.ok) {
         const data = await res.json();
         const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
-        const j = JSON.parse(String(text).replace(/^```json|```$/g, '').trim());
+        // A truncated answer still carries the fields that matter: read them out of the text instead of
+        // throwing the whole read away on one bad brace.
+        let j = {};
+        try { j = JSON.parse(String(text).replace(/^```json|```$/g, '').trim()); } catch (e) {
+          const grab = (k) => (String(text).match(new RegExp('"' + k + '"\\s*:\\s*"([^"]*)')) || [])[1] || '';
+          j = { search: grab('search'), question: grab('question'), is_product: /"is_product"\s*:\s*true/.test(String(text)) };
+        }
         const search = String(j.search || '').trim().slice(0, 80);
         const question = String(j.question || '').trim().slice(0, 160);
         const options = Array.isArray(j.options) ? j.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 3) : [];
