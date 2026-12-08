@@ -47,6 +47,27 @@ for (const [id, name, price, unit, category] of rows) {
     .run(id, 1, 'SKU-' + id, name, category, price, unit);
 }
 
+// The clothes shelf: a shirt is cut for a man or a woman, so the same word has two rows and the gender
+// in the sentence is what picks one. This is the shelf the ask-first question is about.
+db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback,emoji) VALUES(2,'محل الأناقة للملابس','clothes','ملابس',200,1,'👕')").run();
+db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback,emoji) VALUES(3,'زينجر بني مزار','restaurant','مطاعم',600,1,'🍗')").run();
+for (const [id, name, price] of [
+  [9201, 'شاورما فراخ ساندوتش', 6500],
+  [9202, 'برجر لحم وجبة', 9500],
+]) {
+  db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,?,1)')
+    .run(id, 3, 'SKU-' + id, name, 'مطاعم', price, 'وجبة');
+}
+for (const [id, name, price] of [
+  [9101, 'تيشيرت رجالي قطن كم قصير', 21200],
+  [9102, 'تيشيرت نسائي قطن كم قصير', 19900],
+  [9103, 'بنطلون رجالي قطن', 34900],
+  [9104, 'تيشيرت رجالي قطن أبيض', 22900],
+]) {
+  db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,?,1)')
+    .run(id, 2, 'SKU-' + id, name, 'ملابس', price, 'قطعة');
+}
+
 const call = async (method, path, { body, headers = {}, e = env } = {}) => {
   const res = await worker.fetch(
     new Request('https://cashloop.test' + path, {
@@ -89,6 +110,38 @@ const milk = await call('POST', '/api/assistant', { body: { q: 'لبن' } });
 const milkNames = (milk.body.items || []).map((i) => i.name);
 check('"لبن" is plain milk, not almond or lactose-free', milk.body.items.length > 0 && /لبن جهينة/.test(milk.body.items[0].name) && !milkNames.some((n) => /لوز|لاكتوز/.test(n)), milkNames.join(' | '));
 check('"لبن اللوز" still finds almond milk when it is asked for by name', (await call('POST', '/api/assistant', { body: { q: 'لبن اللوز' } })).body.items.some((i) => /لوز/.test(i.name)));
+
+// The assistant asks instead of guessing: clothes with no gender are a question, the reply finishes it,
+// and a clear part of the same sentence is answered while only the unclear part waits.
+const q1 = await call('POST', '/api/assistant', { body: { q: 'عايز تيشيرت' } });
+check('a shirt with no gender is a question with no items', q1.body.mode === 'question' && q1.body.items.length === 0 && /رجالي ولا نسائي/.test(q1.body.answer) && q1.body.pending && q1.body.pending.need === 'audience', q1.body.answer.slice(0, 50));
+const q2 = await call('POST', '/api/assistant', { body: { q: 'رجالي', pending: q1.body.pending } });
+check('the one-word reply completes the shirt ask', q2.body.items.length > 0 && q2.body.items.every((i) => /رجالي/.test(i.name)), (q2.body.items || []).map((i) => i.name).join(' | ').slice(0, 80));
+const q3 = await call('POST', '/api/assistant', { body: { q: 'عايز لبن وتيشيرت' } });
+check('the milk is answered and only the shirt is asked about', q3.body.items.some((i) => /لبن/.test(i.name)) && /رجالي ولا نسائي/.test(q3.body.answer) && q3.body.pending && /تيشيرت/.test(q3.body.pending.ask) && !/لبن/.test(q3.body.pending.ask), q3.body.answer.slice(0, 60));
+const q4 = await call('POST', '/api/assistant', { body: { q: 'عايز حاجة' } });
+check('a sentence with no product in it is asked about, not refused', q4.body.mode === 'question' && !/مفيش/.test(q4.body.answer), q4.body.answer.slice(0, 40));
+
+// A colour, a size or a fabric narrows a product; it must never be what makes the answer "not available".
+// The matcher is not allowed to be stricter than the shop's own search.
+const white = await call('POST', '/api/assistant', { body: { q: 'عايز تيشيرت رجالي أبيض' } });
+check('a shirt with a colour and a gender finds the shirt', (white.body.items || []).length > 0 && white.body.items.every((i) => /تيشيرت/.test(i.name)), (white.body.items || []).map((i) => i.name).join(' | ').slice(0, 80));
+check('and it is the white one, because the colour is on the shelf', (white.body.items || []).some((i) => /أبيض|ابيض/.test(i.name)), white.body.answer.slice(0, 70));
+const blue = await call('POST', '/api/assistant', { body: { q: 'عايز تيشيرت رجالي أزرق' } });
+check('a colour that is not there still answers with the shirt', (blue.body.items || []).length > 0 && (blue.body.items || []).every((i) => /تيشيرت/.test(i.name)), blue.body.answer.slice(0, 80));
+check('and says which one it picked instead', /أزرق|ازرق/.test(blue.body.answer) && /جبتلك/.test(blue.body.answer), blue.body.answer.slice(0, 90));
+check('and the shirt it picked is a men\'s one, not a woman\'s', (blue.body.items || []).every((i) => !/نسائ|حريم/.test(i.name)), (blue.body.items || []).map((i) => i.name).join(' | '));
+const jeans = await call('POST', '/api/assistant', { body: { q: 'بنطلون جينز مقاس 32 رجالي' } });
+check('a size word does not block the product', (jeans.body.items || []).length > 0 && (jeans.body.items || []).every((i) => /بنطلون|جينز/.test(i.name)), jeans.body.answer.slice(0, 90));
+
+// The "not available" line names the thing asked for, never the verb or the place it was asked with.
+const koshary = await call('POST', '/api/assistant', { body: { q: 'اطلب كشري من المطعم' } });
+check('a missing dish says there is no koshary', /مفيش/.test(koshary.body.answer) && /كشري/.test(koshary.body.answer), koshary.body.answer.slice(0, 90));
+check('and does not echo the ordering verb as a product', !/مفيش\s+اطلب/.test(koshary.body.answer) && !/مفيش[^.]*المطعم على الرف/.test(koshary.body.answer), koshary.body.answer.slice(0, 90));
+check('and names the restaurants that do exist instead of "try another word"', /زينجر|برجر ستيشن/.test(koshary.body.answer) && !/جرّب كلمة تانية/.test(koshary.body.answer), koshary.body.answer.slice(0, 120));
+check('the missing list does not carry the verb either', !(koshary.body.missing || []).some((m) => /اطلب|المطعم/.test(m.ask)), JSON.stringify(koshary.body.missing || []).slice(0, 80));
+const sized = await call('POST', '/api/assistant', { body: { q: 'بنطلون جينز مقاس 32' } });
+check('a size word never becomes the item in the reply', !/مفيش\s+مقاس/.test(sized.body.answer) && !/مفيش[^.]*مقاس\s*$/.test(sized.body.answer), sized.body.answer.slice(0, 80));
 
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);

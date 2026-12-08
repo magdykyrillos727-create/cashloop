@@ -114,10 +114,13 @@ async function ai2Say(text, pick, typed) {
   const thinkingAt = AI2.log.length;
   AI2.log.push({ me: true, t: clean }, { me: false, t: 'بفكر...', thinking: true }); ai2Render();
   try {
-    const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, ...(pick || {}) } });
+    const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, pending: window.__aiPending || undefined, ...(pick || {}) } });
     // The Worker's assistant answers with the shelf itself - answer, items, total, cashback - while the
     // older Node assistant answered with a spoken line, a drawn list and its own cart. The Worker's shape
     // is mapped onto those same fields here, so the screen renders whichever one replied.
+    // The assistant may answer a sentence with a question ("رجالي ولا نسائي؟"): the waiting part goes back
+    // with the next thing the customer says, so a one-word answer finishes the request.
+    window.__aiPending = r.pending || null;
     const wItems = Array.isArray(r.items) ? r.items : [];
     if (!r.spoken && r.answer) r.spoken = r.answer;
     if (!r.invoice && wItems.length) {

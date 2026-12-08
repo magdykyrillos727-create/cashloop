@@ -173,6 +173,27 @@ function audienceOf(qn) {
   return null;
 }
 const SPORTY = ['رياضي', 'رياضيه', 'جري', 'كوتشي', 'سبورت', 'sport', 'running', 'walk', 'trainer'];
+// A colour, a size or a fabric narrows a product, it does not name one: "تيشيرت رجالي أبيض" is a shirt and
+// "بنطلون جينز مقاس 32" is jeans. The matcher must never be stricter than the shop's own search, so when
+// the whole sentence matches nothing these words are set aside, the product is matched on its own, and the
+// answer says which one was picked instead.
+const MODIFIER_WORDS = new Set(['ابيض', 'بيضا', 'اسود', 'سودا', 'احمر', 'حمرا', 'ازرق', 'زرقا', 'اخضر', 'خضرا',
+  'اصفر', 'صفرا', 'بني', 'بيج', 'رمادي', 'رصاصي', 'وردي', 'بمبي', 'موف', 'بنفسجي', 'كحلي', 'برتقالي', 'تركواز',
+  'ذهبي', 'فضي', 'سيلفر', 'ملكي', 'لارج', 'ميديم', 'سمول', 'اكس', 'مقاس', 'مقاسات', 'size', 'قطن', 'كتان',
+  'جلد', 'صوف', 'حرير', 'بوليستر', 'ساتان', 'شيفون', 'دنيم', 'مطاطي', 'مخمل']);
+const isModifier = (t) => {
+  const n = norm(t);
+  return MODIFIER_WORDS.has(n) || MODIFIER_WORDS.has(bare(n)) || /^\d+$/.test(n) || /^(x{1,3}[sl]|[xsml]{1,3})$/.test(n);
+};
+// The words that say how a customer asked, not what: "اطلب كشري من المطعم" is a koshary. Echoing the verb
+// or the place back as if it were a product name is how the app answered "مفيش اطلب كشري المطعم على الرف".
+const ORDER_WORDS = new Set(['اطلب', 'اطلبلي', 'هات', 'هاتلي', 'جيب', 'جيبلي', 'ابعت', 'ابعتلي', 'عايز', 'عاوز',
+  'محتاج', 'محتاجه', 'عايزه', 'قولي', 'قوللي', 'وريني', 'شوف', 'عندك', 'عندكم', 'دليفري', 'دليفرى', 'توصيل',
+  'مطعم', 'مطاعم', 'المطعم', 'محل', 'المحل', 'محلات', 'المحلات', 'صيدليه', 'الصيدليه', 'سوبر', 'ماركت',
+  'السوبر', 'هايبر', 'اوردر', 'طلب']);
+function itemWords(seg) {
+  return words(seg).filter((t) => !ORDER_WORDS.has(t) && !ORDER_WORDS.has(bare(t)) && !AUDIENCE_WORDS.has(t) && !isModifier(t));
+}
 // A complaint is not a word search. "دواء للصداع" used to match the word دواء and hand over whatever
 // carried it - a wrong medicine is worse than no answer, so a symptom ask may only be answered by a
 // medicine that treats that symptom, and says "not available" when the catalogue has none.
@@ -255,8 +276,14 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     }
     if (unknown.length && unknown.length < toks.length) {
       const drop = new Set(unknown.flatMap((t) => [t, bare(t)]));
-      const kept = norm(seg).split(/[^\\p{L}\\p{N}]+/u).filter((w) => w && !drop.has(w) && !drop.has(bare(w))).join(' ');
-      return searchSegment(env, kept, limit, onlyMerchant, sector, sym, want, true);
+      const kept = norm(seg).split(/[^\p{L}\p{N}]+/u).filter((w) => w && !drop.has(w) && !drop.has(bare(w))).join(' ');
+      // The words that were set aside are remembered when they narrow a product (a colour, a size), so
+      // the answer can say which one it picked instead of pretending the ask was answered exactly.
+      const again = await searchSegment(env, kept, limit, onlyMerchant, sector, sym, want, true);
+      if (again.ambiguous) return again;
+      const narrowed = unknown.filter((t) => isModifier(t));
+      if (again.length && narrowed.length) return again.map((r) => ({ ...r, _relaxed: r._relaxed || narrowed }));
+      return again;
     }
   }
   const qn = norm(seg);
@@ -521,6 +548,24 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       if (words.length > 1) return Object.assign([], { ambiguous: words.slice(0, 2) });
     }
   }
+  // Nothing matched with the colour, the size or the fabric still in the sentence. Those words are a
+  // narrowing, not the product, so they are set aside and the product is matched on its own - the shop's
+  // own search finds that shirt, and a matcher stricter than the shop is a bug. The rows carry what was
+  // dropped so the answer can say which one it picked.
+  if (!pick.length && !pruned) {
+    const kept = toks.filter((t) => !isModifier(t));
+    if (kept.length && kept.length < toks.length) {
+      // The gender is not a modifier here: it picks which shelf row answers, so it goes back into the ask.
+      const aud = audienceOf(qn);
+      const audWord = aud === 'men' ? ' رجالي' : aud === 'women' ? ' نسائي' : aud === 'kids' ? ' اطفال' : '';
+      const again = await searchSegment(env, kept.join(' ') + audWord, limit, onlyMerchant, sector, sym, want, true);
+      if (again.ambiguous) return again;
+      if (again.length) {
+        const dropped = toks.filter((t) => !kept.includes(t));
+        return again.map((r) => ({ ...r, _relaxed: dropped }));
+      }
+    }
+  }
   return pick.slice(0, limit).map((x) => (shelf ? { ...x.r, shelf: 1, _score: x.score } : { ...x.r, _score: x.score }));
 }
 
@@ -631,7 +676,35 @@ function cashbackOf(basket) {
   return Math.floor((basket.total * basket.cashback_bp) / 10000);
 }
 
-function answerFor(basket, hits, q, missing) {
+const SECTOR_AR = { restaurant: 'مطاعم', pharmacy: 'صيدليات', clothes: 'محلات هدوم', hyper: 'سوبر ماركت' };
+// What the shop does have, for the times the thing asked for is not on the shelf. "جرّب كلمة تانية" tells a
+// customer nothing; the name of a restaurant that does exist tells them where to eat tonight.
+async function alternativesFor(env, query) {
+  const sector = sectorFor(query);
+  if (sector) {
+    const rows = await env.DB.prepare(
+      `SELECT m.name FROM merchants m
+        WHERE m.sector = ?
+          AND EXISTS (SELECT 1 FROM products p WHERE p.merchant_id = m.id AND p.in_stock = 1)
+        ORDER BY m.name LIMIT 4`
+    ).bind(sector).all();
+    const merchants = (rows.results || []).map((r) => r.name);
+    if (merchants.length) return { sector, merchants };
+  }
+  // No shelf named: a word from the ask that the catalogue does answer is still something to offer.
+  const seen = new Set();
+  for (const t of itemWords(query).slice(0, 3)) {
+    const found = await searchSegment(env, t, 2, null, null, null, null, true);
+    const items = found
+      .filter((r) => !r.price_on_request && (r.price_cents || 0) >= 100 && !seen.has(r.id))
+      .map((r) => ({ id: r.id, name: r.name_ar, price: r.price_cents, merchant: r.merchant_name }));
+    items.forEach((i) => seen.add(i.id));
+    if (items.length) return { items: items.slice(0, 2) };
+  }
+  return null;
+}
+
+function answerFor(basket, hits, q, missing, alt) {
   const lost = (missing || []).filter((m) => m && m.ask);
   const lostText = lost.length
     ? ' ' + lost.map((m) => (m.found_at
@@ -639,9 +712,14 @@ function answerFor(basket, hits, q, missing) {
         : `وملقتش ${m.ask}`)).join('، ') + '.'
     : '';
   if (!hits.length) {
-    // Quote the thing he asked for, not the sentence he said it in.
-    const what = words(q).slice(0, 3).join(' ') || String(q).slice(0, 40);
-    return `مفيش ${what} على الرف دلوقتي. جرّب كلمة تانية، أو ابعتلي اسم المنتج زي ما هو مكتوب.`;
+    // Quote the thing he asked for, not the sentence he said it in and not the verb he said it with.
+    const what = itemWords(q).slice(0, 3).join(' ') || String(q).slice(0, 40);
+    const tail = alt && alt.merchants && alt.merchants.length
+      ? ` بس فيه ${SECTOR_AR[alt.sector] || 'محلات'}: ${alt.merchants.slice(0, 3).join('، ')}.`
+      : alt && alt.items && alt.items.length
+        ? ` بس فيه ${alt.items.map((i) => `${i.name} بـ${money(i.price)} جنيه عند ${i.merchant}`).join('، ')}.`
+        : ' ابعتلي اسم المنتج زي ما هو مكتوب وأنا أدور عليه.';
+    return `مفيش ${what} على الرف دلوقتي.${tail}`;
   }
   const cb = cashbackOf(basket);
   const lines = basket.items.slice(0, 3).map((i) => `${i.name} بـ${money(i.price)} جنيه`).join('، ');
@@ -660,7 +738,7 @@ async function askModel(env, q, hits) {
   const facts = hits.slice(0, 6).map((h) => `- ${h.name_ar} | ${money(h.price_cents)} جنيه | ${h.merchant_name}`).join('\n') || '(لا يوجد شيء مطابق على الرف)';
   const body = {
     contents: [{ role: 'user', parts: [{ text: `سؤال العميل: ${q}\n\nالمنتجات المتاحة على الرف:\n${facts}` }] }],
-    systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. استخدم الأسعار والأسماء اللي في القائمة بس. لو مفيش منتج مطابق قول كده بصراحة وما تخترعش حاجة. ما تدّيش نصيحة طبية.' }] },
+    systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. استخدم الأسعار والأسماء اللي في القائمة بس. لو مفيش منتج مطابق قول كده بصراحة وما تخترعش حاجة. ما تدّيش نصيحة طبية. لو مش فاهم الطلب، أو الزبون سايب حاجة محتاجها (زي رجالي ولا نسائي، أو المقاس)، اسأله سؤال قصير بدل ما تفترض. التخمين غلط والسؤال هو الصح.' }] },
     generationConfig: { temperature: 0.4, maxOutputTokens: 220 },
   };
   const ctl = new AbortController();
@@ -684,9 +762,23 @@ async function askModel(env, q, hits) {
   }
 }
 
-async function respond(env, q) {
-  const query = String(q || '').trim().slice(0, 300);
+// The assistant asks instead of guessing. A question is an answer with nothing in the basket: it says
+// what is missing and hands back `pending`, which the app sends with the customer's next message so a
+// one-word reply ("رجالي") finishes the request that was started.
+function questionOf(answer, extra = {}) {
+  return {
+    mode: 'question', intent: 'question', answer,
+    confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
+    cashback: 0, show_cashback: 1, missing: [], results: [], ...extra,
+  };
+}
+async function respondCore(env, q, pending) {
+  let query = String(q || '').trim().slice(0, 300);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
+  // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
+  if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
+    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+  }
 
   // Confirming is a cart action, not a chat action: the assistant points at the cart and never
   // places an order from a sentence.
@@ -701,8 +793,23 @@ async function respond(env, q) {
       confirm_line: CONFIRM_LINE, needs_confirm: false, items: [], total: 0, cashback: 0, results: [] };
   }
 
+  const askParts = asksOf(query).length ? asksOf(query) : [query];
+  // Nothing in the sentence could be a product: "عايز حاجة". Ask what, do not answer "not available".
+  const anyProduct = askParts.some((pt) => words(pt).length || shelfOf(pt) || symptomFor(pt) || sectorFor(pt));
+  if (!anyProduct) {
+    return questionOf('تحب تاخد إيه بالظبط؟ قوللي اسم المنتج أو نوعه.', { need: 'product' });
+  }
+  // Clothes are cut for a man, a woman or a child, and the sentence did not say which. Listing anything
+  // is a guess, so the customer is asked first.
+  const noAudience = askParts.find((pt) => sectorFor(pt) === 'clothes' && !audienceOf(norm(pt)));
+  if (noAudience) {
+    return questionOf('رجالي ولا نسائي ولا أطفال؟', {
+      need: 'audience', options: ['رجالي', 'نسائي', 'أطفال'],
+      pending: { need: 'audience', ask: query },
+    });
+  }
   const hits = await searchProducts(env, query);
-  const parts = asksOf(query).length ? asksOf(query) : [query];
+  const parts = askParts;
   let basket = basketOf(hits);
   if (!basket && hits.ambiguous) {
     const [a, b] = hits.ambiguous;
@@ -736,7 +843,7 @@ async function respond(env, q) {
     const want = quantityOf(parts[i]);
     const elsewhere = await searchSegment(env, parts[i], 1, null, sectorFor(parts[i]), symptomFor(parts[i]), want);
     missing.push({
-      ask: words(parts[i]).join(' ') || parts[i],
+      ask: itemWords(parts[i]).join(' ') || parts[i],
       found_at: elsewhere.length ? elsewhere[0].merchant_name : null,
       item: elsewhere.length ? elsewhere[0].name_ar : null,
     });
@@ -756,10 +863,12 @@ async function respond(env, q) {
       };
     }
   }
+  // Nothing at all on the shelf: find what the shop does have, so the answer can name it.
+  const alt = basket ? null : await alternativesFor(env, query);
   const base = {
     mode: 'search', intent: 'search',
     answer: (basket && basket._hits.some((h) => h._fix)
-      ? `فهمتها ${basket._hits.find((h) => h._fix)._fix.to}. ` : '') + (basket ? answerFor(basket, hits, query, missing) : answerFor(null, [], query, missing)),
+      ? `فهمتها ${basket._hits.find((h) => h._fix)._fix.to}. ` : '') + (basket ? answerFor(basket, hits, query, missing, alt) : answerFor(null, [], query, missing, alt)),
     confirm_line: basket ? CONFIRM_LINE : null,
     needs_confirm: !!basket,
     merchant: basket ? { id: basket.merchant_id, name: basket.merchant_name } : null,
@@ -771,6 +880,9 @@ async function respond(env, q) {
     results: basket ? basket.items : [],
   };
 
+  // A colour or a size that is not on the shelf does not lose the product: the answer says which one it
+  // picked, so nobody is surprised by a white shirt when they asked for a blue one.
+  const relaxedHit = (basket ? basket._hits : hits).find((h) => h._relaxed && h._relaxed.length);
   // "كيلو لبن" against a shelf of 200 ml cartons: the closest thing is said, and the gap is named.
   const gramsAsked = quantityOf(query).grams;
   if (basket && gramsAsked && !/كجم|كيلو/.test(norm(String(basket.items[0].unit || '')))) {
@@ -782,8 +894,16 @@ async function respond(env, q) {
   // A size is not in this catalogue, so the app says who confirms it instead of pretending a shirt is
   // large because the word لارج was in the sentence.
   const sizeAsked = (norm(query).match(/لارج|ميديم|سمول|xl|xxl|اكس لارج|مقاس ?[0-9]+/) || [])[0];
-  if (basket && sizeAsked && !basket.items.some((i) => norm(String(i.name || '')).includes(sizeAsked))) {
+  if (basket && sizeAsked && !relaxedHit && !basket.items.some((i) => norm(String(i.name || '')).includes(sizeAsked))) {
     base.answer = `المقاس مش مكتوب عندنا، فالمحل هو اللي يأكد المقاس. ${base.answer}`;
+  }
+
+  if (relaxedHit) {
+    const droppedWords = [...new Set(relaxedHit._relaxed)];
+    const sizeOnly = droppedWords.some((t) => /^\d+$/.test(t) || /مقاس|size|l|x/i.test(t));
+    const dropped = sizeOnly ? 'المقاس ده' : droppedWords.join(' و');
+    const picked = basket ? basket.items.map((i) => i.name).slice(0, 2).join(' و') : relaxedHit.name_ar;
+    base.answer = `مفيش ${dropped} في اللي على الرف، فجبتلك ${picked}. ${base.answer}`;
   }
 
   const model = await askModel(env, query, hits);
@@ -791,6 +911,30 @@ async function respond(env, q) {
     return { ...base, mode: 'model', answer: base.total ? `${model.text} ${CONFIRM_LINE} لو عاجبك.` : model.text, note: `model:${model.model}` };
   }
   return base;
+}
+
+// A sentence with one unclear part is not a blocked sentence. The parts that are clear are answered, the
+// unclear one (clothes with no gender) becomes a question, and `pending` carries only that part so the
+// customer's one-word reply completes it. A reply is joined to the part that was waiting.
+async function respond(env, q, pending) {
+  let query = String(q || '').trim().slice(0, 300);
+  if (!query) return respondCore(env, q, pending);
+  if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
+    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+  }
+  const parts = asksOf(query).length ? asksOf(query) : [query];
+  const unclear = parts.filter((pt) => sectorFor(pt) === 'clothes' && !audienceOf(norm(pt)));
+  const clear = parts.filter((pt) => !unclear.includes(pt));
+  if (!unclear.length || !clear.length) return respondCore(env, query);
+  const r = await respondCore(env, clear.join('، '));
+  if (r.error) return r;
+  const Q = 'رجالي ولا نسائي ولا أطفال؟';
+  return {
+    ...r,
+    answer: `${r.answer} ${words(unclear[0]).join(' ') || 'الهدوم'}: ${Q}`,
+    question: Q, options: ['رجالي', 'نسائي', 'أطفال'],
+    pending: { need: 'audience', ask: unclear.join('، ') },
+  };
 }
 
 export { respond, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE };
