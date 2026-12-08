@@ -910,9 +910,26 @@ async function respondCore(env, q, pending) {
     // lost what to count, which is the microphone, not the customer: it is asked to be said again.
     const counted = toks.some((t) => isNumberWord(t));
     if (saysRequest && !counted && toks.length > 1) {
-      return questionOf('تحب تاخد إيه بالظبط؟ قوللي اسم المنتج أو نوعه.', { need: 'product' });
+      return questionOf('تحب تاخد إيه بالظبط؟ قوللي اسم المنتج أو نوعه.', { need: 'product', pending: { need: 'product', ask: query } });
     }
-    return questionOf('مسمعتكش، قولي تاني.', { need: 'product' });
+    // The recognizer hears ميه as a hundred: the commonest sentence in the shop arrives as a bare number.
+    // Nothing is added from a number, but the customer is asked what they meant, with water offered first
+    // because that is what the sound usually is, and one line for saying the item again.
+    const bareNumber = toks.length === 1 && isNumberWord(toks[0]);
+    if (bareNumber) {
+      // Clothes are left out: a number next to a shirt is a size, and "تقصد 32 تيشرت" asks the wrong question.
+      const earlier = pending && pending.ask && !CLOTHES_WORD_RE.test(norm(pending.ask)) ? itemWords(pending.ask).join(' ') : '';
+      const n = quantityOf(query).count;
+      if (earlier && n) {
+        return questionOf(`تقصد ${ar(n)} ${earlier}؟ لو مش كده قوللي اسم الحاجة تاني.`, {
+          need: 'product', options: [`${ar(n)} ${earlier}`], pending: { need: 'product', ask: pending.ask },
+        });
+      }
+      return questionOf('مسمعتكش. تقصد ميه؟ ولا قوللي اسم الحاجة اللي عايزها تاني.', {
+        need: 'product', options: ['ميه'], pending: { need: 'product', ask: query },
+      });
+    }
+    return questionOf('مسمعتكش، قولي تاني.', { need: 'product', pending: { need: 'product', ask: query } });
   }
 
   const askParts = asksOf(query).length ? asksOf(query) : [query];
@@ -1047,13 +1064,17 @@ async function respondCore(env, q, pending) {
 async function respond(env, q, pending) {
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return respondCore(env, q, pending);
+  // A one-word reply that finishes the waiting ask is joined here, and then the waiting ask is spent: the
+  // answer may not read the same reply a second time.
+  let waiting = pending;
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
     query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+    waiting = null;
   }
   const parts = asksOf(query).length ? asksOf(query) : [query];
   const unclear = parts.filter((pt) => sectorFor(pt) === 'clothes' && !audienceOf(norm(pt)));
   const clear = parts.filter((pt) => !unclear.includes(pt));
-  if (!unclear.length || !clear.length) return respondCore(env, query);
+  if (!unclear.length || !clear.length) return respondCore(env, query, waiting);
   const r = await respondCore(env, clear.join('، '));
   if (r.error) return r;
   const Q = 'رجالي ولا نسائي ولا أطفال؟';

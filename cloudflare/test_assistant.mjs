@@ -179,7 +179,7 @@ for (const f of fragments) {
   check(`a fragment is not a request: "${f}"`, r.status === 200 && r.body.mode === 'question' && (r.body.items || []).length === 0 && r.body.total === 0 && /مسمعتكش/.test(r.body.answer), `${r.body.mode} | ${r.body.answer.slice(0, 40)} | total ${r.body.total}`);
 }
 const fragmentPending = await call('POST', '/api/assistant', { body: { q: '32', pending: { need: 'audience', ask: 'عايز تيشرت' } } });
-check('a fragment does not ride a waiting question either', (fragmentPending.body.items || []).length === 0 && /مسمعتكش/.test(fragmentPending.body.answer), fragmentPending.body.answer.slice(0, 40));
+check('a fragment does not ride a waiting question either', (fragmentPending.body.items || []).length === 0 && fragmentPending.body.mode === 'question' && /مسمعتكش|تقصد/.test(fragmentPending.body.answer), fragmentPending.body.answer.slice(0, 50));
 const bigNumber = await call('POST', '/api/assistant', { body: { q: 'عايز تيشيرت رجالي 32' } });
 check('a number next to a product is a size, not a quantity', (bigNumber.body.items || []).length > 0 && bigNumber.body.items.every((i) => i.qty === 1), (bigNumber.body.items || []).map((i) => `${i.name} x${i.qty}`).join(' | ').slice(0, 70));
 const counted = await call('POST', '/api/assistant', { body: { q: 'عايز ٣ علبة لبن' } });
@@ -199,6 +199,15 @@ for (const f of ['تلاته', 'خمسه', 'عشرين']) {
   const r = await call('POST', '/api/assistant', { body: { q: f } });
   check(`a spoken number alone is still a fragment: "${f}"`, r.body.mode === 'question' && (r.body.items || []).length === 0 && /مسمعتكش/.test(r.body.answer), `${r.body.mode} | ${r.body.answer.slice(0, 40)}`);
 }
+
+// The recognizer hears ميه as a hundred, so the commonest sentence in the shop arrives as a bare number.
+// Nothing is added from a number, but the customer is asked what they meant, water offered first.
+const hundred = await call('POST', '/api/assistant', { body: { q: '100' } });
+check('a bare number asks what was meant, water first', hundred.body.mode === 'question' && (hundred.body.items || []).length === 0 && (hundred.body.options || []).includes('ميه') && /تقصد ميه/.test(hundred.body.answer), `${hundred.body.mode} | ${(hundred.body.options || []).join(',')} | ${hundred.body.answer.slice(0, 50)}`);
+const tapped = await call('POST', '/api/assistant', { body: { q: 'ميه' } });
+check('and the tap on ميه answers water', (tapped.body.items || []).length > 0 && /مياه/.test(tapped.body.items[0].name), (tapped.body.items || []).map((i) => i.name).join(' | ').slice(0, 50));
+const countForEarlier = await call('POST', '/api/assistant', { body: { q: '2', pending: { need: 'product', ask: 'عايز لبن' } } });
+check('a bare number with an earlier ask becomes a count for it, still a question', countForEarlier.body.mode === 'question' && (countForEarlier.body.items || []).length === 0 && /2 لبن|٢ لبن/.test(countForEarlier.body.answer), countForEarlier.body.answer.slice(0, 50));
 
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);
