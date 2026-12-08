@@ -71,4 +71,7 @@ for f in data/additions/*.json; do [ -f "$f" ] && node src/import-additions.js "
 # item_key) and cheap, so every boot re-applies the newest readings and retires a key its source stopped
 # publishing. A reading past its source's life is hidden by the app, never deleted here.
 node src/reference-load.js --apply 2>&1 | tail -1 || echo "boot: reference readings skipped"
+# Corrections to rows that already exist: one file per change list, applied in order. Idempotent, and it
+# refuses any row that no longer holds the value the list expects, so a stale list writes nothing.
+for f in data/catalogue-changes/*.json; do [ -f "$f" ] && node src/apply-catalogue-changes.js "$f" 2>&1 | tail -1; done
 exec node --max-old-space-size=56 --max-semi-space-size=2 src/server.js
