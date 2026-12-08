@@ -61,6 +61,8 @@ function applyChanges(db, dir) {
           if (!target) { out.skipped++; log({ file: f, id: p.id, result: 'merge target missing' }); continue; }
           if (p.active === 0) { out.already++; log({ file: f, id: p.id, result: 'already merged' }); continue; }
           if (!sameRow(p, c.old_value)) { out.skipped++; log({ file: f, id: p.id, result: 'row is not the product this change describes (' + (p.name_ar || p.name) + ')' }); continue; }
+          if (!c.merge_target_check) { out.skipped++; log({ file: f, id: p.id, result: 'refused: merge target has no merge_target_check, so its identity cannot be verified' }); continue; }
+          if (!sameRow(target, c.merge_target_check)) { out.skipped++; log({ file: f, id: target.id, result: 'merge target is not the product this change describes (' + (target.name_ar || target.name) + ')' }); continue; }
           off.run(p.id); delist.run(p.id); out.applied++;
           log({ file: f, id: p.id, action: 'merge_into', target: target.id, result: 'deactivated and delisted' });
           continue;
@@ -71,12 +73,57 @@ function applyChanges(db, dir) {
           const parent = Number(v.parent || c.product_id);
           const price = piastres(v.price);
           if (!v.kind || !(price > 0)) { out.skipped++; log({ file: f, id: p.id, result: 'variant without kind or price' }); continue; }
+          // The row that RECEIVES the variant must be the medicine the list names, exactly as the row being
+          // merged away is checked. A parent id from another catalogue snapshot is how Clear Air's box and
+          // strip prices ended up on a gabapentin row, so a list that moves a variant to another row has to
+          // carry the parent's own name and price and is refused when they do not match.
+          if (parent !== p.id) {
+            if (!v.parent_check) { out.skipped++; log({ file: f, id: parent, result: 'refused: variant parent has no parent_check, so its identity cannot be verified' }); continue; }
+            const par = getP.get(parent);
+            if (!par) { out.skipped++; log({ file: f, id: parent, result: 'variant parent missing' }); continue; }
+            if (!sameRow(par, v.parent_check)) { out.skipped++; log({ file: f, id: parent, result: 'variant parent is not the product this change describes (' + (par.name_ar || par.name) + ')' }); continue; }
+          }
           if (hasVariant.get(parent, v.kind, v.per_count || null)) { out.already++; log({ file: f, id: parent, kind: v.kind, result: 'variant already there' }); continue; }
           insVariant.run(parent, v.kind, v.kind === 'strip' ? 'شريط' : 'علبة', String(v.per_count || ''), 1000000, price,
             v.kind, v.per_count || null, v.unit_label || null);
           out.applied++;
           log({ file: f, id: parent, action: 'create_variant', kind: v.kind, price_egp: v.price, result: 'created' });
           if (parent !== p.id) { off.run(p.id); delist.run(p.id); log({ file: f, id: p.id, result: 'retired, now the ' + v.kind + ' variant of ' + parent }); }
+          continue;
+        }
+
+        // Undo of a variant this applier itself wrote: the row it was attached to was not the medicine the
+        // list described. It only removes a variant that still carries the product, kind and price the undo
+        // names, and it never deletes a variant an order points at - that one is stopped instead.
+        if (c.action === 'remove_variant') {
+          const v = db.prepare('SELECT id, product_id, kind, price FROM product_variants WHERE id=?').get(c.variant_id);
+          const want = c.old_value || {};
+          if (!v) { out.already++; log({ file: f, id: c.variant_id, action: 'remove_variant', result: 'variant not there' }); continue; }
+          const wantPrice = piastres(want.price);
+          if (Number(v.product_id) !== Number(c.product_id) || (want.kind && v.kind !== want.kind) || (wantPrice != null && Math.abs(v.price - wantPrice) > 1)) {
+            out.skipped++;
+            log({ file: f, id: c.variant_id, result: 'variant is not the one this undo describes (product ' + v.product_id + ', ' + v.kind + ', ' + (v.price / 100) + ')' });
+            continue;
+          }
+          const used = db.prepare('SELECT count(*) c FROM order_items WHERE variant_id=?').get(v.id).c;
+          if (used > 0) {
+            db.prepare('UPDATE product_variants SET stock=0 WHERE id=?').run(v.id);
+            out.applied++; log({ file: f, id: v.id, action: 'remove_variant', product_id: v.product_id, kind: v.kind, result: 'stopped, ' + used + ' order line(s) name it' });
+            continue;
+          }
+          db.prepare('DELETE FROM product_variants WHERE id=?').run(v.id);
+          out.applied++; log({ file: f, id: v.id, action: 'remove_variant', product_id: v.product_id, kind: v.kind, price_egp: v.price / 100, result: 'removed' });
+          continue;
+        }
+
+        // The other half of that undo: a row the bad run deactivated comes back, with the shelf links it
+        // still had. It only touches a row that is actually off.
+        if (c.action === 'restore_row') {
+          if (p.active !== 0) { out.already++; log({ file: f, id: p.id, action: 'restore_row', result: 'already active (' + (p.name_ar || p.name) + ')' }); continue; }
+          db.prepare('UPDATE products SET active=1 WHERE id=?').run(p.id);
+          const relisted = db.prepare('UPDATE store_products SET in_stock=1 WHERE product_id=? AND in_stock=0').run(p.id).changes;
+          out.applied++;
+          log({ file: f, id: p.id, action: 'restore_row', name: p.name_ar || p.name, shelf_links: relisted, result: 'reactivated' });
           continue;
         }
 
