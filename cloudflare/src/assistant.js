@@ -60,10 +60,10 @@ function gramsInName(name) {
 
 // The assistant's own name and the words of politeness are how a person talks to a shop assistant, never
 // what they are buying. Verbs of asking ("تجيبلي", "ابعتلي", "جيبلي") are dropped the same way.
-const FILLER = ['كاشلوب', 'كاش', 'لوب', 'فضلك', 'ياريت', 'يارب', 'بالله', 'عليك', 'حضرتك', 'تقدر', 'تقدرو', 'ممكن', 'لو', 'سمحت', 'من', 'اوي', 'بقى', 'بس', 'طيب', 'يلا', 'تجيب', 'تجيبلي', 'جيبلي', 'هاتلي', 'ابعتلي', 'تبعتلي', 'اطلبلي', 'عاوزه', 'نفسي', 'بدي', 'اريد', 'ابغى', 'ابغي', 'مرحبا', 'اهلا', 'صباح', 'مساء', 'الخير', 'السلام', 'عليكم', 'شكرا', 'ده', 'دي'];
-const STOP = new Set([...FILLER, 'عايز', 'عاوز', 'محتاج', 'ممكن', 'لو', 'سمحت', 'من', 'في', 'على', 'عن', 'و', 'مع', 'يا', 'فندم',
+const FILLER = ['النهارده', 'النهاردة', 'بسرعه', 'بسرعة', 'سريع', 'بص', 'بصي', 'موجود', 'موجوده', 'موجودة', 'متاح', 'متوفر', 'اشتري', 'اشتر', 'اشتريلي', 'عايزه', 'محتاجه', 'دلوقتي', 'حالا', 'الان', 'اول', 'ضروري', 'جدا', 'كمان', 'برضو', 'ايوه', 'اه', 'لا', 'معايا', 'عندي', 'عند', 'هل', 'فيه', 'يعني', 'بتاع', 'بتاعة', 'تاني', 'ده', 'دي', 'دا', 'كاشلوب', 'كاش', 'لوب', 'فضلك', 'ياريت', 'يارب', 'بالله', 'عليك', 'حضرتك', 'تقدر', 'تقدرو', 'ممكن', 'لو', 'سمحت', 'من', 'اوي', 'بقى', 'بس', 'طيب', 'يلا', 'تجيب', 'تجيبلي', 'جيبلي', 'هاتلي', 'ابعتلي', 'تبعتلي', 'اطلبلي', 'عاوزه', 'نفسي', 'بدي', 'اريد', 'ابغى', 'ابغي', 'مرحبا', 'اهلا', 'صباح', 'مساء', 'الخير', 'السلام', 'عليكم', 'شكرا', 'ده', 'دي'];
+const STOP_RAW = [...FILLER, 'عايز', 'عاوز', 'محتاج', 'ممكن', 'لو', 'سمحت', 'من', 'في', 'على', 'عن', 'و', 'مع', 'يا', 'فندم',
   'حاجة', 'حاجات', 'عندك', 'عندكم', 'فيه', 'فيها', 'ايه', 'إيه', 'كام', 'بكام', 'دلوقتي', 'النهاردة', 'انا', 'أنا', 'هات',
-  'كيلو', 'كيلوجرام', 'كجم', 'جرام', 'جم', 'نص', 'نصف', 'ربع', 'تربع', 'علبة', 'علبه', 'كيس', 'اكياس', 'أكياس', 'شوال', 'برطمان']);
+  'كيلو', 'كيلوجرام', 'كجم', 'جرام', 'جم', 'نص', 'نصف', 'ربع', 'تربع', 'علبة', 'علبه', 'كيس', 'اكياس', 'أكياس', 'شوال', 'برطمان'];
 
 const norm = (s) => String(s || '')
   .replace(/[\u064B-\u065F\u0640]/g, '')
@@ -72,6 +72,8 @@ const norm = (s) => String(s || '')
   .replace(/ة/g, 'ه')
   .toLowerCase()
   .trim();
+// Every stop word is stored the way tokens are normalised (ة->ه, ى->ي, hamza), or it never matches.
+const STOP = new Set(STOP_RAW.flatMap((w) => [w, norm(w)]));
 
 // A conjunction is a prefix, so "وحاجة" is the same ask as "حاجة" and must be dropped like one, or it
 // survives as a product word and the shelf filter finds nothing.
@@ -187,7 +189,9 @@ function sectorFor(seg) {
   return null;
 }
 
-async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want) {
+// Shelf words that name a kind of thing and are matched by shelf, not by product name.
+const CATEGORY_WORDS = new Set();
+async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned) {
   const shelf = shelfOf(seg);
   // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
   // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
@@ -203,6 +207,24 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want) {
     // The complaint decides the search: "دواء للصداع" is answered by the medicines that treat a headache,
     // not by a product whose name contains للصداع. Ordinary words here only get in the way.
     toks = [];
+  }
+  // A word that is in no product name anywhere in the catalogue is talk, not a product: \"بسرعة\",
+  // \"موجود\". A word that is in some product name is never dropped, so a named product that is not on
+  // the shelf still answers \"not available\". This is a lookup in the catalogue, not a guess.
+  if (!pruned && !sym && toks.length >= 2) {
+    const unknown = [];
+    for (const t of toks) {
+      if (CATEGORY_WORDS.has(t)) continue;
+      const vs = variants(t);
+      const hit = await env.DB.prepare(`SELECT 1 AS x FROM products WHERE ${vs.map(() => '(name_ar LIKE ? OR name_en LIKE ?)').join(' OR ')} LIMIT 1`)
+        .bind(...vs.flatMap((v) => [`%${v}%`, `%${v}%`])).first();
+      if (!hit) unknown.push(t);
+    }
+    if (unknown.length && unknown.length < toks.length) {
+      const drop = new Set(unknown.flatMap((t) => [t, bare(t)]));
+      const kept = norm(seg).split(/[^\\p{L}\\p{N}]+/u).filter((w) => w && !drop.has(w) && !drop.has(bare(w))).join(' ');
+      return searchSegment(env, kept, limit, onlyMerchant, sector, sym, want, true);
+    }
   }
   const qn = norm(seg);
   // The raw ask, decided before anything is scored: every word of it is a raw ingredient (or a word
