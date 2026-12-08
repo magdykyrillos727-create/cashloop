@@ -837,9 +837,25 @@ function answerFor(basket, hits, q, missing, alt) {
 
 // The model gets the catalogue rows as facts and is told to use nothing else. It is asked for one
 // short Egyptian-Arabic sentence, because the app reads it aloud.
+// Every price the model says out loud has to be a price on this invoice (a line, the total, or the cashback).
+// One invented number and the sentence is dropped for the deterministic one, which is built from the rows.
+function pricesAreReal(text, basket) {
+  const said = [...String(text || '').matchAll(/(\d+(?:[.,]\d+)?)\s*(?:جنيه|ج(?:\s|$|[.)،]))/g)]
+    .map((m) => Number(m[1].replace(',', '.')))
+    .filter((n) => Number.isFinite(n));
+  if (!said.length) return true;
+  const real = new Set();
+  for (const i of (basket ? basket.items : [])) { real.add(Number(i.price)); real.add(Number(i.line_total)); }
+  if (basket) { real.add(Number(basket.total)); real.add(Number(cashbackOf(basket))); }
+  const inEgp = new Set([...real].filter((n) => Number.isFinite(n)).map((n) => Math.round(n) / 100));
+  return said.every((n) => [...inEgp].some((r) => Math.abs(r - n) < 0.5));
+}
+
 async function askModel(env, q, hits) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return null;
+  // The rows handed over are the ones the invoice is built from, never the wider search: a sentence that
+  // names a product the customer cannot see under it is a price he was told and never charged.
   // gemini-flash-latest is the alias Google points at, but on this key it answers 503 "high demand" and
   // gemini-3.8-flash spends its budget thinking and hands back one letter. gemini-3.5-flash with thinking
   // switched off answers in under a second with a real Egyptian sentence, which is what the app reads out.
@@ -847,7 +863,7 @@ async function askModel(env, q, hits) {
   const facts = hits.slice(0, 6).map((h) => `- ${h.name_ar} | ${money(h.price_cents)} جنيه | ${h.merchant_name}`).join('\n') || '(لا يوجد شيء مطابق على الرف)';
   const body = {
     contents: [{ role: 'user', parts: [{ text: `سؤال العميل: ${q}\n\nالمنتجات المتاحة على الرف:\n${facts}` }] }],
-    systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. استخدم الأسعار والأسماء اللي في القائمة بس. لو مفيش منتج مطابق قول كده بصراحة وما تخترعش حاجة. ما تدّيش نصيحة طبية. لو مش فاهم الطلب، أو الزبون سايب حاجة محتاجها (زي رجالي ولا نسائي، أو المقاس)، اسأله سؤال قصير بدل ما تفترض. التخمين غلط والسؤال هو الصح.' }] },
+    systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. اتكلم عن المنتجات اللي في القائمة بس، وبالأسعار اللي فيها بالظبط: ممنوع تذكر أي منتج تاني أو أي سعر تاني، ولا تخترع اسم. لو القائمة فيها منتج واحد اتكلم عنه هو. ما تدّيش نصيحة طبية. لو الزبون سايب حاجة محتاجها (زي رجالي ولا نسائي، أو المقاس)، اسأله سؤال قصير بدل ما تفترض. التخمين غلط والسؤال هو الصح.' }] },
     generationConfig: { temperature: 0.4, maxOutputTokens: 220, thinkingConfig: { thinkingBudget: 0 } },
   };
   const ctl = new AbortController();
@@ -1158,8 +1174,14 @@ async function respondCore(env, q, pending) {
     if (dropped) base.answer = `مفيش ${dropped} في اللي على الرف، فجبتلك ${picked}. ${base.answer}`;
   }
 
-  const model = await askModel(env, query, hits);
-  if (model) {
+  // The model reads the sentence and says it in Egyptian Arabic; the catalogue still owns every fact. It
+  // is given the invoice's own lines, and anything it says that carries a price the invoice does not have
+  // is thrown away rather than shown: a number the customer hears must be a number he is charged.
+  const facts = basket
+    ? basket.items.map((i) => ({ name_ar: i.name, price_cents: i.price, merchant_name: basket.merchant_name }))
+    : hits;
+  const model = await askModel(env, query, facts);
+  if (model && pricesAreReal(model.text, basket)) {
     return { ...base, mode: 'model', answer: base.total ? `${model.text} ${CONFIRM_LINE} لو عاجبك.` : model.text, note: `model:${model.model}` };
   }
   return base;
