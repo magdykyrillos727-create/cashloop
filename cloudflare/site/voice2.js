@@ -96,13 +96,14 @@ async function ai2Speak(text, onend) {
   AI2.speaking = true;
   let ended = false;
   const finish = () => { if (ended) return; ended = true; AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
-  // default: speak now, on the phone
-  if (ai2VoiceEngine() !== 'gemini' && ai2SpeakDevice(text, finish)) return;
-  // the setting: Gemini's voice, generated on our server (the key never reaches the phone)
-  orbSet('thinking');
-  try { if (await ai2SpeakGemini(text, finish)) return; } catch (e) {}
-  // either way the phone speaks rather than leaving him in silence
-  if (!ai2SpeakDevice(text, finish)) finish();
+  // The setting: Gemini's voice, generated on our server (the key never reaches the phone).
+  if (ai2VoiceEngine() === 'gemini') {
+    orbSet('thinking');
+    try { if (await ai2SpeakGemini(text, finish)) return; } catch (e) {}
+  }
+  // The phone speaks, or - when it has no Arabic voice - stays quiet and lets the text do the talking.
+  if (ai2SpeakDevice(text, finish)) return;
+  finish();
 }
 function ai2ToggleVoice() {
   try { localStorage.voiceEngine = ai2VoiceEngine() === 'gemini' ? 'device' : 'gemini'; } catch (e) {}
