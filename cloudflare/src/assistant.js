@@ -95,31 +95,41 @@ async function searchSegment(env, seg, limit, onlyMerchant) {
     return '(' + vs.map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)').join(' OR ') + ')';
   });
   const args = toks.flatMap((t) => variants(t).flatMap((v) => [`%${v}%`, `%${v}%`]));
-  let where = groups.join(' OR ');
+
+  let shelfWhere = null;
   if (shelf) {
-    // The category is the shelf when the catalogue carries one; the name words are the fallback for a
-    // row whose category was never filled in, so a shelf is never empty only because of a missing column.
-    // The name decides, not the category. This catalogue's categories are dirty - the hypermarket's
-    // "مشروبات" shelf holds coffee capsules and cotton pads - so a shelf built from the category alone
-    // answers a cold drink with a face cream. A drink is a row whose name says what it is.
-    // Word-start only: a bare substring answers "كولا" with "والكولاجين", which is how a cold drink
-    // became a face cream. A drink word has to begin a word in the name.
+    // The name decides the shelf, not the category: this catalogue's categories are dirty - the
+    // hypermarket's "مشروبات" shelf holds coffee capsules and cotton pads - so a shelf built from the
+    // category alone answers a cold drink with a face cream. Word-start only, too: a bare substring
+    // answers "كولا" with "والكولاجين".
     const pats = (n) => variants(n).flatMap((v) => [`${v}%`, `% ${v}%`]);
     const nameArgs = shelf.names.flatMap((n) => pats(n).flatMap((v) => [v, v]));
     const name = shelf.names.flatMap((n) => pats(n).map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)')).join(' OR ');
-    const shelfWhere = `(${name})`;
-    where = where ? `(${where}) AND ${shelfWhere}` : shelfWhere;
+    shelfWhere = `(${name})`;
     args.push(...nameArgs);
   }
-  if (onlyMerchant) { where = where ? `(${where}) AND p.merchant_id = ?` : 'p.merchant_id = ?'; args.push(onlyMerchant); }
-  if (!where) return [];
-  const rows = await env.DB.prepare(
-    `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
-            p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
+  // The merchant value goes in once, next to the other values, because the query is built twice below.
+  if (onlyMerchant) args.push(onlyMerchant);
+
+  // Every word of one ask has to match when a row does that: "جبنة رومي" is not cheese-flavoured
+  // crisps. When nothing matches all of them, the ask falls back to any of them rather than nothing.
+  const build = (join) => {
+    let w = groups.length ? groups.join(join) : (shelfWhere ? '1' : '0');
+    if (shelfWhere) w = `(${w}) AND ${shelfWhere}`;
+    if (onlyMerchant) w = `(${w}) AND p.merchant_id = ?`;
+    return `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
+            p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
+            m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
        FROM products p JOIN merchants m ON m.id = p.merchant_id
-      WHERE p.in_stock = 1 AND (${where})
-      LIMIT 60`
-  ).bind(...args).all();
+      WHERE p.in_stock = 1 AND (${w})
+      -- The scoring happens in the Worker, so the rows it scores have to include the good ones. At 60,
+      -- a token like لبن was answered by whichever 60 rows SQLite happened to return - on this
+      -- catalogue that was the pharmacy's infant formula, and the hypermarket's own milk never
+      -- reached the ranking at all.
+      LIMIT 500`;
+  };
+  let rows = await env.DB.prepare(build(' AND ')).bind(...args).all();
+  if (!(rows.results || []).length && groups.length > 1) rows = await env.DB.prepare(build(' OR ')).bind(...args).all();
   // A word that starts a word in the name beats one buried inside another word: "بيض" must find eggs,
   // not "أرز أبيض". Substring hits are kept only when nothing better exists, so a shelf with no real
   // match still answers with its closest rows instead of nothing at all.
@@ -144,16 +154,37 @@ async function searchSegment(env, seg, limit, onlyMerchant) {
       return { r, score };
     })
     .sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
-  const strong = scored.filter((x) => x.score >= 2);
-  return (strong.length ? strong : scored).slice(0, limit).map((x) => x.r);
+  // Only the rows close to the best match answer the ask. Without this band, "جبنة رومي" also
+  // brought cheese-flavoured crisps, because جبنة alone scores well on them; with it, the crisps stay
+  // on their own shelf unless nothing better exists.
+  const top = scored.length ? scored[0].score : 0;
+  const strong = scored.filter((x) => x.score >= Math.max(2, top - 1));
+  // A named product with no real match is answered with nothing - "not available" beats a look-alike.
+  // A shelf is different: it is a kind of thing, so its closest rows are a fair answer.
+  const pick = strong.length ? strong : (shelf ? scored : []);
+  return pick.slice(0, limit).map((x) => (shelf ? { ...x.r, shelf: 1 } : x.r));
 }
 
 // A sentence can ask for several things and only one of them may name a shelf. "لبن وبيض وجبنة رومي،
 // وحاجة ساقعة للعيال" is four asks: the drinks shelf constrains the cold drink and must not hide the
 // milk, the eggs or the cheese. So the sentence is split where the customer pauses, each part is
 // searched on its own shelf, and the parts are joined back into one basket.
+// An ask is a thing the customer wants, so a sentence is split where they pause and where they say
+// "and": "لبن وبيض وجبنة رومي" is three asks, and only then can each one be answered or honestly
+// reported as not there.
+function asksOf(q) {
+  return String(q || '')
+    .split(/[،,؛;\n]+/)
+    .flatMap((x) => x.split(/(?:^|\s)و(?=[\p{L}])/u))
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
 async function searchProducts(env, q, limit = 6) {
-  const segs = String(q || '').split(/[،,؛;\n]+/).map((x) => x.trim()).filter(Boolean);
+  // An ask is a thing the customer wants, so the sentence is split where they pause and where they say
+  // "and": "لبن وبيض وجبنة رومي" is three asks, and only then can each one be answered, or honestly
+  // reported as not there.
+  const segs = asksOf(q);
   const parts = segs.length ? segs : [String(q || '')];
   const cap = Math.max(limit, parts.length * 2);
   const out = [];
@@ -186,7 +217,19 @@ function basketOf(hits) {
     if (!best || cand.asks > best.asks || (cand.asks === best.asks && cand.rows > best.rows)) best = cand;
   }
   if (!best) return null;
-  const lines = hits.filter((h) => h.merchant_id === best.mid);
+  // One line per ask. The customer asked for milk, eggs, cheese and a cold drink: four things, not
+  // every row in the shop that shares a word with one of them.
+  // One line per ask, except for a shelf: "حاجة ساقعة" is not one bottle, so a shelf ask may show three.
+  const seenAsk = new Map();
+  const lines = hits.filter((h) => {
+    if (h.merchant_id !== best.mid) return false;
+    const a = h.ask == null ? 0 : h.ask;
+    const cap = h.shelf ? 3 : 1;
+    const n = seenAsk.get(a) || 0;
+    if (n >= cap) return false;
+    seenAsk.set(a, n + 1);
+    return true;
+  });
   const items = lines.map((h) => ({
     product_id: h.id, name: h.name_ar, name_en: h.name_en, qty: 1, unit: h.unit, ask: h.ask,
     price: h.price_cents, line_total: h.price_cents, image_url: h.image_url, emoji: h.emoji,
@@ -266,7 +309,7 @@ async function respond(env, q) {
   // one of the parts - the hypermarket has the milk, the eggs and the cheese, but its drinks ranked below
   // a pharmacy's - the missing part is looked up inside that same shop instead of being dropped.
   if (basket) {
-    const parts = String(query).split(/[،,؛;\n]+/).map((x) => x.trim()).filter(Boolean);
+    const parts = asksOf(query);
     const covered = new Set(basket.items.map((i) => i.ask));
     const extra = [];
     for (let i = 0; i < parts.length; i++) {
@@ -297,4 +340,4 @@ async function respond(env, q) {
   return base;
 }
 
-export { respond, searchProducts, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE };
+export { respond, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE };
