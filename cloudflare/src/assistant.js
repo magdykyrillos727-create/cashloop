@@ -1226,9 +1226,10 @@ async function respondCore(env, q, pending) {
       return questionOf(read.question, { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
     }
     if (!basket) {
-      // No model, or it had nothing either. Ask in plain words: never a bare مفيش, and never a row the
-      // matcher guessed at from a word it did not really recognise.
-      return questionOf('مش لاقي الحاجة دي بالاسم ده. قوللي هي بتعمل إيه، أو اكتب اسمها زي ما هو مكتوب على العلبة.', { need: 'product' });
+      // No model, or it had nothing either. Name what he said, say the shelf does not have it, and ask what
+      // it does: never a bare مفيش, and never a row the matcher guessed at from a word it did not recognise.
+      const what = itemWords(query).slice(0, 4).join(' ') || String(query).slice(0, 30);
+      return questionOf(`مفيش ${what} عندنا. قوللي هي بتعمل إيه، أو اكتب اسمها زي ما هو مكتوب على العلبة.`, { need: 'product' });
     }
   }
   const base = {
