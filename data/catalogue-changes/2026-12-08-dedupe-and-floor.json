@@ -1,0 +1,23 @@
+{
+  "note": "Read off the live catalogue (pharmacy shelf 3, 11,590 rows) on 2026-12-08. Two duplicates where the same medicine is listed twice, one of them carrying a strip price under a box name, and the owner's price floor: nothing under 1.00 EGP publishes a number. Every retire names the row as live shows it, so the applier refuses if the row has changed.",
+  "changes": [
+    {
+      "action": "retire_row",
+      "product_id": 17716,
+      "keep_id": 17820,
+      "old_value": "name=كلير اير 10مجم 14قرص, price=50",
+      "source": "live shelf 2026-12-08: 17716 كلير اير 10مجم 14قرص at 50 EGP sits beside 17820 كلير اير 10 مجم 14 قرص at 100 EGP and 17819 كلير اير 10 مجم 7 أقراص (شريط) at 50 EGP. The 14-tablet row carries the 7-tablet strip price."
+    },
+    {
+      "action": "retire_row",
+      "product_id": 15799,
+      "keep_id": 17823,
+      "old_value": "name=كلير اير 4مج 7 اكياس, price=37",
+      "source": "live shelf 2026-12-08: 15799 كلير اير 4مج | 7 اكياس at 37 EGP and 17823 كلير اير 4 مجم 7 أكياس حبيبات at 37 EGP are the same 4mg 7-sachet pack; the kept row carries the fuller name."
+    },
+    {
+      "action": "price_floor",
+      "min_egp": 1
+    }
+  ]
+}
