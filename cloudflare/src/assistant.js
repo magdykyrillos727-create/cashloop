@@ -23,6 +23,9 @@ function quantityOf(q) {
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
   let count = null, grams = null;
+  // "مقاس 32" is a size, not thirty-two of them. Read as a quantity it turned one pair of jeans into a
+  // 32-piece order, cashback and all.
+  n = n.replace(/(?:مقاس|مقاسات|size)\s*\d+(?:[.,]\d+)?/g, ' ');
   // A number with a size unit after it - "3 كجم", "500 مل", "12.5 مجم", "10%" - belongs to the product's
   // name or the pack asked for. It is a size, never how many to buy. Weights and volumes are kept as a
   // size to match against the shelf; doses and lengths are only removed.
@@ -245,7 +248,7 @@ function editDistance(a, b) {
 }
 // Shelf words that name a kind of thing and are matched by shelf, not by product name.
 const CATEGORY_WORDS = new Set();
-async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned) {
+async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed) {
   const shelf = shelfOf(seg);
   // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
   // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
@@ -279,7 +282,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       const kept = norm(seg).split(/[^\p{L}\p{N}]+/u).filter((w) => w && !drop.has(w) && !drop.has(bare(w))).join(' ');
       // The words that were set aside are remembered when they narrow a product (a colour, a size), so
       // the answer can say which one it picked instead of pretending the ask was answered exactly.
-      const again = await searchSegment(env, kept, limit, onlyMerchant, sector, sym, want, true);
+      const again = await searchSegment(env, kept, limit, onlyMerchant, sector, sym, want, true, relaxed);
       if (again.ambiguous) return again;
       const narrowed = unknown.filter((t) => isModifier(t));
       if (again.length && narrowed.length) return again.map((r) => ({ ...r, _relaxed: r._relaxed || narrowed }));
@@ -329,8 +332,9 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   // means a grown-up. The category column says which, and the Arabic name usually repeats it - the
   // English one cannot be trusted here, because every "Women's" holds the letters of "men's".
   let audienceWhere = null;
+  let aud = null;
   if (sector === 'clothes') {
-    const aud = audienceOf(qn);
+    aud = audienceOf(qn);
     const kidStem = "(p.name_ar LIKE '%طفال%' OR p.name_ar LIKE '%ولاد%' OR p.name_ar LIKE '%بنات%' OR p.name_en LIKE '%kids%' OR COALESCE(p.category, '') = 'أطفال')";
     if (aud === 'kids') audienceWhere = kidStem;
     else if (aud === 'women') audienceWhere = "(p.name_ar LIKE '%نسائ%' OR p.name_ar LIKE '%حريم%' OR (COALESCE(p.category, '') = 'نسائي' AND p.name_ar NOT LIKE '%رجال%'))";
@@ -367,6 +371,21 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       LIMIT 500`;
   };
   let rows = await env.DB.prepare(build(' AND ')).bind(...args).all();
+  // The customer said رجالي and the only row that is that product carries no gender in its name
+  // ("بنطلون جينز"). Asking again or saying "not available" would both be wrong: the shop's own search
+  // finds it. So the gender filter is set aside rather than the product, and the rows remember which
+  // gender was asked for, so the answer can say which one it picked.
+  let genderRelaxed = null;
+  if (audienceWhere && !(rows.results || []).length) {
+    const saved = audienceWhere;
+    audienceWhere = null;
+    const loose = await env.DB.prepare(build(' AND ')).bind(...args).all();
+    audienceWhere = saved;
+    if ((loose.results || []).length) {
+      genderRelaxed = aud === 'men' ? 'رجالي' : aud === 'women' ? 'نسائي' : 'أطفال';
+      rows = { results: loose.results.map((r) => ({ ...r, _gender: genderRelaxed })) };
+    }
+  }
   if (!(rows.results || []).length && groups.length > 1) rows = await env.DB.prepare(build(' OR ')).bind(...args).all();
   // The molecule list is a guess about the brands a shelf carries, and this catalogue writes many
   // medicines as the complaint itself - "سيكيم للكحة", "شراب السعال". When none of the brands is there,
@@ -542,7 +561,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       if (words.length > 1 && words[0][1].n >= words[1][1].n * 4) words = [words[0]];
       words = words.map(([w]) => w);
       if (words.length === 1) {
-        const again = await searchSegment(env, words[0], limit, onlyMerchant, sector, sym, want, true);
+        const again = await searchSegment(env, words[0], limit, onlyMerchant, sector, sym, want, true, relaxed);
         return Object.assign(again.map((r) => ({ ...r, _fix: { from: t, to: words[0] } })), {});
       }
       if (words.length > 1) return Object.assign([], { ambiguous: words.slice(0, 2) });
@@ -552,13 +571,13 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   // narrowing, not the product, so they are set aside and the product is matched on its own - the shop's
   // own search finds that shirt, and a matcher stricter than the shop is a bug. The rows carry what was
   // dropped so the answer can say which one it picked.
-  if (!pick.length && !pruned) {
+  if (!pick.length && !relaxed) {
     const kept = toks.filter((t) => !isModifier(t));
     if (kept.length && kept.length < toks.length) {
       // The gender is not a modifier here: it picks which shelf row answers, so it goes back into the ask.
       const aud = audienceOf(qn);
       const audWord = aud === 'men' ? ' رجالي' : aud === 'women' ? ' نسائي' : aud === 'kids' ? ' اطفال' : '';
-      const again = await searchSegment(env, kept.join(' ') + audWord, limit, onlyMerchant, sector, sym, want, true);
+      const again = await searchSegment(env, kept.join(' ') + audWord, limit, onlyMerchant, sector, sym, want, pruned, true);
       if (again.ambiguous) return again;
       if (again.length) {
         const dropped = toks.filter((t) => !kept.includes(t));

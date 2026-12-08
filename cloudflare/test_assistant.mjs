@@ -141,6 +141,7 @@ check('and does not echo the ordering verb as a product', !/مفيش\s+اطلب/
 check('and names the restaurants that do exist instead of "try another word"', /زينجر|برجر ستيشن/.test(koshary.body.answer) && !/جرّب كلمة تانية/.test(koshary.body.answer), koshary.body.answer.slice(0, 120));
 check('the missing list does not carry the verb either', !(koshary.body.missing || []).some((m) => /اطلب|المطعم/.test(m.ask)), JSON.stringify(koshary.body.missing || []).slice(0, 80));
 const sized = await call('POST', '/api/assistant', { body: { q: 'بنطلون جينز مقاس 32' } });
+check('a size is a size, not a quantity', (jeans.body.items || []).every((i) => i.qty === 1), (jeans.body.items || []).map((i) => i.qty).join(','));
 check('a size word never becomes the item in the reply', !/مفيش\s+مقاس/.test(sized.body.answer) && !/مفيش[^.]*مقاس\s*$/.test(sized.body.answer), sized.body.answer.slice(0, 80));
 
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
