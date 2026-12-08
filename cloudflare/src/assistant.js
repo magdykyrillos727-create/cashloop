@@ -13,7 +13,25 @@ const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
 // A number in a sentence is a quantity, not a word to search. "عايز ٢ سكر ستيفيا" is two of them and
 // "نص كيلو منظف" is a half-kilo pack; read as words they matched a different product entirely.
-const NUM_WORDS = { واحد: 1, واحدة: 1, اتنين: 2, اثنين: 2, تلاته: 3, تلاتة: 3, تلات: 3, ثلاثة: 3, اربعه: 4, اربعة: 4, اربع: 4, خمسه: 5, خمسة: 5, خمس: 5, سته: 6, ستة: 6, ست: 6, سبعه: 7, سبعة: 7, سبع: 7, تمانيه: 8, تمانية: 8, تمن: 8, ثمانية: 8, تسعه: 9, تسعة: 9, تسع: 9, عشره: 10, عشرة: 10, عشر: 10 };
+// People say numbers, they do not type them. The recognizer returns "ثلاثه", never "3", so the counter
+// reads the Egyptian forms: the ة/ه spellings, the hamza forms (norm() folds them), the teens and the tens
+// a grocery order is spoken in. ميه is left out on purpose: in Egyptian it is water long before it is a
+// hundred, and "عايز ميه" is the commonest drink in the catalogue.
+const NUM_WORDS = {
+  واحد: 1, واحده: 1, اتنين: 2, اثنين: 2, تنين: 2,
+  تلاته: 3, تلات: 3, ثلاثه: 3, تلاتا: 3,
+  اربعه: 4, اربع: 4, اربعا: 4,
+  خمسه: 5, خمس: 5, خماسه: 5, خمستا: 5,
+  سته: 6, ست: 6, ستا: 6, سبعه: 7, سبع: 7, سبعا: 7,
+  تمانيه: 8, تمانيه: 8, تمن: 8, ثمانيه: 8, تمانتا: 8,
+  تسعه: 9, تسع: 9, تسعا: 9, عشره: 10, عشر: 10, عشرا: 10,
+  // the teens
+  حداشر: 11, اتناشر: 12, تلاتاشر: 13, اربعتاشر: 14, خمستاشر: 15,
+  ستاشر: 16, سبعتاشر: 17, تمانتاشر: 18, تسعتاشر: 19,
+  // the tens, and two hundred the way it is said after a product
+  عشرين: 20, تلاتين: 30, اربعين: 40, خمسين: 50, ستين: 60, سبعين: 70, تمانين: 80, تسعين: 90,
+  ميتين: 200,
+};
 const UNIT_GRAMS = { كيلو: 1000, كيلوجرام: 1000, كجم: 1000, كيلوغرام: 1000, جرام: 1, جم: 1, جرامات: 1 };
 // Returns how many of the thing, or how much of it by weight. A weight is not a count: half a kilo of
 // a cleaning liquid is a 500 ml pack, not two of anything.
@@ -58,7 +76,7 @@ function quantityOf(q) {
   } else if (frac != null && count === null) {
     count = frac;
   }
-  if (count != null && (!(count > 0) || count > 99)) count = null;
+  if (count != null && (!(count > 0) || count > 200)) count = null;
   return { count, grams };
 }
 // The weight a product carries in its own name, in grams: "500 جم" reads as 500, "1.5 لتر" as 1500.
@@ -98,7 +116,7 @@ const STOP = new Set(STOP_RAW.flatMap((w) => [w, norm(w)]));
 // survives as a product word and the shelf filter finds nothing.
 const bare = (w) => (w.length > 3 && w[0] === 'و' ? w.slice(1) : w);
 const askVerb = (w) => w.length >= 5 && /^[تانين].*لي$/.test(w);
-const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w));
+const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS));
 // A microphone that loses the rest of the sentence leaves a fragment, and a fragment is not a request.
 // "32" alone reached the matcher as a product (a 32 mg medicine) and as a quantity (32 of them), and
 // built an invoice of 3,840 جنيه out of one lost syllable. A number, a unit word or the word مقاس on its
@@ -128,7 +146,7 @@ function variants(tok) {
   const out = new Set([tok]);
   for (const syn of SHOE_SYNONYMS[tok] || []) out.add(syn);
   // The shelf may name it the other way round: this catalogue sells دجاج, and a customer says فراخ.
-  for (const syn of { فراخ: ['دجاج'], دجاج: ['فراخ'], لحمه: ['لحم'], لحم: ['لحمه'], لحوم: ['لحم'],
+  for (const syn of { ميه: ['مياه'], مياه: ['ميه'], فراخ: ['دجاج'], دجاج: ['فراخ'], لحمه: ['لحم'], لحم: ['لحمه'], لحوم: ['لحم'],
     تيشرت: ['تيشيرت'], تيشيرت: ['تيشرت'], بنطال: ['بنطلون'], بنطلون: ['بنطال'], بناطيل: ['بنطلون'] }[tok] || []) out.add(syn);
   // "لبن وبيض" arrives as one token, "وبيض". The conjunction is a prefix, not part of the name, so the
   // bare word is searched too - while a word that genuinely starts with و, like ورق, still matches itself.
@@ -468,7 +486,14 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   // match still answers with its closest rows instead of nothing at all.
   // A cold medicine carries بروفين in its name and treats the wrong thing: names that name another
   // complaint are dropped before anything is scored.
-  const avoid = (sym && sym.avoid) || [];
+  const avoid = [...((sym && sym.avoid) || [])];
+  // Water is water. "عايز ميه" answered sparkling water, and the catalogue's water rows include wet wipes
+  // and washing gel, so a plain water ask keeps the plain water and leaves the rest on the shelf.
+  const askedFor = norm(seg);
+  if (/مياه|ميه/.test(askedFor)) {
+    if (!/غازيه|فواره/.test(askedFor)) avoid.push('غازيه', 'فواره');
+    avoid.push('منديل', 'مناديل', 'جل ', 'ورق', 'شامبو');
+  }
   // A dirty price and the wrong patient are both worse than an honest "not there": a complaint ask never
   // answers with a one-piastre row, and a grown-up's ask never gets the children's row (or the reverse).
   const kidRow = (r) => /(للاطفال|اطفال|أطفال|رضع|بيبي|حديثي|جونيور)/.test(norm(`${r.name_ar || ''} ${r.name_en || ''}`));
@@ -727,10 +752,16 @@ function basketOf(hits) {
       const ratio = h.want_grams / own;
       qty = ratio >= 1 && ratio <= 4 && Math.abs(ratio - Math.round(ratio)) < 0.1 ? Math.round(ratio) : 1;
     } else qty = h.want_qty || 1;
-    // A number the customer said once must not become a large invoice. A count above a dozen that turns
-    // one line into more than 1,000 جنيه is not an order anyone spoke: it is read as one of them, and the
-    // answer still says what was found. This is the shape of the 32 x 120 invoice a lost syllable made.
-    if (qty > 12 && Math.round(h.price_cents * qty) > 100000) qty = 1;
+    // The number a customer said is a count, unless it is written on the product itself: "32" of a 32 mg
+    // medicine is its strength, not thirty-two boxes, and that is the shape of the 3,840 جنيه invoice a
+    // lost syllable made. Read from the row's own name, so an ordinary twenty bottles still counts.
+    if (qty > 1) {
+      const own = norm(`${h.name_ar || ''} ${h.name_en || ''}`);
+      const asWritten = new RegExp(`(^|[^\\p{Nd}])${String(qty).replace('.', '\\.')}([^\\p{Nd}]|$)`, 'u');
+      // A count above a dozen that turns one line past 5,000 جنيه is not an order anyone spoke: twenty
+      // packs of water is a real order and counts, a hundred of anything expensive does not.
+      if (asWritten.test(own) || (qty > 12 && Math.round(h.price_cents * qty) > 500000)) qty = 1;
+    }
     return {
       product_id: h.id, name: h.name_ar, name_en: h.name_en, qty, unit: h.unit, ask: h.ask,
       price: h.price_cents, line_total: Math.round(h.price_cents * qty), image_url: h.image_url, emoji: h.emoji,
@@ -873,8 +904,12 @@ async function respondCore(env, q, pending) {
   // nothing is built. This is the one failure that cannot be undone at the door - an invoice for 32 of
   // something nobody asked for.
   if (!productWords(query).length) {
-    const saysRequest = spokenTokens(query).some((t) => REQUEST_VERB.test(t) || REQUEST_VERB.test(bare(t)));
-    if (saysRequest && spokenTokens(query).length > 1) {
+    const toks = spokenTokens(query);
+    const saysRequest = toks.some((t) => REQUEST_VERB.test(t) || REQUEST_VERB.test(bare(t)));
+    // "عايز حاجة" is a request with nothing named yet, so it is asked about. "عايز تلاته" said a count and
+    // lost what to count, which is the microphone, not the customer: it is asked to be said again.
+    const counted = toks.some((t) => isNumberWord(t));
+    if (saysRequest && !counted && toks.length > 1) {
       return questionOf('تحب تاخد إيه بالظبط؟ قوللي اسم المنتج أو نوعه.', { need: 'product' });
     }
     return questionOf('مسمعتكش، قولي تاني.', { need: 'product' });

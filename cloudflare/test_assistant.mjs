@@ -189,6 +189,17 @@ check('a bare number in a shop that sells by the piece is still how many', (twen
 const bigLine = await call('POST', '/api/assistant', { body: { q: 'عايز 32 بوستيكس' } });
 check('a big bare number does not become a big invoice', (bigLine.body.items || []).length > 0 && bigLine.body.items[0].qty === 1 && bigLine.body.total < 100000, `${(bigLine.body.items || []).map((i) => `x${i.qty}`).join(',')} total ${bigLine.body.total}`);
 
+// People speak numbers. The recognizer never returns "3": it returns "تلاته". A spoken count must count,
+// and a spoken number with nothing to count is still a fragment.
+for (const [q, n, item] of [['عايز تلاته مياه', 3, /مياه/], ['عايز اتنين لبن', 2, /لبن/], ['عايز خمسه بيض', 5, /بيض/], ['عايز عشرين مياه', 20, /مياه/], ['عايز حداشر مياه', 11, /مياه/]]) {
+  const r = await call('POST', '/api/assistant', { body: { q } });
+  check(`a spoken count counts: "${q}"`, (r.body.items || []).length > 0 && r.body.items[0].qty === n && item.test(r.body.items[0].name), (r.body.items || []).map((i) => `${i.name} x${i.qty}`).join(' | ').slice(0, 60));
+}
+for (const f of ['تلاته', 'خمسه', 'عشرين']) {
+  const r = await call('POST', '/api/assistant', { body: { q: f } });
+  check(`a spoken number alone is still a fragment: "${f}"`, r.body.mode === 'question' && (r.body.items || []).length === 0 && /مسمعتكش/.test(r.body.answer), `${r.body.mode} | ${r.body.answer.slice(0, 40)}`);
+}
+
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);
 
