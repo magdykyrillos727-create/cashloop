@@ -136,10 +136,12 @@ window.__DEVICE = DEVICE;
 // trusts to name a customer. The device id goes along on every call so the basket built before signing
 // in is adopted by the account on sign-in, instead of being left behind.
 let TOKEN = '';
-try { TOKEN = localStorage.getItem('cl_token') || ''; } catch(e){ TOKEN = ''; }
+// The shell keeps its session in localStorage.token and sends it as x-token; read both names so a
+// signed-in customer's calls to the live API carry their session instead of going out as a guest.
+try { TOKEN = localStorage.getItem('cl_token') || localStorage.getItem('token') || ''; } catch(e){ TOKEN = ''; }
 function setToken(t){
   TOKEN = t || '';
-  try { if (TOKEN) localStorage.setItem('cl_token', TOKEN); else localStorage.removeItem('cl_token'); } catch(e){}
+  try { if (TOKEN) { localStorage.setItem('cl_token', TOKEN); localStorage.setItem('token', TOKEN); } else { localStorage.removeItem('cl_token'); localStorage.removeItem('token'); } } catch(e){}
 }
 async function worker(path, method, body){
   const headers = {'content-type':'application/json', 'x-device-id': DEVICE};
@@ -242,6 +244,7 @@ async function doQuote(items, useWallet){
 window.fetch = async function(u, o){
   const url = typeof u==='string' ? u : (u && u.url) || '';
   const method = ((o && o.method) || 'GET').toUpperCase();
+  try { const h=(o&&o.headers)||{}; const t=h['x-token']||h['X-Token']||h.Authorization||h.authorization; if(t){ TOKEN=String(t).replace(/^Bearer\s+/i,''); } } catch(e){}
   const body = o && typeof o.body === 'string' ? JSON.parse(o.body) : (o && o.body) || null;
   if(!url.startsWith('/api/')) return origFetch(u,o);
   const [path, qs] = url.slice(5).split('?');
@@ -328,7 +331,8 @@ window.fetch = async function(u, o){
     if(/^(assistant|p\/|customer\/|me\/|consult)/.test(path)) return resp(await worker('/api/'+path+(qs?'?'+qs:''), method, body));
     return resp({error:'النسخة التجريبية الثابتة: الخدمة دي مش متاحة هنا'}, 503);
   }catch(e){
-    return resp({error:'تعذر تحميل البيانات: '+e.message}, 500);
+    // Keep the live API's own status: a 401 is 'sign in', not a broken network, and the page says so.
+    return resp({error: e.message || 'تعذر تحميل البيانات'}, (e && e.status) || 500);
   }
 };
 window.__PREVIEW = true;
