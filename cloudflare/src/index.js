@@ -1,5 +1,6 @@
 import { placeOrder, markDelivered, cancelOrder } from './orders.js';
 import { staffRoute } from './staff.js';
+import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -26,14 +27,17 @@ const json = (body, status = 200) =>
 
 const bad = (msg, status = 400) => json({ error: msg }, status);
 
-// Who is asking. A signed-in customer sends a user id from the session token;
-// a guest sends a device id. The cart is keyed by whichever is present, and the
-// device cart is adopted on sign-in, so nothing is lost by signing in later.
-function identity(req) {
-  const userId = req.headers.get('x-user-id') || null;
+// Who is asking. A signed-in customer sends the session token the sign-in handed out; a guest sends
+// a device id. The token is the only thing trusted to name a user - a header that simply claims a
+// user id is not accepted, because anyone can type one. The cart is keyed by whichever is present,
+// and the device cart is adopted on sign-in, so nothing is lost by signing in later.
+async function identity(req, env) {
+  const token = tokenFrom(req);
+  const session = token ? await userForToken(env, token) : null;
+  const userId = session ? session.id : null;
   const deviceId = req.headers.get('x-device-id') || null;
   if (!userId && !deviceId) return null;
-  return { userId, deviceId };
+  return { userId, deviceId, session };
 }
 
 async function openCart(env, who, merchantId) {
@@ -172,7 +176,33 @@ export default {
 async function handle(req, env, url) {
   {
     const path = url.pathname.replace(/^\/api/, '');
-    const who = identity(req);
+    const who = await identity(req, env);
+    // Accounts and sessions. A session is a token on the user row in D1, so it outlives a Worker
+    // restart; the storefront sends it back as Authorization: Bearer or x-token.
+    if (path === '/auth/register' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await registerUser(env, { phone: b.phone, name: b.name, password: b.password });
+      if (r.error) return bad(r.error, r.code || 400);
+      if (who && who.deviceId) await adopt(req, env, { userId: r.user.id, deviceId: who.deviceId });
+      return json(r);
+    }
+    if (path === '/auth/login' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await loginUser(env, { identifier: b.identifier || b.phone, password: b.password });
+      if (r.error) return bad(r.error, r.code || 400);
+      if (who && who.deviceId) await adopt(req, env, { userId: r.user.id, deviceId: who.deviceId });
+      return json(r);
+    }
+    if (path === '/auth/me' && req.method === 'GET') {
+      if (!who || !who.session) return bad('سجّل دخول الأول', 401);
+      return json({ user: publicUser(who.session) });
+    }
+    if (path === '/auth/logout' && req.method === 'POST') {
+      await logoutUser(env, tokenFrom(req));
+      return json({ ok: true });
+    }
     if (path.startsWith('/cart') && !who) return bad('محتاج تسجيل دخول أو device id', 401);
 
     try {
