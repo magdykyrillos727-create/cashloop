@@ -1,0 +1,219 @@
+// The order path. Everything that changes order state or money goes through the
+// functions in this file and src/wallet.js — no route edits a number directly.
+//
+// Shape of a placement (all inside one D1 batch, which is a transaction):
+//   1. re-price the cart from products (never trust the snapshot for charging)
+//   2. insert order + order_items + first order_event
+//   3. if paying from the wallet, the SPEND entry is written in the same batch,
+//      and it can only be written if the derived balance covers it
+//   4. close the cart
+// If any statement in the batch fails, none of it applies.
+
+import { creditCashback, spendFromWallet, balanceCents, keyFor } from './wallet.js';
+import { nextPass, spendPassStatement, passLeft } from './passes.js';
+
+const DELIVERY_FEE_CENTS = 2000;   // the 20 EGP delivery line, charged when no pass pays for it
+
+export function publicId() {
+  // short, human-readable, and not guessable from another order
+  const t = Date.now().toString(36).toUpperCase().slice(-5);
+  const r = crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase().slice(0, 4);
+  return `CL-${t}${r}`;
+}
+
+async function priceCart(env, cartId) {
+  const rows = await env.DB.prepare(
+    `SELECT ci.product_id, ci.variant_id, ci.qty, p.name_ar, p.name_en, p.in_stock,
+            p.price_on_request, p.merchant_id,
+            COALESCE(pv.price_cents, p.price_cents) AS price_cents
+       FROM cart_items ci
+       JOIN products p ON p.id = ci.product_id
+       LEFT JOIN product_variants pv ON pv.id = ci.variant_id
+      WHERE ci.cart_id=?`
+  ).bind(cartId).all();
+  const items = rows.results || [];
+  let subtotal = 0;
+  const lines = [];
+  for (const r of items) {
+    if (!r.in_stock) return { error: `المنتج ${r.name_ar} مش متوفر`, code: 409 };
+    // A price on request is not a price. The pharmacist confirms it before the order, and an order
+    // that quietly charged zero for a medicine would be worse than a refusal.
+    if (r.price_on_request) {
+      return { error: `سعر ${r.name_ar} عند الطلب: الصيدلي يأكده قبل الطلب. شيله من السلة أو كلّم الصيدلية.`, code: 409 };
+    }
+    const line = r.qty * r.price_cents;
+    subtotal += line;
+    lines.push({ ...r, line_total_cents: line });
+  }
+  if (!lines.length) return { error: 'السلة فاضية', code: 400 };
+  return { items: lines, subtotal };
+}
+
+export async function placeOrder(env, { userId, cartId, merchantId, address, payment, idemKey }) {
+  const cart = await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(cartId).first();
+  if (!cart) return { error: 'السلة مش موجودة', code: 404 };
+  if (cart.user_id && cart.user_id !== userId) return { error: 'السلة مش بتاعتك', code: 403 };
+  if (cart.status !== 'open') return { error: 'السلة اتقفلت', code: 409 };
+
+  const priced = await priceCart(env, cartId);
+  if (priced.error) return priced;
+
+  // One basket can hold several stores. It is still one order, one delivery charge and one
+  // payment: the customer is never charged delivery twice for one basket. A merchantId is
+  // accepted for the single-store path and filters the basket to that store.
+  let lines = priced.items;
+  if (merchantId) {
+    lines = lines.filter(l => l.merchant_id === Number(merchantId));
+    if (!lines.length) return { error: 'مفيش حاجة من المحل ده في السلة', code: 400 };
+  }
+
+  const groups = new Map();
+  for (const l of lines) {
+    const g = groups.get(l.merchant_id) || { merchant_id: l.merchant_id, gross: 0, lines: [] };
+    g.gross += l.line_total_cents;
+    g.lines.push(l);
+    groups.set(l.merchant_id, g);
+  }
+
+  // Rates come from the stores themselves, read now, not from anything the client sent.
+  const ids = [...groups.keys()];
+  const merchants = await env.DB.prepare(
+    `SELECT id, name, cashback_bp, sector, pickup FROM merchants WHERE id IN (${ids.map(() => '?').join(',')})`
+  ).bind(...ids).all();
+  const byId = new Map((merchants.results || []).map(m => [m.id, m]));
+  for (const id of ids) if (!byId.has(id)) return { error: `المحل ${id} مش موجود`, code: 404 };
+
+  let subtotal = 0, cashback = 0;
+  for (const g of groups.values()) {
+    const m = byId.get(g.merchant_id);
+    g.cashback = Math.floor((g.gross * (m.cashback_bp || 0)) / 10000);
+    subtotal += g.gross;
+    cashback += g.cashback;
+  }
+
+  // Delivery is charged once for the basket. A basket that is all lab collection is paid at the
+  // lab, so it carries no delivery line.
+  const allCollectOnly = [...groups.values()].every(g => {
+    const m = byId.get(g.merchant_id);
+    return m.sector === 'lab' || m.pickup === 1;
+  });
+  // The pass pays for the delivery when the customer has one left: the order carries no 20 EGP line,
+  // and the delivery is taken off the pass inside the same batch that creates the order.
+  const pass = allCollectOnly ? null : await nextPass(env, userId);
+  const passId = pass ? pass.id : null;
+  const deliveryFee = allCollectOnly ? 0 : (passId ? 0 : DELIVERY_FEE_CENTS);
+  const total = subtotal + deliveryFee;
+  // Cashback is earned on cash actually paid. An order paid from the wallet is paid with money the
+  // customer already holds, so it earns none; the cash share of an order is all of it or none of it.
+  if (payment === 'wallet') cashback = 0;
+  const merchantCount = groups.size;
+  const singleMerchant = merchantCount === 1 ? ids[0] : null;   // null: this basket spans stores
+
+  // A double tap must be harmless even if the UI guard misses: the same idem_key can only ever
+  // make one order. The unique index on (user_id, idem_key) is what enforces it, and a losing
+  // second write finds the first order and returns it instead of charging again.
+  if (idemKey) {
+    const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+    if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
+      delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
+      merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
+  }
+
+  const id = publicId();
+  const stmts = [
+    env.DB.prepare(
+      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,pass_id,status)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?, 'placed')`
+    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, address || null, subtotal, deliveryFee, cashback, total, passId),
+  ];
+  // Taken in the same transaction as the order: an order that fails cannot eat a delivery, and a
+  // delivery cannot be spent twice.
+  if (passId) stmts.push(spendPassStatement(env, passId));
+  for (const l of lines) {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
+       SELECT id,?,?,?,?,?,?,? FROM orders WHERE public_id=?`
+    ).bind(l.merchant_id, l.product_id, l.variant_id || null, l.name_ar || l.name_en, l.price_cents, l.qty, l.line_total_cents, id));
+  }
+  stmts.push(env.DB.prepare(
+    `INSERT INTO order_events (order_id,from_status,to_status,actor,note)
+     SELECT id,NULL,'placed','customer','تم الطلب' FROM orders WHERE public_id=?`
+  ).bind(id));
+  stmts.push(env.DB.prepare("UPDATE carts SET status='ordered', updated_at=datetime('now') WHERE id=?").bind(cartId));
+
+  try {
+    await env.DB.batch(stmts);
+  } catch (e) {
+    // the only expected failure here is the idem_key unique index: someone else's tap won
+    if (idemKey) {
+      const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+      if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
+        delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
+        merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
+    }
+    throw e;
+  }
+
+  const order = await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(id).first();
+
+  if (payment === 'wallet') {
+    const paid = await spendFromWallet(env, { order, userId });
+    if (!paid.ok) {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE id=?").bind(order.id),
+        env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
+          .bind(order.id, 'placed', 'cancelled', 'system', 'الرصيد مش كافي'),
+      ]);
+      return { error: 'الرصيد مش كافي', code: 409, balance_cents: await balanceCents(env, userId) };
+    }
+  }
+  return {
+    order, items: lines, subtotal_cents: subtotal, delivery_fee_cents: deliveryFee,
+    cashback_cents: cashback, merchant_count: merchantCount,
+    pass_used: !!passId, pass_id: passId, pass_deliveries_left: await passLeft(env, userId),
+    balance_cents: await balanceCents(env, userId),
+  };
+}
+
+// Delivered: this is the only place cashback is created for an order.
+export async function markDelivered(env, { orderId, actor }) {
+  const order = await env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(orderId).first();
+  if (!order) return { error: 'الطلب مش موجود', code: 404 };
+  if (order.status === 'delivered') return { order, credited: false };
+  await env.DB.batch([
+    env.DB.prepare("UPDATE orders SET status='delivered', updated_at=datetime('now') WHERE id=?").bind(orderId),
+    env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
+      .bind(orderId, order.status, 'delivered', actor || 'system', 'تم التسليم'),
+  ]);
+  const credited = await creditCashback(env, order);
+  return { order: { ...order, status: 'delivered' }, credited: credited.written };
+}
+
+// Cancelling before delivery. Only an order the shop has not packed yet can be cancelled, and a
+// wallet-paid order gets its money back through the same ledger: one REFUND entry, keyed so a
+// second cancel cannot refund twice. Nothing here edits a balance directly.
+export async function cancelOrder(env, { publicId, userId, actor }) {
+  const order = await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(publicId).first();
+  if (!order) return { error: 'الطلب مش موجود', code: 404 };
+  if (order.user_id !== userId) return { error: 'الطلب مش بتاعك', code: 403 };
+  if (order.status === 'cancelled') return { order, already: true };
+  if (!['placed', 'confirmed'].includes(order.status)) {
+    return { error: 'الطلب بدأ يتجهز، مينفعش يتلغي من هنا', code: 409 };
+  }
+  const spend = await env.DB.prepare("SELECT * FROM wallet_entries WHERE order_id=? AND type='SPEND'").bind(order.id).first();
+  const stmts = [
+    env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE id=?").bind(order.id),
+    env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
+      .bind(order.id, order.status, 'cancelled', actor || 'customer', 'اتلغي قبل التسليم'),
+  ];
+  if (spend) {
+    stmts.push(env.DB.prepare(
+      `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
+       VALUES (?,?, 'REFUND', ?, ?, 'رجع المبلغ بعد الإلغاء')
+       ON CONFLICT(idem_key) DO NOTHING`
+    ).bind(order.user_id, order.id, -spend.amount_cents, keyFor.refund(order.id, 1)));
+  }
+  await env.DB.batch(stmts);
+  return { order: { ...order, status: 'cancelled' }, refunded_cents: spend ? -spend.amount_cents : 0,
+    balance_cents: await balanceCents(env, order.user_id) };
+}

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Deploy Cashloop to Cloudflare, in the order the notes say, refusing to go on when a step lies.
+#
+#   ops/deploy.sh migrate    apply the schema, in order, once per database
+#   ops/deploy.sh seed       load the catalogue (only on a fresh database)
+#   ops/deploy.sh worker     publish the Worker
+#   ops/deploy.sh pages      build and publish the storefront
+#   ops/deploy.sh verify <phone> <password>   prove a session survives a restart
+#
+# The token is never an argument and never printed: it is read from the file the vault wrote,
+# CLOUDFLARE_TOKEN_FILE (default ~/.vault/cloudflare-token/password), and exported for wrangler.
+set -euo pipefail
+
+TOKEN_FILE="${CLOUDFLARE_TOKEN_FILE:-$HOME/.vault/cloudflare-token/password}"
+ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-219423902723dc3f9f042ebc8a9d6516}"
+DB=cashloop
+API=https://cashloop-api.cashloop.workers.dev
+
+die() { echo "STOP: $*" >&2; exit 1; }
+need_token() {
+  [ -r "$TOKEN_FILE" ] || die "no token file at $TOKEN_FILE - the vault has to write it first"
+  CLOUDFLARE_API_TOKEN="$(cat "$TOKEN_FILE")"; export CLOUDFLARE_API_TOKEN
+  CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID"; export CLOUDFLARE_ACCOUNT_ID
+}
+check_scopes() {
+  local code d1 workers pages
+  code=$(curl -s -o /tmp/cf-verify.json -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+    https://api.cloudflare.com/client/v4/user/tokens/verify)
+  [ "$code" = "200" ] || die "token rejected by Cloudflare (HTTP $code)"
+  d1=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+    "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/d1/database")
+  workers=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+    "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/workers/scripts")
+  pages=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+    "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/pages/projects")
+  echo "scopes: d1=$d1 workers=$workers pages=$pages"
+  [ "$d1" = "200" ] && [ "$workers" = "200" ] && [ "$pages" = "200" ] || die "the token is missing a scope (D1, Workers Scripts and Pages must all answer 200)"
+}
+
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+  migrate) need_token; check_scopes; python3 migrate.py --remote ;;
+  seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
+  worker)  need_token; npx -y wrangler@3.114.0 deploy ;;
+  pages)   need_token; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop ;;
+  verify)
+    # A session must survive a restart. The Worker is redeployed between the two calls, which is the
+    # closest thing to a restart this platform offers, and the same token has to keep working.
+    phone="${2:-}"; pass="${3:-}"
+    [ -n "$phone" ] || die "usage: ops/deploy.sh verify <phone> <password>"
+    tok=$(curl -s -X POST "$API/api/auth/register" -H 'content-type: application/json' \
+      -d "{\"phone\":\"$phone\",\"name\":\"TEST - delete me\",\"password\":\"$pass\"}" | python3 -c 'import sys,json;print((json.load(sys.stdin) or {}).get("token",""))')
+    [ -n "$tok" ] || die "register returned no token"
+    echo "registered, token length ${#tok}"
+    npx -y wrangler@3.114.0 deploy >/dev/null
+    sleep 5
+    curl -s "$API/api/auth/me" -H "authorization: Bearer $tok" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("after restart /api/auth/me:", json.dumps(d,ensure_ascii=False)[:200])'
+    curl -s -X POST "$API/api/assistant" -H 'content-type: application/json' -H "authorization: Bearer $tok" \
+      -d '{"q":"عايز لبن وبيض"}' | python3 -c 'import sys,json;d=json.load(sys.stdin);print("assistant mode:", d.get("mode"), "| items:", len(d.get("items") or []))'
+    ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
+esac

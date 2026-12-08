@@ -1,0 +1,405 @@
+import { placeOrder, markDelivered, cancelOrder } from './orders.js';
+import { staffRoute } from './staff.js';
+import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
+import { respond as assistantRespond } from './assistant.js';
+import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
+
+// Cashloop cart API on Cloudflare Workers + D1.
+// Scope of this file: the cart only. Order and wallet live in src/orders.js and
+// src/wallet.js. No handler here writes money or order state.
+
+const DELIVERY_FEE = 2000;   // the 20 EGP delivery line, same number the order charges
+const ALLOWED = ['https://cashloop.pages.dev', 'https://cashloop-checkout.pages.dev', 'http://localhost:8787', 'http://127.0.0.1:8787'];
+const cors = (req) => {
+  const o = req.headers.get('origin') || '';
+  const ok = ALLOWED.includes(o) || /^https:\/\/[a-z0-9-]+\.cashloop\.pages\.dev$/.test(o);
+  return {
+    'access-control-allow-origin': ok ? o : ALLOWED[0],
+    'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+    'access-control-allow-headers': 'content-type,x-user-id,x-device-id,authorization,x-staff-token',
+    'access-control-max-age': '86400',
+    vary: 'origin',
+  };
+};
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+
+const bad = (msg, status = 400) => json({ error: msg }, status);
+
+// Who is asking. A signed-in customer sends the session token the sign-in handed out; a guest sends
+// a device id. The token is the only thing trusted to name a user - a header that simply claims a
+// user id is not accepted, because anyone can type one. The cart is keyed by whichever is present,
+// and the device cart is adopted on sign-in, so nothing is lost by signing in later.
+async function identity(req, env) {
+  const token = tokenFrom(req);
+  const session = token ? await userForToken(env, token) : null;
+  const userId = session ? session.id : null;
+  const deviceId = req.headers.get('x-device-id') || null;
+  if (!userId && !deviceId) return null;
+  return { userId, deviceId, session };
+}
+
+async function openCart(env, who, merchantId) {
+  // One open basket per customer, whatever the store. The basket belongs to the customer and can
+  // hold lines from several stores; the order path charges one delivery fee for the whole basket.
+  const row = who.userId
+    ? await env.DB.prepare(
+        "SELECT * FROM carts WHERE user_id=? AND status='open' ORDER BY created_at DESC LIMIT 1"
+      ).bind(who.userId).first()
+    : await env.DB.prepare(
+        "SELECT * FROM carts WHERE device_id=? AND status='open' ORDER BY created_at DESC LIMIT 1"
+      ).bind(who.deviceId).first();
+  if (row) return row;
+  const id = crypto.randomUUID();
+  await env.DB.prepare(
+    'INSERT INTO carts (id,user_id,device_id,merchant_id) VALUES (?,?,?,?)'
+  ).bind(id, who.userId, who.deviceId, merchantId).run();
+  return await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(id).first();
+}
+
+async function cartView(env, cartId) {
+  const items = await env.DB.prepare(
+    `SELECT ci.id, ci.product_id, ci.variant_id, ci.qty, ci.unit_price_cents,
+            p.merchant_id, m.name AS merchant_name, m.emoji AS merchant_emoji,
+            p.name_ar, p.name_en, p.image_url, p.emoji, p.unit,
+            p.price_cents AS current_price_cents, p.in_stock
+       FROM cart_items ci JOIN products p ON p.id = ci.product_id
+       JOIN merchants m ON m.id = p.merchant_id
+      WHERE ci.cart_id=? ORDER BY m.name, ci.added_at`
+  ).bind(cartId).all();
+  const rows = items.results || [];
+  let subtotal = 0;
+  let repriced = false;
+  for (const r of rows) {
+    subtotal += r.qty * r.unit_price_cents;
+    if (r.current_price_cents !== r.unit_price_cents) repriced = true;
+  }
+  return { cart_id: cartId, items: rows, subtotal_cents: subtotal, repriced, count: rows.length };
+}
+
+// POST /api/cart/items { merchant_id, product_id, variant_id?, qty? }
+// The unique index on (cart_id, product_id, variant_id) is what makes a double
+// tap harmless: the second insert adds to the same row instead of a new one.
+async function addItem(req, env, who) {
+  const b = await req.json().catch(() => null);
+  if (!b || !b.merchant_id || !b.product_id) return bad('merchant_id و product_id مطلوبين');
+  const qty = Math.max(1, Math.min(99, Number(b.qty) || 1));
+  const p = await env.DB.prepare(
+    'SELECT id, merchant_id, price_cents, in_stock FROM products WHERE id=?'
+  ).bind(b.product_id).first();
+  if (!p) return bad('المنتج مش موجود', 404);
+  if (p.merchant_id !== Number(b.merchant_id)) return bad('المنتج مش تابع للمحل ده');
+  if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
+
+  const cart = await openCart(env, who, p.merchant_id);
+  let unit = p.price_cents;
+  if (b.variant_id) {
+    const v = await env.DB.prepare(
+      'SELECT id, price_cents, stock FROM product_variants WHERE id=? AND product_id=?'
+    ).bind(b.variant_id, p.id).first();
+    if (!v) return bad('المقاس مش موجود', 404);
+    if (v.stock < qty) return bad('الكمية المطلوبة مش متوفرة', 409);
+    unit = v.price_cents;
+  }
+  await env.DB.prepare(
+    `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+     VALUES (?,?,?,?,?)
+     ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+     DO UPDATE SET qty = MIN(99, cart_items.qty + excluded.qty), updated_at = datetime('now')`
+  ).bind(cart.id, p.id, b.variant_id || null, qty, unit).run();
+  await env.DB.prepare("UPDATE carts SET updated_at=datetime('now') WHERE id=?").bind(cart.id).run();
+  return json(await cartView(env, cart.id));
+}
+
+// PATCH /api/cart/items/:id { qty }  — qty 0 removes the line.
+async function setQty(req, env, itemId) {
+  const b = await req.json().catch(() => null);
+  if (!b || b.qty === undefined) return bad('qty مطلوب');
+  const qty = Number(b.qty);
+  if (!Number.isInteger(qty) || qty < 0 || qty > 99) return bad('qty غير صالح');
+  const item = await env.DB.prepare('SELECT cart_id FROM cart_items WHERE id=?').bind(itemId).first();
+  if (!item) return bad('السطر مش موجود', 404);
+  if (qty === 0) {
+    await env.DB.prepare('DELETE FROM cart_items WHERE id=?').bind(itemId).run();
+  } else {
+    await env.DB.prepare("UPDATE cart_items SET qty=?, updated_at=datetime('now') WHERE id=?")
+      .bind(qty, itemId).run();
+  }
+  return json(await cartView(env, item.cart_id));
+}
+
+// GET /api/cart?merchant_id=N
+async function getCart(url, env, who) {
+  const merchantId = Number(url.searchParams.get('merchant_id'));
+  if (!merchantId) return bad('merchant_id مطلوب');
+  const cart = await openCart(env, who, merchantId);
+  return json(await cartView(env, cart.id));
+}
+
+// POST /api/cart/adopt — called after sign-in: the guest cart becomes the user's.
+async function adopt(req, env, who) {
+  if (!who.userId || !who.deviceId) return bad('user و device مطلوبين');
+  const guest = await env.DB.prepare(
+    "SELECT * FROM carts WHERE device_id=? AND status='open'"
+  ).bind(who.deviceId).all();
+  for (const g of guest.results || []) {
+    const mine = await env.DB.prepare(
+      "SELECT * FROM carts WHERE user_id=? AND merchant_id=? AND status='open'"
+    ).bind(who.userId, g.merchant_id).first();
+    if (mine) {
+      await env.DB.prepare(
+        `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+         SELECT ?, product_id, variant_id, qty, unit_price_cents FROM cart_items WHERE cart_id=?
+         ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+         DO UPDATE SET qty = MIN(99, cart_items.qty + excluded.qty)`
+      ).bind(mine.id, g.id).run();
+      await env.DB.prepare("UPDATE carts SET status='abandoned' WHERE id=?").bind(g.id).run();
+    } else {
+      await env.DB.prepare('UPDATE carts SET user_id=? WHERE id=?').bind(who.userId, g.id).run();
+    }
+  }
+  return json({ adopted: true });
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
+    const res = await handle(req, env, url);
+    const h = cors(req);
+    for (const k in h) res.headers.set(k, h[k]);
+    return res;
+  },
+};
+
+async function handle(req, env, url) {
+  {
+    const path = url.pathname.replace(/^\/api/, '');
+    const who = await identity(req, env);
+    // Accounts and sessions. A session is a token on the user row in D1, so it outlives a Worker
+    // restart; the storefront sends it back as Authorization: Bearer or x-token.
+    if (path === '/auth/register' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await registerUser(env, { phone: b.phone, name: b.name, password: b.password });
+      if (r.error) return bad(r.error, r.code || 400);
+      if (who && who.deviceId) await adopt(req, env, { userId: r.user.id, deviceId: who.deviceId });
+      return json(r);
+    }
+    if (path === '/auth/login' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await loginUser(env, { identifier: b.identifier || b.phone, password: b.password });
+      if (r.error) return bad(r.error, r.code || 400);
+      if (who && who.deviceId) await adopt(req, env, { userId: r.user.id, deviceId: who.deviceId });
+      return json(r);
+    }
+    if (path === '/auth/me' && req.method === 'GET') {
+      if (!who || !who.session) return bad('سجّل دخول الأول', 401);
+      return json({ user: publicUser(who.session) });
+    }
+    if (path === '/auth/logout' && req.method === 'POST') {
+      await logoutUser(env, tokenFrom(req));
+      return json({ ok: true });
+    }
+    // The assistant. Public, like the Node one: the catalogue search reads only public rows, and a
+    // customer who is not signed in can still ask what something costs.
+    if (path === '/assistant' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await assistantRespond(env, b.q || b.text);
+      return r.error ? bad(r.error, r.code || 400) : json(r);
+    }
+    // The voice screen's typed path. It needs a signed-in customer because the cart it points at is
+    // theirs; it answers with the same shape and never places an order.
+    if (path === '/assistant/voice' && req.method === 'POST') {
+      if (!who || !who.session) return bad('سجّل دخول الأول', 401);
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await assistantRespond(env, b.text || b.q);
+      return r.error ? bad(r.error, r.code || 400) : json(r);
+    }
+    if (path.startsWith('/cart') && !who) return bad('محتاج تسجيل دخول أو device id', 401);
+
+    try {
+      if (path === '/cart' && req.method === 'GET') return await getCart(url, env, who);
+      if (path === '/cart/items' && req.method === 'POST') return await addItem(req, env, who);
+      if (path === '/cart/adopt' && req.method === 'POST') return await adopt(req, env, who);
+      const m = path.match(/^\/cart\/items\/(\d+)$/);
+      if (m && (req.method === 'PATCH' || req.method === 'DELETE')) {
+        if (req.method === 'DELETE') {
+          const b = new Request(req.url, { method: 'POST', body: JSON.stringify({ qty: 0 }), headers: req.headers });
+          return await setQty(b, env, Number(m[1]));
+        }
+        return await setQty(req, env, Number(m[1]));
+      }
+      // The quote the drawer shows before he confirms. It prices the basket from the shelf, adds the
+      // delivery line unless a pass covers it, and says how many deliveries are left - the same
+      // numbers the order charges, so the basket never reads one thing and the order another.
+      if (path === '/quote' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const items = (b && Array.isArray(b.items)) ? b.items : [];
+        if (!items.length) return bad('items مطلوبين');
+        const ids = [...new Set(items.map(i => Number(i.product_id)).filter(Boolean))];
+        const rows = await env.DB.prepare(
+          `SELECT p.id, p.merchant_id, p.name_ar, p.unit, p.price_cents, p.price_on_request, p.in_stock,
+                  m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp
+             FROM products p JOIN merchants m ON m.id = p.merchant_id
+            WHERE p.id IN (${ids.map(() => '?').join(',')})`
+        ).bind(...ids).all();
+        const by = new Map((rows.results || []).map(r => [r.id, r]));
+        const groups = new Map();
+        let por = 0;
+        for (const it of items) {
+          const p = by.get(Number(it.product_id));
+          if (!p) continue;
+          const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
+          if (p.price_on_request) por = 1;
+          const g = groups.get(p.merchant_id) || {
+            id: p.merchant_id, name: p.merchant_name, emoji: p.merchant_emoji, sector: p.sector,
+            pickup: p.pickup, cashback_bp: p.cashback_bp || 0, lines: [], gross: 0,
+          };
+          const line = p.price_cents * qty;
+          g.gross += line;
+          g.lines.push({ product_id: p.id, name: p.name_ar, price: p.price_cents, qty, line, unit: p.unit, price_on_request: !!p.price_on_request });
+          groups.set(p.merchant_id, g);
+        }
+        const stores = [...groups.values()].map(g => ({
+          id: g.id, name: g.name, emoji: g.emoji, sector: g.sector, pickup: g.pickup,
+          lines: g.lines, gross: g.gross, cash: g.gross,
+          cashback: Math.floor((g.gross * g.cashback_bp) / 10000),
+        }));
+        const subtotal = stores.reduce((a, s) => a + s.gross, 0);
+        const allCollectOnly = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup === 1);
+        const uid = who.userId || ('guest:' + who.deviceId);
+        const left = allCollectOnly ? 0 : await passLeft(env, uid);
+        const passActive = !allCollectOnly && left > 0;
+        const delivery = allCollectOnly ? 0 : (passActive ? 0 : DELIVERY_FEE);
+        const cashback = stores.reduce((a, s) => a + s.cashback, 0);
+        const total = subtotal + delivery;
+        const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
+        const balance = bal ? bal.b : 0;
+        const walletAllowed = balance >= total && total > 0 ? 1 : 0;
+        const walletUsed = (b && b.use_wallet && walletAllowed) ? total : 0;
+        return json({
+          stores, subtotal,
+          delivery_fee: allCollectOnly ? 0 : DELIVERY_FEE, pass_active: passActive, remaining_deliveries: left,
+          wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
+          cash_to_pay: total - walletUsed,
+          new_cashback: walletUsed > 0 ? Math.floor(cashback * (total - walletUsed) / total) : cashback, delivery_saving: passActive ? DELIVERY_FEE : 0,
+          has_price_on_request: !!por,
+        });
+      }
+      if (path === '/orders' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        if (!b || !b.cart_id) return bad('cart_id مطلوب');
+        const r = await placeOrder(env, {
+          userId: who.userId || ('guest:' + who.deviceId),
+          cartId: b.cart_id, merchantId: b.merchant_id ? Number(b.merchant_id) : null,
+          address: b.address || null, payment: b.payment || 'cash',
+        });
+        return r.error ? bad(r.error, r.code || 400) : json(r);
+      }
+      // POST /api/orders/direct — the static storefront has no server cart of its own: it sends the
+      // lines it is showing, and this puts them in the customer's one open basket and places the
+      // order in the same request. idem_key makes a double tap harmless.
+      if (path === '/orders/direct' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        if (!b || !Array.isArray(b.items) || !b.items.length) return bad('items مطلوبين');
+        const userId = who.userId || ('guest:' + who.deviceId);
+        const cart = await openCart(env, who, Number(b.items[0].merchant_id) || 0);
+        for (const it of b.items) {
+          const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
+          const p = await env.DB.prepare('SELECT id, merchant_id, price_cents, in_stock FROM products WHERE id=?')
+            .bind(Number(it.product_id)).first();
+          if (!p) return bad('المنتج مش موجود', 404);
+          if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
+          await env.DB.prepare(
+            `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+             VALUES (?,?,?,?,?)
+             ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+             DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
+          ).bind(cart.id, p.id, it.variant_id || null, qty, p.price_cents).run();
+        }
+        const r = await placeOrder(env, {
+          userId, cartId: cart.id, merchantId: null,
+          address: b.address || null, payment: b.payment || 'cash',
+          idemKey: b.idem_key ? String(b.idem_key).slice(0, 64) : null,
+        });
+        return r.error ? bad(r.error, r.code || 400) : json(r);
+      }
+      if (path === '/orders' && req.method === 'GET') {
+        const rows = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY placed_at DESC LIMIT 50')
+          .bind(who.userId || ('guest:' + who.deviceId)).all();
+        const list = rows.results || [];
+        // the customer's list shows what is in each order and which shop it came from
+        if (list.length) {
+          const ids = list.map(o => o.id);
+          const items = await env.DB.prepare(
+            `SELECT oi.order_id, oi.name_snapshot, oi.qty, oi.unit_price_cents, oi.line_total_cents,
+                    oi.merchant_id, m.name AS merchant_name, m.emoji
+               FROM order_items oi LEFT JOIN merchants m ON m.id = oi.merchant_id
+              WHERE oi.order_id IN (${ids.map(() => '?').join(',')})`
+          ).bind(...ids).all();
+          const by = new Map();
+          for (const it of (items.results || [])) {
+            if (!by.has(it.order_id)) by.set(it.order_id, []);
+            by.get(it.order_id).push(it);
+          }
+          for (const o of list) {
+            // the storefront shows "free (pass)" on a delivery the pass paid for
+            o.pass_used = !!o.pass_id;
+            o.items = by.get(o.id) || [];
+            o.merchant_name = o.items[0] ? o.items[0].merchant_name : '';
+            o.emoji = o.items[0] ? o.items[0].emoji : '🛒';
+          }
+        }
+        return json(list);
+      }
+      const oc = path.match(/^\/orders\/([A-Za-z0-9-]+)\/cancel$/);
+      if (oc && req.method === 'POST') {
+        const r = await cancelOrder(env, {
+          publicId: oc[1], userId: who.userId || ('guest:' + who.deviceId), actor: 'customer',
+        });
+        return r.error ? bad(r.error, r.code || 400) : json(r);
+      }
+      const od = path.match(/^\/orders\/(\d+)\/deliver$/);
+      if (od && req.method === 'POST') {
+        const r = await markDelivered(env, { orderId: Number(od[1]), actor: 'admin' });
+        return r.error ? bad(r.error, r.code || 400) : json(r);
+      }
+      if (path === '/wallet' && req.method === 'GET') {
+        const uid = who.userId || ('guest:' + who.deviceId);
+        const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
+        const entries = await env.DB.prepare('SELECT id,order_id,type,amount_cents,created_at,note FROM wallet_entries WHERE user_id=? ORDER BY id DESC LIMIT 100').bind(uid).all();
+        return json({ balance_cents: bal ? bal.b : 0, entries: entries.results || [] });
+      }
+      // The customer's own pass: how many deliveries are left, and where they came from. Read-only -
+      // a pass is created by the admin when the transfer arrives, never from the app.
+      if (path === '/pass' && req.method === 'GET') {
+        const uid = who.userId || ('guest:' + who.deviceId);
+        return json({ deliveries_left: await passLeft(env, uid), passes: await passesFor(env, uid) });
+      }
+      if (path.startsWith('/staff/') || path.startsWith('/admin/')) {
+        return await staffRoute(req, env, url, path);
+      }
+      if (path === '/version' && req.method === 'GET') return json({ build: 'cf-auth-2026-12-08', routes: ['auth/register', 'auth/login', 'auth/me', 'assistant'] });
+      if (path === '/health') {
+        // No COUNT(*) here: counting products scans the whole table, and a health check that
+        // costs 50,000 row reads at target scale is a liability, not a check.
+        if (url.searchParams.get('count') === '1') {
+          const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM products').first();
+          return json({ ok: true, products: row.n });
+        }
+        return json({ ok: true });
+      }
+      return bad('مش موجود', 404);
+    } catch (e) {
+      return json({ error: 'خطأ في السيرفر', detail: String(e && e.message || e) }, 500);
+    }
+  }
+}
