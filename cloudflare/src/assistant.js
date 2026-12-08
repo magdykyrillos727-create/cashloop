@@ -935,7 +935,9 @@ const ORDER_SYSTEM = `أنت مساعد الطلبات الذكي لتطبيق C
 { "reply": "...", "items": [ { "product_id": "...", "qty": 1 } ], "recommendations": [ { "product_id": "...", "reason": "..." } ] }
 ممنوع تكتب أي سعر أو رقم جنيه في الـ reply: الكود هو اللي بيحسب السعر والإجمالي والتوصيل والكاش باك ويعرضهم للعميل. اكتب في الـ reply اسم الصنف وكميته بس.
 لو العميل مش طالب حاجة تتباع (شكوى أو سؤال عن التطبيق أو كلام مش مفهوم) سيب items فاضية واسأله في الـ reply سؤال قصير واحد عن اللي عايزه.
-كل product_id لازم يكون من الكتالوج اللي اتبعتلك بالظبط، والكمية رقم صحيح من 1 لـ20.
+كل product_id لازم يكون من الكتالوج اللي اتبعتلك بالظبط.
+الكمية (qty) بالوحدة اللي مكتوبة في unit بتاع الصنف، مش بالكيلو: لو unit = "ربع كيلو" والعميل طلب نص كيلو، qty = 2. ولو طلب كيلو، qty = 4. ولو طلب تلات تربع كيلو، qty = 3. ولو طلب ٧٥٠ جرام، qty = 3.
+لو الوحدة عدد (علبة، كيس، قرص، عبوة) الكمية رقم صحيح من 1 لـ20، ولو الوحدة وزن ممكن تكون كسر زي 0.5.
 لو الكلمة اللي قالها العميل مش موجودة في الكتالوج خالص، قوله إنها مش موجودة عندنا ورشّح من الكتالوج بس. ممنوع تقرب الكلمة لحاجة تانية من غير ما تقول إنها مش هي.`;
 
 // The models, in the order they are tried. A free-tier model answers 20 requests a day and then refuses, so
@@ -1006,7 +1008,13 @@ function invoiceFromOrder(rows, order, ctx) {
   for (const it of (order.items || []).slice(0, 12)) {
     const row = byId.get(String(it && it.product_id));
     if (!row) continue; // an id the catalogue never sent is not a line
-    const qty = Math.max(1, Math.min(20, Math.round(Number(it.qty) || 1)));
+    // A weighed row is sold by its own unit ("ربع كيلو"), so half a kilo is 2 and 750 grams is 3. Anything
+    // counted stays a whole number: 1.4 boxes is not an order.
+    const weighed = /كجم|كيلو|جرام|جم|لتر|ملي|مل/.test(String(row.unit || ''));
+    const raw = Number(it.qty);
+    const qty = weighed
+      ? Math.max(0.05, Math.min(20, Math.round((Number.isFinite(raw) && raw > 0 ? raw : 1) * 1000) / 1000))
+      : Math.max(1, Math.min(20, Math.round(Number(it.qty) || 1)));
     if (picked.some((p) => String(p.id) === String(row.id))) {
       const same = picked.find((p) => String(p.id) === String(row.id));
       same.qty = Math.max(same.qty, qty);
@@ -1019,8 +1027,17 @@ function invoiceFromOrder(rows, order, ctx) {
     const row = byId.get(String(rc && rc.product_id));
     if (row && !picked.some((p) => String(p.id) === String(row.id))) recs.push({ row, reason: String(rc.reason || '').slice(0, 80) });
   }
+  // The line says the weight in kilos when the row is sold by weight: three of a quarter-kilo pack is 750 جم,
+  // and that is what the customer asked for and what he should see on the invoice.
+  const weightText = (p) => {
+    const own = gramsInName(String(p.unit || '')) ?? gramsInName(`${p.name_ar || ''} ${p.name_en || ''}`);
+    if (own == null) return null;
+    const grams = Math.round(own * p.qty);
+    return grams >= 1000 ? `${Math.round((grams / 1000) * 100) / 100} كجم` : `${grams} جم`;
+  };
   const items = picked.map((p) => ({
     product_id: p.id, name: p.name_ar, name_en: p.name_en, qty: p.qty, unit: p.unit,
+    qty_text: weightText(p),
     price: p.price_cents, line_total: Math.round(p.price_cents * p.qty),
     merchant: p.merchant_name, image_url: p.image_url, emoji: p.emoji,
     price_on_request: p.price_on_request ? 1 : 0, fixed_from: null,
