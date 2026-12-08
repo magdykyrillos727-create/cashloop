@@ -234,7 +234,12 @@ async function handle(req, env, url) {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
       const r = await assistantRespond(env, b.text || b.q, b.pending);
-      return r.error ? bad(r.error, r.code || 400) : json(r);
+      if (r.error) return bad(r.error, r.code || 400);
+      // A temporary window into what the model read, so the read can be seen on a live request instead of
+      // guessed at from the answer. Only when the caller asks for it.
+      if (req.headers.get('x-debug') === '1' && r.debug) return json(r);
+      if (r.debug) delete r.debug;
+      return json(r);
     }
     // Everything below this line names a caller: the basket, the wallet, the quote, the order being
     // cancelled. A request with neither a session nor a device id has no caller, and must be told that

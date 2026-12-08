@@ -853,6 +853,7 @@ function pricesAreReal(text, basket) {
 
 // Reads a sentence the shelf did not match and says what was meant: a phrase to look up, or the one
 // question that would settle it. It never names a product of its own and never states a price.
+let LAST_READ = null; // temporary: what the model read on the last request, for the debug echo
 async function interpret(env, q) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return null;
@@ -888,7 +889,7 @@ async function interpret(env, q) {
         const question = String(j.question || '').trim().slice(0, 160);
         const options = Array.isArray(j.options) ? j.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 3) : [];
         const isProduct = j.is_product === true || j.is_product === 'true';
-        if (isProduct || search || question) return { isProduct, search, question, options, model };
+        if (isProduct || search || question) return (LAST_READ = { isProduct, search, question, options, model });
       }
     } catch (e) {
       // one more try, then the caller decides with what it has
@@ -1036,6 +1037,7 @@ function formAnswer(q, pending) {
 
 async function respondCore(env, q, pending) {
   let query = String(q || '').trim().slice(0, 300);
+  LAST_READ = null;
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
@@ -1138,6 +1140,7 @@ async function respondCore(env, q, pending) {
   const hits = await searchProducts(env, query);
   const parts = askParts;
   let basket = basketOf(hits);
+  const debugRead = { read, query, words: words(query) };
   // A basket whose every row came from a corrected word is a guess on top of a guess. With the model out of
   // reach there is nothing to check it against, so it is dropped and the customer is asked instead - the tea
   // that appeared for "مشتغلش ايه المشكله" came exactly this way.
@@ -1314,6 +1317,12 @@ async function respondCore(env, q, pending) {
 // unclear one (clothes with no gender) becomes a question, and `pending` carries only that part so the
 // customer's one-word reply completes it. A reply is joined to the part that was waiting.
 async function respond(env, q, pending) {
+  const out = await respondInner(env, q, pending);
+  if (out && !out.error && LAST_READ) out.debug = LAST_READ; // temporary: the debug echo in index.js
+  return out;
+}
+
+async function respondInner(env, q, pending) {
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return respondCore(env, q, pending);
   // A one-word reply that finishes the waiting ask is joined here, and then the waiting ask is spent: the
