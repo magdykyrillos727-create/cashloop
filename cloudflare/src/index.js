@@ -230,6 +230,26 @@ async function handle(req, env, url) {
     // be able to talk to her. It used to demand a session, which left the voice screen dead for every
     // new customer - the basket is this browser's own, keyed by the device id, so nothing here needs
     // an account. Signing in is what saves the order to a wallet, not what lets him ask a price.
+    // Temporary probe: which models this key can still call today, and what each one's free-tier daily limit
+    // is. Costs one tiny request per model. Gated on the debug header and removed once the limits are known.
+    if (path === '/_probe' && req.method === 'GET' && req.headers.get('x-debug') === '1') {
+      const key = env.GEMINI_API_KEY;
+      const names = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.8-flash'];
+      const out = [];
+      for (const n of names) {
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${n}:generateContent`, {
+            method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'قول تمام' }] }], generationConfig: { maxOutputTokens: 5, thinkingConfig: { thinkingBudget: 0 } } }),
+          });
+          const t = await r.text();
+          const limit = (t.match(/limit:\s*(\d+)/) || [])[1] || null;
+          const retry = (t.match(/retry in ([^."]+)/) || [])[1] || null;
+          out.push({ model: n, status: r.status, limit, retry, msg: r.ok ? 'ok' : t.slice(0, 140).replace(/\s+/g, ' ') });
+        } catch (e) { out.push({ model: n, status: 0, msg: String(e).slice(0, 80) }); }
+      }
+      return json({ env_model: env.GEMINI_MODEL || null, probe: out });
+    }
     if (path === '/assistant/voice' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
