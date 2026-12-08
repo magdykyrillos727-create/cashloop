@@ -456,6 +456,7 @@ app.get('/api/search', wrap(req => {
 // What the boot-time catalogue applier did on this deploy: applied, skipped with the reason, and the rows it
 // refused because they no longer matched the list. Read-only, no customer data, nothing writable behind it.
 app.get('/api/catalogue-report', wrap(() => {
+  if (CHANGES && (CHANGES.applied || CHANGES.skipped || CHANGES.already || CHANGES.files)) return CHANGES;
   try {
     const f = require('path').join(__dirname, '..', 'data', 'catalogue-changes', 'last-report.json');
     return JSON.parse(require('fs').readFileSync(f, 'utf8'));
@@ -1137,14 +1138,18 @@ app.get('/api/health', wrap(() => {
   const idx = SEARCH_STATS;
   return { ok: true, uptime_s: Math.round(process.uptime()), rows: idx.rows, tokens: idx.tokens,
     heap_mb: +(m.heapUsed / 1048576).toFixed(1), rss_mb: +(m.rss / 1048576).toFixed(1),
-    additions: ADDITIONS };
+    additions: ADDITIONS, changes: { applied: CHANGES.applied, skipped: CHANGES.skipped, already: CHANGES.already, files: CHANGES.files } };
 }));
 let ADDITIONS = { created: 0, existed: 0 };
+let CHANGES = { applied: 0, skipped: 0, already: 0, changes: [] };
 app.listen(PORT, () => {
   console.log(`Cashloop on http://localhost:${PORT}`);
   // products the owner names by hand are merged here, not only in the shell boot script: a deploy that
   // starts the app another way must still put them on the shelf
   try { ADDITIONS = require('./additions').applyAdditions(db); } catch (e) { console.log('additions failed: ' + e.message); }
+  // corrections to rows that already exist (prices, merges, strip/box variants): applied here for the same
+  // reason, and refusing any row that is not the product the list describes
+  try { CHANGES = require('./catalogue-changes').applyChanges(db); console.log('catalogue changes: ' + JSON.stringify({ applied: CHANGES.applied, skipped: CHANGES.skipped, already: CHANGES.already, files: CHANGES.files })); } catch (e) { console.log('catalogue changes failed: ' + e.message); }
   // the market readings behind the reference band, for the same reason: a start that skips the shell
   // boot script must still leave the tab with something to show
   try { const r = require('./reference-boot').applyIfEmpty(db); if (r.loaded) console.log('reference: ' + r.loaded + ' readings loaded from ' + r.files + ' files'); } catch (e) { console.log('reference: load failed ' + e.message); }
