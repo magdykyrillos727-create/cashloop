@@ -115,10 +115,37 @@ async function ai2Say(text, pick, typed) {
   AI2.log.push({ me: true, t: clean }, { me: false, t: 'بفكر...', thinking: true }); ai2Render();
   try {
     const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, ...(pick || {}) } });
+    // The Worker's assistant answers with the shelf itself - answer, items, total, cashback - while the
+    // older Node assistant answered with a spoken line, a drawn list and its own cart. The Worker's shape
+    // is mapped onto those same fields here, so the screen renders whichever one replied.
+    const wItems = Array.isArray(r.items) ? r.items : [];
+    if (!r.spoken && r.answer) r.spoken = r.answer;
+    if (!r.invoice && wItems.length) {
+      r.invoice = {
+        lines: wItems.map(i => ({ name: i.name, qty: i.qty || 1, unit: i.unit || '', image_url: i.image_url,
+          line: i.line_total != null ? i.line_total : (i.price || 0) * (i.qty || 1), cb: 0, price_on_request: i.price_on_request })),
+        total: Number(r.total) || 0, cashback: Number(r.cashback) || 0,
+        counts: wItems.map(i => ({ name: i.name, qty: i.qty || 1, unit: i.unit || '' })),
+        // the Worker never places an order from a sentence: the basket is confirmed on the cart screen,
+        // so the invoice says that instead of offering a spoken "send it" that would do nothing
+        note: 'راجع السلة وأكد عشان تطلب',
+      };
+    }
+    // The Worker keeps no cart of its own, so the lines it just answered with go into the app's cart,
+    // added to what is already there: the basket bar and checkout then carry exactly what she said.
+    if (!r.cart && wItems.length && r.merchant && r.merchant.id) {
+      if (!cart || !cart.i) cart = { m: r.merchant.id, i: {} };
+      cart.m = r.merchant.id;
+      for (const it of wItems) {
+        const k = `${r.merchant.id}:${it.product_id}`;
+        cart.i[k] = Math.max(1, Math.min(99, (cart.i[k] || 0) + (Number(it.qty) || 1)));
+      }
+      saveCart(); if (typeof cartBar === 'function') cartBar();
+    }
     AI2.name = r.assistant_name || AI2.name;
     ai2SetCart(r.cart); AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null; AI2.consult = r.consult || null;
     // every product the assistant names comes back as a card, from the database row it was found in
-    AI2.sug = (r.suggestions || []).slice(0, 12);
+    AI2.sug = (r.suggestions || r.results || []).slice(0, 12);
     // only the cards he has not seen yet animate in: re-rendering the panel must not replay the row
     AI2.newIds = AI2.sug.map(p => p.product_id).filter(id => !AI2.seen.has(id));
     AI2.sug.forEach(p => AI2.seen.add(p.product_id));
@@ -249,7 +276,7 @@ function ai2Render() {
        ${inv.cashback > 0 ? `<div class="tot cbrow brow" style="animation-delay:${after + 320}ms"><span>${t('كاش باك','Cashback')}</span><span class="ok">${fmt(inv.cashback)}</span>
          <span class="bcoin" style="animation-delay:${after + 440}ms"></span>
          <span class="bcoin" style="animation-delay:${after + 550}ms;inset-inline-end:46px"></span></div>` : ''}
-       <div class="sub">${t('قول "تمام ابعت" وأنا أرسلها، أو "شيل التاني" أو "خليه اتنين"','Say "ok send it" and I send it, or "remove the second one" or "make it two"')}</div>
+       <div class="sub">${inv.note ? esc(inv.note) : t('قول "تمام ابعت" وأنا أرسلها، أو "شيل التاني" أو "خليه اتنين"','Say "ok send it" and I send it, or "remove the second one" or "make it two"')}</div>
      </div></div></div>`;
    })() : ''}
    ${AI2.consult && AI2.consult.available ? `<a class="btn alt" href="#/consult" style="display:block;text-align:center;text-decoration:none">${t('احجز استشارة دكتور', 'Book a doctor consultation')}${AI2.consult.from ? ' · ' + t('من ', 'from ') + fmt(AI2.consult.from) : ''}</a>` : ''}
