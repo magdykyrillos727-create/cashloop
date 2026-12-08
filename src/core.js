@@ -173,6 +173,11 @@ function open(file = ':memory:') {
   // The shelf's tiles read this column. It used to be added only by the importer and the classifier, so a
   // fresh database - a new host, a restore, a test - opened without it and the first shelf request failed.
   if (!has('products', 'category_grid')) db.exec('ALTER TABLE products ADD COLUMN category_grid TEXT');
+  // What a price is for: the pack word (علبة / شريط / كيس / عبوة) and how much it holds. A strip price must
+  // never be readable as a box price, so the label travels with the price. A medicine with two sellable units
+  // carries them as variants instead (kind strip/box); these two columns are the single-pack fallback.
+  if (!has('products', 'pack_unit')) db.exec('ALTER TABLE products ADD COLUMN pack_unit TEXT');
+  if (!has('products', 'pack_size')) db.exec('ALTER TABLE products ADD COLUMN pack_size TEXT');
   // sellable units of a medicine (strip / box): a unit is a variant with a kind, a count per pack and its own price
   if (!has('product_variants', 'kind')) db.exec('ALTER TABLE product_variants ADD COLUMN kind TEXT');
   if (!has('product_variants', 'per_count')) db.exec('ALTER TABLE product_variants ADD COLUMN per_count INTEGER');
@@ -669,7 +674,7 @@ function addProduct(db, merchant_id, name, price, emoji = '📦', extra = {}) {
   })();
 }
 // What a store actually sells: the catalog rows it selected, with its own price override when set.
-const STORE_SELECT = `SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.description,p.category,p.subcategory,p.unit,p.image_url,p.emoji,
+const STORE_SELECT = `SELECT p.id,p.sku,p.name,p.name_ar,p.name_en,p.description,p.category,p.subcategory,p.unit,p.pack_unit,p.pack_size,p.image_url,p.emoji,
   COALESCE(sp.price,p.price) AS price, sp.in_stock, CASE WHEN sp.price IS NOT NULL THEN 1 ELSE 0 END AS price_override,
   COALESCE(p.price_on_request,0) AS price_on_request,
   COALESCE(sp.rx,p.rx) AS rx, p.rx AS rx_catalog, sp.rx AS rx_override, p.category_grid AS grid
@@ -713,6 +718,21 @@ function variantLabel(v) { if (v.unit_label) return v.unit_label; return [v.colo
 // Sellable units for a pharmacy product. units: [{kind:'strip'|'box', per_count, price}]. Each unit has its OWN price in
 // piastres: nothing is ever derived from another unit. The label says the unit and how many it holds.
 const UNIT_WORD = { strip: 'شريط', box: 'علبة' };
+// A count noun, not a weight: "14 أقراص" reads right, "14 جم" or "14 عادي" does not.
+const COUNT_NOUN = /^(أقراص|اقراص|قرص|كبسولات|كبسولة|أكياس|اكياس|كيس|قطعة|قطع|وحدات|وحدة)$/;
+// The label a price carries: "علبة 14 أقراص", "شريط 7 أقراص". Empty when the row does not say what the price is
+// for - the card then shows the price alone rather than a label nothing supports.
+function packLabel(p) {
+  const u = String((p && p.pack_unit) || '').trim();
+  const raw = p && p.pack_size != null ? String(p.pack_size).trim() : '';
+  if (!u && !raw) return '';
+  if (!raw) return u;
+  // a size that already carries its own word ("14 قرص") is used as written
+  if (/[\p{L}]/u.test(raw)) return u ? `${u} ${raw}` : raw;
+  const noun = String((p && p.unit) || '').trim();
+  const sized = COUNT_NOUN.test(noun) ? `${raw} ${noun}` : raw;
+  return u ? `${u} ${sized}` : sized;
+}
 const countNoun = form => { const f = String(form || ''); return /كبسول/.test(f) ? 'كبسولات' : /قرص|اقراص|أقراص/.test(f) ? 'أقراص' : 'وحدات'; };
 function setUnits(db, product_id, units) {
   const p = db.prepare('SELECT unit FROM products WHERE id=?').get(product_id) || {};
@@ -2451,7 +2471,8 @@ function referenceApprove(db, merchant_id, { item_key, product_id, price_egp }) 
   return { item_key: item.item_key, product_id: pid, approved_price: price };
 }
 
-module.exports = { referenceItems, upsertReference, referenceApprove, REFERENCE_LIFE_DAYS, REFERENCE_SOURCES, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
+module.exports = {
+  packLabel, referenceItems, upsertReference, referenceApprove, REFERENCE_LIFE_DAYS, REFERENCE_SOURCES, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
   setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, setDriverFee, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, acceptOrder, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack, useDeliveryPass, returnDeliveryPass,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, savingsLedger, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
