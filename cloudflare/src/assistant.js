@@ -318,7 +318,24 @@ function editDistance(a, b) {
 }
 // Shelf words that name a kind of thing and are matched by shelf, not by product name.
 const CATEGORY_WORDS = new Set();
-async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed) {
+
+// The index he approved, used as a pre-filter: ask FTS5 which rows carry these words, then let the ordinary
+// word logic score only those rows. It is a lookup, not a decision - a search that finds nothing here falls
+// back to the full scan, so a word the index misses cannot disappear from the catalogue.
+async function ftsIds(env, q, cap = 300) {
+  try {
+    const toks = [...new Set(words(q).map((t) => bare(t)).filter((t) => t && t.length >= 2))].slice(0, 6);
+    if (!toks.length) return null;
+    const match = toks.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
+    const r = await env.DB.prepare('SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT ?').bind(match, cap).all();
+    const ids = (r.results || []).map((x) => Number(x.rowid)).filter(Boolean);
+    return ids.length ? ids : null;
+  } catch (e) {
+    return null; // no index yet, or a query the tokenizer does not like: the LIKE path answers as before
+  }
+}
+
+async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids) {
   const shelf = shelfOf(seg);
   // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
   // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
@@ -435,6 +452,9 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     if (sector) w = `(${w}) AND m.sector = ?`;
     if (audienceWhere) w = `(${w}) AND ${audienceWhere}`;
     if (mustWhere) w = `(${w}) AND ${mustWhere}`;
+    // The candidate rows from the index, when there are any: the word logic still decides, it just reads
+    // a few hundred rows instead of the whole catalogue.
+    if (ids && ids.length) w = `(${w}) AND p.id IN (${ids.map(() => '?').join(',')})`;
     return `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
             p.category, p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
             m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
@@ -446,7 +466,8 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       -- reached the ranking at all.
       LIMIT 500`;
   };
-  let rows = await env.DB.prepare(build(' AND ')).bind(...args).all();
+  const idArgs = ids && ids.length ? ids : [];
+  let rows = await env.DB.prepare(build(' AND ')).bind(...args, ...idArgs).all();
   // The customer said رجالي and the only row that is that product carries no gender in its name
   // ("بنطلون جينز"). Asking again or saying "not available" would both be wrong: the shop's own search
   // finds it. So the gender filter is set aside rather than the product, and the rows remember which
@@ -455,14 +476,14 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   if (audienceWhere && !(rows.results || []).length) {
     const saved = audienceWhere;
     audienceWhere = null;
-    const loose = await env.DB.prepare(build(' AND ')).bind(...args).all();
+    const loose = await env.DB.prepare(build(' AND ')).bind(...args, ...idArgs).all();
     audienceWhere = saved;
     if ((loose.results || []).length) {
       genderRelaxed = aud === 'men' ? 'رجالي' : aud === 'women' ? 'نسائي' : 'أطفال';
       rows = { results: loose.results.map((r) => ({ ...r, _gender: genderRelaxed })) };
     }
   }
-  if (!(rows.results || []).length && groups.length > 1) rows = await env.DB.prepare(build(' OR ')).bind(...args).all();
+  if (!(rows.results || []).length && groups.length > 1) rows = await env.DB.prepare(build(' OR ')).bind(...args, ...idArgs).all();
   // The molecule list is a guess about the brands a shelf carries, and this catalogue writes many
   // medicines as the complaint itself - "سيكيم للكحة", "شراب السعال". When none of the brands is there,
   // the complaint's own word answers the ask, and only from a pharmacy shelf.
@@ -696,9 +717,12 @@ async function searchProducts(env, q, limit = 6) {
   const out = [];
   let ambiguous = null;
   const seen = new Set();
+  const ids = await ftsIds(env, q);
   for (let i = 0; i < parts.length; i++) {
     const want = quantityOf(parts[i]);
-    const res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), symptomFor(parts[i]), want);
+    let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), symptomFor(parts[i]), want, false, false, ids);
+    // The index is a shortcut, never a gate: if it narrowed the search to nothing, the full scan answers.
+    if (!res.length && ids) res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), symptomFor(parts[i]), want);
     if (res.ambiguous) { ambiguous = ambiguous || res.ambiguous; }
     for (const r of res) {
       if (seen.has(r.id)) continue;
