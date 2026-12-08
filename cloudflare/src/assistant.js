@@ -882,7 +882,7 @@ async function interpret(env, q) {
         signal: ctl.signal,
       });
       if (!res.ok) {
-        LAST_READ = { error: `http ${res.status}`, body: (await res.text().catch(() => '')).slice(0, 300) };
+        LAST_READ = { error: `http ${res.status}`, body: (await res.text().catch(() => '')).slice(0, 1400) };
       }
       if (res.ok) {
         const data = await res.json();
