@@ -878,6 +878,53 @@ function questionOf(answer, extra = {}) {
     cashback: 0, show_cashback: 1, missing: [], results: [], ...extra,
   };
 }
+
+// Everyday Egyptian complaints and needs, translated into the words the catalogue itself uses. This is not
+// a product list and it is not built by hand over thousands of rows: it is the dozen phrases a customer
+// says when he does not know the shelf's name for what he wants ("حاجة للصداع", "حاجة للبرد"). The shelf
+// still does the matching, so every price and name in the answer comes from a real row.
+const INTENTS = [
+  { key: 'headache', re: /صداع|صدع|وجع\s*(راس|دماغ)|شقيقه/,
+    words: ['مسكن', 'صداع', 'باراسيتامول', 'ايبوبروفين', 'كتافلام'],
+    narrow: { q: 'حبوب ولا شراب؟', options: ['حبوب', 'شراب'], forms: { 'حبوب': ['اقراص', 'حبوب', 'كبسول'], 'شراب': ['شراب', 'سائل', 'نقط'] } } },
+  { key: 'cold', re: /برد|زكام|رشح|كحه|كحة|سخوني|سخونه|حراره|انفلونزا/,
+    words: ['خافض', 'حرارة', 'برد', 'شراب', 'سيتال', 'فيتامين'],
+    narrow: { q: 'حبوب ولا شراب؟', options: ['حبوب', 'شراب'], forms: { 'حبوب': ['اقراص', 'حبوب', 'كبسول'], 'شراب': ['شراب', 'سائل', 'نقط'] } } },
+  { key: 'stomach', re: /مغص|وجع\s*(بطن|معدة)|اسهال|امساك|قولون|حموضه/,
+    words: ['مغص', 'قولون', 'اسهال', 'املاح', 'معدة'] },
+  { key: 'diapers', re: /حفاض|بامبرز|بيبي/,
+    words: ['حفاضات', 'بامبرز', 'بيبي'] },
+  { key: 'water', re: /\bميه\b|مياه|ماء/,
+    words: ['مياه', 'ميه', 'معدنيه'] },
+  { key: 'bread', re: /عيش|خبز/,
+    words: ['عيش', 'خبز', 'توست'] },
+  { key: 'tissue', re: /مناديل|كلينكس/,
+    words: ['مناديل', 'كلينكس', 'فاين'] },
+  { key: 'milk', re: /لبن|حليب/,
+    words: ['لبن', 'حليب'] },
+  { key: 'clean', re: /منظف|صابون|كلور|مسحوق غسيل/,
+    words: ['منظف', 'صابون', 'كلور', 'مسحوق'] },
+  { key: 'period', re: /دورة|بريود|فوط صحية|فوط/,
+    words: ['فوط', 'صحية', 'بريود'] },
+];
+function intentFor(q) {
+  const n = norm(q);
+  return INTENTS.find((i) => i.re.test(n)) || null;
+}
+// The one-word answer to a form question ("حبوب") means nothing on its own: it finishes the ask that asked.
+function formAnswer(q, pending) {
+  if (!pending || pending.need !== 'form' || !pending.words) return null;
+  const said = norm(q).replace(/\s+/g, ' ').trim();
+  if (said.split(' ').length > 3) return null;
+  for (const intent of INTENTS) {
+    if (intent.key !== pending.intent || !intent.narrow) continue;
+    for (const [form, ws] of Object.entries(intent.narrow.forms)) {
+      if (ws.some((w) => said.includes(norm(w))) || said === norm(form)) return ws.concat(pending.words).join(' ');
+    }
+  }
+  return null;
+}
+
 async function respondCore(env, q, pending) {
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
@@ -885,6 +932,9 @@ async function respondCore(env, q, pending) {
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
     query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
   }
+  // "حبوب" on its own answers "حبوب ولا شراب؟": the form is joined to the words the question was about.
+  const form = formAnswer(query, pending);
+  if (form) query = form;
 
   // Confirming is a cart action, not a chat action: the assistant points at the cart and never
   // places an order from a sentence.
@@ -903,6 +953,22 @@ async function respondCore(env, q, pending) {
   // name a product means the sentence did not arrive whole: the customer is asked to say it again, and
   // nothing is built. This is the one failure that cannot be undone at the door - an invoice for 32 of
   // something nobody asked for.
+  // A complaint is a request, not a product name: "عايز حاجة للصداع" is a painkiller, and the shelf knows
+  // painkillers by their own words. The complaint is translated first, then the ordinary path answers - so
+  // the names, prices and cashback are still the catalogue's, never the map's.
+  const intent = productWords(query).length ? null : intentFor(query);
+  if (intent) {
+    const said = norm(query);
+    const named = intent.narrow && Object.entries(intent.narrow.forms).find(([, ws]) => ws.some((w) => said.includes(norm(w))));
+    // A broad ask with two shapes on the shelf gets one short question, and one word finishes it.
+    if (intent.narrow && !named) {
+      return questionOf(intent.narrow.q, {
+        need: 'form', options: intent.narrow.options,
+        pending: { need: 'form', intent: intent.key, words: intent.words },
+      });
+    }
+    return respondCore(env, (named ? named[1] : []).concat(intent.words).join(' '), null);
+  }
   if (!productWords(query).length) {
     const toks = spokenTokens(query);
     // The recognizer hears ميه as a hundred, and the commonest sentence in the shop arrives that way. With

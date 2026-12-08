@@ -235,7 +235,10 @@ async function ai2Say(text, pick, typed) {
 function ai2SpeakLine(text) {
   const line = String(text || '').replace(/\s+/g, ' ').trim();
   if (!line) return '';
-  const first = (line.match(/^[^.!؟]+[.!؟]?/) || [line])[0].trim();
+  // A full stop inside a price (13.50) is not the end of the sentence: only punctuation that is not
+  // followed by a digit ends the sentence she says out loud.
+  const m = line.match(/^[\s\S]*?[.!؟!](?!\d)/);
+  const first = (m ? m[0] : line).trim();
   return first.length > 190 ? first.slice(0, 187) + '…' : first;
 }
 function ai2KeepAwake() { clearTimeout(AI2.quiet); AI2.quiet = setTimeout(() => { if (AI2.handsFree) { AI2.awake = false; ai2Render(); } }, 30000); }
