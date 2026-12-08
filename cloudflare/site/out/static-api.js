@@ -314,6 +314,9 @@ window.fetch = async function(u, o){
     const mm = path.match(/^merchants\/(\d+)$/);
     if(mm) return resp(await shelf(+mm[1], clean(params.get('q')), clean(params.get('category')), clean(params.get('grid')),
         Math.min(+(params.get('limit')||24)||24, 120), Math.max(+(params.get('offset')||0)||0, 0)));
+    // Anything the static layer does not answer itself - the assistant, a product page, the savings
+    // meter - goes to the live API, so the preview answers with the real catalogue and the real reply.
+    if(/^(assistant|p\/|customer\/|me\/|consult)/.test(path)) return resp(await worker('/api/'+path+(qs?'?'+qs:''), method, body));
     return resp({error:'النسخة التجريبية الثابتة: الخدمة دي مش متاحة هنا'}, 503);
   }catch(e){
     return resp({error:'تعذر تحميل البيانات: '+e.message}, 500);

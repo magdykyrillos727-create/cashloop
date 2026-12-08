@@ -87,7 +87,9 @@ window.homeAsk = async () => {
       await new Promise(x => setTimeout(x, 1200));
       r = await api('/assistant', { method: 'POST', body: { q: v } });
     }
-    const cards = (r.results || []).slice(0, 6).map(p => prodRow(cardOf(p), p.merchant_name)).join('');
+    // The assistant answers with what it found on the shelves; its rows do not carry a stock flag,
+    // and a missing flag read as "out of stock" stamped غير متوفر on every item it recommended.
+    const cards = (r.results || []).slice(0, 6).map(p => { const c = cardOf(p); if (c.in_stock == null) c.in_stock = 1; return prodRow(c, p.merchant_name); }).join('');
     out.innerHTML = `<div class="card"><div class="sub">${esc(r.answer || r.spoken || '')}</div></div>` + cards
       + (cards ? '' : `<div class="card sub">${t('مفيش حاجة طلعت من البحث، جرّب كلمة تانية.','Nothing came back, try another word.')}</div>`);
   } catch (e) { out.innerHTML = `<div class="card sub">${t('المساعد مش راد دلوقتي، جرّب تاني','The assistant is not answering, try again')}</div>`; }
@@ -140,6 +142,9 @@ const qtyCtl=(p,k,q)=>isW(p.unit)?wQty(p.merchant_id,k,q):`<div class="qty"><but
 const priceTxt=(p,v)=>{const c=(v&&v.price>0)?v.price:p.price;return p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(c)+(isW(p.unit)?` <span class="perk">/ ${t('كجم','kg')}</span>`:'')};
 const parseKey=k=>{const [m,a,b]=String(k).split(':');return {merchant_id:+m,product_id:+a,variant_id:b?+b:null}};
 const SC={},SV={};   // chosen colour and variant per product, kept while browsing
+// The app prints the maker under a product's name when it knows it. This build's catalogue carries
+// no maker field, so the helper renders nothing instead of the page failing on a name it never had.
+function mfrHtml(p){const m=(p&&(p.mfr||p.manufacturer||p.brand))||'';return m?`<div class="sub mfr">${esc(m)}</div>`:'';}
 function prodRow(p,sub){
  const cbTag=p.cashback_bp?`<span class="cb">${pc(p.cashback_bp)}</span>`:'';
  const vs=p.variants||[];
