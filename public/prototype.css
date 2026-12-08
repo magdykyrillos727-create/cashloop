@@ -2,14 +2,15 @@
    Styling only: no behaviour changes. Loaded after style.css. */
 /* colours: public/theme.css owns every one of them; only the radii belong here */
 /* colours: public/theme.css owns every one of them */
-body{background:var(--bg);color:var(--white);line-height:1.6}
-.card{background:var(--s1);color:var(--white);border:1px solid var(--s3);border-radius:var(--r-row);padding:12px}
+body{background:var(--bg);color:var(--body);line-height:1.6}
+
+.card{background:var(--white);color:var(--ink);border:1px solid var(--div);box-shadow:0 1px 2px var(--shadow);border-radius:var(--r-row);padding:12px}
 .card .sub,.sub{color:var(--mut);font-size:12px;line-height:1.6}
 .card b{font-size:15px;font-weight:700}
 .hero{background:linear-gradient(135deg,var(--deep),var(--deep2));border-radius:var(--r-card);padding:20px;color:var(--white)}
 .hero small{color:var(--tint);font-size:13px;opacity:.9}
 .hero b{font-size:36px;font-weight:800;line-height:1.15;margin:4px 0 10px}
-.emoji{width:50px;height:50px;border-radius:var(--r-ic);background:var(--s2);font-size:26px}
+.emoji{width:50px;height:50px;border-radius:var(--r-ic);background:var(--white);border:1px solid var(--div);font-size:26px}
 .row .emoji{width:54px;height:54px}
 .tag{background:var(--c56);color:var(--red);border-radius:10px;padding:5px 9px;font-size:12px;font-weight:700}
 .btn{border-radius:var(--r-row);padding:15px 18px;font-size:16px;font-weight:800}
@@ -18,62 +19,62 @@ h2{font-size:17px;font-weight:700;margin:22px 16px 12px}
 h3{font-size:17px;font-weight:700}
 /* the navigation is navy and opaque: a translucent bar picked up the colour of whatever card was
    behind it and read maroon over the wallet */
-.tabs{background:var(--s1);border-top:1px solid var(--s3)}
+.tabs{background:var(--white);border-top:1px solid var(--div)}
 .tabs a{font-size:11px;color:var(--dim)}
 .tabs a span{font-size:22px}
 .tabs a.on{color:var(--red)}
-.cartbar{border-radius:var(--r-row);background:linear-gradient(135deg,var(--pink),var(--red));color:var(--white);font-weight:800}
+.cartbar{border-radius:var(--r-row);background:var(--red);color:var(--white);font-weight:800}
 .chip{border-radius:16px;padding:8px 12px;font-size:13px}
-.search{border-radius:14px;padding:10px 14px;font-size:13px;background:var(--s1);border:1px solid var(--s3);color:var(--white)}
-.drawer{border-start-start-radius:var(--r-card);border-start-end-radius:var(--r-card);background:var(--s1)}
+.search{border-radius:14px;padding:10px 14px;font-size:13px;background:var(--white);border:1px solid var(--div);color:var(--ink)}
+.drawer{border-start-start-radius:var(--r-card);border-start-end-radius:var(--r-card);background:var(--white);color:var(--body)}
 /* home screen, mirroring the prototype's .cl-top / .cl-hi / .cl-name / .cl-card / .cl-cats / .cl-stores */
 .p-top{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 6px}
-.p-logo{font-size:19px;font-weight:800;direction:ltr;color:var(--white);letter-spacing:.2px}
+.p-logo{font-size:19px;font-weight:800;direction:ltr;color:var(--ink);letter-spacing:.2px}
 .p-logo span{color:var(--red)}
 .p-mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,var(--deep),var(--red));display:grid;place-items:center;color:var(--white);font:800 15px/1 system-ui;direction:ltr}
 .p-hi{font-size:14px;color:var(--mut);padding:0 16px}
 .p-name{font-size:22px;font-weight:700;padding:2px 16px 6px}
-.p-city{font-size:13px;color:var(--c60);padding:0 16px 14px;font-weight:600}
-.p-mic{display:flex;align-items:center;gap:12px;margin:0 16px 12px;padding:14px;border-radius:18px;background:var(--s1);border:1px dashed var(--c62);text-decoration:none;color:var(--white)}
+.p-city{font-size:13px;color:var(--ink2);padding:0 16px 14px;font-weight:600}
+.p-mic{display:flex;align-items:center;gap:12px;margin:0 16px 12px;padding:14px;border-radius:18px;background:var(--white);border:1px solid var(--div);text-decoration:none;color:var(--ink)}
 .p-mic b{display:block;font-size:14px;font-weight:700}.p-mic span{font-size:12px;color:var(--mut);line-height:1.6}
 .p-mic i{width:52px;height:52px;border-radius:50%;background:var(--red);display:grid;place-items:center;font-size:24px;flex:none;font-style:normal}
 .p-card{background:linear-gradient(135deg,var(--deep),var(--deep2));border-radius:24px;padding:20px;margin:0 16px 6px;position:relative;overflow:hidden}
-.p-card:after{content:"";position:absolute;width:180px;height:180px;border-radius:50%;border:30px solid var(--c85);inset-inline-end:-50px;top:-60px}
-.p-card small{font-size:13px;opacity:.9;color:var(--white)}
+.p-card:after{content:"";position:absolute;width:180px;height:180px;border-radius:50%;border:30px solid rgba(255,255,255,.06);inset-inline-end:-50px;top:-60px}
+.p-card small{font-size:13px;opacity:.9;color:var(--tint)}
 .p-bal{font-size:36px;font-weight:800;margin:4px 0 14px}
 .p-row{display:flex;gap:10px}
-.p-pill{background:var(--c12);color:var(--tint);border-radius:14px;padding:10px 14px;font-size:13px;font-weight:600;flex:1;text-align:center;text-decoration:none}
-.p-pill.l{background:var(--c87);color:var(--deep2)}
+.p-pill{background:rgba(255,255,255,.18);color:#ffffff;border-radius:14px;padding:10px 14px;font-size:13px;font-weight:600;flex:1;text-align:center;text-decoration:none}
+.p-pill.l{background:#ffffff;color:var(--red)}
 .p-sec{display:flex;justify-content:space-between;align-items:center;margin:22px 16px 12px}
 .p-sec h3{font-size:17px;margin:0}
 .p-clear{background:none;border:0;color:var(--red);font-size:13px}
 .p-cats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 16px}
-.p-cat{background:var(--s1);border-radius:16px;padding:10px 2px;text-align:center;font-size:11px;border:1px solid var(--s3);color:var(--white)}
+.p-cat{background:var(--white);border-radius:16px;padding:10px 2px;text-align:center;font-size:11px;border:1px solid var(--div);color:var(--ink)}
 .p-cat.on{border-color:var(--red)}
 .p-cat div{font-size:24px;margin-bottom:4px}
 .p-cat em{display:block;font-style:normal;color:var(--cash-ink);font-weight:700;margin-top:2px;font-size:11px}
 .p-search{margin:14px 16px 0;width:calc(100% - 32px)}
-.p-store{display:flex;align-items:center;gap:12px;background:var(--s1);border:1px solid var(--s3);border-radius:18px;padding:12px;margin:0 16px 10px;text-decoration:none;color:var(--white)}
-.p-ic{width:50px;height:50px;border-radius:15px;background:var(--s2);display:grid;place-items:center;font-size:26px;flex:none}
+.p-store{display:flex;align-items:center;gap:12px;background:var(--white);border:1px solid var(--div);border-radius:18px;padding:12px;margin:0 16px 10px;text-decoration:none;color:var(--ink);box-shadow:0 1px 2px var(--shadow)}
+.p-ic{width:50px;height:50px;border-radius:15px;background:var(--white);border:1px solid var(--div);display:grid;place-items:center;font-size:26px;flex:none}
 .p-store b{display:block;font-size:15px}.p-store span{font-size:12px;color:var(--mut)}
 .p-tag{margin-inline-start:auto;background:var(--cash-tint);color:var(--cash-ink);border:1px solid var(--cash-line);border-radius:10px;padding:4px 9px;font-size:12px;font-weight:700;white-space:nowrap}
-.p-banner{display:flex;align-items:center;gap:12px;margin:14px 16px 0;padding:14px;border-radius:18px;background:var(--s1);border:1px dashed var(--c62);text-decoration:none;color:var(--white)}
+.p-banner{display:flex;align-items:center;gap:12px;margin:14px 16px 0;padding:14px;border-radius:18px;background:var(--white);border:1px solid var(--div);text-decoration:none;color:var(--ink)}
 .p-banner b{display:block;font-size:14px}.p-banner span{font-size:12px;color:var(--mut)}
 .p-hi{display:flex;align-items:center;gap:8px;padding-top:6px}
 .hlogo{display:flex;align-items:center;gap:9px}
 /* prototype: sector tiles are cream cards with dark text and a crimson rate */
-.p-cat{background:var(--cream);color:var(--s1);border:1px solid var(--creamb);font-weight:600}
+.p-cat{background:var(--white);color:var(--ink);border:1px solid var(--div);font-weight:600}
 .p-cat em{color:var(--c3)}
 .p-cat.on{border-color:var(--red);box-shadow:0 0 0 2px var(--c60)}
 /* wallet card pills: solid and crisp, no inherited transparency */
-.p-pill{display:block;background:var(--c12);color:var(--tint);text-decoration:none;opacity:1;font-weight:600;border:1px solid var(--c81)}
-.p-pill.l{background:var(--white);color:var(--deep2);border-color:var(--white)}
+.p-pill{display:block;background:rgba(255,255,255,.18);color:#ffffff;text-decoration:none;opacity:1;font-weight:600;border:1px solid rgba(255,255,255,.22)}
+.p-pill.l{background:#ffffff;color:var(--red);border-color:#ffffff}
 /* crisp pills: solid fills, no translucency over the card gradient */
-.p-row .p-pill{background:var(--c7) !important;color:var(--tint) !important;border:0;opacity:1;mix-blend-mode:normal}
-.p-row .p-pill.l{background:var(--white) !important;color:var(--deep2) !important}
+.p-row .p-pill{background:rgba(255,255,255,.18) !important;color:#ffffff !important;border:0;opacity:1;mix-blend-mode:normal}
+.p-row .p-pill.l{background:#ffffff !important;color:var(--red) !important}
 .p-card>*{position:relative;z-index:1}
 /* hands-free voice screen */
-.v2-state{background:var(--s1);border:1px solid var(--s3);border-radius:14px;padding:10px 14px;font-size:13px;color:var(--mut);margin:0 0 10px}
+.v2-state{background:var(--s2);border:1px solid var(--div);border-radius:14px;padding:10px 14px;font-size:13px;color:var(--ink2);margin:0 0 10px}
 .v2-state.on{border-color:var(--red);color:var(--red)}
 .v2-log{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;max-height:46vh;overflow-y:auto;
   -webkit-overflow-scrolling:touch;scroll-behavior:smooth;padding:10px 12px;border:1px solid var(--c17);border-radius:16px;background:var(--c10);
@@ -84,7 +85,7 @@ h3{font-size:17px;font-weight:700}
 .v2-note{text-align:center;margin:10px 0 calc(96px + env(safe-area-inset-bottom))}
 /* the docked invoice: one summary line, the rows behind a tap, never under the cart bar */
 .invcard{padding:0;overflow:hidden}
-.invsum{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:var(--white);padding:13px 14px;font:inherit;font-size:14.5px;font-weight:700;cursor:pointer;text-align:start}
+.invsum{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:var(--ink);padding:13px 14px;font:inherit;font-size:14.5px;font-weight:700;cursor:pointer;text-align:start}
 .invsum .ivn{color:var(--mut);font-weight:600;font-size:13px;display:flex;flex-direction:column;line-height:1.35}
 .invsum .ivl{white-space:nowrap}
 .invsum .ivtot{margin-inline-start:auto;color:var(--pink);font-weight:800}

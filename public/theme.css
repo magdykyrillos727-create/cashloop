@@ -5,33 +5,37 @@
    The values are exactly the colours the app shipped with, so this file changes nothing on screen by itself. */
 :root{
   /* surfaces, darkest to lightest */
-  --bg:#0a1220;          /* page background */
-  --s1:#101c30;          /* raised surface, the base maroon */
-  --s2:#17263d;          /* card on the dark surface */
-  --s3:#22344f;          /* control on the dark surface */
-  --div:#2c4062;         /* dividers and borders on dark */
+  --bg:#ffffff;          /* page background: pure white, the owner's call */
+  --s1:#ffffff;          /* raised surface: a card on white */
+  --s2:#f7f7f8;          /* a quiet control on white */
+  --s3:#f2f2f3;          /* a stronger control on white */
+  --div:#e8e8e8;         /* the hairline that separates white from white */
   /* brand */
-  --red:#c0142f;         /* the primary action colour */
-  --deep:#7a1226;        /* deep brand, gradients and headings */
-  --deep2:#5e0e1d;       /* second stop of the brand gradient */
-  --pink:#ff6b83;        /* the light accent, the logo dot, live numbers */
+  --red:#8b1a2b;         /* the primary action colour, deep burgundy */
+  --deep:#5e0e1d;        /* deep brand, gradients and headings */
+  --deep2:#8b1a2b;       /* second stop of the brand gradient */
+  --pink:#8b1a2b;        /* the accent reads as the brand, never as pink */
   /* light surfaces and the text that sits on them */
-  --cream:#f6f3ee;       /* the light card */
-  --creamb:#ded7cd;      /* border on the light card */
-  --ink:#101c30;         /* text on the light card */
-  --ink2:#4a5568;        /* secondary text on the light card */
-  /* text on dark */
-  --body:#f2f4f8;
-  --mut:#b9c3d4;
-  --dim:#94a2b8;
-  --tint:#ffd9de;
+  --cream:#ffffff;       /* the card: white on white, separated by the hairline */
+  --creamb:#e8e8e8;      /* border on the card */
+  --ink:#1c1c1e;         /* text on white */
+  --ink2:#6b6b70;        /* secondary text on white */
+  /* text on white: the body copy follows the ink, never the old dark-theme white */
+  --body:#1c1c1e;
+  --mut:#8a8a8f;
+  --dim:#a3a3a8;
+  --tint:#fbeef0;
   --white:#ffffff;
   --black:#000000;
-  /* shadows and the dim behind a drawer */
-  --shadow:#0008;
-  --scrim:#000a;
+  /* shadows are neutral grey and carry no red: a burgundy block must not bleed onto the white */
+  --shadow:rgba(0,0,0,.06);
+  --scrim:rgba(0,0,0,.45);
   /* meaning, never decoration */
-  --cash:#4be3a4;        /* cashback and savings, and nothing else */
+  --cash:#128a5a;        /* cashback and savings, and nothing else: dark enough to read on white */
+  --cash-ink:#0d5c3a;    /* the cashback figure itself, on a white card */
+  --cash-tint:rgba(18,138,90,.10);
+  --cash-tint-2:rgba(18,138,90,.16);
+  --cash-line:rgba(18,138,90,.28);
   --warn:#ffc61a;        /* something needs attention */
   --sun:#ffe45c;         /* a highlighted number */
   /* shades used by one component */
@@ -140,7 +144,7 @@
   --cash-tint:color-mix(in srgb, var(--cash) 14%, transparent);
   --cash-tint-2:color-mix(in srgb, var(--cash) 18%, transparent);
   --cash-line:color-mix(in srgb, var(--cash) 34%, transparent);
-    --statusbar:#0a1220;   /* the phone's own status bar, read by the meta tag */
+    --statusbar:#ffffff;   /* the phone's own status bar, read by the meta tag */
   --cream2:#fbf8f3;      /* the lightest card, used inside a complaint */
   --barcode:#101c30;     /* the bars of a pickup barcode */
   --err:#a01834;         /* an error line on the light card */
