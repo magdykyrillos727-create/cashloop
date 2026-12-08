@@ -1,6 +1,7 @@
 import { placeOrder, markDelivered, cancelOrder } from './orders.js';
 import { staffRoute } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
+import { respond as assistantRespond } from './assistant.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -202,6 +203,23 @@ async function handle(req, env, url) {
     if (path === '/auth/logout' && req.method === 'POST') {
       await logoutUser(env, tokenFrom(req));
       return json({ ok: true });
+    }
+    // The assistant. Public, like the Node one: the catalogue search reads only public rows, and a
+    // customer who is not signed in can still ask what something costs.
+    if (path === '/assistant' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await assistantRespond(env, b.q || b.text);
+      return r.error ? bad(r.error, r.code || 400) : json(r);
+    }
+    // The voice screen's typed path. It needs a signed-in customer because the cart it points at is
+    // theirs; it answers with the same shape and never places an order.
+    if (path === '/assistant/voice' && req.method === 'POST') {
+      if (!who || !who.session) return bad('سجّل دخول الأول', 401);
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await assistantRespond(env, b.text || b.q);
+      return r.error ? bad(r.error, r.code || 400) : json(r);
     }
     if (path.startsWith('/cart') && !who) return bad('محتاج تسجيل دخول أو device id', 401);
 
