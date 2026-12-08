@@ -881,6 +881,9 @@ async function interpret(env, q) {
         }),
         signal: ctl.signal,
       });
+      if (!res.ok) {
+        LAST_READ = { error: `http ${res.status}`, body: (await res.text().catch(() => '')).slice(0, 300) };
+      }
       if (res.ok) {
         const data = await res.json();
         const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
@@ -898,6 +901,7 @@ async function interpret(env, q) {
         if (isProduct || search || question) return (LAST_READ = { isProduct, search, question, options, model });
       }
     } catch (e) {
+      LAST_READ = { error: String(e && e.message || e).slice(0, 200) };
       // one more try, then the caller decides with what it has
     } finally {
       clearTimeout(timer);
@@ -1043,7 +1047,6 @@ function formAnswer(q, pending) {
 
 async function respondCore(env, q, pending) {
   let query = String(q || '').trim().slice(0, 300);
-  LAST_READ = null;
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
@@ -1329,6 +1332,7 @@ async function respond(env, q, pending) {
 }
 
 async function respondInner(env, q, pending) {
+  LAST_READ = null;
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return respondCore(env, q, pending);
   // A one-word reply that finishes the waiting ask is joined here, and then the waiting ask is spent: the
