@@ -859,10 +859,11 @@ async function interpret(env, q) {
   const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
   const prompt = `جملة زبون في تطبيق سوبر ماركت وصيدلية في مصر، وممكن المايك سمعها غلط: "${String(q).slice(0, 200)}"
 رجّع JSON بالمفاتيح دي بس:
-{"search": "كلمات المنتج اللي أدور بيها في الكتالوج، من غير أفعال ولا كلام زيادة", "question": "سؤال قصير لو الجملة مش واضحة", "options": ["اختيار", "اختيار"]}
+{"is_product": true أو false, "search": "كلمات المنتج اللي أدور بيها في الكتالوج", "question": "سؤال قصير لو الجملة مش طلب منتج", "options": ["اختيار", "اختيار"]}
 قواعد:
-- لو فيها اسم منتج أو نوع منتج اكتبه في search زي ما الناس بتقوله (فيكس بخاخ، مسكن صداع، لبن، جبنة رومي).
-- لو الكلام مش مفهوم أو ناقص، سيب search فاضي واكتب في question سؤال قصير بالمصري يسأله هو عايز إيه، وحط في options كلمتين أو تلاتة قصار يختار منهم.
+- is_product تبقى true بس لو الزبون بيطلب حاجة تتباع في سوبر ماركت أو صيدلية. ساعتها اكتب اسم المنتج أو نوعه في search زي ما الناس بتقوله (فيكس بخاخ، مسكن صداع، لبن، جبنة رومي).
+- لو الجملة شكوى أو سؤال عن التطبيق أو كلام مش مفهوم أو مش طلب منتج: is_product تبقى false، وسيب search فاضي، واكتب في question سؤال قصير بالمصري يسأله هو عايز يطلب إيه، وحط في options كلمتين أو تلاتة قصار من اللي بيتباع (مش أقسام التطبيق).
+- ممنوع تحط كلمة في search لمجرد إنها في الجملة: لازم تكون اسم منتج أو نوعه. ممنوع تنسخ كلمة زي "المشكلة" أو "مشتغلش" في search.
 - ما تخترعش أسماء منتجات ولا أسعار، وما تردش بأي كلام بره الـ JSON.`;
   // Twice, not once: a read that comes back empty or unparseable is the difference between asking a sensible
   // question and answering with a row the matcher guessed at.
@@ -886,7 +887,8 @@ async function interpret(env, q) {
         const search = String(j.search || '').trim().slice(0, 80);
         const question = String(j.question || '').trim().slice(0, 160);
         const options = Array.isArray(j.options) ? j.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 3) : [];
-        if (search || question) return { search, question, options, model };
+        const isProduct = j.is_product === true || j.is_product === 'true';
+        if (isProduct || search || question) return { isProduct, search, question, options, model };
       }
     } catch (e) {
       // one more try, then the caller decides with what it has
@@ -1124,8 +1126,12 @@ async function respondCore(env, q, pending) {
   // and every name; what this stops is a word the recogniser mangled - "مشتغلش", "كلوب" - being taken for a
   // product name and answered with tea or with two blood-pressure drugs.
   const read = await interpret(env, query);
-  // Nothing to look up and a question to ask: the sentence was not a product request. Ask it, and put
-  // nothing on the invoice because the matcher found a syllable.
+  // The sentence is not a product request: a complaint, a question about the app, or a word the recogniser
+  // mangled. Ask the one short question instead, and put nothing on the invoice because the matcher found a
+  // syllable - "المشكلة" is in the name of a mixed-fruit tea, and that is how "مشتغلش ايه المشكله" became tea.
+  if (read && read.isProduct === false) {
+    return questionOf(read.question || 'قوللي عايز تطلب إيه بالظبط؟', { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
+  }
   if (read && !read.search && read.question) {
     return questionOf(read.question, { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
   }
