@@ -44,7 +44,8 @@ const SVG={home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1
  steth:'<path d="M6 3v6a4 4 0 0 0 8 0V3"/><path d="M10 13v3a4 4 0 0 0 8 0v-2"/><circle cx="18" cy="12" r="2"/>',
  cart:'<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 11.5h11L21 7H6"/>',
  chev:'<path d="M14 6l-6 6 6 6"/>',
- mag:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>'};
+ mag:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',
+ spark:'<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18 16l.9 2.1L21 19l-2.1.9L18 22l-.9-2.1L15 19l2.1-.9z"/>'};
 const sv=(k,cls='ic')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${SVG[k]||''}</svg>`;
 function nav(){const r=location.hash||'#/';const it=[['#/','home',t('الرئيسية','Home')],['#/orders','box',t('طلباتي','Orders')],['#/rx','note',t('روشتتي','Prescription')],['#/wallet','wallet',t('المحفظة','Wallet')],['#/pass','truck',t('باقة التوصيل','Delivery pass')]];
  $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${sv(e)}</span>${t}</a>`).join('')}
@@ -110,13 +111,13 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
   if(typeof ai2Say==='function')ai2Say(String(q).includes(AI2.name)?q:AI2.name+' '+q)}},0);
  return `<div class="v-head">
   <a class="v-back" href="#/" aria-label="${t('رجوع','Back')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></a>
-  <div class="v-ttl"><b>${t('مساعد','Assistant')} ${esc(AI2.name)}</b><span>${t('متصل · يفهم عربي','Online · understands Arabic')}</span></div>
-  <span class="v-badge">${sv('mic')}</span>
+  <div class="v-ttl"><b>${t('مساعد كاش لوب','Cash Loop assistant')}</b><span>${t('متصل · يفهم عربي','Online · understands Arabic')}</span></div>
+  <span class="v-badge">${sv('spark')}</span>
  </div>
  <div class="v-banner">
   <div class="v-b-chip">${t('كاش لوب AI','Cash Loop AI')}</div>
   <b class="v-b-ttl">${t('مساعدك للطلب بالصوت','Your voice ordering assistant')}</b>
-  <div class="v-b-mascot">${sv('cart')}${sv('fire')}${sv('note')}${sv('wallet')}</div>
+  <div class="v-b-mascot"><div class="v-chips">${sv('cart')}${sv('fire')}${sv('note')}${sv('wallet')}</div><div class="v-bag">${sv('mic')}</div></div>
   <small class="v-b-foot">${t('محرك كاش لوب للفهم الصوتي','Cash Loop voice engine')}</small>
  </div>
  <div id="ai2" class="v-log"></div>
@@ -124,8 +125,7 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
   <button class="v-mic" type="button" onclick="ai2Toggle&&ai2Toggle()" aria-label="${t('اتكلم','Talk')}">${sv('mic')}</button>
   <input class="v-input" id="a2q" placeholder="${t('اضغط واتكلم، أو اكتب','Tap and talk, or type')}" onkeydown="if(event.key==='Enter')ai2Say(takeAndClear(this),null,true)">
  </div>
- <div class="card v-name"><b>${t('اسم المساعد','Assistant name')}</b><div class="sub">${t('تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم','You can give it any name, and the word you call it by is that same name')}</div>
- <div class="row"><input class="search" id="aname" value="${esc(AI2.name)}"><button class="btn sm" onclick="saveName()">${t('غيّر','Change')}</button></div></div>
+
 `};
 
 // The order screen's conversation: his turns as burgundy voice bubbles with the waveform, hers as plain
@@ -162,7 +162,7 @@ window.ai2Render=async function(){
      <div class="v-grand"><span>${t('الإجمالي','Total')}</span><b>${fmt(total)}</b></div>
    </div>
    <div class="v-confirm"><button class="v-mic2" type="button" onclick="ai2Toggle&&ai2Toggle()">${sv('mic')}</button>
-   <button class="v-go" type="button" onclick="openCart()">${t('أكد السلة','Confirm the cart')} ${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</button></div>`;
+   <button class="v-go" type="button" onclick="ai2Say('أكد',null,true)">${t('أكد السلة','Confirm the cart')} ${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</button></div>`;
 };
 window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
  try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast(t('تمام، اسمي بقى ','Done, my name is now ')+AI2.name);ai2Speak(t('تمام، ناديني '+AI2.name,'Done, call me '+AI2.name));route()}catch(e){toast(e.message)}};
