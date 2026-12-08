@@ -227,7 +227,10 @@ async function handle(req, env, url) {
     // cancelled. A request with neither a session nor a device id has no caller, and must be told that
     // instead of crashing on a null. Staff routes are the exception - they carry a staff token of their
     // own - so they are let through to their own check, and the build and health answers stay public.
-    if (!who && !path.startsWith('/staff/') && !path.startsWith('/admin/') && path !== '/version' && path !== '/health') {
+    // Delivering is a shop's act, not the customer's: its own staff-token check is the door, so a
+    // merchant with no customer session must reach it instead of being turned away here.
+    const staffAct = path.startsWith('/staff/') || path.startsWith('/admin/') || /^\/orders\/\d+\/deliver$/.test(path);
+    if (!who && !staffAct && path !== '/version' && path !== '/health') {
       return bad('محتاج تسجيل دخول أو device id', 401);
     }
 
@@ -400,7 +403,7 @@ async function handle(req, env, url) {
       if (path.startsWith('/staff/') || path.startsWith('/admin/')) {
         return await staffRoute(req, env, url, path);
       }
-      if (path === '/version' && req.method === 'GET') return json({ build: 'cf-water-ask-2026-12-08', routes: ['auth/register', 'auth/login', 'auth/me', 'assistant'] });
+      if (path === '/version' && req.method === 'GET') return json({ build: 'cf-deliver-guard-2026-12-08', routes: ['auth/register', 'auth/login', 'auth/me', 'assistant'] });
       if (path === '/health') {
         // No COUNT(*) here: counting products scans the whole table, and a health check that
         // costs 50,000 row reads at target scale is a liability, not a check.
