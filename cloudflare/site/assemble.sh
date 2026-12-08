@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Put the storefront together into site/out: the app shell, its API shim, the built data, the images.
+# build.py writes the catalogue shards to /tmp/site; this copies the shell around them so the Pages
+# deploy has one directory to publish and nothing is left to remember by hand.
+set -euo pipefail
+cd "$(dirname "$0")"
+OUT=out
+rm -rf "$OUT"; mkdir -p "$OUT"
+cp index.html static-api.js "$OUT"/
+[ -f style.css ] && cp style.css "$OUT"/ || true
+cp -r /tmp/site/data "$OUT"/data
+# The photos the cards draw. A card must never point at a file the deploy does not carry.
+if [ -d ../public/img ]; then cp -r ../public/img "$OUT"/img; fi
+for extra in manifest.webmanifest favicon-32.png icon-192.png icon-512.png; do
+  [ -f "../public/$extra" ] && cp "../public/$extra" "$OUT"/ || true
+done
+echo "site/out: $(find "$OUT" -type f | wc -l) files, $(du -sh "$OUT" | cut -f1)"
