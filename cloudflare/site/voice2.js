@@ -2,7 +2,7 @@
 // then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
 // Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
-const AI2 = { opts: [], sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
+const AI2 = { opts: [], micError: null, oneshot: false, heard: false, sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
 
 // The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
 // so the home entry point and the assistant page always show the same thing.
@@ -171,27 +171,71 @@ async function ai2Say(text, pick, typed) {
       : (e && e.timeout ? 'الشبكة بطيئة يا فندم، قولي تاني كمان شوية.' : 'حصلت مشكلة في الشبكة، قولي تاني.');
     AI2.log = AI2.log.slice(0, thinkingAt);
     AI2.log.push({ me: true, t: clean }, { me: false, t: msg }); ai2Render(); ai2Speak(msg);
-  } finally { AI2.busy = false; ai2KeepAwake(); }
+  } finally {
+    AI2.busy = false;
+    // One tap answers one sentence. The mic stays open, but from here the sentence has to be called for
+    // by name: that is the hands-free mode, and it is the only place the wake word is needed.
+    if (AI2.oneshot) { AI2.oneshot = false; AI2.awake = false; ai2Render(); }
+    ai2KeepAwake();
+  }
 }
 function ai2KeepAwake() { clearTimeout(AI2.quiet); AI2.quiet = setTimeout(() => { AI2.awake = false; ai2Render(); }, 30000); }
 
-function ai2Start() {
+// The microphone, honestly.
+//
+// Tapping the mic listens to the next sentence and answers it - no wake word. The wake word belongs to
+// the hands-free case only, where the mic stays open on its own after that first answer. A customer who
+// taps the mic and says "عايز لبن" must get milk, not silence.
+//
+// Safari on an iPhone is the case to be careful with: the recogniser can be missing, refuse to start,
+// or end the moment it starts. When that happens the screen says so in plain Arabic and puts the text
+// box in front of him. A listening screen that never answers is the worst thing this page can show.
+const MIC_DOWN = 'الميك مش شغال في المتصفح ده، اكتب طلبك';
+const MIC_BLOCKED = 'الميك مش مسموح. اسمح بالميك من إعدادات المتصفح، أو اكتب طلبك';
+function ai2MicFail(message) {
+  AI2.micError = message;
+  AI2.armed = false;
+  AI2.awake = false;
+  AI2.oneshot = false;
+  try { AI2.rec && AI2.rec.abort && AI2.rec.abort(); } catch (e) {}
+  AI2.rec = null;
+  orbSet('idle');
+  ai2Render();
+  setTimeout(() => { try { const q = document.getElementById('a2q'); if (q) { q.scrollIntoView({ block: 'center' }); q.focus(); } } catch (e) {} }, 60);
+}
+function ai2Start(handsFree) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { toast('الصوت مش مدعوم على المتصفح ده'); return; }
+  if (!SR) { ai2MicFail(MIC_DOWN); return; }
+  AI2.micError = null;
   AI2.armed = true;
-  const rec = new SR(); rec.lang = 'ar-EG'; rec.continuous = true; rec.interimResults = true;
+  // awake here is what removes the wake word: the next sentence is taken as it comes
+  AI2.awake = true;
+  AI2.oneshot = !handsFree;
+  AI2.heard = false;
+  let startedAt = 0;
+  const rec = new SR(); rec.lang = 'ar-EG'; rec.continuous = !!(handsFree); rec.interimResults = true;
   rec.onresult = ev => {
     ai2BargeIn();
     let fin = '';
     for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) fin += ev.results[i][0].transcript + ' ';
-    if (fin.trim()) ai2Say(fin);
+    if (fin.trim()) { AI2.heard = true; ai2Say(fin); }
   };
-  rec.onstart = () => orbSet('listening');
-  rec.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { AI2.armed = false; toast('لازم تسمح بالميكروفون'); ai2Render(); } };
-  rec.onend = () => { if (AI2.armed) setTimeout(() => { try { rec.start(); } catch (e) {} }, 350); };
-  try { rec.start(); AI2.rec = rec; orbSet('listening'); ai2Render(); } catch (e) { AI2.armed = false; }
+  rec.onstart = () => { startedAt = Date.now(); orbSet('listening'); };
+  rec.onerror = ev => {
+    const e = (ev && ev.error) || '';
+    if (e === 'not-allowed' || e === 'service-not-allowed' || e === 'audio-capture') ai2MicFail(e === 'audio-capture' ? MIC_DOWN : MIC_BLOCKED);
+    else if (e === 'network') ai2MicFail(MIC_DOWN);
+    // "no-speech" and "aborted" are the customer being quiet or us closing it: not a broken browser
+  };
+  rec.onend = () => {
+    if (!AI2.armed) return;
+    // ended before it ever heard anything, and almost at once: this browser is not going to listen
+    if (!AI2.heard && startedAt && Date.now() - startedAt < 900) { ai2MicFail(MIC_DOWN); return; }
+    setTimeout(() => { try { if (AI2.armed) rec.start(); } catch (e) { ai2MicFail(MIC_DOWN); } }, 350);
+  };
+  try { rec.start(); AI2.rec = rec; orbSet('listening'); ai2Render(); } catch (e) { ai2MicFail(MIC_DOWN); }
 }
-function ai2Stop() { AI2.armed = false; AI2.awake = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null; try { window.speechSynthesis.cancel(); } catch (e) {} orbSet('idle'); ai2Render(); }
+function ai2Stop() { AI2.armed = false; AI2.awake = false; AI2.oneshot = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null; try { window.speechSynthesis.cancel(); } catch (e) {} orbSet('idle'); ai2Render(); }
 
 // One line of the invoice is a product card in the conversation: the photo, the name, what it costs,
 // and what comes back on it. Same numbers the invoice totals are built from, never a separate guess.
@@ -245,7 +289,7 @@ function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
   el.innerHTML = `
-   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد جاهز'}<button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
+   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك، قول طلبك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد جاهز'}<button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
    <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
    ${AI2.opts && AI2.opts.length ? `<div class="row" style="gap:8px;margin:8px 0 2px">${AI2.opts.map(o => `<button class="btn sm" onclick="ai2Say('${esc(o)}',null,true)">${esc(o)}</button>`).join('')}</div>` : ''}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
@@ -290,7 +334,9 @@ function ai2Render() {
    })() : ''}
    ${AI2.consult && AI2.consult.available ? `<a class="btn alt" href="#/consult" style="display:block;text-align:center;text-decoration:none">${t('احجز استشارة دكتور', 'Book a doctor consultation')}${AI2.consult.from ? ' · ' + t('من ', 'from ') + fmt(AI2.consult.from) : ''}</a>` : ''}
    <button id="ai2mic" class="btn ${AI2.armed ? 'alt' : ''}" onclick="${AI2.armed ? 'ai2Stop()' : 'ai2Start()'}">${AI2.armed ? 'اقفل المايك' : '🎙️ افتح المايك'}</button>
-   <div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`;
+   ${AI2.micError
+     ? `<div class="sub v2-note" id="ai2micerr" style="color:#b3261e;font-weight:700">${esc(AI2.micError)}</div>`
+     : `<div class="sub v2-note">المايك شغال والتطبيق مفتوح قدامك بس. لو قفلت التطبيق أو خرجت منه، الاستماع بيقف.</div>`}`;
   // the newest reply is the one being read: the panel scrolls itself to the bottom on every render
   const lg = el.querySelector('.v2-log');
   // the newest reply is the one being read: the log goes to the bottom now, and again once the card
