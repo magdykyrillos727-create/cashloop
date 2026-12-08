@@ -21,9 +21,11 @@ function balHtml(v){const s=String(fmt(v)).split(' ');return s.length>1?`<b>${s[
 function chart7(me){
  const v=(me&&Array.isArray(me.cash7))?me.cash7.map(x=>Number(x)||0):null;
  const top=v?Math.max.apply(null,v):0;
+ const SIL=[22,14,18,12,16,13,100];
  return Array.from({length:7},(_,i)=>{
-   const val=v?v[i]:0, pct=v&&top>0?Math.max(10,Math.round(val/top*100)):(v?8:18);
-   const op=v?(0.35+0.09*i).toFixed(2):'0.35';
+   const val=v?v[i]:0;
+   const pct=v?(top>0?Math.max(12,Math.round(val/top*100)):12):SIL[i];
+   const op=v?(val>0?'1':'0.45'):'0.4';
    return `<i><span style="height:${pct}%;opacity:${op}"${v?` title="${AR(val)}"`:''}></span></i>`;
  }).join('');
 }

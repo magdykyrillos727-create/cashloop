@@ -420,3 +420,16 @@ body.home #app{padding-top:0}
 html,body{overflow-x:hidden;max-width:100%}
 body{width:100%}
 #app{max-width:100%;overflow-x:clip}
+
+.h-mag{inset-inline-end:auto;inset-inline-start:14px}
+.h-filter{inset-inline-start:auto;inset-inline-end:8px}
+.h-ai .char.mini{width:48%}
+.h-ai .char.mini video{object-position:center bottom}
+.h-wallet{min-height:110px;padding:12px 14px}
+.h-w-chart{height:40px}
+.h-w-l{gap:4px}
+.h-w-btn{padding:7px 4px;font-size:12.5px}
+.h-w-cap{font-size:10px}
+.p-cat>div{width:60px;height:60px;border-radius:19px}
+.p-cat{gap:6px}
+.p-cats{gap:12px}
