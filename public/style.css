@@ -358,3 +358,61 @@ nav.tabs .ic{width:22px;height:22px;vertical-align:0}
 .p-banner.offers span{color:#fff!important;opacity:.95!important}
 .h-w-chart i{background:rgba(255,255,255,.16)}
 .h-w-chart i span{min-height:6px}
+
+/* ---- home to the approved mockup, measured off the 390x844 source (2x, values halved) ---- */
+html{background:#eceff3}
+body{max-width:430px;background:#fff}
+body.home header{display:none}
+nav.tabs,.cartbar,.drawer{max-width:430px}
+body.home #app{padding-top:0}
+.h-head{display:flex;align-items:center;gap:10px;padding:14px 20px 8px}
+.h-av{width:52px;height:52px;border-radius:16px;background:#7d1226;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;flex:none;position:relative}
+.h-av::after{content:'';position:absolute;bottom:-1px;inset-inline-start:-1px;width:12px;height:12px;border-radius:50%;background:#ef6b8b;border:2px solid #fff}
+.h-hi{font-size:20px;font-weight:700;color:#231f20}
+.h-sub{font-size:13px;color:#6f6a6b;margin-top:5px}
+.h-bell{width:46px;height:46px;border-radius:14px;background:#f5f5f7;border:0;color:#8d1830;display:flex;align-items:center;justify-content:center;position:relative;flex:none}
+.h-search{position:relative;margin:10px 20px 14px}
+.h-search .search{width:100%;height:48px;border-radius:14px;background:#f7f7f9;border:1px solid #ededf0;font-size:14px;padding-inline:46px 46px}
+.h-mag{position:absolute;inset-inline-end:14px;top:50%;transform:translateY(-50%);color:#9a9497;pointer-events:none}
+.h-mag .ic{width:18px;height:18px}
+.h-filter{inset-inline-end:auto;inset-inline-start:8px;width:34px;height:34px;border:1px solid #ececef;background:#fff}
+.h-ai{margin:0 20px 12px;height:156px;border-radius:24px}
+.h-ai-txt{padding:14px 16px}
+.h-ai-txt b{font-size:22px;font-weight:700}
+.h-ai-sub{font-size:13px;color:#f0dfe3;opacity:1}
+.h-mic{font-size:14px;font-weight:700;padding:10px 18px;border-radius:999px}
+.h-wallet{margin:0 20px 12px;min-height:110px;border-radius:24px;padding:14px 16px}
+.h-w-top small{font-size:12.5px;color:#f0dfe3}
+.h-w-bal b{font-size:30px}
+.h-w-sub{font-size:11.5px;color:#e8d3d8;opacity:1}
+.h-w-l{width:96px}
+.h-w-btn{font-size:13px;padding:9px 4px;background:#a01f38}
+.h-w-chart{height:52px}
+.h-w-cap{font-size:10.5px;color:#e8d3d8}
+.p-sec{margin:6px 20px 8px}
+.p-cat>div{width:56px;height:56px;background:#f5f5f7}
+.p-cat{font-size:12.5px}
+.p-cats{padding-inline:20px}
+.h-pass{margin:12px 20px;border-radius:18px}
+.h-stores{padding-inline:20px}
+.h-store{width:150px;border-radius:16px}
+
+.p-cat{background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;color:#3a3335;font-weight:500}
+.p-cat>div{width:62px;height:62px;border-radius:20px;background:#f4f4f4;margin:0}
+.p-cat>div svg{width:28px;height:28px;stroke-width:1.9}
+.p-cat em{display:none}
+.p-sec h3{font-size:18px;font-weight:700;color:#231f20}
+.p-clear{font-size:13px;color:#8d1830;background:none;border:0;padding:0;font-weight:600}
+
+/* spacing measured off the mockup: 8px between the two dark cards, 15px into a section heading,
+   tiles sit straight under their heading, 18px before the pass band */
+.h-ai{margin:0 20px 8px}
+.h-wallet{margin:0 20px 0}
+.h-wallet{padding:14px 16px;min-height:110px}
+.p-sec{margin:15px 20px 10px}
+.p-cats{margin:0 0 0}
+.p-pass-wrap{margin-top:18px}
+.h-pass{margin:18px 20px 0}
+.h-stores{padding-bottom:10px}
+.h-w-chart i{background:rgba(255,255,255,.22)}
+.h-w-chart i span{min-height:8px}
