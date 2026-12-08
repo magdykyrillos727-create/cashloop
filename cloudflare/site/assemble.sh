@@ -7,6 +7,9 @@ cd "$(dirname "$0")"
 OUT=out
 rm -rf "$OUT"; mkdir -p "$OUT"
 cp index.html static-api.js "$OUT"/
+# The shell links five stylesheets; a missing one does not error, it just leaves the page unstyled.
+cp ./*.css "$OUT"/ 2>/dev/null || true
+cp ./*.png ./*.webmanifest "$OUT"/ 2>/dev/null || true
 [ -f style.css ] && cp style.css "$OUT"/ || true
 cp -r /tmp/site/data "$OUT"/data
 # The photos the cards draw. A card must never point at a file the deploy does not carry.
