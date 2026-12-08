@@ -68,6 +68,17 @@ for (const [id, name, price] of [
     .run(id, 2, 'SKU-' + id, name, 'ملابس', price, 'قطعة');
 }
 
+// A medicine whose name carries the number 32: this is the row a fragment of "32" matched on the live
+// build, and the row that became an invoice of thirty-two boxes at 120 جنيه.
+db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback,emoji) VALUES(4,'صيدلية النور','pharmacy','صيدلية',100,1,'💊')").run();
+for (const [id, name, price] of [
+  [9301, 'بوستيكس 32 مجم 30 قرص', 12000],
+  [9302, 'باراسيتامول 500 مجم', 2500],
+]) {
+  db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,?,1)')
+    .run(id, 4, 'SKU-' + id, name, 'أدوية', price, 'علبة');
+}
+
 const call = async (method, path, { body, headers = {}, e = env } = {}) => {
   const res = await worker.fetch(
     new Request('https://cashloop.test' + path, {
@@ -159,6 +170,20 @@ const pants = await call('POST', '/api/assistant', { body: { q: 'عايز بنط
 check('بنطال is the same garment as بنطلون', (pants.body.items || []).length > 0 && (pants.body.items || []).every((i) => /بنطلون/.test(i.name)), (pants.body.items || []).map((i) => i.name).join(' | ').slice(0, 60));
 const shoe = await call('POST', '/api/assistant', { body: { q: 'عايز جزمه' } });
 check('another wardrobe word spelled short also asks for the gender', shoe.body.mode === 'question' && /رجالي ولا نسائي/.test(shoe.body.answer), shoe.body.answer.slice(0, 50));
+
+// A microphone that loses the sentence leaves a fragment. "32" alone is not a request: it must never
+// become a product, a quantity or an invoice. It asks the customer to say it again, and builds nothing.
+const fragments = ['32', '٣٢', 'مقاس', 'عايز', 'مقاس 32', 'اتنين'];
+for (const f of fragments) {
+  const r = await call('POST', '/api/assistant', { body: { q: f } });
+  check(`a fragment is not a request: "${f}"`, r.status === 200 && r.body.mode === 'question' && (r.body.items || []).length === 0 && r.body.total === 0 && /مسمعتكش/.test(r.body.answer), `${r.body.mode} | ${r.body.answer.slice(0, 40)} | total ${r.body.total}`);
+}
+const fragmentPending = await call('POST', '/api/assistant', { body: { q: '32', pending: { need: 'audience', ask: 'عايز تيشرت' } } });
+check('a fragment does not ride a waiting question either', (fragmentPending.body.items || []).length === 0 && /مسمعتكش/.test(fragmentPending.body.answer), fragmentPending.body.answer.slice(0, 40));
+const bigNumber = await call('POST', '/api/assistant', { body: { q: 'عايز تيشيرت رجالي 32' } });
+check('a number next to a product is a size, not a quantity', (bigNumber.body.items || []).length > 0 && bigNumber.body.items.every((i) => i.qty === 1), (bigNumber.body.items || []).map((i) => `${i.name} x${i.qty}`).join(' | ').slice(0, 70));
+const counted = await call('POST', '/api/assistant', { body: { q: 'عايز ٣ علبة لبن' } });
+check('a number with a counting unit is still how many', (counted.body.items || []).length > 0 && counted.body.items[0].qty === 3, (counted.body.items || []).map((i) => `x${i.qty}`).join(','));
 
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);

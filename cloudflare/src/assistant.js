@@ -36,7 +36,11 @@ function quantityOf(q) {
     return ' ';
   });
   const digits = n.match(/(?:^|\s)(\d+(?:[.,]\d+)?)(?=\s|$|[^\d])/);
+  // A number with a counting unit next to it - "٢٠ علبة", "3 أكياس" - is how many. A bare number is a
+  // size far more often than a count, and "تيشيرت 32" must never be thirty-two shirts.
+  const countingUnit = /(^|\s)(علبه|علبة|كيس|اكياس|قطعه|قطعة|عدد|شوال|برطمان|كوب|كوبايه)(\s|$)/.test(n);
   if (digits) count = Number(digits[1].replace(',', '.'));
+  if (count != null && !countingUnit && count > 12) count = null;
   if (count === null) {
     for (const [w, v] of Object.entries(NUM_WORDS)) {
       if (new RegExp(`(^|\\s)${w}(\\s|$)`).test(n)) { count = v; break; }
@@ -94,6 +98,17 @@ const STOP = new Set(STOP_RAW.flatMap((w) => [w, norm(w)]));
 const bare = (w) => (w.length > 3 && w[0] === 'و' ? w.slice(1) : w);
 const askVerb = (w) => w.length >= 5 && /^[تانين].*لي$/.test(w);
 const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w));
+// A microphone that loses the rest of the sentence leaves a fragment, and a fragment is not a request.
+// "32" alone reached the matcher as a product (a 32 mg medicine) and as a quantity (32 of them), and
+// built an invoice of 3,840 جنيه out of one lost syllable. A number, a unit word or the word مقاس on its
+// own says nothing about what to buy, so the assistant asks the customer to repeat instead of guessing.
+const UNIT_WORDS = new Set(['مقاس', 'مقاسات', 'size', 'عدد', 'قطعه', 'قطعة', 'وحده', 'وحدة', 'ملي', 'مل', 'لتر', 'كيلو', 'كيلوجرام', 'كجم', 'كج', 'جرام', 'جم', 'علبه', 'علبة', 'كيس', 'اكياس', 'شوال', 'برطمان', 'نص', 'نصف', 'ربع', 'تلت', 'تربع', 'كوب', 'كوبايه']);
+// ٣٢ is 32: the customer speaks Arabic, and the recognizer writes the number either way.
+const isNumberWord = (w) => /^\p{Nd}+(?:[.,]\p{Nd}+)?$/u.test(w) || UNIT_WORDS.has(w) || UNIT_WORDS.has(bare(w)) || NUM_WORDS[w] != null || NUM_WORDS[bare(w)] != null;
+// The content words that could name a product. A bare number or a unit word cannot name one.
+const productWords = (s) => words(s).filter((w) => !isNumberWord(w));
+const spokenTokens = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const REQUEST_VERB = /^(عايز|عاوز|عايزه|عاوزه|محتاج|محتاجه|هات|هاتلي|جيب|جيبلي|تجيب|تجيبلي|ابعتلي|تبعتلي|اطلب|اريد|بدي|ابغي|نفسي)$/;
 const money = (cents) => {
   const v = (Number(cents) || 0) / 100;
   return Number.isInteger(v) ? String(v) : v.toFixed(2);
@@ -843,6 +858,18 @@ async function respondCore(env, q, pending) {
   if (saysConfirm) {
     return { mode: 'confirm', intent: 'confirm', answer: `مفيش أوردر بيتعمل من الشات. ${CONFIRM_LINE} في السلة.`,
       confirm_line: CONFIRM_LINE, needs_confirm: false, items: [], total: 0, cashback: 0, results: [] };
+  }
+
+  // Too short to be a request. A lone number, a lone unit word, or nothing in the sentence that could
+  // name a product means the sentence did not arrive whole: the customer is asked to say it again, and
+  // nothing is built. This is the one failure that cannot be undone at the door - an invoice for 32 of
+  // something nobody asked for.
+  if (!productWords(query).length) {
+    const saysRequest = spokenTokens(query).some((t) => REQUEST_VERB.test(t) || REQUEST_VERB.test(bare(t)));
+    if (saysRequest && spokenTokens(query).length > 1) {
+      return questionOf('تحب تاخد إيه بالظبط؟ قوللي اسم المنتج أو نوعه.', { need: 'product' });
+    }
+    return questionOf('مسمعتكش، قولي تاني.', { need: 'product' });
   }
 
   const askParts = asksOf(query).length ? asksOf(query) : [query];
