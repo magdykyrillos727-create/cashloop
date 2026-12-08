@@ -58,7 +58,10 @@ function gramsInName(name) {
   return null;
 }
 
-const STOP = new Set(['عايز', 'عاوز', 'محتاج', 'ممكن', 'لو', 'سمحت', 'من', 'في', 'على', 'عن', 'و', 'مع', 'يا', 'فندم',
+// The assistant's own name and the words of politeness are how a person talks to a shop assistant, never
+// what they are buying. Verbs of asking ("تجيبلي", "ابعتلي", "جيبلي") are dropped the same way.
+const FILLER = ['كاشلوب', 'كاش', 'لوب', 'فضلك', 'ياريت', 'يارب', 'بالله', 'عليك', 'حضرتك', 'تقدر', 'تقدرو', 'ممكن', 'لو', 'سمحت', 'من', 'اوي', 'بقى', 'بس', 'طيب', 'يلا', 'تجيب', 'تجيبلي', 'جيبلي', 'هاتلي', 'ابعتلي', 'تبعتلي', 'اطلبلي', 'عاوزه', 'نفسي', 'بدي', 'اريد', 'ابغى', 'ابغي', 'مرحبا', 'اهلا', 'صباح', 'مساء', 'الخير', 'السلام', 'عليكم', 'شكرا', 'ده', 'دي'];
+const STOP = new Set([...FILLER, 'عايز', 'عاوز', 'محتاج', 'ممكن', 'لو', 'سمحت', 'من', 'في', 'على', 'عن', 'و', 'مع', 'يا', 'فندم',
   'حاجة', 'حاجات', 'عندك', 'عندكم', 'فيه', 'فيها', 'ايه', 'إيه', 'كام', 'بكام', 'دلوقتي', 'النهاردة', 'انا', 'أنا', 'هات',
   'كيلو', 'كيلوجرام', 'كجم', 'جرام', 'جم', 'نص', 'نصف', 'ربع', 'تربع', 'علبة', 'علبه', 'كيس', 'اكياس', 'أكياس', 'شوال', 'برطمان']);
 
@@ -73,7 +76,8 @@ const norm = (s) => String(s || '')
 // A conjunction is a prefix, so "وحاجة" is the same ask as "حاجة" and must be dropped like one, or it
 // survives as a product word and the shelf filter finds nothing.
 const bare = (w) => (w.length > 3 && w[0] === 'و' ? w.slice(1) : w);
-const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)));
+const askVerb = (w) => w.length >= 5 && /^[تانين].*لي$/.test(w);
+const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w));
 const money = (cents) => {
   const v = (Number(cents) || 0) / 100;
   return Number.isInteger(v) ? String(v) : v.toFixed(2);
