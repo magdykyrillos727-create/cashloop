@@ -57,7 +57,7 @@
   --c16:var(--green-6);   /* was #39d98a */
   --c17:color-mix(in srgb, var(--s2) 96.0%, var(--char-blue));   /* was #3a1220 */
   --c18:color-mix(in srgb, var(--cream) 26.5%, var(--black));   /* was #3b3b3f */
-  --c19:color-mix(in srgb, var(--s1) 63.5%, var(--s3));   /* was #3d0b17 */
+  --c19:color-mix(in srgb, var(--deep) 70%, var(--black));   /* was #3d0b17: the ink on a white card. It was mixed from two white surfaces, which made a product's name and price invisible on the assistant's own card. */
   --c20:color-mix(in srgb, var(--s2) 92.0%, var(--div));   /* was #3d0d1a */
   --c21:color-mix(in srgb, var(--bg) 76.5%, var(--mut));   /* was #3f2a2f */
   --c22:color-mix(in srgb, var(--s2) 80.5%, var(--red));   /* was #5a1020 */

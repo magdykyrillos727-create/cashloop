@@ -214,10 +214,12 @@ async function handle(req, env, url) {
       const r = await assistantRespond(env, b.q || b.text, b.pending);
       return r.error ? bad(r.error, r.code || 400) : json(r);
     }
-    // The voice screen's typed path. It needs a signed-in customer because the cart it points at is
-    // theirs; it answers with the same shape and never places an order.
+    // The voice screen's path, spoken or typed. It answers a sentence with the shelf's own lines and
+    // never places an order, so it is open to a guest: a customer who has not signed up yet must still
+    // be able to talk to her. It used to demand a session, which left the voice screen dead for every
+    // new customer - the basket is this browser's own, keyed by the device id, so nothing here needs
+    // an account. Signing in is what saves the order to a wallet, not what lets him ask a price.
     if (path === '/assistant/voice' && req.method === 'POST') {
-      if (!who || !who.session) return bad('سجّل دخول الأول', 401);
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
       const r = await assistantRespond(env, b.text || b.q, b.pending);
@@ -403,7 +405,16 @@ async function handle(req, env, url) {
       if (path.startsWith('/staff/') || path.startsWith('/admin/')) {
         return await staffRoute(req, env, url, path);
       }
-      if (path === '/version' && req.method === 'GET') return json({ build: 'cf-deliver-guard-2026-12-08', routes: ['auth/register', 'auth/login', 'auth/me', 'assistant'] });
+      // What is live, and which commit it was built from. The commit is stamped in by ops/deploy.sh from
+      // git HEAD, so /api/version can be compared with the repo instead of trusted: ops/parity.sh does
+      // exactly that, and refuses to call a deploy good when the two disagree.
+      if (path === '/version' && req.method === 'GET') {
+        return json({
+          build: 'cf-guest-2026-12-08',
+          commit: env.BUILD_COMMIT || null,
+          routes: ['auth/register', 'auth/login', 'auth/me', 'assistant', 'assistant/voice'],
+        });
+      }
       if (path === '/health') {
         // No COUNT(*) here: counting products scans the whole table, and a health check that
         // costs 50,000 row reads at target scale is a liability, not a check.

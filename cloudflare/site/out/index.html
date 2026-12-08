@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#150004"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Cash Loop">
-<title>Cash Loop</title><link rel="stylesheet" href="/theme.css?v=b51f9626"><link rel="stylesheet" href="/style.css?v=ddea8e17"><link rel="stylesheet" href="/prototype.css?v=d9945941"><link rel="stylesheet" href="/orb.css?v=5c090871"><link rel="stylesheet" href="/char.css?v=f3c586a2"><script>try{document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--statusbar').trim()}catch(e){}</script><style id="previewfix">
+<title>Cash Loop</title><link rel="stylesheet" href="/theme.css?v=14644e34"><link rel="stylesheet" href="/style.css?v=ddea8e17"><link rel="stylesheet" href="/prototype.css?v=d9945941"><link rel="stylesheet" href="/orb.css?v=5c090871"><link rel="stylesheet" href="/char.css?v=f3c586a2"><script>try{document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--statusbar').trim()}catch(e){}</script><style id="previewfix">
 html,body{overflow-x:hidden}
 body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 .tabs{max-width:560px;margin:0 auto;left:0;right:0}
@@ -16,7 +16,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <script>window.__IMG_BASE="";</script><script src="/static-api.js?v=c08ca09f"></script><script src="/common.js?v=1aa6ccb8"></script>
 <script src="/char.js?v=d65ec8dc"></script>
 <script src="/box.js?v=7c0e2b33"></script>
-<script src="/voice2.js?v=cc63fdf5"></script>
+<script src="/voice2.js?v=ed544d8a"></script>
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
 let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=false,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
@@ -28,6 +28,11 @@ const SECT=[['all','الكل'],['hyper','هايبر'],['pharmacy','صيدلية'
 function nav(){const r=location.hash||'#/';const it=[['#/','🏠',t('الرئيسية','Home')],['#/orders','📦',t('طلباتي','Orders')],['#/rx','📋',t('روشتتي','Prescription')],['#/wallet','👛',t('المحفظة','Wallet')],['#/pass','🚚',t('باقة التوصيل','Delivery pass')]];
  $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${e}</span>${t}</a>`).join('')}
 async function loadMe(){try{ME=await api('/me');$('#who').innerHTML='👛 '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
+// An account is only needed for what an account really carries: the wallet, the pass, and orders that
+// stay with him on another phone. Asking a price, filling a basket and placing an order do not need one,
+// so a screen that does need it says why in one line instead of turning him away with a bare "سجّل دخول".
+const isGuest=()=>!(ME&&ME.signed_in);
+const guestWhy=why=>`<div class="card"><b>${t('الحاجة دي محتاجة حساب','This one needs an account')}</b><div class="sub">${why}</div><button class="btn" style="margin-top:8px" onclick="location.hash='#/login'">${t('سجّل دخول','Sign in')}</button><div class="sub" style="margin-top:6px">${t('وتقدر تكمل وتطلب من غير حساب، بس الطلب ساعتها بيفضل مربوط بالموبايل ده.','You can keep going and order without one - the order then stays with this phone.')}</div></div>`;
 // A weighed line is one thing you picked, however much it weighs: 0.35 كجم of meat is one item in the cart bar.
 const isW=u=>/^(كجم|كيلو|كج|كيلوجرام|kg|kilo)$/i.test(String(u||''));
 const cartCount=()=>Object.values(cart.i).reduce((a,b)=>a+(Number.isInteger(b)&&b>=1?b:1),0);
@@ -535,10 +540,11 @@ R['/offer']=async id=>{
   <div style="padding:0 12px"><a class="btn ghost" href="#/offers">${t('رجوع للعروض','Back to offers')}</a></div>`;
 };
 R['/orders']=async()=>{const os=await api('/orders');await loadMe();
+ const why=isGuest()?guestWhy(t('طلباتك بتتحفظ على حسابك، عشان ترجع تلاقيها وتتابعها من أي موبايل.','Your orders are kept on your account, so you can come back to them from any phone.')):'';
  // the pass is a count of deliveries, not money: what is left belongs on this screen, above the orders
  let passLine='';
  try{const ps=await api('/pass');if(ps&&ps.deliveries_left>0)passLine=`<div class="card"><div class="row"><b>${t('باقة التوصيل','Delivery pass')}</b><span><b>${AR(ps.deliveries_left)}</b> ${t('توصيلة باقية','deliveries left')}</span></div><div class="sub">${t('التوصيل جاي على الباقة، من غير 20 جنيه.','Your next deliveries ride the pass, with no 20 EGP line.')}</div></div>`}catch(e){}
- return `<h2>${t('طلباتي','My orders')}</h2>`+passLine+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
+ return why+`<h2>${t('طلباتي','My orders')}</h2>`+passLine+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
  <div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' '+(isW(i.unit)?'<bdi>'+num(i.qty)+'</bdi> '+t('كجم','kg'):'×'+AR(i.qty))).join('، ')}</div>
  ${o.booking_at?`<div class="sub bookwhen">🗓️ ${t('ميعاد السحب','Visit')} ${esc(bookingLabel(o.booking_at))}</div>`:''}
  <div class="tot"><span>${t('الفاتورة','Invoice')}</span><span>${fmt(o.gross)}</span></div>
@@ -578,6 +584,7 @@ R['/savings']=async()=>{const me=await loadMe();if(!me){location.hash='#/login';
  <div class="card"><b>${t('رصيدك المتاح','Your available balance')}</b><div class="tot b"><span>${t('المحفظة','Wallet')}</span><span>${fmt(me.wallet||0)}</span></div>
   <div class="sub">${t('الكاش باك بيتحسب على الكاش المدفوع بس، مش على الرصيد اللي بتستخدمه.','Cashback is calculated on the cash you actually pay, not on the balance you redeem.')}</div></div>`};
 R['/wallet']=async()=>{const w=await api('/wallet');await loadMe();
+ const why=isGuest()?guestWhy(t('المحفظة والكاش باك بيتحفظوا على حسابك، عشان تلاقيهم على أي موبايل.','The wallet and its cashback live on your account, so you find them on any phone.')):'';
  // A ledger row says what it really is, and the running balance appears only when the API sent one:
  // a missing number is left blank, never printed as NaN, and an unknown type shows the type it is.
  const wIn=e=>e.type==='EARN'||e.type==='REFUND';
@@ -585,7 +592,7 @@ R['/wallet']=async()=>{const w=await api('/wallet');await loadMe();
    :e.type==='REFUND'?t('مرتجع','Refund'):e.type==='CLAWBACK'?t('استرداد كاش باك المرتجع','Cashback taken back')
    :e.type==='SPEND'?t('استخدام رصيد','Balance used'):(e.type||t('حركة','Entry'));
  const wBal=(w.entries||[]).some(e=>typeof e.balance_after==='number'&&isFinite(e.balance_after));
- return `<div class="hero"><small>${t('رصيد المحفظة المتاح','Available wallet balance')}</small><b>${fmt(w.available)}</b>${w.held?`<small>${t('محجوز لأوردرات قيد التوصيل:','Held for orders on the way:')} ${fmt(w.held)}</small>`:''}</div>
+ return why+`<div class="hero"><small>${t('رصيد المحفظة المتاح','Available wallet balance')}</small><b>${fmt(w.available)}</b>${w.held?`<small>${t('محجوز لأوردرات قيد التوصيل:','Held for orders on the way:')} ${fmt(w.held)}</small>`:''}</div>
  <a class="card" href="#/savings" style="display:block;text-decoration:none;color:inherit"><div class="sub">${t('إجمالي التوفير التراكمي','Total savings, all time')}</div><div style="font-size:34px;font-weight:800;margin:6px 0" class="ok">${fmt(w.savings.total)}</div><div class="sub">${t('كاش باك من أوردراتك','Cashback from your orders')} ${fmt(w.savings.cashback)} + ${t('توصيل','delivery')} ${fmt(w.savings.delivery)}</div>
  <div class="tot"><span>${t('الشهر ده','This month')}</span><span>${fmt(w.savings.this_month)}</span></div><div class="tot"><span>${t('السنة دي','This year')}</span><span>${fmt(w.savings.this_year)}</span></div>
  <div class="hint">${t('من أول أوردر ليك · عمره ما بينقص · الشهر والسنة جزء من الإجمالي','Since your first order · never goes down · month and year are slices of the total')}</div></a><h2>${t('سجل الحركات','Wallet activity')}</h2>
@@ -596,6 +603,7 @@ const PM={instapay:'انستا باي',vodafone_cash:'فودافون كاش'};
 const PMEN={instapay:'InstaPay',vodafone_cash:'Vodafone Cash'};
 const pmName=k=>(LANG==='en'?(PMEN[k]||k):(PM[k]||k));
 R['/pass']=async()=>{const [me,pk]=await Promise.all([loadMe(),api('/pack')]);
+ const why=isGuest()?guestWhy(t('الباقة بترتبط بحسابك، عشان التوصيلات الباقية تتحسبلك على طول.','The pass is tied to your account, so the deliveries left are counted for you.')):'';
  const ps=pk.purchases||[], sum=pk.summary||{bought:0,remaining:0,used:0,last_used_at:null};
  const dest=packMethod==='instapay'?SETTINGS.instapay_handle:SETTINGS.vodafone_cash_number;
  const st=p=>p.status==='revoked'?[t('ملغية','Cancelled'),'bad']:(p.verified?[t('مطابقة ✓','Verified ✓'),'ok']:[t('مستنية المطابقة','Awaiting verification'),'warn']);

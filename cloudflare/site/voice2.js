@@ -167,7 +167,7 @@ async function ai2Say(text, pick, typed) {
     // the assistant can open the screen its answer is about (wallet, orders, the pass)
     if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes
   } catch (e) {
-    const msg = e && e.status === 401 ? 'سجّل دخول الأول يا فندم.'
+    const msg = e && e.status === 401 ? 'سجّل دخول عشان نكمل، أو اكتب طلبك في الخانة تحت.'
       : (e && e.timeout ? 'الشبكة بطيئة يا فندم، قولي تاني كمان شوية.' : 'حصلت مشكلة في الشبكة، قولي تاني.');
     AI2.log = AI2.log.slice(0, thinkingAt);
     AI2.log.push({ me: true, t: clean }, { me: false, t: msg }); ai2Render(); ai2Speak(msg);

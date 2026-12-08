@@ -38,11 +38,21 @@ check_scopes() {
 }
 
 cd "$(dirname "$0")/.."
+
+# Nothing goes live that is not on GitHub first. A deploy is the last step of a change, not the place the
+# change happens: if the tree is dirty or HEAD is not origin/main, this stops before touching Cloudflare,
+# so what is live is always a commit someone can read, and ops/parity.sh can prove it afterwards.
+SHA=$(git rev-parse --short HEAD)
+require_pushed() {
+  git diff --quiet && git diff --cached --quiet || die "the working tree is dirty - commit the change first, then deploy"
+  local up; up=$(git rev-parse --short origin/main 2>/dev/null || echo "")
+  [ "$up" = "$SHA" ] || die "HEAD $SHA is not origin/main (${up:-none}) - push first, then deploy"
+}
 case "${1:-}" in
   migrate) need_token; check_scopes; python3 migrate.py --remote ;;
   seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
-  worker)  need_token; npx -y wrangler@3.114.0 deploy ;;
-  pages)   need_token; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop ;;
+  worker)  require_pushed; need_token; npx -y wrangler@3.114.0 deploy --var BUILD_COMMIT:"$SHA"; ./ops/parity.sh ;;
+  pages)   require_pushed; need_token; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
   verify)
     # A session must survive a restart. The Worker is redeployed between the two calls, which is the
     # closest thing to a restart this platform offers, and the same token has to keep working.
