@@ -38,8 +38,11 @@ const ar = (n) => String(n);
 // start, and ta marbuta or ha at the end. Without this "عايز ارز" finds nothing while the shelf says
 // "أرز", which looks to the customer like the shop is empty. A normalised name column would be the
 // tidier answer; until that exists, the variants do the job without a migration.
+// The same shoe is a جزمة at one shop and a حذاء at another, and كوتشي is how a Cairene says sneaker.
+const SHOE_SYNONYMS = { جزمه: ['حذاء'], جزمة: ['حذاء'], كوتشي: ['حذاء'], حذاء: ['جزمه', 'كوتشي'] };
 function variants(tok) {
   const out = new Set([tok]);
+  for (const syn of SHOE_SYNONYMS[tok] || []) out.add(syn);
   // "لبن وبيض" arrives as one token, "وبيض". The conjunction is a prefix, not part of the name, so the
   // bare word is searched too - while a word that genuinely starts with و, like ورق, still matches itself.
   if (tok.length > 3 && tok[0] === 'و') out.add(tok.slice(1));
@@ -83,6 +86,19 @@ const VARIETIES = ['لوز', 'صويا', 'جوز الهند', 'خالي اللا
 // A meal is not a shelf. In the hypermarket "برجر" is a frozen patty mix, so an ask that names food to
 // eat has to be answered by a restaurant or not at all - never by the supermarket next door.
 const MEALS = ['برجر', 'بيتزا', 'كشري', 'وجبه', 'ساندوتش', 'فطار', 'عشاء', 'غدا', 'مشويات', 'شاورما', 'كريب', 'فرايز', 'مطعم', 'دليفري', 'اكل'];
+// Clothes are a shelf as well, and a wardrobe word is not a product name: "هدوم" and "لبس" say which shop
+// the customer means, and "مقاس لارج" is a size the catalogue never records, so it cannot be answered by
+// a product whose name happens to hold the word. A pack of tissues is not a "طقم للبنات" either.
+const CLOTHES_SHELF = ['هدوم', 'ملابس', 'لبس', 'حوايج', 'اواعي', 'تيشيرت', 'تى شيرت', 'قميص', 'قمصان', 'بنطلون', 'بناطيل', 'جينز', 'شورت', 'فستان', 'فساتين', 'جاكيت', 'جاكت', 'بلوزه', 'تونيك', 'جيبه', 'جيبة', 'عبايه', 'عباية', 'طقم', 'بدله', 'بدلة', 'بيجامه', 'ترنج', 'سويت شيرت', 'هودي', 'كوتشي', 'جزمه', 'جزمة', 'حذاء', 'احذيه', 'شبشب', 'صندل', 'حزام', 'شنطه', 'كاب'];
+const CLOTHES_GENERIC = new Set(['هدوم', 'ملابس', 'لبس', 'حوايج', 'اواعي', 'حاجه', 'حاجا']);
+const AUDIENCE_WORDS = new Set(['رجالي', 'رجالى', 'رجال', 'للرجال', 'حريمي', 'نسائي', 'نساء', 'للنساء', 'ولادي', 'اولاد', 'للاولاد', 'بناتي', 'بنات', 'للبنات', 'اطفال', 'للاطفال', 'عيال', 'للعيال', 'شبابي', 'شباب', 'كبار', 'صغير', 'صغيره', 'ستاتي']);
+function audienceOf(qn) {
+  if (/(عيال|للعيال|اطفال|للاطفال|ولادي|بناتي|للبنات|للاولاد|اولاد|بنات|رضع|بيبي|صغير)/.test(qn)) return 'kids';
+  if (/(حريمي|نسائي|للنساء|نساء|ستاتي)/.test(qn)) return 'women';
+  if (/(رجالي|رجالى|للرجال|رجال|شبابي|شباب)/.test(qn)) return 'men';
+  return null;
+}
+const SPORTY = ['رياضي', 'رياضيه', 'جري', 'كوتشي', 'سبورت', 'sport', 'running', 'walk', 'trainer'];
 // A complaint is not a word search. "دواء للصداع" used to match the word دواء and hand over whatever
 // carried it - a wrong medicine is worse than no answer, so a symptom ask may only be answered by a
 // medicine that treats that symptom, and says "not available" when the catalogue has none.
@@ -106,6 +122,7 @@ function sectorFor(seg) {
   const qn = norm(seg);
   if (MEALS.some((w) => qn.includes(w))) return 'restaurant';
   if (symptomFor(seg)) return 'pharmacy';
+  if (CLOTHES_SHELF.some((w) => qn.includes(w))) return 'clothes';
   return null;
 }
 
@@ -113,7 +130,10 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
   const shelf = shelfOf(seg);
   // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
   // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
-  let toks = words(seg).filter((t) => !(shelf && (shelfWords.has(t) || shelfWords.has(bare(t))))).slice(0, 4);
+  let toks = words(seg)
+    .filter((t) => !(shelf && (shelfWords.has(t) || shelfWords.has(bare(t)))))
+    .filter((t) => !CLOTHES_GENERIC.has(t) && !CLOTHES_GENERIC.has(bare(t)) && !AUDIENCE_WORDS.has(t) && !AUDIENCE_WORDS.has(bare(t)))
+    .slice(0, 4);
   // Once the complaint names the medicine, the words around it are grammar: "عندك حاجه للكحه" must not
   // demand a product whose name contains حاجه.
   if (sym) {
@@ -125,6 +145,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
   // A grown-up asking for a cough remedy is not asking for infant suppositories: the children's rows only
   // answer a sentence that says a child.
   const childAsk = /طفل|اطفال|أطفال|عيال|بيبي|رضع|صغير|مدرسه|مدرسة/.test(qn);
+  const sporty = /رياض|جري|كوتشي|سبورت|sport/.test(qn);
   const askedVariety = VARIETIES.filter((v) => qn.includes(v));
   const staples = toks.filter((t) => STAPLES.includes(t));
   const dropAsVariant = (hay) => staples.length > 0 && VARIETIES.some((v) => !askedVariety.includes(v) && hay.includes(v));
@@ -150,6 +171,19 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
   // The merchant value goes in once, next to the other values, because the query is built twice below.
   if (onlyMerchant) args.push(onlyMerchant);
   if (sector) args.push(sector);
+  // Clothes are cut for a person: a men's shirt and a boy's shirt are different rows, and a plain ask
+  // means a grown-up. The category column says which, and the Arabic name usually repeats it - the
+  // English one cannot be trusted here, because every "Women's" holds the letters of "men's".
+  let audienceWhere = null;
+  if (sector === 'clothes') {
+    const aud = audienceOf(qn);
+    const kidStem = "(p.name_ar LIKE '%طفال%' OR p.name_ar LIKE '%ولاد%' OR p.name_ar LIKE '%بنات%' OR p.name_en LIKE '%kids%' OR COALESCE(p.category, '') = 'أطفال')";
+    if (aud === 'kids') audienceWhere = kidStem;
+    else if (aud === 'women') audienceWhere = "(p.name_ar LIKE '%نسائ%' OR p.name_ar LIKE '%حريم%' OR (COALESCE(p.category, '') = 'نسائي' AND p.name_ar NOT LIKE '%رجال%'))";
+    else if (aud === 'men') audienceWhere = "(p.name_ar LIKE '%رجال%' OR (COALESCE(p.category, '') = 'رجالي' AND p.name_ar NOT LIKE '%نسائ%' AND p.name_ar NOT LIKE '%حريم%'))";
+    else audienceWhere = `NOT ${kidStem}`;
+  }
+
   // A medicine has to treat the complaint: these are the only names allowed to answer the ask.
   let mustWhere = null;
   if (sym && sym.terms && sym.terms.length) {
@@ -160,13 +194,14 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
   // Every word of one ask has to match when a row does that: "جبنة رومي" is not cheese-flavoured
   // crisps. When nothing matches all of them, the ask falls back to any of them rather than nothing.
   const build = (join) => {
-    let w = groups.length ? groups.join(join) : ((shelfWhere || mustWhere) ? '1' : '0');
+    let w = groups.length ? groups.join(join) : ((shelfWhere || mustWhere || audienceWhere) ? '1' : '0');
     if (shelfWhere) w = `(${w}) AND ${shelfWhere}`;
     if (onlyMerchant) w = `(${w}) AND p.merchant_id = ?`;
     if (sector) w = `(${w}) AND m.sector = ?`;
+    if (audienceWhere) w = `(${w}) AND ${audienceWhere}`;
     if (mustWhere) w = `(${w}) AND ${mustWhere}`;
     return `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
-            p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
+            p.category, p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
             m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
        FROM products p JOIN merchants m ON m.id = p.merchant_id
       WHERE p.in_stock = 1 AND (${w})
@@ -225,6 +260,13 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
       // Infant formula lives at the pharmacy and its name still says لبن. For a plain staple the
       // pharmacy is the wrong shelf, so its rows rank below a grocery's, not above it.
       if ((staples.length || shelf) && r.merchant_sector === 'pharmacy') score -= 2;
+      if (sector === 'clothes' && sporty && SPORTY.some((w) => hay.includes(w))) score += 2;
+      if (sector === 'clothes' && !audienceOf(qn)) {
+        // Only the Arabic name is read here: every English women's name holds the letters of "men's".
+        const ar = norm(String(r.name_ar || ''));
+        if (!/(رجالي|رجالى|نسائي|حريمي)/.test(ar)) score += 2;
+        else if (/(رجالي|رجالى)/.test(ar)) score += 1;
+      }
       return { r, score };
     })
     .sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
@@ -236,7 +278,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
   const strong = scored.filter((x) => x.score >= band);
   // A named product with no real match is answered with nothing - "not available" beats a look-alike.
   // A shelf is different: it is a kind of thing, so its closest rows are a fair answer.
-  const pick = strong.length ? strong : (shelf ? scored : []);
+  const pick = strong.length ? strong : ((shelf || (sector === 'clothes' && !toks.length)) ? scored : []);
   return pick.slice(0, limit).map((x) => (shelf ? { ...x.r, shelf: 1 } : x.r));
 }
 
@@ -411,6 +453,13 @@ async function respond(env, q) {
     missing: [],
     results: basket ? basket.items : [],
   };
+
+  // A size is not in this catalogue, so the app says who confirms it instead of pretending a shirt is
+  // large because the word لارج was in the sentence.
+  const sizeAsked = (norm(query).match(/لارج|ميديم|سمول|xl|xxl|اكس لارج|مقاس ?[0-9]+/) || [])[0];
+  if (basket && sizeAsked && !basket.items.some((i) => norm(String(i.name || '')).includes(sizeAsked))) {
+    base.answer = `المقاس مش مكتوب عندنا، فالمحل هو اللي يأكد المقاس. ${base.answer}`;
+  }
 
   const model = await askModel(env, query, hits);
   if (model) {
