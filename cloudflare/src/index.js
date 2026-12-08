@@ -211,7 +211,8 @@ async function handle(req, env, url) {
     if (path === '/assistant' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
-      const r = await assistantRespond(env, b.q || b.text, b.pending);
+      const caller2 = await identity(req, env);
+      const r = await assistantRespond(env, b.q || b.text, b.pending, { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId });
       return r.error ? bad(r.error, r.code || 400) : json(r);
     }
     // The recording, not the phone's guess at it. A recogniser turns "يا كاشلوب" into "لك شروق" and the
@@ -253,12 +254,15 @@ async function handle(req, env, url) {
     if (path === '/assistant/voice' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
-      const r = await assistantRespond(env, b.text || b.q, b.pending);
+      // The wallet balance and the delivery pass belong to whoever is asking, so the caller is resolved here
+      // and handed to the assistant: the invoice lines and the model's context use the same numbers.
+      const caller = await identity(req, env);
+      const r = await assistantRespond(env, b.text || b.q, b.pending, { userId: caller && caller.userId, deviceId: caller && caller.deviceId });
       if (r.error) return bad(r.error, r.code || 400);
       // A temporary window into what the model read, so the read can be seen on a live request instead of
       // guessed at from the answer. Only when the caller asks for it.
-      if (req.headers.get('x-debug') === '1' && r.debug) return json(r);
-      if (r.debug) delete r.debug;
+      if (req.headers.get('x-debug') === '1') return json(r);
+      if (r.model_json) delete r.model_json;
       return json(r);
     }
     // Everything below this line names a caller: the basket, the wallet, the quote, the order being

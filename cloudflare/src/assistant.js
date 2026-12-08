@@ -851,65 +851,6 @@ function pricesAreReal(text, basket) {
   return said.every((n) => [...inEgp].some((r) => Math.abs(r - n) < 0.5));
 }
 
-// Reads a sentence the shelf did not match and says what was meant: a phrase to look up, or the one
-// question that would settle it. It never names a product of its own and never states a price.
-let LAST_READ = null; // temporary: what the model read on the last request, for the debug echo
-async function interpret(env, q) {
-  const key = env && env.GEMINI_API_KEY;
-  if (!key) return null;
-  const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
-  const prompt = `جملة زبون في تطبيق سوبر ماركت وصيدلية في مصر، وممكن المايك سمعها غلط: "${String(q).slice(0, 200)}"
-رجّع JSON بالمفاتيح دي بس:
-{"is_product": true أو false, "search": "كلمات المنتج اللي أدور بيها في الكتالوج", "question": "سؤال قصير لو الجملة مش طلب منتج", "options": ["اختيار", "اختيار"]}
-قواعد:
-- is_product تبقى true بس لو الزبون بيطلب حاجة تتباع في سوبر ماركت أو صيدلية. ساعتها اكتب اسم المنتج أو نوعه في search زي ما الناس بتقوله (فيكس بخاخ، مسكن صداع، لبن، جبنة رومي).
-- لو الجملة شكوى أو سؤال عن التطبيق أو كلام مش مفهوم أو مش طلب منتج: is_product تبقى false، وسيب search فاضي، واكتب في question سؤال قصير بالمصري يسأله هو عايز يطلب إيه، وحط في options كلمتين أو تلاتة قصار من اللي بيتباع (مش أقسام التطبيق).
-- ممنوع تحط كلمة في search لمجرد إنها في الجملة: لازم تكون اسم منتج أو نوعه. ممنوع تنسخ كلمة زي "المشكلة" أو "مشتغلش" في search.
-- ما تخترعش أسماء منتجات ولا أسعار، وما تردش بأي كلام بره الـ JSON.`;
-  // Twice, not once: a read that comes back empty or unparseable is the difference between asking a sensible
-  // question and answering with a row the matcher guessed at.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 12000);
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0, maxOutputTokens: 500, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
-        }),
-        signal: ctl.signal,
-      });
-      if (!res.ok) {
-        LAST_READ = { error: `http ${res.status}`, body: (await res.text().catch(() => '')).slice(0, 1400) };
-      }
-      if (res.ok) {
-        const data = await res.json();
-        const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
-        // A truncated answer still carries the fields that matter: read them out of the text instead of
-        // throwing the whole read away on one bad brace.
-        let j = {};
-        try { j = JSON.parse(String(text).replace(/^```json|```$/g, '').trim()); } catch (e) {
-          const grab = (k) => (String(text).match(new RegExp('"' + k + '"\\s*:\\s*"([^"]*)')) || [])[1] || '';
-          j = { search: grab('search'), question: grab('question'), is_product: /"is_product"\s*:\s*true/.test(String(text)) };
-        }
-        const search = String(j.search || '').trim().slice(0, 80);
-        const question = String(j.question || '').trim().slice(0, 160);
-        const options = Array.isArray(j.options) ? j.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 3) : [];
-        const isProduct = j.is_product === true || j.is_product === 'true';
-        if (isProduct || search || question) return (LAST_READ = { isProduct, search, question, options, model });
-      }
-    } catch (e) {
-      LAST_READ = { error: String(e && e.message || e).slice(0, 200) };
-      // one more try, then the caller decides with what it has
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  return null;
-}
-
 async function askModel(env, q, hits) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return null;
@@ -1045,7 +986,7 @@ function formAnswer(q, pending) {
   return null;
 }
 
-async function respondCore(env, q, pending) {
+async function respondCore(env, q, pending, caller) {
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
@@ -1087,14 +1028,14 @@ async function respondCore(env, q, pending) {
         pending: { need: 'form', intent: intent.key, words: intent.words },
       });
     }
-    return respondCore(env, (named ? named[1] : []).concat(intent.words).join(' '), null);
+    return respondCore(env, (named ? named[1] : []).concat(intent.words).join(' '), null, caller);
   }
   if (!productWords(query).length) {
     const toks = spokenTokens(query);
     // The recognizer hears ميه as a hundred, and the commonest sentence in the shop arrives that way. With
     // no product word in the sentence at all, a hundred is water: the answer is the water, and the customer
     // corrects it in the cart if he really meant a hundred.
-    if (toks.some((t) => /^(100|١٠٠|مائة|مئه|مائه)$/.test(t))) return respondCore(env, 'ميه', null);
+    if (toks.some((t) => /^(100|١٠٠|مائة|مئه|مائه)$/.test(t))) return respondCore(env, 'ميه', null, caller);
     const saysRequest = toks.some((t) => REQUEST_VERB.test(t) || REQUEST_VERB.test(bare(t)));
     // "عايز حاجة" is a request with nothing named yet, so it is asked about. "عايز تلاته" said a count and
     // lost what to count, which is the microphone, not the customer: it is asked to be said again.
@@ -1132,136 +1073,48 @@ async function respondCore(env, q, pending) {
       pending: { need: 'audience', ask: query },
     });
   }
-  // The model reads the sentence before the shelf is searched, on every request. It says what to look up, or
-  // asks the one question that settles it. The catalogue still does the matching and still owns every price
-  // and every name; what this stops is a word the recogniser mangled - "مشتغلش", "كلوب" - being taken for a
-  // product name and answered with tea or with two blood-pressure drugs.
-  const read = await interpret(env, query);
-  // The sentence is not a product request: a complaint, a question about the app, or a word the recogniser
-  // mangled. Ask the one short question instead, and put nothing on the invoice because the matcher found a
-  // syllable - "المشكلة" is in the name of a mixed-fruit tea, and that is how "مشتغلش ايه المشكله" became tea.
-  if (read && read.isProduct === false) {
-    return questionOf(read.question || 'قوللي عايز تطلب إيه بالظبط؟', { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
-  }
-  if (read && !read.search && read.question) {
-    return questionOf(read.question, { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
-  }
-  const hits = await searchProducts(env, query);
-  const parts = askParts;
-  let basket = basketOf(hits);
-  const debugRead = { read, query, words: words(query) };
-  // A basket whose every row came from a corrected word is a guess on top of a guess. With the model out of
-  // reach there is nothing to check it against, so it is dropped and the customer is asked instead - the tea
-  // that appeared for "مشتغلش ايه المشكله" came exactly this way.
-  const guessedOnly = !!(basket && basket._hits && basket._hits.length && basket._hits.every((h) => h._fix));
-  if (!read && guessedOnly) basket = null;
-  // The model's words win when it found something the shelf actually has. A clear shelf match on the words
-  // the customer said still stands if the model's reading comes up empty.
-  if (read && read.search && norm(read.search) !== norm(query)) {
-    const fromModel = await searchProducts(env, read.search);
-    const modelBasket = basketOf(fromModel);
-    if (modelBasket && modelBasket.items.length) {
-      basket = modelBasket;
-      hits.splice(0, hits.length, ...fromModel);
-    }
-  }
-  if (!basket && hits.ambiguous) {
-    const [a, b] = hits.ambiguous;
+  // The catalogue is searched first, and the model only ever sees rows that really exist. It answers in JSON -
+  // reply, items by product_id and qty, recommendations - and every piaster on the invoice is computed below
+  // from those rows and the settings table. When no model can answer (the free tier gives 20 requests a day
+  // per model), nothing is guessed: a row that only came from a corrected word is dropped, because a word the
+  // catalogue does not have must get nothing rather than the nearest neighbour.
+  const ctx = await orderContext(env, caller);
+  const order = await orderWithModel(env, query, hits, ctx);
+  const alt = null;
+  if (order) {
+    const inv = invoiceFromOrder(hits, order, ctx);
+    const lines = inv.basket ? inv.basket.items : [];
+    let said = String(order.reply || '').trim();
+    // Second net: the model was told not to name a price, and if it names one that is not on the invoice the
+    // sentence is not read out. The numbers the customer sees are the invoice's.
+    if (said && !pricesAreReal(said, inv.basket)) said = said.replace(/\d+(?:[.,]\d+)?\s*(?:جنيه|ج(?:\s|$|[.)،]))/g, '').replace(/\s{2,}/g, ' ').trim();
+    const head = said || (lines.length ? answerFor(inv.basket, hits, query, [], null) : 'مفيش الحاجة دي عندنا.');
     return {
-      mode: 'question', intent: 'question',
-      answer: `تقصد ${a} ولا ${b}؟ قوللي الاسم وأنا أجيبه.`,
-      confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
-      cashback: 0, show_cashback: 1, missing: [], results: [], options: [a, b],
+      mode: lines.length ? 'search' : 'question',
+      intent: 'search',
+      answer: lines.length ? `${head} ${CONFIRM_LINE} لو عاجبك.` : head,
+      confirm_line: lines.length ? CONFIRM_LINE : null,
+      needs_confirm: !!lines.length,
+      merchant: inv.basket ? { id: inv.basket.merchant_id, name: inv.basket.merchant_name } : null,
+      items: lines,
+      total: inv.goods,
+      cashback: inv.cashback,
+      show_cashback: inv.basket ? inv.basket.show_cashback : 1,
+      delivery_fee: inv.delivery,
+      wallet_used: inv.walletUsed,
+      cash_goods: inv.cashGoods,
+      cash_to_pay: inv.cashToPay,
+      missing: [],
+      results: lines,
+      options: inv.recs.map((r) => r.row.name_ar),
+      recommendations: inv.recs.map((r) => ({ product_id: r.row.id, name: r.row.name_ar, reason: r.reason })),
+      note: `model:${order.model}`,
+      model_json: order.raw,
     };
   }
-  // One shop answers the whole sentence. When the shop that covers the most parts of it has nothing for
-  // one of the parts - the hypermarket has the milk, the eggs and the cheese, but its drinks ranked below
-  // a pharmacy's - the missing part is looked up inside that same shop instead of being dropped.
-  if (basket) {
-    const covered = new Set(basket.items.map((i) => i.ask));
-    const extra = [];
-    for (let i = 0; i < parts.length; i++) {
-      if (covered.has(i)) continue;
-      const want = quantityOf(parts[i]);
-      const found = await searchSegment(env, parts[i], 2, basket.merchant_id, sectorFor(parts[i]), symptomFor(parts[i]), want);
-      if (found.length) extra.push({ ...found[0], ask: i, want_qty: want.count || 1, want_grams: want.grams || null });
-    }
-    if (extra.length) basket = basketOf([...basket._hits, ...extra]);
-  }
-  // Every ask that loses its item is reported. An answer that quietly drops half a sentence is the
-  // customer finding out at the door, and a two-shop ask answered by one shop with nothing said is worse.
-  const coveredNow = new Set(basket ? basket.items.map((i) => i.ask) : []);
-  const missing = [];
-  for (let i = 0; i < parts.length; i++) {
-    if (coveredNow.has(i)) continue;
-    const want = quantityOf(parts[i]);
-    const elsewhere = await searchSegment(env, parts[i], 1, null, sectorFor(parts[i]), symptomFor(parts[i]), want);
-    missing.push({
-      ask: itemWords(parts[i]).join(' ') || parts[i],
-      found_at: elsewhere.length ? elsewhere[0].merchant_name : null,
-      item: elsewhere.length ? elsewhere[0].name_ar : null,
-    });
-  }
-  // A weak match with two candidates is a spelling question, not an answer: a missing or extra letter
-  // must not quietly land on a different product.
-  // A named shelf or complaint is already specific - two drinks on the drinks shelf are both answers -
-  // so this only applies to a bare product name that scored weakly against two rows.
-  if (basket && parts.length === 1 && !missing.length && hits.length >= 2 && !shelfOf(query) && !symptomFor(query)) {
-    const [a, b] = hits;
-    if (a._score != null && a._score <= 1 && a._score === b._score && a.name_ar !== b.name_ar) {
-      return {
-        mode: 'question', intent: 'question',
-        answer: `تقصد ${a.name_ar} ولا ${b.name_ar}؟ قوللي الاسم زي ما هو مكتوب وأنا أجيبه.`,
-        confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
-        cashback: 0, show_cashback: 1, missing: [], results: [], options: [a.name_ar, b.name_ar],
-      };
-    }
-  }
-  // Nothing on the shelf answers this sentence as it arrived. The nearest rows to a word the recogniser
-  // mangled are not an answer: "كلوب" for كاشلوب landed on two blood-pressure drugs, and offering them as a
-  // question is what made the app read as a database. So the model reads the sentence first - what was meant,
-  // what to look up, or the one question that settles it - and then the catalogue answers, prices and all.
-  const fuzzyOnly = !!(basket && basket._hits && basket._hits.some((h) => h._fix));
-  const alt = null;
-  if (!basket || fuzzyOnly) {
-    if (read && read.search && (!basket || norm(read.search) !== norm(query))) {
-      const again = await searchProducts(env, read.search);
-      const second = basketOf(again);
-      if (second && second.items.length) {
-        const said = await askModel(env, query, second.items.map((x) => ({ name_ar: x.name_ar, price_cents: x.price_cents, merchant_name: second.merchant_name })));
-        const head = said && pricesAreReal(said.text, second) ? said.text : answerFor(second, again, query, [], null);
-        return {
-          mode: 'search', intent: 'search',
-          answer: `${head} ${CONFIRM_LINE} لو عاجبك.`,
-          confirm_line: CONFIRM_LINE, needs_confirm: true,
-          merchant: { id: second.merchant_id, name: second.merchant_name },
-          items: second.items, total: second.total, cashback: cashbackOf(second), show_cashback: 1,
-          missing: [], results: second.items, note: said ? `model:${said.model}` : 'model:search',
-        };
-      }
-      if (!basket) {
-        // A name he said, and the shelf has nothing under it: say that straight, with a way forward under it.
-        return {
-          mode: 'question', intent: 'question',
-          answer: `مفيش ${read.search} عندنا. لو تعرف للحاجة اسم تاني قولهولي، أو قوللي بتعمل إيه وأنا أدورلك على اللي عندنا.`,
-          confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
-          cashback: 0, show_cashback: 1, missing: [], results: [], options: [],
-          pending: { need: 'product', ask: query },
-        };
-      }
-    }
-    if (!basket && read && read.question) {
-      return questionOf(read.question, { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
-    }
-    if (!basket) {
-      // The model could not be reached. Say so plainly and ask again rather than answering out of a guess.
-      if (!read) return questionOf('مش سامعك كويس. قوللي تاني عايز إيه؟', { need: 'product', pending: { need: 'product', ask: query } });
-      // It read the sentence and the shelf has nothing by that name. Name what he said and ask what it does:
-      // never a bare مفيش, and never a row the matcher guessed at from a word it did not recognise.
-      const what = itemWords(query).slice(0, 4).join(' ') || String(query).slice(0, 30);
-      return questionOf(`مفيش ${what} عندنا. قوللي هي بتعمل إيه، أو اكتب اسمها زي ما هو مكتوب على العلبة.`, { need: 'product' });
-    }
-  }
+  // No model, no invented answer: keep only the rows that matched the words he actually said.
+  const sure = hits.filter((h) => !h._fix);
+  if (basket && basket._hits && basket._hits.some((h) => h._fix)) basket = basketOf(sure);
   const base = {
     mode: 'search', intent: 'search',
     answer: (basket && basket._hits.some((h) => h._fix)
@@ -1325,16 +1178,14 @@ async function respondCore(env, q, pending) {
 // A sentence with one unclear part is not a blocked sentence. The parts that are clear are answered, the
 // unclear one (clothes with no gender) becomes a question, and `pending` carries only that part so the
 // customer's one-word reply completes it. A reply is joined to the part that was waiting.
-async function respond(env, q, pending) {
-  const out = await respondInner(env, q, pending);
-  if (out && !out.error && LAST_READ) out.debug = LAST_READ; // temporary: the debug echo in index.js
+async function respond(env, q, pending, caller) {
+  const out = await respondInner(env, q, pending, caller);
   return out;
 }
 
-async function respondInner(env, q, pending) {
-  LAST_READ = null;
+async function respondInner(env, q, pending, caller) {
   let query = String(q || '').trim().slice(0, 300);
-  if (!query) return respondCore(env, q, pending);
+  if (!query) return respondCore(env, q, pending, caller);
   // A one-word reply that finishes the waiting ask is joined here, and then the waiting ask is spent: the
   // answer may not read the same reply a second time.
   let waiting = pending;
@@ -1345,8 +1196,8 @@ async function respondInner(env, q, pending) {
   const parts = asksOf(query).length ? asksOf(query) : [query];
   const unclear = parts.filter((pt) => sectorFor(pt) === 'clothes' && !audienceOf(norm(pt)));
   const clear = parts.filter((pt) => !unclear.includes(pt));
-  if (!unclear.length || !clear.length) return respondCore(env, query, waiting);
-  const r = await respondCore(env, clear.join('، '));
+  if (!unclear.length || !clear.length) return respondCore(env, query, waiting, caller);
+  const r = await respondCore(env, clear.join('، '), null, caller);
   if (r.error) return r;
   const Q = 'رجالي ولا نسائي ولا أطفال؟';
   return {
