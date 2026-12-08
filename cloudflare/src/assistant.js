@@ -41,8 +41,7 @@ function quantityOf(q) {
   if (digits) count = Number(digits[1].replace(',', '.'));
   // In a sentence about clothes a bare number is a size - "تيشيرت 32" is a medium, never thirty-two
   // shirts. In a shop that sells by the piece a bare number is how many, which is what a customer says.
-  const clothesSentence = /هدوم|ملابس|لبس|حوايج|تيشيرت|تيشرت|قميص|قمصان|بنطلون|بنطال|جينز|شورت|فستان|جاكيت|جاكت|بلوزه|تونيك|جيبه|عبايه|طقم|بدله|بيجامه|ترنج|سويت|هودي|كوتشي|جزمه|جزمة|حذاء|شبشب|صندل|حزام|شنطه|كاب/.test(norm(q));
-  if (count != null && !countingUnit && clothesSentence) count = null;
+  if (count != null && !countingUnit && CLOTHES_WORD_RE.test(norm(q))) count = null;
   if (count === null) {
     for (const [w, v] of Object.entries(NUM_WORDS)) {
       if (new RegExp(`(^|\\s)${w}(\\s|$)`).test(n)) { count = v; break; }
@@ -186,6 +185,9 @@ const MEALS = ['برجر', 'بيتزا', 'كشري', 'وجبه', 'ساندوتش
 // a product whose name happens to hold the word. A pack of tissues is not a "طقم للبنات" either.
 const CLOTHES_SHELF = ['هدوم', 'ملابس', 'لبس', 'حوايج', 'اواعي', 'تيشيرت', 'تيشرت', 'تى شيرت', 'قميص', 'قمصان', 'بنطلون', 'بنطال', 'بناطيل', 'جينز', 'شورت', 'فستان', 'فساتين', 'جاكيت', 'جاكت', 'بلوزه', 'تونيك', 'جيبه', 'جيبة', 'عبايه', 'عباية', 'طقم', 'بدله', 'بدلة', 'بيجامه', 'ترنج', 'سويت شيرت', 'هودي', 'كوتشي', 'جزمه', 'جزمة', 'حذاء', 'احذيه', 'شبشب', 'صندل', 'حزام', 'شنطه', 'كاب'];
 const CLOTHES_GENERIC = new Set(['هدوم', 'ملابس', 'لبس', 'حوايج', 'اواعي', 'حاجه', 'حاجا']);
+// The same wardrobe words as a pattern, for the places that only need to know the sentence is about clothes
+// and not which row it is: a number there is a size, and a number anywhere else is how many.
+const CLOTHES_WORD_RE = /هدوم|ملابس|لبس|حوايج|تيشيرت|تيشرت|قميص|قمصان|بنطلون|بنطال|جينز|شورت|فستان|جاكيت|جاكت|بلوزه|تونيك|جيبه|عبايه|طقم|بدله|بيجامه|ترنج|سويت|هودي|كوتشي|جزمه|جزمة|حذاء|شبشب|صندل|حزام|شنطه|كاب/;
 const AUDIENCE_WORDS = new Set(['رجالي', 'رجالى', 'رجال', 'للرجال', 'حريمي', 'نسائي', 'نساء', 'للنساء', 'ولادي', 'اولاد', 'للاولاد', 'بناتي', 'بنات', 'للبنات', 'اطفال', 'للاطفال', 'عيال', 'للعيال', 'شبابي', 'شباب', 'كبار', 'صغير', 'صغيره', 'ستاتي']);
 // A recognizer writes the same word more than one way: "تيشيرت" comes back "تيشرت" with a ي missing, and
 // "رجالي" comes back "رجاليا" with one added. Arabic itself writes the weak letters loosely, so two words
@@ -978,17 +980,23 @@ async function respondCore(env, q, pending) {
   }
   // A size is not in this catalogue, so the app says who confirms it instead of pretending a shirt is
   // large because the word لارج was in the sentence.
-  const sizeAsked = (norm(query).match(/لارج|ميديم|سمول|xl|xxl|اكس لارج|مقاس ?[0-9]+/) || [])[0];
+  // A size is said two ways: "مقاس 32" or just the number in a sentence about clothes ("تيشيرت رجالي 32").
+  // Both mean the shop has to confirm it, because the size is not written on the shelf.
+  const sizeAsked = (norm(query).match(/لارج|ميديم|سمول|xl|xxl|اكس لارج|مقاس ?[0-9٠-٩]+/) || [])[0]
+    || (CLOTHES_WORD_RE.test(norm(query)) ? ((norm(query).match(/(?:^|\s)[0-9٠-٩]{2,3}(?=\s|$)/) || [])[0] || '').trim() || null : null);
   if (basket && sizeAsked && !relaxedHit && !basket.items.some((i) => norm(String(i.name || '')).includes(sizeAsked))) {
     base.answer = `المقاس مش مكتوب عندنا، فالمحل هو اللي يأكد المقاس. ${base.answer}`;
   }
 
   if (relaxedHit) {
     const droppedWords = [...new Set(relaxedHit._relaxed)];
-    const sizeOnly = droppedWords.some((t) => /^\d+$/.test(t) || /مقاس|size|l|x/i.test(t));
-    const dropped = sizeOnly ? 'المقاس ده' : droppedWords.join(' و');
+    const sizeOnly = droppedWords.some((t) => /^\p{Nd}+$/u.test(t) || /مقاس|size|l|x/i.test(t));
+    // A number that could not be matched is a size in a clothes sentence. Anywhere else it was how many,
+    // and saying "مفيش المقاس ده" over a grocery count is a sentence about nothing.
+    const said = droppedWords.filter((t) => !/^\p{Nd}+$/u.test(t) && !isNumberWord(t));
+    const dropped = said.length ? said.join(' و') : (sizeOnly && CLOTHES_WORD_RE.test(norm(query)) ? 'المقاس ده' : null);
     const picked = basket ? basket.items.map((i) => i.name).slice(0, 2).join(' و') : relaxedHit.name_ar;
-    base.answer = `مفيش ${dropped} في اللي على الرف، فجبتلك ${picked}. ${base.answer}`;
+    if (dropped) base.answer = `مفيش ${dropped} في اللي على الرف، فجبتلك ${picked}. ${base.answer}`;
   }
 
   const model = await askModel(env, query, hits);
