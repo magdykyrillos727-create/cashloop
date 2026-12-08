@@ -969,7 +969,8 @@ async function orderContext(env, caller) {
 
 // The model's order, with its ids checked against the rows it was shown.
 async function orderWithModel(env, query, rows, ctx) {
-  if (!rows.length) return null;
+  // An empty catalogue still goes to the model: a word the shelf does not have is exactly the sentence that
+  // needs a human answer ("مفيش فكس عندنا") instead of the keyword search's silence.
   const catalogue = rows.slice(0, 30).map((r) => ({
     product_id: r.id,
     name: r.name_ar,
