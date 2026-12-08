@@ -76,7 +76,7 @@ const db = C.open(DB_FILE);
 // The catalogue columns belong to the schema now: add them here so an older database on the host can never
 // answer a shelf request with "no such column". Adding a column that already exists is the only error, so
 // each one is guarded on its own.
-for (const col of ['form', 'image_source', 'image_kind', 'category_grid', 'rx_guess']) {
+for (const col of ['form', 'image_source', 'image_kind', 'category_grid', 'rx_guess', 'manufacturer']) {
   try { db.exec(`ALTER TABLE products ADD COLUMN ${col} TEXT`); } catch (e) {}
 }
 // The catalogue is in the repo, so a fresh host must not need a manual import: if this database has no
@@ -323,6 +323,22 @@ app.get('/api/merchants/:id', wrap(req => {
   const grid = gridSel ? null : gridTiles(m.id);
   return { ...m, sector_ar: C.SECTORS[m.sector].ar, categories, sections, grid, sensitive_count: sensitiveCount, total, shown, offset, limit,
     has_more: offset + shown < total, products: productsOut };
+}));
+// One product, with everything a detail page needs: the row, its sellable units or sizes, the fields a
+// leaflet carries when the catalogue has them, and the shop it is sold in. Public, no customer data.
+app.get('/api/p/:mid/:pid', wrap(req => {
+  const mid = +req.params.mid, pid = +req.params.pid;
+  const m = db.prepare('SELECT id,name,name_en,address,phone,sector,cashback_bp,emoji,show_cashback FROM merchants WHERE id=? AND active=1').get(mid);
+  if (!m) throw fail('المتجر غير موجود', 404);
+  const p = C.storeProduct(db, mid, pid);
+  if (!p) throw fail('المنتج غير موجود', 404);
+  const extra = db.prepare('SELECT description, form, manufacturer, ingredient_ar, source_url FROM products WHERE id=?').get(pid) || {};
+  const card = IMG.withPhoto({ ...p, ...extra }, m.sector);
+  return {
+    product: { ...card, pack_label: C.packLabel(p), rx: p.rx ? 1 : 0, price_on_request: p.price_on_request ? 1 : 0 },
+    variants: C.variantsFor(db, pid).filter(v => v.kind !== 'size' || v.price > 0 || v.stock > 0),
+    merchant: { ...m, sector_ar: C.SECTORS[m.sector] ? C.SECTORS[m.sector].ar : null }
+  };
 }));
 // ---- search index, on disk ------------------------------------------------------------------------
 // The candidate index lives in the database as an FTS5 table instead of a Map of Int32Arrays in the
