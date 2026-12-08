@@ -196,4 +196,4 @@ h3{font-size:17px;font-weight:700}
 /* The doctor card sat edge to edge while every card around it is inset 16px. Its own rule carries
    no side margin, because in the app it lives inside a padded page wrapper that this shell does
    not use; here it takes the same margin and radius as the cards beside it. */
-.p-consult{margin:14px 16px 0;border-radius:18px}
+.p-consult{margin:14px 16px 0;border-radius:18px;border:1px solid var(--div)}
