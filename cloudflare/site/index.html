@@ -13,7 +13,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
-<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=8"></script><script src="/common.js?v=20261208a"></script>
+<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=10"></script><script src="/common.js?v=20261208a"></script>
 <script src="/char.js?v=20261208a"></script>
 <script src="/box.js?v=20261208a"></script>
 <script src="/voice2.js?v=20261208a"></script>
@@ -359,9 +359,29 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  ${rx.map(p=>`<div class="rxrow"><span class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</span><label class="filebtn">${t('ارفع صورة','Upload photo')}<input type="file" accept="image/*" capture="environment" onchange="setRx(${p.id},this)"></label></div>`).join('')}
  <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?t('✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة','✓ '+Object.keys(rxPhotos).length+' photo(s) uploaded'):t('اختياري: مفيش صور مرفوعة','Optional: no photos uploaded')}</div></div>`:''})()}
  <div class="card readback"><b>${t('راجع قبل التأكيد','Check before you confirm')}</b><div class="sub">${esc(readback)}</div>
-  <div class="sub" id="voicestat">${VOICE.ok?t('🎙️ قول "أكد" أو "أيوه أكد" وأنا أنفّذ نفس التأكيد','🎙️ Say "confirm" and I place the same order'):t('🎙️ الصوت مش مدعوم على الجهاز ده، اضغط تأكيد','🎙️ Voice is not supported on this device, tap confirm')}</div></div>
+  <div class="card" style="margin-top:8px"><button class="btn sm alt" onclick="waInvoice()">📲 ${t('ابعت الفاتورة واتساب','Send the invoice on WhatsApp')}</button><div class="sub">${t('تفتح واتساب والفاتورة مكتوبة، وتبعت لمين ما تحب.','Opens WhatsApp with the invoice written out, ready to send to whoever you pick.')}</div></div>
+ <div class="sub" id="voicestat">${VOICE.ok?t('🎙️ قول "أكد" أو "أيوه أكد" وأنا أنفّذ نفس التأكيد','🎙️ Say "confirm" and I place the same order'):t('🎙️ الصوت مش مدعوم على الجهاز ده، اضغط تأكيد','🎙️ Voice is not supported on this device, tap confirm')}</div></div>
  ${qt.has_price_on_request?`<div class="card"><b>${t('فيه صنف سعره عند الطلب','An item priced on request')}</b><div class="sub">${t('الصيدلي هو اللي يأكد سعر الصنف ده. كلّم الصيدلية، أو شيله من السلة واطلب الباقي عادي.','The pharmacist confirms the price of that item. Call the pharmacy, or remove it and order the rest normally.')}</div></div>`:''}
  <div style="padding:0 12px">${qt.has_price_on_request?`<button class="btn off" onclick="toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'))">${t('السعر عند الطلب','Price on request')}</button>`:`<button class="btn" id="placebtn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button>`}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
+// The invoice as words on a real phone: the same lines, total and delivery the screen shows, handed to
+// WhatsApp as text. Nothing is sent from here - the phone opens the share sheet and he picks the chat.
+window.waInvoice=()=>{
+  const q=QT;
+  if(!q){ toast(t('افتح السلة الأول','Open the cart first')); return; }
+  // fmt() returns markup for the screen; a WhatsApp message must not carry <bdi> tags.
+  const money=v=>String(fmt(v||0)).replace(/<[^>]*>/g,'');
+  const L=[t('فاتورة كاش لوب','Cash Loop invoice')];
+  (q.stores||[]).forEach(st=>{
+    L.push('— '+st.name);
+    (st.lines||[]).forEach(l=>L.push(l.qty+' × '+l.name+' — '+money(l.line||((l.price||0)*(l.qty||1)))));
+  });
+  L.push('');
+  L.push(t('إجمالي الفاتورة','Items')+': '+money(q.subtotal));
+  L.push(t('التوصيل','Delivery')+': '+money(q.delivery_fee));
+  L.push(t('الإجمالي','Total')+': '+money(q.cash_to_pay||q.subtotal));
+  if(q.new_cashback) L.push(t('كاش باك بيرجعلك','Cashback')+': '+money(q.new_cashback));
+  window.open('https://wa.me/?text='+encodeURIComponent(L.join('\n')),'_blank');
+};
 window.closeCart=()=>{disarmVoice();$('#drawer').innerHTML=''};
 // ---- voice confirm: only for the basket that is on screen right now ----
 const VOICE={ok:typeof (window.SpeechRecognition||window.webkitSpeechRecognition)==='function',armed:null,rec:null,placing:false};
