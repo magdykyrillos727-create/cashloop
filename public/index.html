@@ -21,11 +21,14 @@ function balHtml(v){const s=String(fmt(v)).split(' ');return s.length>1?`<b>${s[
 function chart7(me){
  const v=(me&&Array.isArray(me.cash7))?me.cash7.map(x=>Number(x)||0):null;
  const top=v?Math.max.apply(null,v):0;
+ // A customer with no cashback history - and a guest - gets the mockup's silhouette, not seven equal
+ // stubs: an all-zero week has no shape of its own, and a chart of flat bars reads as broken.
+ const useSIL=!v||top<=0;
  const SIL=[43,36,23,27,86,100,79];
  return Array.from({length:7},(_,i)=>{
    const val=v?v[i]:0;
-   const pct=v?(top>0?Math.max(12,Math.round(val/top*100)):12):SIL[i];
-   const op=v?(val>0?'1':'0.45'):'0.4';
+   const pct=useSIL?SIL[i]:Math.max(12,Math.round(val/top*100));
+   const op=useSIL?'0.4':(val>0?'1':'0.45');
    return `<i><span style="height:${pct}%;opacity:${op}"${v?` title="${AR(val)}"`:''}></span></i>`;
  }).join('');
 }
