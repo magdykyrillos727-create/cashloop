@@ -339,13 +339,19 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   // \"موجود\". A word that is in some product name is never dropped, so a named product that is not on
   // the shelf still answers \"not available\". This is a lookup in the catalogue, not a guess.
   if (!pruned && !sym && toks.length >= 2) {
+    // One pass over the catalogue answers every token at once. Asking per token was a full scan of the
+    // products table per word: three words meant three scans, 48,000 rows read for one sentence.
+    const probes = toks.filter((t) => !CATEGORY_WORDS.has(t));
     const unknown = [];
-    for (const t of toks) {
-      if (CATEGORY_WORDS.has(t)) continue;
-      const vs = variants(t);
-      const hit = await env.DB.prepare(`SELECT 1 AS x FROM products WHERE ${vs.map(() => `(${NAMEX.replace(/p\.name_ar/g, 'name_ar')} LIKE ? OR name_en LIKE ?)`).join(' OR ')} LIMIT 1`)
-        .bind(...vs.flatMap((v) => [`%${v}%`, `%${v}%`])).first();
-      if (!hit) unknown.push(t);
+    if (probes.length) {
+      const cols = probes.map((t, i) => {
+        const vs = variants(t);
+        return `MAX(CASE WHEN ${vs.map(() => `(${NAMEX.replace(/p\.name_ar/g, 'name_ar')} LIKE ? OR name_en LIKE ?)`).join(' OR ')} THEN 1 ELSE 0 END) AS t${i}`;
+      });
+      const seen = await env.DB.prepare(`SELECT ${cols.join(', ')} FROM products`).bind(
+        ...probes.flatMap((t) => variants(t).flatMap((v) => [`%${v}%`, `%${v}%`]))
+      ).first();
+      probes.forEach((t, i) => { if (!(seen && Number(seen['t' + i]))) unknown.push(t); });
     }
     if (unknown.length && unknown.length < toks.length) {
       const drop = new Set(unknown.flatMap((t) => [t, bare(t)]));
