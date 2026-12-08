@@ -37,6 +37,8 @@ T.orders=async()=>{const os=await api('/staff/orders');
  const act=o=>{const b=[];const s=(st,t,c='')=>b.push(`<button class="btn sm ${c}" onclick="setSt(${o.id},'${st}')">${t}</button>`);
   if(o.status==='placed')s('confirmed','قبول الأوردر');if(o.status==='confirmed')s('preparing','ابدأ التجهيز');if(o.status==='preparing')s('ready','جاهز للتوصيل');
   if(S.role==='admin'&&['placed','confirmed','preparing','ready'].includes(o.status))s('delivered','تم التسليم وتحصيل الكاش');
+  // an order a driver already holds: the owner can still cancel it, but the reason is not optional
+  if(S.role==='admin'&&['claimed','picked_up','on_way'].includes(o.status))b.push(`<button class="btn sm alt" onclick="adminCancel(${o.id})">إلغاء (مع المندوب)</button>`);
   if(o.status==='placed'||o.status==='confirmed'||(S.role==='admin'&&['preparing','ready'].includes(o.status)))s('cancelled',S.role==='admin'?'إلغاء':'رفض','alt');
   // a prescription-only order waits for the pharmacist: the button records who confirmed it, and the
   // handover button refuses until it is pressed
@@ -76,6 +78,8 @@ window.doReturn=async id=>{const items=Object.entries(RT.q).filter(([,q])=>q>0).
   if(!items.length)return toast('اختار كمية من صنف واحد على الأقل');
   try{const r=await api(`/staff/orders/${id}/return`,{method:'POST',body:{items,reason:(RT.reason||'').trim()}});
    toast('المرتجع اتسجّل: '+r.amount/100+' ج');RT=null;route()}catch(e){toast(e.message)}};
+window.adminCancel=async id=>{const why=prompt('سبب إلغاء أوردر مع المندوب؟ مطلوب وهيتسجل باسمك.');if(!why||!why.trim())return;
+ try{await api(`/staff/orders/${id}/status`,{method:'POST',body:{status:'cancelled',reason:why}});toast('اتلغى والمحفظة رجعت');route()}catch(e){toast(e.message)}};
 window.setSt=async(id,status)=>{if(status==='delivered'&&!confirm('تأكيد التسليم وتحصيل الكاش؟ العملية تسجل العمولة والكاش باك ولا يمكن التراجع.'))return;
  try{await api(`/staff/orders/${id}/status`,{method:'POST',body:{status}});toast('تم');route()}catch(e){toast(e.message)}};
 window.rxConfirm=async id=>{try{await api(`/staff/orders/${id}/rx-confirm`,{method:'POST'});toast('الصيدلي أكد الصرف');route()}catch(e){toast(e.message)}};
