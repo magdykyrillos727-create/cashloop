@@ -503,7 +503,10 @@ R['/pass']=async()=>{const [me,pk]=await Promise.all([loadMe(),api('/pack')]);
  const ps=pk.purchases||[], sum=pk.summary||{bought:0,remaining:0,used:0,last_used_at:null};
  const dest=packMethod==='instapay'?SETTINGS.instapay_handle:SETTINGS.vodafone_cash_number;
  const st=p=>p.status==='revoked'?[t('ملغية','Cancelled'),'bad']:(p.verified?[t('مطابقة ✓','Verified ✓'),'ok']:[t('مستنية المطابقة','Awaiting verification'),'warn']);
- return `<div class="hero"><small>${t('باقة التوصيل','Delivery pass')}</small><b>${AR(me.remaining_deliveries)} ${t('توصيلة متبقية','deliveries left')}</b><small>${fmt(SETTINGS.pack_price)} ${t('لـ','for')} ${AR(SETTINGS.pack_deliveries)} ${t('توصيلة مجانية. بعد ما تخلص:','free deliveries. After that:')} ${fmt(SETTINGS.fallback_delivery_fee)} ${t('للتوصيلة','per delivery')}.</small></div>
+ // Nothing verified yet is not "zero left": a pass still awaiting verification has not been spent.
+ const pend=ps.find(p=>p.status!=='revoked'&&!p.verified);
+ const heroBig=sum.bought>0?`${AR(me.remaining_deliveries)} ${t('توصيلة متبقية','deliveries left')}`:(pend?t('باقتك مستنية المطابقة','your pass is awaiting verification'):t('مفيش باقة مفعّلة','no active pass'));
+ return `<div class="hero"><small>${t('باقة التوصيل','Delivery pass')}</small><b>${heroBig}</b><small>${fmt(SETTINGS.pack_price)} ${t('لـ','for')} ${AR(SETTINGS.pack_deliveries)} ${t('توصيلة مجانية. بعد ما تخلص:','free deliveries. After that:')} ${fmt(SETTINGS.fallback_delivery_fee)} ${t('للتوصيلة','per delivery')}.</small></div>
  ${sum.bought?`<div class="card"><div class="tot"><span>${t('استخدمت','Used')}</span><span>${AR(sum.used)} ${t('من','of')} ${AR(sum.bought)} ${t('توصيلة','deliveries')}</span></div>
  <div class="tot"><span>${t('آخر توصيلة استخدمت الباقة','Last delivery on the pass')}</span><span>${sum.last_used_at?dlong(sum.last_used_at):t('لسه مجتش','not yet')}</span></div>
  <div class="hint">${sum.used?`${t('الباقي','Left')} ${AR(sum.remaining)} ${t('توصيلة.','deliveries.')}`:t('الباقة كاملة لسه ما استخدمتش.','The pass is untouched.')}</div></div>`:''}

@@ -600,6 +600,11 @@ app.post('/api/orders/:id/cancel', auth, wrap(req => {
   // or none does. Cancelling one and leaving the rest alive is how a customer ends up with half an order.
   const rows = o.group_id ? db.prepare('SELECT * FROM orders WHERE group_id=? ORDER BY id').all(o.group_id) : [o];
   const reason = String((req.body || {}).reason || '').trim() || 'العميل ألغى الأوردر';
+  // How far an order may go before the customer can no longer cancel it is the owner's setting, not the code.
+  // The default (picked_up) keeps exactly the old behaviour: cancellable until the driver has it.
+  const RANK = { placed: 1, confirmed: 2, preparing: 3, ready: 4, claimed: 5, picked_up: 6, on_way: 7 };
+  const cut = RANK[C.tsetting(db, 'cancel_cutoff')] || RANK.picked_up;
+  for (const r of rows) if ((RANK[r.status] || 0) >= cut) throw fail('الأوردر خلاص وصل لمرحلة مش بيتلغي منها. كلّم الإدارة لو في مشكلة', 400);
   const results = db.transaction(() => rows.map(r => C.cancelOrder(db, r.id, { by: `customer:${req.customer.id}`, reason })))();
   return { cancelled: results.length, orders: results };
 }));
@@ -609,7 +614,10 @@ app.post('/api/pack', auth, wrap(req => ({ purchase_id: C.buyDeliveryPack(db, re
 app.get('/api/pack', auth, wrap(req => {
   const purchases = db.prepare('SELECT * FROM pack_purchases WHERE customer_id=? ORDER BY id DESC').all(req.customer.id);
   const remaining = db.prepare('SELECT remaining_deliveries r FROM customers WHERE id=?').get(req.customer.id).r;
-  const bought = purchases.filter(p => p.status === 'active').reduce((a, p) => a + p.deliveries, 0);
+  // Only a verified pass has granted deliveries, so only a verified pass counts as bought. Counting an
+  // unverified one made the screen say "0 left, used 15 of 15" to a customer who had just paid and was
+  // waiting for the match, before spending anything.
+  const bought = purchases.filter(p => p.status === 'active' && p.verified).reduce((a, p) => a + p.deliveries, 0);
   const last = db.prepare("SELECT MAX(delivered_at) t FROM orders WHERE customer_id=? AND pass_used=1 AND status='delivered'").get(req.customer.id).t;
   return { purchases, summary: { bought, remaining, used: Math.max(0, bought - remaining), last_used_at: last || null } };
 }));
@@ -1069,9 +1077,29 @@ app.post('/api/admin/demo/restore', adminOnly, wrap(() => ({ ...C.restoreDemo(db
 app.post('/api/admin/products/:id/variants', adminOnly, wrap(req => C.setVariants(db, +req.params.id, req.body.variants || [])));
 app.post('/api/admin/merchants/:id', adminOnly, wrap(req => { const b = req.body; C.updateMerchant(db, +req.params.id, { name: b.name, active: b.active, commission_bp: b.commission_bp, cashback_bp: b.cashback_bp, show_cashback: b.show_cashback,
   name_en: b.name_en, address: b.address, phone: b.phone, phone2: b.phone2, kind: b.kind, fulfilment: b.fulfilment }); return { ok: true }; }));
-app.post('/api/admin/settings', adminOnly, wrap(req => { for (const [k, v] of Object.entries(req.body)) {
-  if (k in C.DEFAULT_TEXT_SETTINGS) C.setTsetting(db, k, v); else C.setSetting(db, k, Math.round(+v)); } return { ok: true }; }));
-app.get('/api/admin/packs', adminOnly, wrap(() => db.prepare("SELECT p.*, c.name customer_name, c.phone FROM pack_purchases p JOIN customers c ON c.id=p.customer_id ORDER BY (status='active' AND verified=0) DESC, p.id DESC LIMIT 150").all()));
+// Every business number and switch the owner is allowed to change, in one place. The public /api/settings
+// stays small on purpose: the SMS key never leaves this screen.
+const ADMIN_NUM_KEYS = ['pack_price', 'pack_deliveries', 'fallback_delivery_fee', 'delivery_saving', 'delivery_saving_pass',
+  'offer_commission_bp', 'consult_fee', 'consult_cashback_payout', 'driver_fee_per_order', 'rx_pharmacist_confirm'];
+const ADMIN_TEXT_KEYS = ['instapay_handle', 'vodafone_cash_number', 'cancel_cutoff', 'symptom_basket', 'sms_verify', 'sms_provider', 'sms_key'];
+app.get('/api/admin/settings', adminOnly, wrap(() => ({
+  numbers: Object.fromEntries(ADMIN_NUM_KEYS.map(k => [k, C.setting(db, k)])),
+  text: Object.fromEntries(ADMIN_TEXT_KEYS.map(k => [k, C.tsetting(db, k)])),
+  drivers: C.listDrivers(db).map(d => ({ id: d.id, name: d.name, fee_per_order: d.fee_per_order, active: d.active })) })));
+app.post('/api/admin/settings', adminOnly, wrap(req => {
+  const b = req.body || {}, saved = [];
+  for (const k of ADMIN_NUM_KEYS) {
+    if (!(k in b) || String(b[k]).trim() === '') continue;   // an empty box is not a zero
+    C.setSetting(db, k, Math.round(+b[k])); saved.push(k);
+  }
+  for (const k of ADMIN_TEXT_KEYS) if (k in b) { C.setTsetting(db, k, b[k]); saved.push(k); }
+  return { ok: true, saved };
+}));
+app.post('/api/admin/drivers/:id/fee', adminOnly, wrap(req => {
+  C.setDriverFee(db, +req.params.id, Math.round(+((req.body || {}).fee_per_order)));
+  return { ok: true };
+}));
+app.get('/api/admin/packs', adminOnly, wrap(() => db.prepare("SELECT p.*, c.name customer_name, c.phone FROM pack_purchases p JOIN customers c ON c.id=p.customer_id ORDER BY (p.status='active' AND p.verified=0) DESC, p.id DESC LIMIT 150").all()));
 app.post('/api/admin/packs/:id/verify', adminOnly, wrap(req => { C.verifyPack(db, +req.params.id); return { ok: true }; }));
 app.post('/api/admin/packs/:id/revoke', adminOnly, wrap(req => C.revokePack(db, +req.params.id, { reason: String(req.body && req.body.reason || '') })));
 app.get('/api/admin/settlement', adminOnly, wrap(req => ({ merchants: C.settlementView(db, req.query), treasury: C.treasury(db),

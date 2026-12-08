@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE, nam
   category_grid TEXT);
 CREATE TABLE IF NOT EXISTS store_sections(merchant_id INTEGER NOT NULL REFERENCES merchants(id), category TEXT NOT NULL,
   label TEXT, position INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(merchant_id, category));
+CREATE TABLE IF NOT EXISTS categories(key TEXT PRIMARY KEY, label_ar TEXT NOT NULL, emoji TEXT,
+  sector TEXT NOT NULL DEFAULT 'retail', sort INTEGER NOT NULL DEFAULT 100, source TEXT);
 CREATE TABLE IF NOT EXISTS reference_prices(id INTEGER PRIMARY KEY, item_key TEXT UNIQUE NOT NULL, name_ar TEXT NOT NULL,
   category TEXT NOT NULL, unit TEXT NOT NULL, price INTEGER NOT NULL CHECK(price>0), price_low INTEGER, price_high INTEGER, basis TEXT,
   source_name TEXT NOT NULL, source_url TEXT NOT NULL, read_date TEXT NOT NULL, confidence TEXT, geography TEXT,
@@ -163,6 +165,7 @@ function open(file = ':memory:') {
   db.pragma('cache_size = -4000'); db.pragma('mmap_size = 0'); db.pragma('temp_store = MEMORY');
   db.exec(SCHEMA);
   migrateCatalog(db);
+  seedCategories(db);
   // columns added after the first release
   const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c);
   if (!has('product_variants', 'price')) db.exec('ALTER TABLE product_variants ADD COLUMN price INTEGER');
@@ -796,6 +799,15 @@ function atcTiles() {
   try { ATC_TILES = JSON.parse(require('fs').readFileSync(ATC_PATH, 'utf8')).tiles || []; } catch (e) { ATC_TILES = []; }
   return ATC_TILES;
 }
+// The catalogue's tiles, seeded into one table from the two places that used to hold them: the twelve
+// retail tiles that were hardcoded here, and the pharmacy groups built from data/atc-map.json. The app
+// reads the table, so a tile can be renamed, reordered or retired without touching code, and a shop's
+// grid has a single source. INSERT OR IGNORE: an owner's edit is never overwritten by a later boot.
+function seedCategories(db) {
+  const ins = db.prepare('INSERT OR IGNORE INTO categories(key,label_ar,emoji,sector,sort,source) VALUES(?,?,?,?,?,?)');
+  GRID_TILES.forEach(([key, label, emoji], i) => ins.run(key, label, emoji, 'retail', i + 1, 'grid'));
+  atcTiles().forEach((t, i) => ins.run(t.key, t.label, null, 'pharmacy', i + 1, 'atc-map'));
+}
 function storeGrid(db, merchant_id) {
   const mrow = db.prepare('SELECT sector FROM merchants WHERE id=?').get(merchant_id);
   const atc = mrow && mrow.sector === 'pharmacy' ? atcTiles() : [];
@@ -814,11 +826,15 @@ function storeGrid(db, merchant_id) {
         FROM products p JOIN store_products sp ON sp.product_id=p.id
         WHERE sp.merchant_id=? AND p.active=1 AND p.controlled=0 AND COALESCE(p.junk,0)=0
           AND COALESCE(sp.rx,p.rx)=0 AND p.category_grid IS NOT NULL) WHERE rn=1`).all(merchant_id).map(r => [r.g, r]));
-  let defs = GRID_TILES;
+  // One source of truth: the categories table. GRID_TILES and the ATC file only seed it, once, at open.
+  const catRows = db.prepare('SELECT key,label_ar,emoji,sector FROM categories ORDER BY sort,key').all();
+  const atcRows = catRows.filter(r => r.sector === 'pharmacy');
+  const retailRows = catRows.filter(r => r.sector !== 'pharmacy');
+  let defs = retailRows.map(r => [r.key, r.label_ar, r.emoji]);
   if (atc.length) {
-    const atcKeys = new Set(atc.map(t => t.key));
-    const retail = GRID_TILES.filter(([key]) => !atcKeys.has(key) && (counts.get(key) || 0) > 0);
-    defs = atc.map(t => [t.key, t.label, null]).concat(retail);
+    const atcKeys = new Set(atcRows.map(r => r.key));
+    const retail = retailRows.filter(r => !atcKeys.has(r.key) && (counts.get(r.key) || 0) > 0).map(r => [r.key, r.label_ar, r.emoji]);
+    defs = atcRows.map(r => [r.key, r.label_ar, null]).concat(retail);
   }
   const byTile = defs.map(([key, label, emoji]) => {
     const n = counts.get(key) || 0;
@@ -1791,6 +1807,14 @@ const listDrivers = db => db.prepare(`SELECT d.*, u.username, u.active AS login_
   (SELECT COUNT(*) FROM orders o WHERE o.driver_id=d.id AND o.status='delivered') delivered,
   (SELECT COALESCE(SUM(o.driver_fee),0) FROM orders o WHERE o.driver_id=d.id AND o.status='delivered') earned
   FROM drivers d LEFT JOIN users u ON u.driver_id=d.id ORDER BY d.id`).all();
+// The owner sets what a driver is paid per order, and can change it later: the fee is copied onto the
+// order when it is claimed, so a change here never rewrites an order that is already running.
+const setDriverFee = (db, id, fee) => {
+  const d = db.prepare('SELECT id FROM drivers WHERE id=?').get(id);
+  if (!d) throw new Error('المندوب مش موجود');
+  if (!Number.isInteger(fee) || fee < 0 || fee > 200000) throw new Error('أجر غير صالح');
+  db.prepare('UPDATE drivers SET fee_per_order=? WHERE id=?').run(fee, id);
+};
 const setDriverActive = (db, id, active) => {
   db.prepare('UPDATE drivers SET active=? WHERE id=?').run(active ? 1 : 0, id);
   db.prepare("UPDATE users SET active=?, token=CASE WHEN ? THEN token ELSE NULL END WHERE driver_id=?").run(active ? 1 : 0, active ? 1 : 0, id);
@@ -1818,8 +1842,14 @@ function invoiceRows(db, where, args = []) {
   return [...map.values()].map(g => ({ ...g, merchant_name: [...new Set(g.stores)].join(' · '), cash_to_collect: g.cash_due + g.delivery_fee }));
 }
 function driverBoard(db, driver_id) {
-  const ready = invoiceRows(db, "WHERE o.status IN ('ready','delivered') AND o.driver_id IS NULL").filter(g => g.status === 'ready');
-  const mine = invoiceRows(db, 'WHERE o.driver_id=?', [driver_id]);
+  // A driver's board is two questions: what is ready and unclaimed, and what is mine. Both are plain
+  // queries on orders - this used to hand a WHERE clause to invoiceRows, which expects an order id, so
+  // the board was always empty and no driver could ever pick up an order.
+  const rows = (sql, ...args) => db.prepare(`SELECT o.*, m.name merchant_name, c.name customer_name, c.phone customer_phone
+    FROM orders o JOIN merchants m ON m.id=o.merchant_id JOIN customers c ON c.id=o.customer_id ${sql}`).all(...args)
+    .map(o => ({ ...o, items: db.prepare('SELECT id,name,qty,unit_price,variant_label FROM order_items WHERE order_id=?').all(o.id) }));
+  const ready = rows("WHERE o.status='ready' AND o.driver_id IS NULL ORDER BY o.id");
+  const mine = rows('WHERE o.driver_id=? ORDER BY o.id', driver_id);
   return { ready, mine: mine.sort((a, b) => (a.delivery_status === 'delivered') - (b.delivery_status === 'delivered') || a.id - b.id) };
 }
 // A group id and an order id come from two different sequences. Ask the group table which one we were handed,
@@ -2422,7 +2452,7 @@ function referenceApprove(db, merchant_id, { item_key, product_id, price_egp }) 
 }
 
 module.exports = { referenceItems, upsertReference, referenceApprove, REFERENCE_LIFE_DAYS, REFERENCE_SOURCES, REFERENCE_CATEGORIES, storeGrid, storeShelfPage, GRID_TILES, SECTORS, DEFAULT_SETTINGS, createGroupOrder, listSynonyms, loadSynonymMap, addSynonym, removeSynonym, DEFAULT_TEXT_SETTINGS, pct, open, setting, setSetting, tsetting, setTsetting,
-  setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
+  setUnits, isUnitVariant, splitName, backfillNames, addUser, registerCustomer, setCustomerStatus, setCustomerPassword, pendingCustomers, PHONE_RE, userLogin, userByToken, userByLogin, setUserActive, listUsers, migrateUsers, addDriver, listDrivers, setDriverActive, setDriverFee, driverBoard, claimOrder, driverSetStatus, driverEarnings, addPrescription, listPrescriptions, quotePrescription, confirmPrescriptionQuote, setStoreRx, isControlled, markControlled, post, balance, walletBalance, addCustomer, addStaff, staffLogin, addMerchant, updateMerchant, addProduct, storeProducts, storeProduct, variantsFor, withVariants, setVariants, variantLabel, unitPrice, storeSections, saveSections, selectProducts, unselectProducts,
   openingWallet, createOrder, placeOrder: createOrder, verifyOrderPayment, PAY_METHODS, setOrderStatus, acceptOrder, rxGate, confirmRx, completeOrderAndSettle, deliverOrder: completeOrderAndSettle, cancelOrder, buyDeliveryPack, verifyPack, revokePack, useDeliveryPass, returnDeliveryPass,
   noDelivery, deliveryFor, shopCollects, walletCap, KINDS, FULFILMENTS, genPassword, resetShopLogin, archiveDemo, restoreDemo, demoStatus, settlementView, settleMerchant, clearReturnCash, returnOrder, savingsTotal, savingsLedger, merchantCashDue, merchantCashDueRows, applyMerchant, listApplications, decideApplication, merchantDashboard, merchantDrilldown, DASH_METRICS, cairoDay, cairoOffsetMinutes, settlementDelta, orderMode, ORDER_MODES, treasury, walletConsistency,
   listSpecialties, addSpecialty, setSpecialty, requestConsultation, listConsultations, consultThread, consultMessage,
