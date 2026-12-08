@@ -36,11 +36,13 @@ function quantityOf(q) {
     return ' ';
   });
   const digits = n.match(/(?:^|\s)(\d+(?:[.,]\d+)?)(?=\s|$|[^\d])/);
-  // A number with a counting unit next to it - "٢٠ علبة", "3 أكياس" - is how many. A bare number is a
-  // size far more often than a count, and "تيشيرت 32" must never be thirty-two shirts.
+  // A number with a counting unit next to it - "٢٠ علبة", "3 أكياس" - is how many.
   const countingUnit = /(^|\s)(علبه|علبة|كيس|اكياس|قطعه|قطعة|عدد|شوال|برطمان|كوب|كوبايه)(\s|$)/.test(n);
   if (digits) count = Number(digits[1].replace(',', '.'));
-  if (count != null && !countingUnit && count > 12) count = null;
+  // In a sentence about clothes a bare number is a size - "تيشيرت 32" is a medium, never thirty-two
+  // shirts. In a shop that sells by the piece a bare number is how many, which is what a customer says.
+  const clothesSentence = /هدوم|ملابس|لبس|حوايج|تيشيرت|تيشرت|قميص|قمصان|بنطلون|بنطال|جينز|شورت|فستان|جاكيت|جاكت|بلوزه|تونيك|جيبه|عبايه|طقم|بدله|بيجامه|ترنج|سويت|هودي|كوتشي|جزمه|جزمة|حذاء|شبشب|صندل|حزام|شنطه|كاب/.test(norm(q));
+  if (count != null && !countingUnit && clothesSentence) count = null;
   if (count === null) {
     for (const [w, v] of Object.entries(NUM_WORDS)) {
       if (new RegExp(`(^|\\s)${w}(\\s|$)`).test(n)) { count = v; break; }
@@ -723,6 +725,10 @@ function basketOf(hits) {
       const ratio = h.want_grams / own;
       qty = ratio >= 1 && ratio <= 4 && Math.abs(ratio - Math.round(ratio)) < 0.1 ? Math.round(ratio) : 1;
     } else qty = h.want_qty || 1;
+    // A number the customer said once must not become a large invoice. A count above a dozen that turns
+    // one line into more than 1,000 جنيه is not an order anyone spoke: it is read as one of them, and the
+    // answer still says what was found. This is the shape of the 32 x 120 invoice a lost syllable made.
+    if (qty > 12 && Math.round(h.price_cents * qty) > 100000) qty = 1;
     return {
       product_id: h.id, name: h.name_ar, name_en: h.name_en, qty, unit: h.unit, ask: h.ask,
       price: h.price_cents, line_total: Math.round(h.price_cents * qty), image_url: h.image_url, emoji: h.emoji,

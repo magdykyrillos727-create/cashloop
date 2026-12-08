@@ -184,6 +184,10 @@ const bigNumber = await call('POST', '/api/assistant', { body: { q: 'عايز ت
 check('a number next to a product is a size, not a quantity', (bigNumber.body.items || []).length > 0 && bigNumber.body.items.every((i) => i.qty === 1), (bigNumber.body.items || []).map((i) => `${i.name} x${i.qty}`).join(' | ').slice(0, 70));
 const counted = await call('POST', '/api/assistant', { body: { q: 'عايز ٣ علبة لبن' } });
 check('a number with a counting unit is still how many', (counted.body.items || []).length > 0 && counted.body.items[0].qty === 3, (counted.body.items || []).map((i) => `x${i.qty}`).join(','));
+const twenty = await call('POST', '/api/assistant', { body: { q: 'عايز 20 مياه' } });
+check('a bare number in a shop that sells by the piece is still how many', (twenty.body.items || []).length > 0 && twenty.body.items[0].qty === 20, (twenty.body.items || []).map((i) => `x${i.qty}`).join(','));
+const bigLine = await call('POST', '/api/assistant', { body: { q: 'عايز 32 بوستيكس' } });
+check('a big bare number does not become a big invoice', (bigLine.body.items || []).length > 0 && bigLine.body.items[0].qty === 1 && bigLine.body.total < 100000, `${(bigLine.body.items || []).map((i) => `x${i.qty}`).join(',')} total ${bigLine.body.total}`);
 
 const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);
