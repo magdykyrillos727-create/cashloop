@@ -42,7 +42,7 @@ case "${1:-}" in
   migrate) need_token; check_scopes; python3 migrate.py --remote ;;
   seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
   worker)  need_token; npx -y wrangler@3.114.0 deploy ;;
-  pages)   need_token; python3 site/build.py; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop ;;
+  pages)   need_token; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop ;;
   verify)
     # A session must survive a restart. The Worker is redeployed between the two calls, which is the
     # closest thing to a restart this platform offers, and the same token has to keep working.
