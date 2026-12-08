@@ -876,6 +876,21 @@ async function settingNumber(env, key, fallback) {
   }
 }
 
+// What one request cost in tokens, so the price of a thousand orders can be worked out instead of guessed.
+async function logTokens(env, model, usage) {
+  if (!usage || !usage.total) return;
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    await env.DB.prepare(
+      `INSERT INTO model_usage (day, model, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 0, ?, ?, ?)
+       ON CONFLICT(day, model) DO UPDATE SET prompt_tokens = prompt_tokens + excluded.prompt_tokens,
+         output_tokens = output_tokens + excluded.output_tokens, total_tokens = total_tokens + excluded.total_tokens`
+    ).bind(day, model, usage.prompt || 0, usage.output || 0, usage.total || 0).run();
+  } catch (e) {
+    // The answer is already right; a counter that cannot be written is not a reason to lose it.
+  }
+}
+
 // One counter per model per day, so the app itself knows when it has spent the day. The free tier gives 20
 // requests a day on each flash model and the whole app shares them; past the limit the model is not called
 // and the answer is built without it instead of every request paying for a 429.
@@ -914,18 +929,20 @@ async function geminiJson(env, model, system, user, maxTokens = 700) {
     });
     if (!res.ok) return { error: `http ${res.status}`, body: (await res.text().catch(() => '')).slice(0, 400) };
     const data = await res.json();
+    const um = (data && data.usageMetadata) || null;
+    const usage = um ? { prompt: um.promptTokenCount || 0, output: um.candidatesTokenCount || 0, total: um.totalTokenCount || 0 } : null;
     const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
     const clean = String(text).replace(/^```json\s*|```\s*$/g, '').trim();
     try {
-      return { json: JSON.parse(clean), text: clean };
+      return { json: JSON.parse(clean), text: clean, usage };
     } catch (e) {
       // A reply cut off at the last token still carries the reply and the items: read them out instead of
       // throwing the whole order away.
-      const reply = (clean.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/) || [])[1] || '';
-      const ids = [...clean.matchAll(/"product_id"\s*:\s*"?(\d+)"?/g)].map((m) => Number(m[1]));
+      const reply = (clean.match(/"(?:r|reply)"\s*:\s*"((?:[^"\\]|\\.)*)"/) || [])[1] || '';
+      const ids = [...clean.matchAll(/"(?:product_id|id)"\s*:\s*"?(\d+)"?/g)].map((m) => Number(m[1]));
       const qtys = [...clean.matchAll(/"qty"\s*:\s*(\d+)/g)].map((m) => Number(m[1]));
       if (!reply && !ids.length) return { error: 'unparseable', body: clean.slice(0, 200) };
-      return { json: { reply: reply.replace(/\\"/g, '"').replace(/\\n/g, ' '), items: ids.map((id, i) => ({ product_id: id, qty: qtys[i] || 1 })), recommendations: [] }, text: clean };
+      return { json: { reply: reply.replace(/\\"/g, '"').replace(/\\n/g, ' '), items: ids.map((id, i) => ({ product_id: id, qty: qtys[i] || 1 })), recommendations: [] }, text: clean, usage };
     }
   } catch (e) {
     return { error: String(e && e.message || e).slice(0, 160) };
@@ -934,17 +951,13 @@ async function geminiJson(env, model, system, user, maxTokens = 700) {
   }
 }
 
-const ORDER_SYSTEM = `أنت مساعد الطلبات الذكي لتطبيق Cash Loop في بني مزار.
-مهمتك: 1. فهم طلب العميل والرد عليه بأسلوب ودود ومباشر بالعامية المصرية. 2. مطابقة الأصناف المطلوبة مع قائمة "الكتالوج المتاح" فقط (ممنوع تأليف أصناف أو أسعار). 3. ترشيح 1 إلى 3 أصناف إضافية أو بديلة مناسبة من الكتالوج المتاح فقط.
-قواعد أساسية: أرجع النتيجة بصيغة JSON فقط بدون أي نص خارجي. لو صنف غير متوفر، وضّح ده في الـ reply ورشّح أقرب بديل في recommendations. الكاش باك 3% على قيمة السلع المدفوعة كاش فقط (التوصيل والدفع من المحفظة لا يحصلان على كاش باك).
-الشكل المطلوب للـ JSON:
-{ "reply": "...", "items": [ { "product_id": "...", "qty": 1 } ], "recommendations": [ { "product_id": "...", "reason": "..." } ] }
-ممنوع تكتب أي سعر أو رقم جنيه في الـ reply: الكود هو اللي بيحسب السعر والإجمالي والتوصيل والكاش باك ويعرضهم للعميل. اكتب في الـ reply اسم الصنف وكميته بس.
-لو العميل مش طالب حاجة تتباع (شكوى أو سؤال عن التطبيق أو كلام مش مفهوم) سيب items فاضية واسأله في الـ reply سؤال قصير واحد عن اللي عايزه.
-كل product_id لازم يكون من الكتالوج اللي اتبعتلك بالظبط.
-الكمية (qty) بالوحدة اللي مكتوبة في unit بتاع الصنف، مش بالكيلو: لو unit = "ربع كيلو" والعميل طلب نص كيلو، qty = 2. ولو طلب كيلو، qty = 4. ولو طلب تلات تربع كيلو، qty = 3. ولو طلب ٧٥٠ جرام، qty = 3.
-لو الوحدة عدد (علبة، كيس، قرص، عبوة) الكمية رقم صحيح من 1 لـ20، ولو الوحدة وزن ممكن تكون كسر زي 0.5.
-لو الكلمة اللي قالها العميل مش موجودة في الكتالوج خالص، قوله إنها مش موجودة عندنا ورشّح من الكتالوج بس. ممنوع تقرب الكلمة لحاجة تانية من غير ما تقول إنها مش هي.`;
+const ORDER_SYSTEM = `مساعد طلبات Cash Loop - بني مزار. رد بالمصري، جملة أو جملتين، من غير مقدمات.
+ترجع JSON بس بالشكل: {"r":"الرد","i":[{"id":1,"qty":1}],"rec":[{"id":2,"reason":"سبب قصير"}]}
+- i: الأصناف اللي العميل طلبها من الكتالوج اللي اتبعتلك بس. id من الكتالوج، وqty بالوحدة بتاعة الصنف (u): ربع كيلو + نص كيلو = qty 2، تلات تربع كيلو = 3، ٧٥٠ جرام = 3. لو الوحدة عدد يبقى رقم صحيح 1-20.
+- rec: 1 لـ3 بدايل من نفس الكتالوج، بسبب قصير.
+- ممنوع أسعار أو أرقام جنيه في r: الكود بيحسب السعر والإجمالي والتوصيل والكاش باك.
+- ممنوع تأليف صنف. لو مش موجود قول كده في r ورشّح من الكتالوج.
+- لو مش طلب منتج (شكوى/سؤال عن التطبيق/كلام مش مفهوم) سيب i فاضية واسأل سؤال قصير واحد.`;
 
 // The models, in the order they are tried. A free-tier model answers 20 requests a day and then refuses, so
 // the next one in the list is tried instead of handing the customer an error.
@@ -977,31 +990,36 @@ async function orderContext(env, caller) {
 
 // The model's order, with its ids checked against the rows it was shown.
 async function orderWithModel(env, query, rows, ctx) {
-  // An empty catalogue still goes to the model: a word the shelf does not have is exactly the sentence that
-  // needs a human answer ("مفيش فكس عندنا") instead of the keyword search's silence.
-  const catalogue = rows.slice(0, 30).map((r) => ({
-    product_id: r.id,
-    name: r.name_ar,
-    price_piasters: r.price_cents,
-    unit: r.unit || null,
-    category: r.category || null,
-    merchant: r.merchant_name,
-  }));
-  const user = JSON.stringify({
-    userMessage: query,
-    catalogue,
-    hasDeliveryPass: !!ctx.pass,
-    walletBalancePiasters: ctx.wallet_cents || 0,
-    deliveryFeePiasters: ctx.delivery_fee,
-    cashbackRateBp: ctx.cashback_bp,
+  // Twelve rows, three fields each, no description and no image: the model only needs to pick ids. The unit
+  // rides along only when the row is sold by weight, because half a kilo of a quarter-kilo pack is 2 and
+  // nothing else in the payload can tell it that.
+  const catalogue = rows.slice(0, 12).map((r) => {
+    const row = { id: r.id, n: r.name_ar, p: r.price_cents };
+    if (/كجم|كيلو|جرام|جم|لتر|ملي|مل/.test(String(r.unit || ''))) row.u = r.unit;
+    return row;
   });
+  const user = JSON.stringify({ q: query, c: catalogue, pass: !!ctx.pass, wallet: ctx.wallet_cents || 0 });
   for (const model of modelChain(env)) {
     if (!(await modelBudget(env, model, 'order'))) continue;
-    const r = await geminiJson(env, model, ORDER_SYSTEM, user);
-    if (r.json) return { ...r.json, model, raw: r.text };
+    const r = await geminiJson(env, model, ORDER_SYSTEM, user, 250);
+    if (r.json) {
+      await logTokens(env, model, r.usage);
+      return { ...normaliseOrder(r.json), model, raw: r.text, usage: r.usage || null };
+    }
     if (r.error && r.error.startsWith('http 429')) continue; // spent for the day: the next model may not be
   }
   return null;
+}
+
+// The short keys he asked for, with the long ones still accepted so an older reply shape cannot break.
+function normaliseOrder(j) {
+  const items = Array.isArray(j.i) ? j.i : (Array.isArray(j.items) ? j.items : []);
+  const recs = Array.isArray(j.rec) ? j.rec : (Array.isArray(j.recommendations) ? j.recommendations : []);
+  return {
+    reply: String(j.r != null ? j.r : (j.reply || '')).trim(),
+    items: items.map((it) => ({ product_id: it.id != null ? it.id : it.product_id, qty: it.qty })),
+    recommendations: recs.map((rc) => ({ product_id: rc.id != null ? rc.id : rc.product_id, reason: rc.reason || '' })),
+  };
 }
 
 // Every number on the invoice comes from here, from the catalogue rows and the settings table. One picked
@@ -1300,7 +1318,9 @@ async function respondCore(env, q, pending, caller) {
   const missing = parts.map((pt, i) => ({ i, pt })).filter(({ i }) => !covered.has(i))
     .map(({ pt }) => ({ ask: itemWords(pt).join(' ') || pt, found_at: null, item: null }));
   const ctx = await orderContext(env, caller);
-  const order = await orderWithModel(env, query, hits, ctx);
+  // No candidates from the catalogue means no model call at all: there is nothing for it to pick from, and a
+  // request with an empty shelf can be answered from code for zero tokens.
+  const order = hits.length ? await orderWithModel(env, query, hits, ctx) : null;
   const alt = null;
   if (order) {
     const inv = invoiceFromOrder(hits, order, ctx);
@@ -1332,12 +1352,22 @@ async function respondCore(env, q, pending, caller) {
       options: inv.recs.map((r) => r.row.name_ar),
       recommendations: inv.recs.map((r) => ({ product_id: r.row.id, name: r.row.name_ar, reason: r.reason })),
       note: `model:${order.model}`,
+      model_tokens: order.usage,
       model_json: order.raw,
     };
   }
   // No model, no invented answer: keep only the rows that matched the words he actually said.
   const sure = hits.filter((h) => !h._fix);
   if (basket && basket._hits && basket._hits.some((h) => h._fix)) basket = basketOf(sure);
+  // Nothing to put on the invoice. This answer is built in code, with no model call: it says the word he
+  // actually said, says it is not there, and asks one short question he can answer. Never a bare مفيش, and
+  // never "write the name more clearly" - that is the line he called a database.
+  if (!basket) {
+    const what = itemWords(query).slice(0, 4).join(' ') || String(query).slice(0, 30);
+    return questionOf(`مفيش ${what} عندنا. تحب أدورلك على حاجة تانية بتعمل نفس الشغل؟`, {
+      need: 'product', options: ['أيوه دورلي', 'لا شكراً'], pending: { need: 'product', ask: query },
+    });
+  }
   const base = {
     mode: 'search', intent: 'search',
     answer: (basket && basket._hits.some((h) => h._fix)
