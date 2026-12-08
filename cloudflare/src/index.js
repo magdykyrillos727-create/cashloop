@@ -290,7 +290,7 @@ async function handle(req, env, url) {
           delivery_fee: allCollectOnly ? 0 : DELIVERY_FEE, pass_active: passActive, remaining_deliveries: left,
           wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
           cash_to_pay: total - walletUsed,
-          new_cashback: cashback, delivery_saving: passActive ? DELIVERY_FEE : 0,
+          new_cashback: walletUsed > 0 ? Math.floor(cashback * (total - walletUsed) / total) : cashback, delivery_saving: passActive ? DELIVERY_FEE : 0,
           has_price_on_request: !!por,
         });
       }

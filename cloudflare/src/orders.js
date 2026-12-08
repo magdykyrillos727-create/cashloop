@@ -103,6 +103,9 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   const passId = pass ? pass.id : null;
   const deliveryFee = allCollectOnly ? 0 : (passId ? 0 : DELIVERY_FEE_CENTS);
   const total = subtotal + deliveryFee;
+  // Cashback is earned on cash actually paid. An order paid from the wallet is paid with money the
+  // customer already holds, so it earns none; the cash share of an order is all of it or none of it.
+  if (payment === 'wallet') cashback = 0;
   const merchantCount = groups.size;
   const singleMerchant = merchantCount === 1 ? ids[0] : null;   // null: this basket spans stores
 

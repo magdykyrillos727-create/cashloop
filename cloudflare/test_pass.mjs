@@ -104,6 +104,26 @@ const por = await call('POST', '/api/orders/direct', {
 });
 check('a price-on-request item cannot be ordered at zero', por.status === 409 && /عند الطلب/.test(por.body.error || ''), JSON.stringify(por.body).slice(0, 100));
 
+// Cashback is on cash actually paid: a cash order earns its 3%, a wallet order earns nothing.
+db.prepare('DELETE FROM cart_items').run();
+db.prepare("UPDATE delivery_passes SET deliveries_left=50 WHERE user_id=?").run(userId);
+const cashO = await call('POST', '/api/orders/direct', { body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: 'x', payment: 'cash', idem_key: 'cb-cash' }, headers: auth });
+const cashRow = db.prepare('SELECT id, cashback_cents FROM orders WHERE id=?').get(cashO.body.order.id);
+check('a cash order earns its normal cashback', cashRow.cashback_cents === Math.floor(3850 * 300 / 10000), `cashback ${cashRow.cashback_cents}`);
+db.prepare("INSERT INTO wallet_entries(user_id,type,amount_cents,idem_key,note) VALUES(?,'ADJUST',10000,'test-fund','TEST')").run(userId);
+const walO = await call('POST', '/api/orders/direct', { body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: 'x', payment: 'wallet', idem_key: 'cb-wallet' }, headers: auth });
+check('the wallet order went through', walO.status === 200 && !!walO.body.order, JSON.stringify(walO.body).slice(0, 90));
+const walRow = walO.body.order ? db.prepare('SELECT id, cashback_cents FROM orders WHERE id=?').get(walO.body.order.id) : null;
+check('a wallet order earns no cashback', walRow && walRow.cashback_cents === 0, `cashback ${walRow && walRow.cashback_cents}`);
+const before2 = db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?").get(userId).b;
+const { markDelivered } = await import('./src/orders.js');
+await markDelivered(env, { orderId: walRow.id, actor: 'test' });
+const after2 = db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?").get(userId).b;
+check('delivering a wallet order credits nothing', after2 === before2, `before ${before2} after ${after2}`);
+await markDelivered(env, { orderId: cashRow.id, actor: 'test' });
+const earned = db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE order_id=? AND type='EARN'").get(cashRow.id).b;
+check('delivering a cash order credits its cashback', earned === cashRow.cashback_cents && earned > 0, `earned ${earned}`);
+
 db.close();
 console.log(out.join('\n'));
 const failed = out.filter((l) => l.startsWith('FAIL')).length;
