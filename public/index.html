@@ -166,7 +166,7 @@ function prodRow(p,sub){
  <div class="sub">${esc([sub,p.unit&&p.unit!==sub?p.unit:null].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}${cbAmt?` <span class="cb amount">+${fmt(cbAmt)}</span>`:''}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}
  <div class="sub"><b>${fmt(p.price)}</b> <span class="appr">${t('تقريبي','approx')}</span>${p.in_stock?'':' <span class="bad">غير متاح دلوقتي</span>'}</div></div>
  ${p.in_stock?`<button class="btn sm book ${q?'on':''}" onclick="bookTest(${p.merchant_id},'${k}')">${q?t('في الحجز ✓','Booked ✓'):t('احجز','Book')}</button>`:''}</div>`}
- if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+ if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}</a>
  <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))} ${cbTag}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
  ${p.in_stock?qtyCtl(p,k,q):''}</div>`}
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
@@ -193,6 +193,8 @@ function prodRow(p,sub){
 // منتج من غير صورة بتاعته: بنرسم شنطة بسيطة بدل ما نسيب خانة فاضية أو نستلف صورة منتج تاني.
 // الرسمة SVG جوّه الصفحة، مش حرف ولا إيموجي، عشان تطلع زي ما هي على أي موبايل.
 const nophSvg='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.6 8.6h12.8l-1.1 11a1.5 1.5 0 0 1-1.5 1.3H8.2a1.5 1.5 0 0 1-1.5-1.3l-1.1-11Z"/><path d="M9.1 8.6V7.2a2.9 2.9 0 0 1 5.8 0v1.4"/></svg>';
+// the product's own page: tapping the name or the photo opens it
+const pHref=p=>`#/p/${p.merchant_id}-${p.id}`;
 function thumb(p){if(p.no_photo)return `<span class="noph">${nophSvg}</span>`;return `<img src="${esc(p.image_url||p.image_fallback||'/img/grocery.jpg')}" alt="" loading="lazy" onerror="if(this.dataset.fb){this.remove();}else{this.dataset.fb=1;this.src='${esc(p.image_fallback||'/img/grocery.jpg')}'}">`}
 window.pickColour=(pid,c)=>{SC[pid]=c;SV[pid]=null;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.pickSize=(pid,vid)=>{if(!vid)return;SV[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
@@ -239,6 +241,37 @@ window.shelfWatch = () => {
   if (IO) { IO.disconnect(); IO = null; }
   IO = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) shelfFill(SHELF_STEP); }, { rootMargin: '800px' });
   IO.observe(t2);
+};
+// صفحة الصنف: كل حاجة نعرفها عن الصنف في مكان واحد، والقسم بيظهر بس لو فيه بيانات. مفيش عنوان فاضي.
+R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api('/p/'+mid+'/'+pid);const p=d.product,m=d.merchant;
+ const units=(d.variants||[]).filter(v=>v.kind&&v.kind!=='size');
+ const sizes=(d.variants||[]).filter(v=>v.kind==='size');
+ const kv=[];const add=(k,v)=>{if(v&&String(v).trim())kv.push(`<div class="kv"><span>${k}</span><b>${esc(String(v))}</b></div>`)};
+ add(t('الشكل','Form'),p.form);
+ add(t('الشركة المصنعة','Manufacturer'),p.manufacturer);
+ add(t('المادة الفعالة','Active ingredient'),p.ingredient_ar);
+ add(t('العلبة','Pack'),p.pack_label||'');
+ add(t('الوحدة','Unit'),p.unit);
+ const cheapest=units.length?units.slice().sort((a,b)=>a.price-b.price)[0]:null;
+ const basePrice=cheapest?cheapest.price:p.price;
+ const unitChips=units.length?`<div class="chiprow"><span class="chiplabel">${t('الوحدة','Unit')}</span><div class="sizes">${units.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''}" onclick="pickUnit(${p.id},${x.id});route(true)">${esc(x.unit_label||x.kind)} · ${fmt(x.price)}</button>`).join('')}</div></div>`:'';
+ const sizeChips=sizes.length>1?`<div class="chiprow"><span class="chiplabel">${t('المقاس','Size')}</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id});route(true)">${esc(sizeLabel(x.size)||'')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:'';
+ const chosen=(units.find(x=>x.id===SU[p.id])||null)||(sizes.find(x=>x.id===SV[p.id])||null);
+ const k=keyOf({merchant_id:m.id,id:p.id},chosen),q=qtyOf(m.id,k);
+ return `<a class="card row" href="#/s/${m.id}"><span>›</span><div class="grow"><b>${esc(m.name)}</b><div class="sub">${esc(m.sector_ar||'')}</div></div></a>
+  <div class="card" style="padding:0;overflow:hidden">
+  <div class="dphoto">${thumb(p)}</div>
+  <div style="padding:12px 14px">
+   ${nameHtml(p.name,p.name_ar,p.name_en)}
+   <div class="sub">${esc([p.category,p.subcategory].filter(Boolean).join(' · '))}</div>
+   <div class="sub"><b>${p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(basePrice)+(p.pack_label?` <span class="perk">/ ${esc(p.pack_label)}</span>`:'')}</b>${p.cashback_bp&&m.show_cashback?` <span class="cb">${pc(p.cashback_bp)}</span>`:''}${p.in_stock?'':` <span class="bad">${t('غير متوفر','Out of stock')}</span>`}</div>
+   ${unitChips}${sizeChips}
+   <div class="row">${p.in_stock?qtyCtl(p,k,q):''}</div>
+  </div></div>
+  ${kv.length?`<div class="card"><b>${t('التفاصيل','Details')}</b>${kv.join('')}</div>`:''}
+  ${p.description?`<div class="card"><b>${t('الوصف','Description')}</b><div class="sub">${esc(p.description)}</div></div>`:''}
+  ${p.rx?`<div class="card"><b>${t('دوا بروشتة','Prescription medicine')}</b><div class="sub">${t('الصيدلي بيراجع الروشتة قبل الصرف.','The pharmacist reviews the prescription before it is dispensed.')}</div></div>`:''}
+  <div style="height:90px"></div>`;
 };
 R['/s']=async id=>{const m=await api(storeUrl(id,0));
  // a lab row is a booking, not a count: marked here so the shelf, the search results and the cart agree

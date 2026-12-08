@@ -16,8 +16,10 @@ function applyAdditions(db, dir) {
   const getBySku = db.prepare('SELECT id FROM products WHERE sku = ?');
   // The category and the emoji are the row's own when it carries them: a hypermarket row is بقالة or
   // مشروبات, not the pharmacy's أدوية, and a wrong section is a wrong shelf.
-  const ins = db.prepare(`INSERT INTO products(sku, name, name_ar, name_en, category, unit, price, image_url, emoji, active, rx, controlled${cols.has('form') ? ', form' : ''}${cols.has('image_source') ? ', image_source' : ''}${cols.has('image_kind') ? ', image_kind' : ''})
-    VALUES(@sku, @name, @name_ar, @name_en, @category, @unit, @price, @image_url, @emoji, 1, 0, 0${cols.has('form') ? ', @form' : ''}${cols.has('image_source') ? ', @image_source' : ''}${cols.has('image_kind') ? ', @image_kind' : ''})`);
+  const ins = db.prepare(`INSERT INTO products(sku, name, name_ar, name_en, category, unit, price, image_url, emoji, active, rx, controlled${cols.has('form') ? ', form' : ''}${cols.has('image_source') ? ', image_source' : ''}${cols.has('image_kind') ? ', image_kind' : ''}${cols.has('manufacturer') ? ', manufacturer' : ''})
+    VALUES(@sku, @name, @name_ar, @name_en, @category, @unit, @price, @image_url, @emoji, 1, 0, 0${cols.has('form') ? ', @form' : ''}${cols.has('image_source') ? ', @image_source' : ''}${cols.has('image_kind') ? ', @image_kind' : ''}${cols.has('manufacturer') ? ', @manufacturer' : ''})`);
+  // The maker is part of the row the file describes: filled when the row has none, never overwritten.
+  const setMaker = cols.has('manufacturer') ? db.prepare("UPDATE products SET manufacturer=? WHERE id=? AND (manufacturer IS NULL OR trim(manufacturer)='')") : null;
   const link = db.prepare('INSERT OR IGNORE INTO store_products(merchant_id, product_id, price, in_stock) VALUES(?,?,?,1)');
   const setShelfPrice = db.prepare('UPDATE store_products SET price=? WHERE merchant_id=? AND product_id=? AND (price IS NULL OR price<=1)');
   // A row whose price the file marks verified is the file's to correct, not only to fill: a name fixed
@@ -45,13 +47,15 @@ function applyAdditions(db, dir) {
             updShelf.run(piastres, merchant, found.id);
             st.updated = (st.updated || 0) + 1;
           } else if (piastres != null) setShelfPrice.run(piastres, merchant, found.id);
+          if (setMaker && String(r.manufacturer || '').trim()) setMaker.run(String(r.manufacturer).trim(), found.id);
           link.run(merchant, found.id, piastres);
           continue;
         }
         const id = ins.run({ sku, name: nameAr, name_ar: nameAr, name_en: String(r.name_en || '').trim() || null,
           category: String(r.category || '').trim() || 'أدوية', emoji: String(r.emoji || '').trim() || '💊',
           unit: String(r.unit || '').trim() || null, price: piastres != null ? piastres : 1, image_url: img,
-          form: String(r.form || '').trim() || null, image_source: img ? 'manual' : null, image_kind: img ? 'real' : null }).lastInsertRowid;
+          form: String(r.form || '').trim() || null, image_source: img ? 'manual' : null, image_kind: img ? 'real' : null,
+          manufacturer: String(r.manufacturer || '').trim() || null }).lastInsertRowid;
         link.run(merchant, id, piastres);
         st.created++;
       }
