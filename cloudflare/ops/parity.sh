@@ -8,7 +8,7 @@
 #      commit must be the one on origin/main.
 #   2. Every file the storefront serves must be byte-for-byte the file in the repo. The scripts and
 #      stylesheets are copied to the deploy as they are, so their md5 has to match the repo's; the shell
-#      is stamped with a ?v=<hash> on each asset link, so its md5 is compared with that stamp removed.
+#      is stamped with a ?v=<hash> on each asset link, so that stamp is removed from both sides first.
 #
 # Exit 0 only when both hold. Anything else prints which file or which commit disagreed and exits 1.
 set -uo pipefail
@@ -41,15 +41,17 @@ done
 say "worker commit: live ${LIVE_COMMIT:-none} / repo $HEAD_SHA"
 
 # 2. every served file against the file in the repo
-check_file() { # path-in-repo  url  [strip-stamp]
+UNSTAMP='s/(["'"'"'])(\/[A-Za-z0-9_.-]+\.(js|css))\?v=[^"'"'"']*/\1\2?v=/g'
+
+check_file() { # path-in-repo  url  [strip]
   local f="$1" url="$2" strip="${3:-}"
   [ -f "$f" ] || { bad "$f is missing from the repo"; return; }
-  local live
-  live=$(curl -s --max-time 20 "$url" | md5sum | cut -d' ' -f1)
-  local repo
+  local live repo
   if [ "$strip" = "strip" ]; then
-    repo=$(sed -E 's/(["'"'"'])(\/[A-Za-z0-9_.-]+\.(js|css))\?v=[^"'"'"']*/\1\2?v=/g' "$f" | md5sum | cut -d' ' -f1)
+    live=$(curl -s --max-time 20 "$url" | sed -E "$UNSTAMP" | md5sum | cut -d' ' -f1)
+    repo=$(sed -E "$UNSTAMP" "$f" | md5sum | cut -d' ' -f1)
   else
+    live=$(curl -s --max-time 20 "$url" | md5sum | cut -d' ' -f1)
     repo=$(md5sum "$f" | cut -d' ' -f1)
   fi
   if [ "$live" = "$repo" ]; then
