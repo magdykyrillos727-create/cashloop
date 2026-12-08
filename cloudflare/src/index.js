@@ -251,6 +251,22 @@ async function handle(req, env, url) {
       }
       return json({ env_model: env.GEMINI_MODEL || null, probe: out });
     }
+    // Token counting, exact and free: countTokens bills nothing and reads no rows, so the price of a request
+    // can be measured instead of estimated. Gated on the debug header while it is being used for sizing.
+    if (path === '/_count' && req.method === 'POST' && req.headers.get('x-debug') === '1') {
+      const b = await req.json().catch(() => null);
+      if (!b || !b.text) return bad('text مطلوب', 400);
+      const model = (b.model || 'gemini-3.1-flash-lite').trim();
+      const body = b.system
+        ? { systemInstruction: { parts: [{ text: String(b.system) }] }, contents: [{ role: 'user', parts: [{ text: String(b.text) }] }] }
+        : { contents: [{ role: 'user', parts: [{ text: String(b.text) }] }] };
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:countTokens`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(body),
+      });
+      const t = await r.text();
+      if (!r.ok) return json({ error: `http ${r.status}`, body: t.slice(0, 300) });
+      return json({ model, ...JSON.parse(t) });
+    }
     if (path === '/assistant/voice' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
