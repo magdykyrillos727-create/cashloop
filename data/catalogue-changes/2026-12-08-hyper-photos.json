@@ -1,0 +1,55 @@
+{
+ "_note": "Four verified hypermarket product photos from the accepted provenance list, and the 9049/9050 duplicate retired. Photos only land where the row still shows the placeholder.",
+ "date": "2026-12-08",
+ "changes": [
+  {
+   "product_id": 8066,
+   "action": "update",
+   "field": "image_url",
+   "old_value": "/img/placeholder.svg",
+   "new_value": "/img/products/ext/f5881063187cd2af.jpg",
+   "source": "noon",
+   "kind": "photo",
+   "old": "name=أبو عوف فاتح قهوة سادة - 200 جم, price=279.00",
+   "sources": [
+    "accepted_final-64409c40.csv (hypermarket, matched, image found)",
+    "https://www.noon.com product page for this row"
+   ]
+  },
+  {
+   "product_id": 8076,
+   "action": "update",
+   "field": "image_url",
+   "old_value": "/img/placeholder.svg",
+   "new_value": "/img/products/ext/e2fd68f16df7c223.jpg",
+   "source": "noon",
+   "kind": "photo",
+   "old": "name=أبو عوف قهوة تركية متوسطة سادة – 200 جم, price=247.00",
+   "sources": [
+    "accepted_final-64409c40.csv (hypermarket, matched, image found)",
+    "https://www.noon.com product page for this row"
+   ]
+  },
+  {
+   "product_id": 9049,
+   "action": "update",
+   "field": "image_url",
+   "old_value": "/img/placeholder.svg",
+   "new_value": "/img/products/ext/d3f00c273895c45e.jpg",
+   "source": "noon",
+   "kind": "photo",
+   "old": "name=منعم الأقمشة فريدا - 4 لتر, price=265.00",
+   "sources": [
+    "accepted_final-64409c40.csv (hypermarket, matched, image found)",
+    "https://www.noon.com product page for this row"
+   ]
+  },
+  {
+   "product_id": 9050,
+   "action": "retire_row",
+   "keep_id": 9049,
+   "old_value": "name=منعم الأقمشة فريدا - 4 لتر, price=218.00",
+   "why": "duplicate catalogue row of 9049: same name, same unit (4000ml), same noon page, same photo, different price. One product must have one row."
+  }
+ ]
+}

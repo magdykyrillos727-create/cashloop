@@ -28,7 +28,7 @@ function applyChanges(db, dir) {
   const out = { files: files.length, applied: 0, skipped: 0, already: 0, changes: [] };
   const log = o => out.changes.push(o);
 
-  const getP = db.prepare('SELECT id, sku, name, name_ar, price, price_on_request, active FROM products WHERE id=?');
+  const getP = db.prepare('SELECT id, sku, name, name_ar, price, price_on_request, image_url, active FROM products WHERE id=?');
   const off = db.prepare('UPDATE products SET active=0 WHERE id=?');
   const delist = db.prepare('UPDATE store_products SET in_stock=0 WHERE product_id=?');
   const hasVariant = db.prepare('SELECT id FROM product_variants WHERE product_id=? AND kind=? AND COALESCE(per_count,0)=COALESCE(?,0)');
@@ -174,6 +174,22 @@ function applyChanges(db, dir) {
             if (Number(p.price_on_request) !== want) { out.skipped++; log({ file: f, id: p.id, field, result: 'current ' + p.price_on_request + ' is not the expected ' + want }); continue; }
             db.prepare('UPDATE products SET price_on_request=? WHERE id=?').run(to, p.id);
             out.applied++; log({ file: f, id: p.id, field, from: want, to, result: 'updated' });
+            continue;
+          }
+          // A photo is only written when the row still carries the placeholder the change expects: the
+          // same guard the other fields use, so a list written against another copy cannot overwrite a
+          // photo someone has since replaced with a better one.
+          if (field === 'image_url') {
+            if (p.image_url === c.new_value) { out.already++; log({ file: f, id: p.id, field, result: 'already set' }); continue; }
+            if (!eq(p.image_url, c.old_value)) { out.skipped++; log({ file: f, id: p.id, field, result: 'current photo is not the expected one (' + p.image_url + ')' }); continue; }
+            // The image_source / image_kind columns are added by the importers, not by the base schema, so a
+            // database that never ran one of them gets the photo and nothing else rather than a failed list.
+            const pcols = new Set(db.prepare('PRAGMA table_info(products)').all().map(r => r.name));
+            if (pcols.has('image_source') && pcols.has('image_kind'))
+              db.prepare('UPDATE products SET image_url=?, image_source=?, image_kind=? WHERE id=?')
+                .run(String(c.new_value), String(c.source || 'verified'), String(c.kind || 'photo'), p.id);
+            else db.prepare('UPDATE products SET image_url=? WHERE id=?').run(String(c.new_value), p.id);
+            out.applied++; log({ file: f, id: p.id, field, from: p.image_url, to: c.new_value, source: c.source || null, result: 'updated' });
             continue;
           }
           if (field === 'sku') {
