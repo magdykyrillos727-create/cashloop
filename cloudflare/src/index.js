@@ -223,7 +223,13 @@ async function handle(req, env, url) {
       const r = await assistantRespond(env, b.text || b.q, b.pending);
       return r.error ? bad(r.error, r.code || 400) : json(r);
     }
-    if (path.startsWith('/cart') && !who) return bad('محتاج تسجيل دخول أو device id', 401);
+    // Everything below this line names a caller: the basket, the wallet, the quote, the order being
+    // cancelled. A request with neither a session nor a device id has no caller, and must be told that
+    // instead of crashing on a null. Staff routes are the exception - they carry a staff token of their
+    // own - so they are let through to their own check.
+    if (!who && !path.startsWith('/staff/') && !path.startsWith('/admin/')) {
+      return bad('محتاج تسجيل دخول أو device id', 401);
+    }
 
     try {
       if (path === '/cart' && req.method === 'GET') return await getCart(url, env, who);

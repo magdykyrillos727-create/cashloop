@@ -99,6 +99,22 @@ const spoof = await call('GET', '/api/auth/me', { headers: { 'x-user-id': 'someo
 check('a claimed user id header is not a session', spoof.status === 401);
 await call('POST', '/api/auth/logout', { headers: { authorization: 'Bearer ' + login2.body.token } });
 
+// No session and no device id is not a crash: every route that names a caller has to say so. /quote used
+// to answer 500 here because it read the caller before checking that one existed.
+for (const [method, path, body] of [
+  ['POST', '/api/quote', { items: [{ merchant_id: 1, product_id: 1, qty: 1 }] }],
+  ['GET', '/api/orders', undefined],
+  ['GET', '/api/wallet', undefined],
+  ['GET', '/api/pass', undefined],
+  ['POST', '/api/orders', { cart_id: 'x' }],
+]) {
+  const r = await call(method, path, { body });
+  check(`${method} ${path} with no caller answers 401, not a crash`, r.status === 401, `status ${r.status}`);
+}
+// A staff route has no customer caller at all: it must still reach its own token check, not this one.
+const staff = await call('GET', '/api/staff/sheet?merchant=1');
+check('a staff route with no token answers 401 from its own check', staff.status === 401, `status ${staff.status}`);
+
 handle.close();
 console.log(out.join('\n'));
 const failed = out.filter((l) => l.startsWith('FAIL')).length;
