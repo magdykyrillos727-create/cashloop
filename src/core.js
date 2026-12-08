@@ -362,7 +362,11 @@ function open(file = ':memory:') {
   {
     const def = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='orders'").get() || {}).sql || '';
     const want = "CHECK(status IN ('placed','confirmed','preparing','ready','claimed','picked_up','on_way','delivered','cancelled','returned'))";
-    if (def && !/confirmed/.test(def)) {
+    // The word "confirmed" also lives in the confirmed_at and confirmed_by columns, so testing the whole
+    // definition skipped the rebuild on every database that already had those columns, and the ladder then
+    // wrote statuses the old CHECK refused. Only the status list itself decides.
+    const statusList = (def.match(/CHECK\(status IN \(([^)]*)\)\)/) || [])[1] || '';
+    if (def && statusList && !/'confirmed'/.test(statusList)) {
       const next = def.replace(/CHECK\(status IN \([^)]*\)\)/, want);
       if (next !== def) {
         const fk = db.pragma('foreign_keys', { simple: true });

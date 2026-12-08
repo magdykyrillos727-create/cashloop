@@ -137,3 +137,31 @@ assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(o7).status, 
 assert(C.treasury(db).books_balanced, 'the books balance after a full return');
 
 console.log('order cycle tests passed');
+
+// ---- 8. the database this app ships with predates the ladder: opening it must widen the status list ----
+// Without this, the shop cannot accept an order and a driver cannot claim one on the box's own data: the
+// old CHECK refuses 'confirmed', 'claimed', 'picked_up' and 'on_way'. The old guard tested the whole table
+// definition for the word "confirmed", which is also the name of two columns, so it never fired.
+{
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const BetterSqlite = require('better-sqlite3');
+  const src = path.join(__dirname, 'data', 'cashloop.db');
+  const file = path.join(os.tmpdir(), 'cashloop-shipped-' + process.pid + '.db');
+  for (const f of [file, file + '-wal', file + '-shm']) { try { fs.unlinkSync(f); } catch (e) {} }
+  fs.copyFileSync(src, file);
+  const peek = new BetterSqlite(file, { readonly: true });
+  const oldList = (peek.prepare("SELECT sql FROM sqlite_master WHERE name='orders'").get().sql.match(/CHECK\(status IN \(([^)]*)\)\)/) || [])[1] || '';
+  peek.close();
+  const migrated = C.open(file);
+  const newList = (migrated.prepare("SELECT sql FROM sqlite_master WHERE name='orders'").get().sql.match(/CHECK\(status IN \(([^)]*)\)\)/) || [])[1] || '';
+  const orders = migrated.prepare('SELECT COUNT(*) c FROM orders').get().c;
+  migrated.close();
+  for (const f of [file, file + '-wal', file + '-shm']) { try { fs.unlinkSync(f); } catch (e) {} }
+  if (/'confirmed'/.test(oldList)) console.log('shipped database already carries the wider list');
+  else {
+    assert(/'confirmed'/.test(newList), 'the shipped database gets the wider status list when it is opened');
+    assert(/'claimed'/.test(newList) && /'on_way'/.test(newList), 'including the driver stages');
+    assert(orders > 0, 'and its orders are still there');
+    console.log('shipped-schema migration test passed');
+  }
+}
