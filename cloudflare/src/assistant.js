@@ -19,10 +19,19 @@ const UNIT_GRAMS = { كيلو: 1000, كيلوجرام: 1000, كجم: 1000, كي�
 // a cleaning liquid is a 500 ml pack, not two of anything.
 function quantityOf(q) {
   // ٢ and 2 are the same number: the shelf is spoken about in Arabic, so the digits have to be read in it.
-  const n = norm(q)
+  let n = norm(q)
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
   let count = null, grams = null;
+  // A number with a size unit after it - "3 كجم", "500 مل", "12.5 مجم", "10%" - belongs to the product's
+  // name or the pack asked for. It is a size, never how many to buy. Weights and volumes are kept as a
+  // size to match against the shelf; doses and lengths are only removed.
+  const SIZE = /(\d+(?:[.,]\d+)?)\s*(كيلوجرام|كيلوغرام|كيلو|كجم|كج|جرامات|جرام|جم|لتر|ملي|مل|مجم|ملجم|سم|ملم|مم|وحده|%|kg|mg|ml|g|l)(?![\u0621-\u064A])/g;
+  const SIZE_G = { كيلوجرام: 1000, كيلوغرام: 1000, كيلو: 1000, كجم: 1000, كج: 1000, جرامات: 1, جرام: 1, جم: 1, لتر: 1000, ملي: 1, مل: 1, kg: 1000, g: 1, ml: 1, l: 1000 };
+  n = n.replace(SIZE, (m, num, u) => {
+    if (SIZE_G[u] != null && grams === null) grams = Math.round(Number(num.replace(',', '.')) * SIZE_G[u]);
+    return ' ';
+  });
   const digits = n.match(/(?:^|\s)(\d+(?:[.,]\d+)?)(?=\s|$|[^\d])/);
   if (digits) count = Number(digits[1].replace(',', '.'));
   if (count === null) {
@@ -30,11 +39,13 @@ function quantityOf(q) {
       if (new RegExp(`(^|\\s)${w}(\\s|$)`).test(n)) { count = v; break; }
     }
   }
-  const frac = /(^|\s)(نص|نصف)(\s|$)/.test(n) ? 0.5 : /(^|\s)ربع(\s|$)/.test(n) ? 0.25 : null;
+  const frac = /(^|\s)(نص|نصف)(\s|$)/.test(n) ? 0.5 : /(^|\s)(ربع)(\s|$)/.test(n) ? 0.25 : /(^|\s)تلت(\s|$)/.test(n) ? 0.33 : null;
   const unit = Object.keys(UNIT_GRAMS).find((u) => new RegExp(`(^|\\s)${u}(\\s|$)`).test(n));
-  if (unit) {
+  if (unit && grams === null) {
     const mult = frac != null ? frac : (count != null ? count : 1);
     grams = Math.round(mult * UNIT_GRAMS[unit]);
+    count = null;
+  } else if (grams !== null) {
     count = null;
   } else if (frac != null && count === null) {
     count = frac;
@@ -179,16 +190,38 @@ const SYMPTOMS = [
 ];
 function symptomFor(seg) {
   const qn = norm(seg);
-  return SYMPTOMS.find((sy) => sy.words.some((w) => qn.includes(w))) || null;
+  // A complaint is a whole word, with at most a prefix ("للصداع", "بالمعده"): "المنعش" holds the letters
+  // of "الم" (pain) and "العالم" holds "الم" too, and neither is a complaint.
+  const toks = qn.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const isWord = (t, w) => t === w || ['ل', 'ال', 'ب', 'و', 'لل', 'بال', 'وال', 'ولل'].some((pre) => t === pre + w);
+  return SYMPTOMS.find((sy) => sy.words.some((w) => toks.some((t) => isWord(t, w)))) || null;
+}
+// A shelf word is a whole word, with at most a prefix: "كاب" (a cap) is not "كابيكسي" (a shampoo brand).
+function hasWord(qn, list) {
+  const padded = ` ${qn.replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  return list.some((w) => ['', 'ل', 'ال', 'ب', 'و', 'لل', 'بال', 'وال'].some((pre) => padded.includes(` ${norm(pre + w)} `)));
 }
 function sectorFor(seg) {
   const qn = norm(seg);
-  if (MEALS.some((w) => qn.includes(w))) return 'restaurant';
+  if (hasWord(qn, MEALS)) return 'restaurant';
   if (symptomFor(seg)) return 'pharmacy';
-  if (CLOTHES_SHELF.some((w) => qn.includes(w))) return 'clothes';
+  if (hasWord(qn, CLOTHES_SHELF)) return 'clothes';
   return null;
 }
 
+const NAMEX = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.name_ar,'أ','ا'),'إ','ا'),'آ','ا'),'ة','ه'),'ى','ي'),'ٱ','ا')";
+// Edit distance with swaps: a transposed or missing letter is one slip, not a different word.
+function editDistance(a, b) {
+  const al = [...a], bl = [...b];
+  const d = Array.from({ length: al.length + 1 }, (_, i) => [i, ...Array(bl.length).fill(0)]);
+  for (let j = 0; j <= bl.length; j++) d[0][j] = j;
+  for (let i = 1; i <= al.length; i++) for (let j = 1; j <= bl.length; j++) {
+    const c = al[i - 1] === bl[j - 1] ? 0 : 1;
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+    if (i > 1 && j > 1 && al[i - 1] === bl[j - 2] && al[i - 2] === bl[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[al.length][bl.length];
+}
 // Shelf words that name a kind of thing and are matched by shelf, not by product name.
 const CATEGORY_WORDS = new Set();
 async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned) {
@@ -216,7 +249,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     for (const t of toks) {
       if (CATEGORY_WORDS.has(t)) continue;
       const vs = variants(t);
-      const hit = await env.DB.prepare(`SELECT 1 AS x FROM products WHERE ${vs.map(() => '(name_ar LIKE ? OR name_en LIKE ?)').join(' OR ')} LIMIT 1`)
+      const hit = await env.DB.prepare(`SELECT 1 AS x FROM products WHERE ${vs.map(() => `(${NAMEX.replace(/p\.name_ar/g, 'name_ar')} LIKE ? OR name_en LIKE ?)`).join(' OR ')} LIMIT 1`)
         .bind(...vs.flatMap((v) => [`%${v}%`, `%${v}%`])).first();
       if (!hit) unknown.push(t);
     }
@@ -241,9 +274,12 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   const staples = toks.filter((t) => STAPLES.includes(t));
   const dropAsVariant = (hay) => staples.length > 0 && VARIETIES.some((v) => !askedVariety.includes(v) && hay.includes(v));
 
+  // The catalogue writes names with hamza and ة in the middle of words (\"الأزرق\", \"الألوان\"), and a
+  // LIKE on the raw column can only be forgiving at the ends. So the column is read the way the tokens
+  // are normalised, and a long exact name finds its own row instead of falling to a looser search.
   const groups = toks.map((t) => {
     const vs = variants(t);
-    return '(' + vs.map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)').join(' OR ') + ')';
+    return '(' + vs.map(() => `(${NAMEX} LIKE ? OR p.name_en LIKE ?)`).join(' OR ') + ')';
   });
   let args = toks.flatMap((t) => variants(t).flatMap((v) => [`%${v}%`, `%${v}%`]));
 
@@ -352,7 +388,11 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     // "بهارات لحم" only mention it, and they are not chicken or meat.
     return rawAsked.includes(head[0]) || (RAW.includes(head[0]) && rawAsked.some((w) => head.includes(w)));
   };
-  const clean = (rows.results || []).filter((r) => usable(r) && rawOk(r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
+  // Milk at the pharmacy is infant or medical formula. A plain staple ask is never answered by it, unless
+  // the customer says it is for a baby or a diet.
+  const wantsFormula = askedVariety.length > 0 || /(بيبي|رضع|اطفال|مراحل|فورمولا|صيدليه|رجيم|ريجيم|انشور|بدياشور)/.test(qn);
+  const notFormula = (r) => !(staples.length && r.merchant_sector === 'pharmacy' && !wantsFormula);
+  const clean = (rows.results || []).filter((r) => usable(r) && notFormula(r) && rawOk(r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
   const scored = clean
     .filter((r) => !dropAsVariant(norm(`${r.name_ar || ''} ${r.name_en || ''}`)))
     .map((r) => {
@@ -443,6 +483,44 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   // A named product with no real match is answered with nothing - "not available" beats a look-alike.
   // A shelf is different: it is a kind of thing, so its closest rows are a fair answer.
   const pick = strong.length ? strong : ((shelf || (sector === 'clothes' && !toks.length)) ? scored : []);
+  // One product word that matches nothing may be a slip of the tongue or the keyboard: "جبنه رومى" is
+  // spoken and typed a dozen ways. The nearest real word in a product name answers it only when exactly
+  // one word is clearly closest; when two are as close, the customer is asked which one, never guessed.
+  if (!pick.length && !pruned && toks.length === 1 && !sym && !shelf && !rawAsk && toks[0].length >= 4) {
+    const t = toks[0];
+    const probes = [...new Set([t.slice(0, 3), t.slice(-3), t.slice(1, 4)])];
+    const near = await env.DB.prepare(
+      `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND (${probes.map(() => `${NAMEX} LIKE ?`).join(' OR ')})${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT 1500`
+    ).bind(...probes.map((x) => `%${x}%`), ...(onlyMerchant ? [onlyMerchant] : [])).all();
+    const limitD = t.length <= 6 ? 1 : 2;
+    const found = new Map();
+    for (const r of near.results || []) {
+      for (const w of norm(String(r.name_ar || '')).split(/[^\p{L}\p{N}]+/u)) {
+        if (w.length < 3 || w === t) continue;
+        const d = editDistance(t, w);
+        if (d <= limitD) {
+          const cur = found.get(w) || { d, n: 0 };
+          cur.n += 1;
+          found.set(w, cur);
+        }
+      }
+    }
+    // A word that appears once is more likely a typo in the catalogue than a word people say.
+    const usual = [...found].filter(([, v]) => v.n >= 2);
+    const pool = usual.length ? usual : [...found];
+    if (pool.length) {
+      const best = Math.min(...pool.map(([, v]) => v.d));
+      let words = pool.filter(([, v]) => v.d === best).sort((a, b) => b[1].n - a[1].n);
+      // One word far more common than the other is the word meant.
+      if (words.length > 1 && words[0][1].n >= words[1][1].n * 4) words = [words[0]];
+      words = words.map(([w]) => w);
+      if (words.length === 1) {
+        const again = await searchSegment(env, words[0], limit, onlyMerchant, sector, sym, want, true);
+        return Object.assign(again.map((r) => ({ ...r, _fix: { from: t, to: words[0] } })), {});
+      }
+      if (words.length > 1) return Object.assign([], { ambiguous: words.slice(0, 2) });
+    }
+  }
   return pick.slice(0, limit).map((x) => (shelf ? { ...x.r, shelf: 1, _score: x.score } : { ...x.r, _score: x.score }));
 }
 
@@ -469,16 +547,21 @@ async function searchProducts(env, q, limit = 6) {
   const parts = segs.length ? segs : [String(q || '')];
   const cap = Math.max(limit, parts.length * 2);
   const out = [];
+  let ambiguous = null;
   const seen = new Set();
   for (let i = 0; i < parts.length; i++) {
     const want = quantityOf(parts[i]);
-    for (const r of await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), symptomFor(parts[i]), want)) {
+    const res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), symptomFor(parts[i]), want);
+    if (res.ambiguous) { ambiguous = ambiguous || res.ambiguous; }
+    for (const r of res) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
       out.push({ ...r, ask: i, want_qty: want.count || 1, want_grams: want.grams || null });
     }
   }
-  return out.slice(0, cap);
+  const capped = out.slice(0, cap);
+  if (ambiguous) capped.ambiguous = ambiguous;
+  return capped;
 }
 
 // One shop per answer. Splitting a basket across shops means two deliveries and two fees, and the
@@ -516,11 +599,22 @@ function basketOf(hits) {
   // else is counted: "٢ سكر ستيفيا" is two lines, and the total is the price times two.
   const items = lines.map((h) => {
     const weighed = /كجم|كيلو/.test(norm(String(h.unit || '')));
-    const qty = h.want_grams && weighed ? h.want_grams / 1000 : (h.want_qty || 1);
+    // A row sold "by the kilo" that also carries its own size in the name (\"أرز 5 كجم\") is a pack: five
+    // kilos asked for is one such pack, not five of them.
+    // The size can also sit in the unit column: this catalogue prices cheese per "ربع كيلو".
+    const own = gramsInName(`${h.name_ar || ''} ${h.name_en || ''}`) ?? gramsInName(String(h.unit || ''));
+    let qty;
+    if (h.want_grams && weighed && own == null) qty = h.want_grams / 1000;
+    else if (h.want_grams && own != null) {
+      // Half a kilo of something priced per quarter-kilo is two of them. A size that is not a whole
+      // number of packs (3 kg asked, 700 ml pack) is a size to match, not a number to buy.
+      const ratio = h.want_grams / own;
+      qty = ratio >= 1 && ratio <= 4 && Math.abs(ratio - Math.round(ratio)) < 0.1 ? Math.round(ratio) : 1;
+    } else qty = h.want_qty || 1;
     return {
       product_id: h.id, name: h.name_ar, name_en: h.name_en, qty, unit: h.unit, ask: h.ask,
       price: h.price_cents, line_total: Math.round(h.price_cents * qty), image_url: h.image_url, emoji: h.emoji,
-      price_on_request: h.price_on_request ? 1 : 0,
+      price_on_request: h.price_on_request ? 1 : 0, fixed_from: h._fix ? h._fix.from : null,
     };
   });
   const total = items.reduce((a, i) => a + i.line_total, 0);
@@ -610,6 +704,15 @@ async function respond(env, q) {
   const hits = await searchProducts(env, query);
   const parts = asksOf(query).length ? asksOf(query) : [query];
   let basket = basketOf(hits);
+  if (!basket && hits.ambiguous) {
+    const [a, b] = hits.ambiguous;
+    return {
+      mode: 'question', intent: 'question',
+      answer: `تقصد ${a} ولا ${b}؟ قوللي الاسم وأنا أجيبه.`,
+      confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
+      cashback: 0, show_cashback: 1, missing: [], results: [], options: [a, b],
+    };
+  }
   // One shop answers the whole sentence. When the shop that covers the most parts of it has nothing for
   // one of the parts - the hypermarket has the milk, the eggs and the cheese, but its drinks ranked below
   // a pharmacy's - the missing part is looked up inside that same shop instead of being dropped.
@@ -633,7 +736,7 @@ async function respond(env, q) {
     const want = quantityOf(parts[i]);
     const elsewhere = await searchSegment(env, parts[i], 1, null, sectorFor(parts[i]), symptomFor(parts[i]), want);
     missing.push({
-      ask: parts[i],
+      ask: words(parts[i]).join(' ') || parts[i],
       found_at: elsewhere.length ? elsewhere[0].merchant_name : null,
       item: elsewhere.length ? elsewhere[0].name_ar : null,
     });
@@ -655,7 +758,8 @@ async function respond(env, q) {
   }
   const base = {
     mode: 'search', intent: 'search',
-    answer: basket ? answerFor(basket, hits, query, missing) : answerFor(null, [], query, missing),
+    answer: (basket && basket._hits.some((h) => h._fix)
+      ? `فهمتها ${basket._hits.find((h) => h._fix)._fix.to}. ` : '') + (basket ? answerFor(basket, hits, query, missing) : answerFor(null, [], query, missing)),
     confirm_line: basket ? CONFIRM_LINE : null,
     needs_confirm: !!basket,
     merchant: basket ? { id: basket.merchant_id, name: basket.merchant_name } : null,
