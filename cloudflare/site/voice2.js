@@ -172,7 +172,9 @@ async function ai2Say(text, pick, typed) {
     window.__aiPending = r.pending || null;
     // A question the assistant asked comes back with its options. They are taps on this screen, the same
     // way the home ask shows them: one tap answers what she asked instead of the customer having to speak it.
-    AI2.opts = (r.pending && Array.isArray(r.options)) ? r.options.slice(0, 4) : [];
+    // The options ride without a pending half the time ("تقصد ده ولا ده؟" carries no waiting part), so the
+    // taps follow the options, not the pending.
+    AI2.opts = Array.isArray(r.options) ? r.options.slice(0, 4) : [];
     const wItems = Array.isArray(r.items) ? r.items : [];
     if (!r.spoken && r.answer) r.spoken = r.answer;
     if (!r.invoice && wItems.length) {
