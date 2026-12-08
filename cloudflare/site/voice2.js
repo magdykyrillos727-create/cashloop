@@ -131,7 +131,7 @@ function ai2SetCart(c) {
 // The wake word is a name, and a recogniser writes a name the way it hears it: كاشلوب comes back قشوب,
 // كشلوب, كلشوب. None of them is a product, so all of them are taken off the sentence before it is matched,
 // together with the يا in front. Only the hands-free mode ever waits for the name; a tap does not.
-const AI2_WAKE = ['كاشلوب', 'قشوب', 'كشلوب', 'كلشوب', 'كاشلوب', 'كاش لوب', 'قشلوب'];
+const AI2_WAKE = ['كاشلوب', 'قشوب', 'كشلوب', 'كلشوب', 'كلوب', 'قلوب', 'كاش لوب', 'قشلوب'];
 function ai2StripWake(said, name) {
   let out = String(said || '');
   const names = [...new Set([ai2Norm(name || ''), ...AI2_WAKE.map(ai2Norm)])].filter(x => x && x.length >= 3);

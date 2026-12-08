@@ -97,7 +97,7 @@ function gramsInName(name) {
 
 // The assistant's own name and the words of politeness are how a person talks to a shop assistant, never
 // what they are buying. Verbs of asking ("تجيبلي", "ابعتلي", "جيبلي") are dropped the same way.
-const FILLER = ['النهارده', 'النهاردة', 'بسرعه', 'بسرعة', 'سريع', 'بص', 'بصي', 'موجود', 'موجوده', 'موجودة', 'متاح', 'متوفر', 'اشتري', 'اشتر', 'اشتريلي', 'عايزه', 'محتاجه', 'دلوقتي', 'حالا', 'الان', 'اول', 'ضروري', 'جدا', 'كمان', 'برضو', 'ايوه', 'اه', 'لا', 'معايا', 'عندي', 'عند', 'هل', 'فيه', 'يعني', 'بتاع', 'بتاعة', 'تاني', 'ده', 'دي', 'دا', 'كاشلوب', 'كاش', 'لوب', 'فضلك', 'ياريت', 'يارب', 'بالله', 'عليك', 'حضرتك', 'تقدر', 'تقدرو', 'ممكن', 'لو', 'سمحت', 'من', 'اوي', 'بقى', 'بس', 'طيب', 'يلا', 'تجيب', 'تجيبلي', 'جيبلي', 'هاتلي', 'ابعتلي', 'تبعتلي', 'اطلبلي', 'عاوزه', 'نفسي', 'بدي', 'اريد', 'ابغى', 'ابغي', 'مرحبا', 'اهلا', 'صباح', 'مساء', 'الخير', 'السلام', 'عليكم', 'شكرا', 'ده', 'دي'];
+const FILLER = ['النهارده', 'النهاردة', 'بسرعه', 'بسرعة', 'سريع', 'بص', 'بصي', 'موجود', 'موجوده', 'موجودة', 'متاح', 'متوفر', 'اشتري', 'اشتر', 'اشتريلي', 'عايزه', 'محتاجه', 'دلوقتي', 'حالا', 'الان', 'اول', 'ضروري', 'جدا', 'كمان', 'برضو', 'ايوه', 'اه', 'لا', 'معايا', 'عندي', 'عند', 'هل', 'فيه', 'يعني', 'بتاع', 'بتاعة', 'تاني', 'ده', 'دي', 'دا', 'كاشلوب', 'كاش', 'لوب', 'كلوب', 'كشلوب', 'قشوب', 'كلشوب', 'قلوب', 'فضلك', 'ياريت', 'يارب', 'بالله', 'عليك', 'حضرتك', 'تقدر', 'تقدرو', 'ممكن', 'لو', 'سمحت', 'من', 'اوي', 'بقى', 'بس', 'طيب', 'يلا', 'تجيب', 'تجيبلي', 'جيبلي', 'هاتلي', 'ابعتلي', 'تبعتلي', 'اطلبلي', 'عاوزه', 'نفسي', 'بدي', 'اريد', 'ابغى', 'ابغي', 'مرحبا', 'اهلا', 'صباح', 'مساء', 'الخير', 'السلام', 'عليكم', 'شكرا', 'ده', 'دي'];
 const STOP_RAW = [...FILLER, 'عايز', 'عاوز', 'محتاج', 'ممكن', 'لو', 'سمحت', 'من', 'في', 'على', 'عن', 'و', 'مع', 'يا', 'فندم',
   'حاجة', 'حاجات', 'عندك', 'عندكم', 'فيه', 'فيها', 'ايه', 'إيه', 'كام', 'بكام', 'دلوقتي', 'النهاردة', 'انا', 'أنا', 'هات',
   'كيلو', 'كيلوجرام', 'كجم', 'جرام', 'جم', 'نص', 'نصف', 'ربع', 'تربع', 'علبة', 'علبه', 'كيس', 'اكياس', 'أكياس', 'شوال', 'برطمان'];
@@ -851,6 +851,47 @@ function pricesAreReal(text, basket) {
   return said.every((n) => [...inEgp].some((r) => Math.abs(r - n) < 0.5));
 }
 
+// Reads a sentence the shelf did not match and says what was meant: a phrase to look up, or the one
+// question that would settle it. It never names a product of its own and never states a price.
+async function interpret(env, q) {
+  const key = env && env.GEMINI_API_KEY;
+  if (!key) return null;
+  const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
+  const prompt = `جملة زبون في تطبيق سوبر ماركت وصيدلية في مصر، وممكن المايك سمعها غلط: "${String(q).slice(0, 200)}"
+رجّع JSON بالمفاتيح دي بس:
+{"search": "كلمات المنتج اللي أدور بيها في الكتالوج، من غير أفعال ولا كلام زيادة", "question": "سؤال قصير لو الجملة مش واضحة", "options": ["اختيار", "اختيار"]}
+قواعد:
+- لو فيها اسم منتج أو نوع منتج اكتبه في search زي ما الناس بتقوله (فيكس بخاخ، مسكن صداع، لبن، جبنة رومي).
+- لو الكلام مش مفهوم أو ناقص، سيب search فاضي واكتب في question سؤال قصير بالمصري يسأله هو عايز إيه، وحط في options كلمتين أو تلاتة قصار يختار منهم.
+- ما تخترعش أسماء منتجات ولا أسعار، وما تردش بأي كلام بره الـ JSON.`;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 160, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
+      }),
+      signal: ctl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
+    const j = JSON.parse(String(text).replace(/^```json|```$/g, '').trim());
+    const search = String(j.search || '').trim().slice(0, 80);
+    const question = String(j.question || '').trim().slice(0, 160);
+    const options = Array.isArray(j.options) ? j.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 3) : [];
+    if (!search && !question) return null;
+    return { search, question, options, model };
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function askModel(env, q, hits) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return null;
@@ -1128,45 +1169,48 @@ async function respondCore(env, q, pending) {
       };
     }
   }
-  // Nothing at all on the shelf: find what the shop does have, so the answer can name it.
-  const alt = basket ? null : await alternativesFor(env, query);
-  // A paragraph with no line under it leaves the customer holding nothing. When the shelf has something
-  // near what he said, that real row goes on the invoice as a question he can say no to - never a silent
-  // substitution, and never a look-alike passed off as the thing he named. When two rows are equally
-  // near, he is asked which one instead of being handed either.
-  if (!basket && alt && Array.isArray(alt.items) && alt.items.length) {
-    const near = [];
-    for (const cand of alt.items.slice(0, 2)) {
-      const row = await env.DB.prepare(
-        `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.unit, p.price_cents, p.price_on_request,
-                p.image_url, p.emoji, m.name AS merchant_name, m.emoji AS merchant_emoji, m.cashback_bp
-           FROM products p JOIN merchants m ON m.id = p.merchant_id
-          WHERE p.id = ? AND p.in_stock = 1`
-      ).bind(cand.id).first();
-      if (row) near.push({ ...row, ask: 0, want_qty: 1 });
-    }
-    const what = itemWords(query).slice(0, 3).join(' ') || String(query).slice(0, 40);
-    if (near.length >= 2 && near[0].name_ar !== near[1].name_ar) {
-      return {
-        mode: 'question', intent: 'question',
-        answer: `مفيش ${what} على الرف. تقصد ${near[0].name_ar} ولا ${near[1].name_ar}؟`,
-        confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
-        cashback: 0, show_cashback: 1, missing: [], results: [],
-        options: [near[0].name_ar, near[1].name_ar],
-      };
-    }
-    if (near.length) {
-      const sug = basketOf(near);
-      if (sug && sug.items.length) {
+  // Nothing on the shelf answers this sentence as it arrived. The nearest rows to a word the recogniser
+  // mangled are not an answer: "كلوب" for كاشلوب landed on two blood-pressure drugs, and offering them as a
+  // question is what made the app read as a database. So the model reads the sentence first - what was meant,
+  // what to look up, or the one question that settles it - and then the catalogue answers, prices and all.
+  const fuzzyOnly = !!(basket && basket._hits && basket._hits.some((h) => h._fix));
+  const alt = null;
+  let read = null;
+  if (!basket || fuzzyOnly) {
+    read = await interpret(env, query);
+    if (read && read.search && (!basket || norm(read.search) !== norm(query))) {
+      const again = await searchProducts(env, read.search);
+      const second = basketOf(again);
+      if (second && second.items.length) {
+        const said = await askModel(env, query, second.items.map((x) => ({ name_ar: x.name_ar, price_cents: x.price_cents, merchant_name: second.merchant_name })));
+        const head = said && pricesAreReal(said.text, second) ? said.text : answerFor(second, again, query, [], null);
         return {
           mode: 'search', intent: 'search',
-          answer: `مفيش ${what} على الرف. أقرب حاجة ${near[0].name_ar} بـ${money(near[0].price_cents)} جنيه عند ${near[0].merchant_name} — قصدك ده؟`,
+          answer: `${head} ${CONFIRM_LINE} لو عاجبك.`,
           confirm_line: CONFIRM_LINE, needs_confirm: true,
-          merchant: { id: sug.merchant_id, name: sug.merchant_name },
-          items: sug.items, total: sug.total, cashback: cashbackOf(sug), show_cashback: 1,
-          missing: [], results: sug.items, suggested: true,
+          merchant: { id: second.merchant_id, name: second.merchant_name },
+          items: second.items, total: second.total, cashback: cashbackOf(second), show_cashback: 1,
+          missing: [], results: second.items, note: said ? `model:${said.model}` : 'model:search',
         };
       }
+      if (!basket) {
+        // A name he said, and the shelf has nothing under it: say that straight, with a way forward under it.
+        return {
+          mode: 'question', intent: 'question',
+          answer: `مفيش ${read.search} عندنا. لو تعرف للحاجة اسم تاني قولهولي، أو قوللي بتعمل إيه وأنا أدورلك على اللي عندنا.`,
+          confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
+          cashback: 0, show_cashback: 1, missing: [], results: [], options: [],
+          pending: { need: 'product', ask: query },
+        };
+      }
+    }
+    if (!basket && read && read.question) {
+      return questionOf(read.question, { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
+    }
+    if (!basket) {
+      // No model, or it had nothing either. Ask in plain words: never a bare مفيش, and never a row the
+      // matcher guessed at from a word it did not really recognise.
+      return questionOf('مش لاقي الحاجة دي بالاسم ده. قوللي هي بتعمل إيه، أو اكتب اسمها زي ما هو مكتوب على العلبة.', { need: 'product' });
     }
   }
   const base = {
