@@ -13,7 +13,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
-<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=5"></script><script src="/common.js?v=20261208a"></script>
+<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=6"></script><script src="/common.js?v=20261208a"></script>
 <script src="/char.js?v=20261208a"></script>
 <script src="/box.js?v=20261208a"></script>
 <script src="/voice2.js?v=20261208a"></script>
@@ -90,7 +90,15 @@ window.homeAsk = async () => {
     // The assistant answers with what it found on the shelves; its rows do not carry a stock flag,
     // and a missing flag read as "out of stock" stamped غير متوفر on every item it recommended.
     const cards = (r.results || []).slice(0, 6).map(p => { const c = cardOf(p); if (c.in_stock == null) c.in_stock = 1; return prodRow(c, p.merchant_name); }).join('');
-    out.innerHTML = `<div class="card"><div class="sub">${esc(r.answer || r.spoken || '')}</div></div>` + cards
+    // The reply tells him to review and confirm, so the card carries the two numbers it is talking
+    // about and a way into the cart that already holds what it recommended.
+    const pairs = (r.items || []).map(i => [i.product_id, i.qty || 1]);
+    const mid = r.merchant ? r.merchant.id : 0;
+    const cb = Number(r.cashback) || 0;
+    const foot = `<div class="row" style="justify-content:space-between;align-items:center;margin-top:10px;gap:10px">
+      <div class="sub">${t('الإجمالي','Total')} <b>${fmt(Number(r.total) || 0)}</b>${cb ? ` · ${t('كاش باك','cashback')} ${fmt(cb)}` : ''}</div>
+      ${pairs.length && mid ? `<button class="btn sm" onclick='addBasket(${mid},${JSON.stringify(pairs)})'>${t('راجع السلة','Review cart')}</button>` : ''}</div>`;
+    out.innerHTML = `<div class="card"><div class="sub">${esc(r.answer || r.spoken || '')}</div>${foot}</div>` + cards
       + (cards ? '' : `<div class="card sub">${t('مفيش حاجة طلعت من البحث، جرّب كلمة تانية.','Nothing came back, try another word.')}</div>`);
   } catch (e) { out.innerHTML = `<div class="card sub">${t('المساعد مش راد دلوقتي، جرّب تاني','The assistant is not answering, try again')}</div>`; }
 };

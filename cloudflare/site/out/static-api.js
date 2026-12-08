@@ -309,7 +309,16 @@ window.fetch = async function(u, o){
     if(path==='offers'||path==='orders'||path==='prescriptions') return resp([]);
     if(path==='consult/specialties') return resp([]);
     if(path==='search') return resp(await doSearch(params.get('q')||''));
-    if(path==='quote' && method==='POST') return resp(await doQuote((body&&body.items)||[], !!(body&&body.use_wallet)));
+    if(path==='quote' && method==='POST'){
+      const items=(body&&body.items)||[];
+      const q=await doQuote(items, !!(body&&body.use_wallet));
+      // A basket built from an assistant reply can name products this snapshot has not got: the reply
+      // comes from the live catalogue. Rather than quietly pricing a shorter basket, hand the whole
+      // quote to the live API, which knows every row the assistant recommended.
+      const priced=new Set((q.stores||[]).flatMap(st=>(st.lines||[]).map(l=>l.product_id)));
+      if(items.some(i=>!priced.has(i.product_id))) return resp(await worker('/api/quote', method, body));
+      return resp(q);
+    }
     const clean = v => { v = String(v||'').trim(); return (v==='undefined'||v==='null'||v==='all'||v==='false') ? '' : v; };
     const mm = path.match(/^merchants\/(\d+)$/);
     if(mm) return resp(await shelf(+mm[1], clean(params.get('q')), clean(params.get('category')), clean(params.get('grid')),
