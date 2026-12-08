@@ -26,9 +26,16 @@ HEAD_SHA=$(git rev-parse --short HEAD)
 UP_SHA=$(git rev-parse --short origin/main 2>/dev/null || echo "no-origin/main")
 [ "$HEAD_SHA" = "$UP_SHA" ] || bad "HEAD $HEAD_SHA is not origin/main $UP_SHA - push before you call this live"
 
-LIVE_COMMIT=$(curl -s --max-time 20 "$API/api/version" | python3 -c 'import sys,json
+# A Worker takes a few seconds to answer from the new version everywhere; ask again rather than call a
+# fresh deploy a failure on its first breath.
+LIVE_COMMIT=""
+for _ in 1 2 3 4 5 6; do
+  LIVE_COMMIT=$(curl -s --max-time 20 "$API/api/version?cb=$RANDOM$RANDOM" | python3 -c 'import sys,json
 try: print((json.load(sys.stdin) or {}).get("commit") or "")
 except Exception: print("")')
+  [ "$LIVE_COMMIT" = "$HEAD_SHA" ] && break
+  sleep 3
+done
 [ -n "$LIVE_COMMIT" ] || bad "the live Worker reports no commit - it was deployed before the commit was stamped in"
 [ "$LIVE_COMMIT" = "$HEAD_SHA" ] || bad "the live Worker is commit '${LIVE_COMMIT:-none}', the repo is $HEAD_SHA"
 say "worker commit: live ${LIVE_COMMIT:-none} / repo $HEAD_SHA"
@@ -53,7 +60,8 @@ check_file() { # path-in-repo  url  [strip-stamp]
 }
 
 say "storefront files:"
-check_file site/index.html        "$SITE/index.html"    strip
+# the shell is served at the root: /index.html answers with a 308 to / on Pages
+check_file site/index.html        "$SITE/"              strip
 check_file site/static-api.js    "$SITE/static-api.js"
 check_file site/voice2.js        "$SITE/voice2.js"
 check_file site/char.js          "$SITE/char.js"
