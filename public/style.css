@@ -506,3 +506,13 @@ body{width:100%}
 .v-chips .ic{width:11px;height:11px;padding:3px}
 .v-b-mascot{bottom:16px;gap:5px}
 .v-b-foot{inset-inline-start:auto;inset-inline-end:16px;bottom:9px}
+
+.h-ai .char.mini{width:48%;display:flex;align-items:flex-end;justify-content:center}
+.h-ai .char.mini img{width:100%;height:100%;object-fit:contain;object-position:bottom center;display:block}
+.h-ai::after{display:none}
+.h-w-chart{gap:4px}
+.h-w-chart i{max-width:7px;border-radius:4px}
+.v-banner::before{display:none}
+.v-banner .v-b-char{position:absolute;inset-inline-end:0;bottom:0;height:100%;display:flex;align-items:flex-end;z-index:1}
+.v-banner .v-b-char img{height:100%;width:auto;display:block}
+.h-ai .char.mini,.h-ai .char.mini img{background:transparent!important;border:0!important;box-shadow:none!important}
