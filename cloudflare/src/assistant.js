@@ -1250,6 +1250,7 @@ async function respondCore(env, q, pending, caller) {
   // catalogue does not have must get nothing rather than the nearest neighbour.
   const hits = await searchProducts(env, query, 8);
   const parts = askParts;
+  let basket = basketOf(hits);
   const ctx = await orderContext(env, caller);
   const order = await orderWithModel(env, query, hits, ctx);
   const alt = null;
