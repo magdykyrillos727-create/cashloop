@@ -2,7 +2,7 @@
 // then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
 // Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
-const AI2 = { opts: [], micError: null, micHint: null, oneshot: false, heard: false, sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
+const AI2 = { opts: [], micError: null, micHint: null, oneshot: false, heard: false, handsFree: false, sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
 
 // The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
 // so the home entry point and the assistant page always show the same thing.
@@ -20,10 +20,40 @@ function orbSet(state) {
 
 const ai2Norm = s => String(s || '').replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
 
+// The phone's voices load asynchronously on some browsers (iOS and Chrome both), so the list is kept
+// and refreshed when it arrives, instead of reading an empty array once and going silent forever.
+let AI2VOICES = [];
+function ai2LoadVoices() { try { AI2VOICES = window.speechSynthesis.getVoices() || []; } catch (e) { AI2VOICES = []; } }
+if (window.speechSynthesis) {
+  ai2LoadVoices();
+  try { window.speechSynthesis.addEventListener('voiceschanged', ai2LoadVoices); } catch (e) {}
+}
 function ai2Voice() {
   const synth = window.speechSynthesis; if (!synth) return null;
-  const vs = synth.getVoices() || [];
+  if (!AI2VOICES.length) ai2LoadVoices();
+  const vs = AI2VOICES;
   return vs.find(v => /ar[-_]EG/i.test(v.lang)) || vs.find(v => /^ar/i.test(v.lang)) || null;
+}
+// A voice assistant has to be heard, and the phone's own voice is what speaks: it starts on the same
+// frame the words appear and costs nothing. iOS only lets the first utterance out of a real tap, so the
+// mic tap unlocks it (ai2WarmVoice). No Arabic voice on the device means no speaking at all - reading
+// Egyptian Arabic through an English voice is worse than silence, and every word is already on screen.
+function ai2Muted() { try { return localStorage.voiceMuted === '1'; } catch (e) { return false; } }
+function ai2ToggleMute() {
+  const m = !ai2Muted();
+  try { localStorage.voiceMuted = m ? '1' : '0'; } catch (e) {}
+  if (m) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+  ai2Render();
+}
+function ai2WarmVoice() {
+  try {
+    const synth = window.speechSynthesis; if (!synth) return;
+    ai2LoadVoices();
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0; u.lang = 'ar-EG';
+    const v = ai2Voice(); if (v) u.voice = v;
+    synth.speak(u);              // inside the tap: this is what unlocks iOS
+  } catch (e) {}
 }
 // His ears come first. The phone's own ar-EG voice starts on the same frame the words appear and costs
 // nothing, so it is the default for a live reply. Gemini's voice sounds better but a fresh sentence takes
@@ -32,12 +62,17 @@ function ai2Voice() {
 function ai2VoiceEngine() { try { return localStorage.voiceEngine === 'gemini' ? 'gemini' : 'device'; } catch (e) { return 'device'; } }
 function ai2SpeakDevice(text, finish) {
   if (!window.speechSynthesis) return false;
+  if (ai2Muted()) return false;
+  ai2LoadVoices();
+  const v = ai2Voice();
+  // The device has voices and none of them is Arabic: stay quiet rather than read Arabic in English.
+  if (!v && AI2VOICES.length) return false;
   try {
     window.speechSynthesis.cancel();
     orbSet('speaking');
     AI2.voiceSource = 'phone';
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ar-EG'; u.rate = 1; const v = ai2Voice(); if (v) u.voice = v;
+    u.lang = v ? v.lang : 'ar-EG'; u.rate = 0.98; if (v) u.voice = v;
     u.onend = finish; u.onerror = finish;
     setTimeout(finish, Math.max(3200, text.length * 88 + 2600));
     window.speechSynthesis.speak(u);
@@ -57,7 +92,7 @@ async function ai2SpeakGemini(text, finish) {
   return true;
 }
 async function ai2Speak(text, onend) {
-  if (!text) { onend && onend(); return; }
+  if (!text || ai2Muted()) { onend && onend(); return; }
   AI2.speaking = true;
   let ended = false;
   const finish = () => { if (ended) return; ended = true; AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
@@ -92,14 +127,27 @@ function ai2SetCart(c) {
   if (typeof cartBar === 'function') cartBar();   // the cart bar must follow the voice cart too
 }
 
+// The wake word is a name, and a recogniser writes a name the way it hears it: كاشلوب comes back قشوب,
+// كشلوب, كلشوب. None of them is a product, so all of them are taken off the sentence before it is matched,
+// together with the يا in front. Only the hands-free mode ever waits for the name; a tap does not.
+const AI2_WAKE = ['كاشلوب', 'قشوب', 'كشلوب', 'كلشوب', 'كاشلوب', 'كاش لوب', 'قشلوب'];
+function ai2StripWake(said, name) {
+  let out = String(said || '');
+  const names = [...new Set([ai2Norm(name || ''), ...AI2_WAKE.map(ai2Norm)])].filter(x => x && x.length >= 3);
+  for (const n of names) {
+    out = out.replace(new RegExp(`(^|[\\s،,.!؟]+)(يا\\s+)?${n}(?=[\\s،,.!؟]|$)`, 'g'), '$1');
+    out = out.replace(new RegExp(`يا${n}`, 'g'), ' ');
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
 async function ai2Say(text, pick, typed) {
   if (AI2.busy) return;
   const said = ai2Norm(text); if (!said) return;
   const name = ai2Norm(AI2.name);
-  const woke = said.includes(name) || said.includes('يا ' + name);
-  // Typing is always meant for her: only the microphone waits for her name or an open session.
-  if (!AI2.awake && !woke && !typed) return;
-  const clean = said.replace('يا ' + name, '').replace(name, '').trim();
+  const clean = ai2StripWake(said, AI2.name);
+  const woke = clean !== said;
+  // Only the hands-free mode waits for her name, and that mode is off unless someone turns it on.
+  if (AI2.handsFree && !AI2.awake && !woke && !typed) return;
   AI2.awake = true;
   if (!clean) { ai2Speak(`أيوه يا فندم، معاك ${AI2.name}.`); ai2Render(); ai2KeepAwake(); return; }
   // "تراجع" puts the basket back the way it was before the last change
@@ -134,7 +182,7 @@ async function ai2Say(text, pick, typed) {
         counts: wItems.map(i => ({ name: i.name, qty: i.qty || 1, unit: i.unit || '' })),
         // the Worker never places an order from a sentence: the basket is confirmed on the cart screen,
         // so the invoice says that instead of offering a spoken "send it" that would do nothing
-        note: 'راجع السلة وأكد عشان تطلب',
+        note: r.suggested ? 'ده أقرب حاجة على الرف. لو مش هو، امسحه من السلة أو قوللي الاسم الصح.' : 'راجع السلة وأكد عشان تطلب',
       };
     }
     // The Worker keeps no cart of its own, so the lines it just answered with go into the app's cart,
@@ -163,7 +211,7 @@ async function ai2Say(text, pick, typed) {
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
     // the assistant set a delivery address by voice: the phone keeps it too, so checkout shows it
     if (r.address) { addr = r.address; localStorage.addr = r.address; }
-    ai2Render(); ai2Speak(AI2.lastVoice || r.spoken);
+    ai2Render(); ai2Speak(ai2SpeakLine(AI2.lastVoice || r.spoken));
     // the assistant can open the screen its answer is about (wallet, orders, the pass)
     if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes
   } catch (e) {
@@ -175,11 +223,21 @@ async function ai2Say(text, pick, typed) {
     AI2.busy = false;
     // One tap answers one sentence. The mic stays open, but from here the sentence has to be called for
     // by name: that is the hands-free mode, and it is the only place the wake word is needed.
-    if (AI2.oneshot) { AI2.oneshot = false; AI2.awake = false; ai2Render(); }
+    // One tap answers one sentence and the mic stays open for the next one: the request is whatever he
+    // says, with no name in front of it. Only the hands-free mode goes back to waiting for the name.
+    if (AI2.oneshot) { AI2.oneshot = false; if (AI2.handsFree) AI2.awake = false; ai2Render(); }
     ai2KeepAwake();
   }
 }
-function ai2KeepAwake() { clearTimeout(AI2.quiet); AI2.quiet = setTimeout(() => { AI2.awake = false; ai2Render(); }, 30000); }
+// The sentence she says out loud: the answer's first sentence, not the whole invoice read as a list. The
+// eye gets the lines and the prices; the ear gets one sentence he can act on.
+function ai2SpeakLine(text) {
+  const line = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!line) return '';
+  const first = (line.match(/^[^.!؟]+[.!؟]?/) || [line])[0].trim();
+  return first.length > 190 ? first.slice(0, 187) + '…' : first;
+}
+function ai2KeepAwake() { clearTimeout(AI2.quiet); AI2.quiet = setTimeout(() => { if (AI2.handsFree) { AI2.awake = false; ai2Render(); } }, 30000); }
 
 // The microphone, honestly.
 //
@@ -207,11 +265,13 @@ function ai2MicFail(message, hint) {
 function ai2Start(handsFree) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { ai2MicFail(MIC_DOWN); return; }
+  ai2WarmVoice();               // a tap is the only moment iOS lets the first utterance out
   AI2.micError = null;
   AI2.micHint = null;
   AI2.armed = true;
   // awake here is what removes the wake word: the next sentence is taken as it comes
   AI2.awake = true;
+  AI2.handsFree = !!handsFree;
   AI2.oneshot = !handsFree;
   AI2.heard = false;
   let startedAt = 0;
@@ -292,8 +352,8 @@ function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
   el.innerHTML = `
-   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? (AI2.awake ? 'بسمعك، قول طلبك' : `قول "${esc(AI2.name)}" عشان أبدأ`) : 'المساعد جاهز'}<button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
-   <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. قول "${esc(AI2.name)}" وبعدها طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
+   <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? 'بسمعك، قول طلبك' : 'المساعد جاهز'}<button class="v2-voice" onclick="ai2ToggleMute()" title="${ai2Muted() ? 'الصوت مقفول' : 'الصوت شغال'}">${ai2Muted() ? '🔇' : '🔊'}</button><button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
+   <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. اضغط المايك وقول طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
    ${AI2.opts && AI2.opts.length ? `<div class="row" style="gap:8px;margin:8px 0 2px">${AI2.opts.map(o => `<button class="btn sm" onclick="ai2Say('${esc(o)}',null,true)">${esc(o)}</button>`).join('')}</div>` : ''}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
      const cb = p.show_cashback && p.cashback_bp ? Math.floor(p.price * p.cashback_bp / 10000) : 0;

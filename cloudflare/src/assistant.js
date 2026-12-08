@@ -1003,6 +1003,45 @@ async function respondCore(env, q, pending) {
   }
   // Nothing at all on the shelf: find what the shop does have, so the answer can name it.
   const alt = basket ? null : await alternativesFor(env, query);
+  // A paragraph with no line under it leaves the customer holding nothing. When the shelf has something
+  // near what he said, that real row goes on the invoice as a question he can say no to - never a silent
+  // substitution, and never a look-alike passed off as the thing he named. When two rows are equally
+  // near, he is asked which one instead of being handed either.
+  if (!basket && alt && Array.isArray(alt.items) && alt.items.length) {
+    const near = [];
+    for (const cand of alt.items.slice(0, 2)) {
+      const row = await env.DB.prepare(
+        `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.unit, p.price_cents, p.price_on_request,
+                p.image_url, p.emoji, m.name AS merchant_name, m.emoji AS merchant_emoji, m.cashback_bp
+           FROM products p JOIN merchants m ON m.id = p.merchant_id
+          WHERE p.id = ? AND p.in_stock = 1`
+      ).bind(cand.id).first();
+      if (row) near.push({ ...row, ask: 0, want_qty: 1 });
+    }
+    const what = itemWords(query).slice(0, 3).join(' ') || String(query).slice(0, 40);
+    if (near.length >= 2 && near[0].name_ar !== near[1].name_ar) {
+      return {
+        mode: 'question', intent: 'question',
+        answer: `مفيش ${what} على الرف. تقصد ${near[0].name_ar} ولا ${near[1].name_ar}؟`,
+        confirm_line: null, needs_confirm: false, merchant: null, items: [], total: 0,
+        cashback: 0, show_cashback: 1, missing: [], results: [],
+        options: [near[0].name_ar, near[1].name_ar],
+      };
+    }
+    if (near.length) {
+      const sug = basketOf(near);
+      if (sug && sug.items.length) {
+        return {
+          mode: 'search', intent: 'search',
+          answer: `مفيش ${what} على الرف. أقرب حاجة ${near[0].name_ar} بـ${money(near[0].price_cents)} جنيه عند ${near[0].merchant_name} — قصدك ده؟`,
+          confirm_line: CONFIRM_LINE, needs_confirm: true,
+          merchant: { id: sug.merchant_id, name: sug.merchant_name },
+          items: sug.items, total: sug.total, cashback: cashbackOf(sug), show_cashback: 1,
+          missing: [], results: sug.items, suggested: true,
+        };
+      }
+    }
+  }
   const base = {
     mode: 'search', intent: 'search',
     answer: (basket && basket._hits.some((h) => h._fix)
