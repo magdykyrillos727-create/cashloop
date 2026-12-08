@@ -181,7 +181,12 @@ function applyChanges(db, dir) {
           // photo someone has since replaced with a better one.
           if (field === 'image_url') {
             if (p.image_url === c.new_value) { out.already++; log({ file: f, id: p.id, field, result: 'already set' }); continue; }
-            if (!eq(p.image_url, c.old_value)) { out.skipped++; log({ file: f, id: p.id, field, result: 'current photo is not the expected one (' + p.image_url + ')' }); continue; }
+            // "No photo yet" is written three ways in this catalogue - NULL, an empty string, and the
+            // shipped placeholder - and which one a row carries depends on the importer that made it. The
+            // list names all of them, so a photo lands on a row with no photo of its own, and still never
+            // replaces one that does.
+            const emptyOk = [c.old_value, ...(c.old_value_in || [])];
+            if (!emptyOk.some((v) => eq(p.image_url, v))) { out.skipped++; log({ file: f, id: p.id, field, result: 'current photo is not the expected one (' + p.image_url + ')' }); continue; }
             // The image_source / image_kind columns are added by the importers, not by the base schema, so a
             // database that never ran one of them gets the photo and nothing else rather than a failed list.
             const pcols = new Set(db.prepare('PRAGMA table_info(products)').all().map(r => r.name));
