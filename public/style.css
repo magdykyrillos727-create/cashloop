@@ -438,3 +438,52 @@ body{width:100%}
    burgundy (--red); darker shades and near-black fills are not used on buttons. Cards, gradients
    and photographic surfaces are not buttons and keep their own colour. */
 .h-w-btn,.cartbar,.btn:not(.alt):not(.ghost){background-color:var(--red)}
+
+/* ---- the order screen, measured off the approved assistant mockup (390 wide) ---- */
+.v-head{display:flex;align-items:center;gap:10px;padding:10px 16px 12px;position:relative}
+.v-back{width:44px;height:44px;flex:none;border-radius:14px;background:#fff;border:1px solid #ececef;color:#231f20;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.v-ttl{flex:1;text-align:center}
+.v-ttl b{display:block;font-size:19px;font-weight:700;color:#231f20}
+.v-ttl span{font-size:12px;color:#8a8486}
+.v-badge{width:44px;height:44px;flex:none;border-radius:14px;background:#fff;border:1px solid #ececef;color:#8d1830;display:flex;align-items:center;justify-content:center}
+.v-banner{position:relative;margin:0 16px 14px;height:172px;border-radius:22px;overflow:hidden;background:linear-gradient(135deg,#3e0c18,#320913 60%,#26060e);color:#fff;display:flex;flex-direction:column;align-items:flex-end;padding:14px 16px}
+.v-banner::before{content:'';position:absolute;inset:0;background:url('/img/char/cl-idle.jpg') right center/auto 100% no-repeat;opacity:.95}
+.v-banner::after{content:'';position:absolute;inset:0;background:radial-gradient(120px 120px at 30% 40%,rgba(255,255,255,.06),transparent 70%),radial-gradient(90px 90px at 20% 70%,rgba(255,255,255,.05),transparent 70%)}
+.v-b-chip{position:relative;z-index:2;font-size:11.5px;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.4);color:#f7d8de}
+.v-b-ttl{position:relative;z-index:2;font-size:17px;font-weight:700;margin-top:10px}
+.v-b-mascot{position:relative;z-index:2;display:flex;gap:6px;margin-top:auto;color:#fff;opacity:.9}
+.v-b-mascot .ic{width:18px;height:18px}
+.v-b-foot{position:relative;z-index:2;font-size:10.5px;color:#d9b9c0;margin-top:6px}
+.v-log{display:flex;flex-direction:column;gap:10px;margin:0 16px}
+.v-me{align-self:flex-end;display:flex;align-items:center;gap:10px;max-width:84%;background:linear-gradient(135deg,#8d1830,#a01f38);color:#fff;font-size:14px;padding:13px 15px;border-radius:20px 20px 6px 20px}
+.v-wave{display:flex;align-items:center;gap:2px;flex:none}
+.v-wave i{width:2.5px;border-radius:2px;background:rgba(255,255,255,.9)}
+.v-wave i:nth-child(1){height:7px}.v-wave i:nth-child(2){height:12px}.v-wave i:nth-child(3){height:17px}
+.v-wave i:nth-child(4){height:10px}.v-wave i:nth-child(5){height:20px}.v-wave i:nth-child(6){height:13px}
+.v-wave i:nth-child(7){height:18px}.v-wave i:nth-child(8){height:9px}.v-wave i:nth-child(9){height:15px}
+.v-wave i:nth-child(10){height:8px}
+.v-ai{align-self:flex-start;max-width:88%;background:#f2f2f4;color:#231f20;font-size:14px;line-height:1.5;padding:13px 15px;border-radius:20px 20px 20px 6px}
+.v-cartcard{background:#fff;border:1px solid #ececef;border-radius:18px;margin-top:12px;overflow:hidden}
+.v-c-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid #f0f0f2}
+.v-c-title{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:#231f20}
+.v-c-n{font-size:12px;color:#8a8486}
+.v-row{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid #f4f4f6}
+.v-row:last-child{border-bottom:0}
+.v-tick{width:22px;height:22px;flex:none;border-radius:50%;background:#8d1830;display:flex;align-items:center;justify-content:center}
+.v-total{font-size:14px;font-weight:700;color:#231f20;min-width:52px}
+.v-qty{font-size:11.5px;font-weight:700;color:#5c5658;background:#f2f2f4;border-radius:8px;padding:4px 8px;flex:none}
+.v-name{flex:1;min-width:0;font-size:14px;font-weight:600;color:#231f20;line-height:1.35}
+.v-name small{display:block;font-size:11px;font-weight:400;color:#8a8486;margin-top:2px}
+.v-thumb{width:46px;height:46px;flex:none;border-radius:10px;background:#fff;border:1px solid #f0f0f2;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.v-thumb img{width:100%;height:100%;object-fit:contain}
+.v-totals{background:#fff;border:1px solid #ececef;border-radius:18px;margin-top:12px;padding:14px}
+.v-totals>div{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;color:#5c5658;padding:5px 0}
+.v-totals b{color:#231f20;font-weight:700}
+.v-totals .v-grand{border-top:1px dashed #dcdce0;margin-top:6px;padding-top:10px;font-size:16px;color:#231f20;font-weight:700}
+.v-confirm{display:flex;gap:10px;margin-top:12px;align-items:stretch}
+.v-mic2{width:52px;height:52px;flex:none;border-radius:14px;background:#fff;border:1px solid #ececef;color:#8d1830;display:flex;align-items:center;justify-content:center}
+.v-go{flex:1;height:52px;border:0;border-radius:14px;background:var(--red);color:#fff;font-size:16px;font-weight:700;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.v-compose{display:flex;align-items:center;gap:10px;margin:16px 16px 10px;background:#fff;border:1px solid #ececef;border-radius:999px;padding:6px 6px 6px 14px}
+.v-input{flex:1;border:0;outline:0;font-family:inherit;font-size:14px;background:transparent;color:#231f20;padding:10px 0}
+.v-mic{width:46px;height:46px;flex:none;border-radius:999px;background:var(--red);border:0;color:#fff;display:flex;align-items:center;justify-content:center}
+.v-name{margin-top:14px}

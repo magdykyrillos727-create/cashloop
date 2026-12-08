@@ -108,12 +108,62 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
  setTimeout(()=>{ai2Render();if(window.__askPending){const q=window.__askPending;window.__askPending=null;
   // the assistant wakes on her name: a typed query or a deep link is addressed to her, so she gets it said
   if(typeof ai2Say==='function')ai2Say(String(q).includes(AI2.name)?q:AI2.name+' '+q)}},0);
- return `<h2>${t('مساعد','Assistant')} ${esc(AI2.name)}</h2>
- <div class="card"><b>${t('اكتب طلبك','Type your request')}</b><div class="row"><input class="search" id="a2q" placeholder="${t('مثال: عايز تيشيرت ابيض','Example: I want a white t-shirt')}" onkeydown="if(event.key==='Enter')ai2Say(takeAndClear(this),null,true)"><button class="btn sm alt" onclick="ai2Say(takeAndClear(document.getElementById('a2q')),null,true)">${t('ابعت','Send')}</button></div></div>
- <div class="orbwrap"><div class="char" id="ai2char" style="width:min(46vw,200px)"></div><div class="orbstate" id="aiorbstate">${esc(orbLabel(ORB.state))}</div></div><div id="ai2"></div>
- <div class="card"><b>${t('اسم المساعد','Assistant name')}</b><div class="sub">${t('تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم','You can give it any name, and the word you call it by is that same name')}</div>
- <div class="row"><input class="search" id="aname" value="${esc(AI2.name)}" placeholder="${t('مثال: علي، هدى، سارة','Example: Ali, Hoda, Sara')}"><button class="btn sm" onclick="saveName()">${t('غيّر','Change')}</button></div></div>
+ return `<div class="v-head">
+  <a class="v-back" href="#/" aria-label="${t('رجوع','Back')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></a>
+  <div class="v-ttl"><b>${t('مساعد','Assistant')} ${esc(AI2.name)}</b><span>${t('متصل · يفهم عربي','Online · understands Arabic')}</span></div>
+  <span class="v-badge">${sv('mic')}</span>
+ </div>
+ <div class="v-banner">
+  <div class="v-b-chip">${t('كاش لوب AI','Cash Loop AI')}</div>
+  <b class="v-b-ttl">${t('مساعدك للطلب بالصوت','Your voice ordering assistant')}</b>
+  <div class="v-b-mascot">${sv('cart')}${sv('fire')}${sv('note')}${sv('wallet')}</div>
+  <small class="v-b-foot">${t('محرك كاش لوب للفهم الصوتي','Cash Loop voice engine')}</small>
+ </div>
+ <div id="ai2" class="v-log"></div>
+ <div class="v-compose">
+  <button class="v-mic" type="button" onclick="ai2Toggle&&ai2Toggle()" aria-label="${t('اتكلم','Talk')}">${sv('mic')}</button>
+  <input class="v-input" id="a2q" placeholder="${t('اضغط واتكلم، أو اكتب','Tap and talk, or type')}" onkeydown="if(event.key==='Enter')ai2Say(takeAndClear(this),null,true)">
+ </div>
+ <div class="card v-name"><b>${t('اسم المساعد','Assistant name')}</b><div class="sub">${t('تقدر تسميه أي اسم، والكلمة اللي بتنادي بيها هي نفس الاسم','You can give it any name, and the word you call it by is that same name')}</div>
+ <div class="row"><input class="search" id="aname" value="${esc(AI2.name)}"><button class="btn sm" onclick="saveName()">${t('غيّر','Change')}</button></div></div>
 `};
+
+// The order screen's conversation: his turns as burgundy voice bubbles with the waveform, hers as plain
+// grey bubbles, then the suggested cart built from the same quote the cart drawer uses, the totals, and
+// the confirm row. Nothing here invents a price: every number comes from /quote.
+window.ai2Render=async function(){
+ const box=document.getElementById('ai2'); if(!box) return;
+ const log=AI2.log.slice(-6);
+ const bubbles=log.map(m=>m.me
+   ? `<div class="v-me"><span class="v-wave">${'<i></i>'.repeat(10)}</span><span>${esc(m.t)}</span></div>`
+   : `<div class="v-ai">${esc(m.t)}</div>`).join('');
+ box.innerHTML=bubbles+`<div id="v-cart"></div>`;
+ const n=cartCount(); if(!n) return;
+ const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
+ let qt=null; try{ qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}}); }catch(e){ return; }
+ if(!qt||!qt.stores||!qt.stores.length) return;
+ const lines=qt.stores.flatMap(st=>st.lines.map(l=>({...l,_st:st.name,_mid:st.id||st.merchant_id})));
+ // the thumbnail comes from the product's own record, the same photo the shelf shows
+ await Promise.all(lines.map(async l=>{ if(l._mid&&l.product_id){ try{ const pr=await api('/p/'+l._mid+'/'+l.product_id); l._img=(pr&&(pr.image_url||pr.image))||''; }catch(e){} } }));
+ const rows=lines.map(l=>`<div class="v-row">
+   <span class="v-tick">${'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</span>
+   <span class="v-total">${l.price_on_request?t('عند الطلب','on request'):fmt(l.line)}</span>
+   <span class="v-qty">${AR(l.qty)}×</span>
+   <span class="v-name">${esc(splitName(l.name).ar||l.name)}<small>${fmt(l.price)} ${t('للوحدة','each')}</small></span>
+   <span class="v-thumb">${l._img?`<img src="${esc(l._img)}" alt="" loading="lazy">`:''}</span></div>`).join('');
+ const total=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
+ const host=document.getElementById('v-cart');
+ host.innerHTML=`<div class="v-cartcard">
+   <div class="v-c-head"><span class="v-c-title">${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'} ${t('السلة المقترحة','Suggested cart')}</span><span class="v-c-n">${AR(lines.length)} ${t('منتجات','items')}</span></div>
+   ${rows}</div>
+   <div class="v-totals">
+     <div><span>${t('المنتجات','Products')}</span><b>${fmt(qt.subtotal)}</b></div>
+     <div><span>${t('التوصيل','Delivery')}</span><b>${qt.pass_active?t('مجاني','Free'):fmt(qt.delivery_fee)}</b></div>
+     <div class="v-grand"><span>${t('الإجمالي','Total')}</span><b>${fmt(total)}</b></div>
+   </div>
+   <div class="v-confirm"><button class="v-mic2" type="button" onclick="ai2Toggle&&ai2Toggle()">${sv('mic')}</button>
+   <button class="v-go" type="button" onclick="openCart()">${t('أكد السلة','Confirm the cart')} ${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</button></div>`;
+};
 window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
  try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast(t('تمام، اسمي بقى ','Done, my name is now ')+AI2.name);ai2Speak(t('تمام، ناديني '+AI2.name,'Done, call me '+AI2.name));route()}catch(e){toast(e.message)}};
 R['/ai']=async q=>{window.__askPending=decodeURIComponent(q||'');return R['/voice']()};
@@ -734,7 +784,7 @@ window.consultReply=async id=>{const ta=document.getElementById('creply');
 window.consultCancel=async id=>{if(!confirm(t('إلغاء الاستشارة؟ المبلغ بيرجع للمحفظة لو كانت مدفوعة منها.','Cancel the consultation? Money paid from the wallet goes back.')))return;
  try{await api('/consult/'+id+'/cancel',{method:'POST'});toast(t('اتلغت','Cancelled'));route()}catch(e){toast(e.message)}};
 
-async function route(keep){nav();cartBar();document.body.classList.toggle('home',(location.hash||'#/')==='#/'||location.hash==='');const [,a,b]=(location.hash||'#/').slice(1).split('/');const f=R['/'+(a||'')];
+async function route(keep){nav();cartBar();const hh=(location.hash||'#/');document.body.classList.toggle('home',hh==='#/'||hh===''||hh==='#/voice');const [,a,b]=(location.hash||'#/').slice(1).split('/');const f=R['/'+(a||'')];
  try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):`<div class="card">${t('الصفحة غير موجودة','Page not found')}</div>`);if(window.shelfWatch)shelfWatch();if(!['/'].includes('/'+(a||'')))loadMe()}
  catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
 addEventListener('hashchange',()=>route());route();
