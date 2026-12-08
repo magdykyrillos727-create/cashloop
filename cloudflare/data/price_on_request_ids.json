@@ -1,0 +1,2529 @@
+{
+ "reason": "Rows the catalogue import stored at 1 piastre because it had no price. His decision, Dec 8 15:52: sub-1.00 pharmacy rows read السعر عند الطلب.",
+ "applied_at": "2026-12-08",
+ "count": 360,
+ "ids": [
+  28,
+  32,
+  36,
+  40,
+  41,
+  42,
+  43,
+  44,
+  54,
+  57,
+  60,
+  79,
+  82,
+  91,
+  122,
+  129,
+  130,
+  139,
+  142,
+  147,
+  148,
+  153,
+  154,
+  155,
+  156,
+  192,
+  195,
+  212,
+  234,
+  258,
+  269,
+  275,
+  282,
+  284,
+  293,
+  307,
+  311,
+  333,
+  351,
+  366,
+  378,
+  379,
+  382,
+  392,
+  410,
+  427,
+  435,
+  451,
+  458,
+  467,
+  468,
+  480,
+  487,
+  498,
+  517,
+  528,
+  531,
+  533,
+  540,
+  545,
+  556,
+  561,
+  580,
+  583,
+  617,
+  618,
+  631,
+  632,
+  642,
+  644,
+  645,
+  679,
+  687,
+  690,
+  691,
+  725,
+  731,
+  733,
+  755,
+  760,
+  761,
+  769,
+  771,
+  774,
+  781,
+  788,
+  795,
+  807,
+  819,
+  830,
+  854,
+  870,
+  889,
+  905,
+  924,
+  937,
+  947,
+  968,
+  1023,
+  1029,
+  1039,
+  1072,
+  1094,
+  1101,
+  1121,
+  1146,
+  1157,
+  1181,
+  1185,
+  1186,
+  1187,
+  1190,
+  1201,
+  1202,
+  1204,
+  1211,
+  1235,
+  1257,
+  1266,
+  1275,
+  1276,
+  1288,
+  1289,
+  1298,
+  1299,
+  1305,
+  1321,
+  1322,
+  1329,
+  1346,
+  1348,
+  1349,
+  1375,
+  1376,
+  1378,
+  1399,
+  1400,
+  1401,
+  1402,
+  1409,
+  1421,
+  1429,
+  1468,
+  1469,
+  1480,
+  1487,
+  1490,
+  1500,
+  1508,
+  1524,
+  1526,
+  1571,
+  1576,
+  1577,
+  1603,
+  1608,
+  1612,
+  1613,
+  1615,
+  1618,
+  1620,
+  1630,
+  1654,
+  1672,
+  1677,
+  1678,
+  1680,
+  1681,
+  1688,
+  1697,
+  1699,
+  1701,
+  1702,
+  1706,
+  1718,
+  1721,
+  1735,
+  1743,
+  1764,
+  1778,
+  1785,
+  1808,
+  1820,
+  1823,
+  1851,
+  1852,
+  1853,
+  1857,
+  1861,
+  1872,
+  1874,
+  1875,
+  1881,
+  1886,
+  1903,
+  1920,
+  1923,
+  1931,
+  1973,
+  1993,
+  2011,
+  2013,
+  2020,
+  2025,
+  2027,
+  2033,
+  2039,
+  2054,
+  2083,
+  2084,
+  2096,
+  2097,
+  2126,
+  2128,
+  2130,
+  2145,
+  2153,
+  2157,
+  2237,
+  2254,
+  2277,
+  2283,
+  2288,
+  2289,
+  2332,
+  2343,
+  2351,
+  2381,
+  2428,
+  2440,
+  2452,
+  2468,
+  2576,
+  2577,
+  2602,
+  2612,
+  2683,
+  2700,
+  2718,
+  2782,
+  2848,
+  2915,
+  2956,
+  3033,
+  3419,
+  3421,
+  3497,
+  3550,
+  3570,
+  3643,
+  3726,
+  3832,
+  3923,
+  3943,
+  3951,
+  3955,
+  4064,
+  4076,
+  4100,
+  4119,
+  4130,
+  4132,
+  4174,
+  4244,
+  4299,
+  4311,
+  4322,
+  4336,
+  4366,
+  4375,
+  4376,
+  4393,
+  4395,
+  4396,
+  4466,
+  4474,
+  4486,
+  4499,
+  4503,
+  4522,
+  4535,
+  4564,
+  4571,
+  4590,
+  4639,
+  4646,
+  4675,
+  4726,
+  4727,
+  4743,
+  4794,
+  4821,
+  4852,
+  4853,
+  4872,
+  4873,
+  4881,
+  4922,
+  4923,
+  4933,
+  4984,
+  4985,
+  4988,
+  4990,
+  4991,
+  4994,
+  5011,
+  5023,
+  5042,
+  5073,
+  5074,
+  5078,
+  5091,
+  5096,
+  5109,
+  5154,
+  5179,
+  5181,
+  5243,
+  5281,
+  5366,
+  5377,
+  5378,
+  5462,
+  5477,
+  5485,
+  5513,
+  5543,
+  5577,
+  5594,
+  5630,
+  5647,
+  5679,
+  5696,
+  5697,
+  5718,
+  5720,
+  5722,
+  5745,
+  5802,
+  5888,
+  6122,
+  6125,
+  6147,
+  6148,
+  6149,
+  6156,
+  6176,
+  6249,
+  6300,
+  6350,
+  6355,
+  6363,
+  6391,
+  12459,
+  13980,
+  13983,
+  14703,
+  14725,
+  15281
+ ],
+ "rows": [
+  {
+   "id": 28,
+   "name_ar": "ابل سيدر فينجار 600مجم 200 قرص - مستورد",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 32,
+   "name_ar": "ابتاميل كومفرت 1 لبن اطفال 400 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 36,
+   "name_ar": "اتوفيلوس ريتينول غسول 200 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 40,
+   "name_ar": "أتوموكس أبيكس 10 ملغ أتوموكسيتين",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 41,
+   "name_ar": "أتوموكس أبيكس 18 ملغ أتوموكسيتين",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 42,
+   "name_ar": "كبسولات أتوموكس أبيكس 25 مجم أتوموكستين",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 43,
+   "name_ar": "أتوموكس أيبكس 40 ملغ أتوموكسيتين",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 44,
+   "name_ar": "كبسولات أتوموكس أبيكس 60 مجم أتوموكستين",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 54,
+   "name_ar": "ارابوفيلاس بروبيوتيك 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 57,
+   "name_ar": "ارجليتا 14 كيس باودر",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 60,
+   "name_ar": "اريديا 15 جم 4 فيال",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 79,
+   "name_ar": "اكوا جريب ان شراب 60 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 82,
+   "name_ar": "اكومبليا 20 مجم 14 قرص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 91,
+   "name_ar": "الفافلاتول سائل شراب 100 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 122,
+   "name_ar": "اورالايف كير سبراي 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 129,
+   "name_ar": "اوزمو بيل كريم 50 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 130,
+   "name_ar": "اوزمو فيلا 200 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 139,
+   "name_ar": "الترافيست 370مجم محلول مائي فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 142,
+   "name_ar": "يوني فركتوز بودرة سكر 450جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 147,
+   "name_ar": "ابريكس 2000 وحدة دولية/0.5مل 6 سرنجات معبأة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 148,
+   "name_ar": "ايبريكس 3000 وحدة دولية/0.3مل 6 سرنجات معبأة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 153,
+   "name_ar": "ايبيس ايمرس لوشن 150 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 154,
+   "name_ar": "ابيستجمين 0.5 مجم 5 امبولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 155,
+   "name_ar": "ايتامي-سيب 40 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 156,
+   "name_ar": "ايتوماش 50مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 192,
+   "name_ar": "ايفي كيمي شراب 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 195,
+   "name_ar": "ايفيويل 120 مل شراب",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 212,
+   "name_ar": "انبريل 25مجم 4 سرنجات معبأة للحقن",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 234,
+   "name_ar": "باريشيا ستار 200 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 258,
+   "name_ar": "بريمساج سبراى 200 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 269,
+   "name_ar": "بلاك كوهوش 540مجم 100 كبسولة - مستورد",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 275,
+   "name_ar": "بليندي 300 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 282,
+   "name_ar": "بوليتك سبراي 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 284,
+   "name_ar": "بومياسيل جل 100 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 293,
+   "name_ar": "بديالايت محلول جفاف 200 مل تتراباك",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 307,
+   "name_ar": "بيكس شامبو 200 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 311,
+   "name_ar": "بيلينو 10 اكياس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 333,
+   "name_ar": "تامسولوسين 0.4 مجم 20 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 351,
+   "name_ar": "تريبسيميسك 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 366,
+   "name_ar": "شيستوليف شراب 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 378,
+   "name_ar": "تيسابري 300مجم فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 379,
+   "name_ar": "تسلا بخاخ فم 30 مل بالفراولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 382,
+   "name_ar": "تيندر جل 75 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 392,
+   "name_ar": "جالاكتو بيور 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 410,
+   "name_ar": "جولينوتيك 0.5مجم 2 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 427,
+   "name_ar": "درينكينج اعشاب 10 اكياس 5 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 435,
+   "name_ar": "دوفوبورج-بي مرهم 20 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 451,
+   "name_ar": "ديزار جيلي لوبريكانت 100 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 458,
+   "name_ar": "ديلكابرين 0.5 مجم 2 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 467,
+   "name_ar": "ديوسيد 150 مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 468,
+   "name_ar": "ديوفين 150 مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 480,
+   "name_ar": "روستيفو جل 50 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 487,
+   "name_ar": "رونزابرو شامبو 500 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 498,
+   "name_ar": "رويال رويابترو للمسالك 10 اكياس فلتر",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 517,
+   "name_ar": "ريجينفليكس ستارتر 32مجم/2مل امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 528,
+   "name_ar": "ريكورمون 4000وحدة دولية 6 سرنجات معبأة للحقن",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 531,
+   "name_ar": "ريكورمون 4000وحدة دولية 6 سرنجات معبأة للحقن",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 533,
+   "name_ar": "ريميجولين 0.5 مجم 2 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 540,
+   "name_ar": "زيلانير كريم 30 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 545,
+   "name_ar": "زينفورو 600مجم 10 فيال للتسريب الوريدي",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 556,
+   "name_ar": "سافي سول 200 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 561,
+   "name_ar": "سبليندا سويتنر 100 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 580,
+   "name_ar": "سكاتريكس جل 20 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 583,
+   "name_ar": "سكانلوكس 370مجم 10 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 617,
+   "name_ar": "سلطان 50 مجم 20 كبسول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 618,
+   "name_ar": "سلفاديازين 500مجم 10 اقراص",
+   "price_cents_before": 55,
+   "in_stock": 1
+  },
+  {
+   "id": 631,
+   "name_ar": "سوي ليسيثين 1200مجم 100 سوفت جل",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 632,
+   "name_ar": "سويتال 1 جم 75 كيس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 642,
+   "name_ar": "سيتيكولين ادفانس فارما نقط فم 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 644,
+   "name_ar": "سيتيميمو 20 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 645,
+   "name_ar": "سيتيميمو نقط فم 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 679,
+   "name_ar": "سايميثيكون 80مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 687,
+   "name_ar": "سنترافيتا كولين شراب 100 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 690,
+   "name_ar": "سنسوتكت جل 50 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 691,
+   "name_ar": "سينوبريت فورت 50 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 725,
+   "name_ar": "فريش واي بخاخ موضعي",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 731,
+   "name_ar": "فلانر بوم صابونة 80 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 733,
+   "name_ar": "فليب فان سيروم 15 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 755,
+   "name_ar": "فيجوجار نقط فم 15 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 760,
+   "name_ar": "فيسرالجين حقن 5 مجم/2مل عضل/وريد 3 أمبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 761,
+   "name_ar": "فيزوداين 15مجم فيال",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 769,
+   "name_ar": "فينبوسيتين 30 مجم",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 771,
+   "name_ar": "فينليم 0.5مجم 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 774,
+   "name_ar": "فينوجريك 610 مجم 100 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 781,
+   "name_ar": "فيولكسدولار كريم 60 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 788,
+   "name_ar": "كاربوسيلان 48 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 795,
+   "name_ar": "كافيين 200مجم اس ار 60 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 807,
+   "name_ar": "كيو بي اس كريم ليلي 30 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 819,
+   "name_ar": "كلوبكس اجريل 75مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 830,
+   "name_ar": "كورتكس كريم 70 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 854,
+   "name_ar": "لاجار دروبس 15 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 870,
+   "name_ar": "ال-تاورين 1000مجم 50 كابليت",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 889,
+   "name_ar": "لينجابريك 90مجم 28 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 905,
+   "name_ar": "مايسترو-ايزكس جل 50 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 924,
+   "name_ar": "مونجارو 7.5 ملجم/0.5 مل أقلام تيرزيباتايد محلول جاهز للحقن تحت الجلد 4 × 0.5 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 937,
+   "name_ar": "ميديفا ايفي شراب 100 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 947,
+   "name_ar": "ميسنا 100مجم/مل 200مجم 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 968,
+   "name_ar": "ناشبريب 10مجم 14 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1023,
+   "name_ar": "هارتيفرين 7.5مجم/مل 15 مل نقط بالفم لانخفاض ضغط الدم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1029,
+   "name_ar": "هوري فيم غسول للعناية بالسيدات 250 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1039,
+   "name_ar": "هيالورونيك اسيد كريم (226 جم)",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1072,
+   "name_ar": "ماء مذيب للحقن امبول 5 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1094,
+   "name_ar": "اريبكسان 30مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1101,
+   "name_ar": "اميبرايد 200مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1121,
+   "name_ar": "ابيسالبرايد 50مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1146,
+   "name_ar": "انسباجو 25 مجم 21 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1157,
+   "name_ar": "بالمينيرف 600 مجم 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1181,
+   "name_ar": "بوبروفيوتال 150مجم اس ار 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1185,
+   "name_ar": "بي اي ايه 300 مجم 20 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1186,
+   "name_ar": "بي اي ايه 400 مجم 20 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1187,
+   "name_ar": "بيا ماش 600 مجم 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1190,
+   "name_ar": "بيليمباب غسول 250 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1201,
+   "name_ar": "تيراتام 500مجم/5مل حقن وريد فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1202,
+   "name_ar": "تيراتام 500مجم/5مل 5 حقن وريد امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1204,
+   "name_ar": "تيراتام 500مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1211,
+   "name_ar": "جايبيناش 28جم 14 اكياس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1235,
+   "name_ar": "ديبريزوبنت 10مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1257,
+   "name_ar": "ريميرون سولتاب 30مجم اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1266,
+   "name_ar": "سافينوزول 100مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1275,
+   "name_ar": "ستاليفو 150/37.5/200مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1276,
+   "name_ar": "اس ال واي أوميجا 3 بلس شراب 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1288,
+   "name_ar": "سومينال 60مجم 10 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1289,
+   "name_ar": "سوميناليتا 40مجم/مل 10 امبولات عضل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1298,
+   "name_ar": "سيبرابرو 10مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1299,
+   "name_ar": "سيبرابرو 10مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1305,
+   "name_ar": "سيتوتريبل شراب 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1321,
+   "name_ar": "سينوفورتيكس 10 مجم 28 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1322,
+   "name_ar": "سينوفورتيكس 20 مجم 28 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1329,
+   "name_ar": "فالبونكس 200مجم 40 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1346,
+   "name_ar": "فيكساديب 150مجم 30 قرص اس آر",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1348,
+   "name_ar": "فينلاتروبي 100مجم 30 قرص ممتد المفعول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1349,
+   "name_ar": "فينلاتروب 50مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1375,
+   "name_ar": "كلوبيكسول اكيوفيز 100مجم/2مل 10 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1376,
+   "name_ar": "كلوبيكسول متخزن 200مجم/مل عضل 10 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1378,
+   "name_ar": "كلوزابين 100مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1399,
+   "name_ar": "كويتياسو 100 مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1400,
+   "name_ar": "كويتياسو 200 مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1401,
+   "name_ar": "كويتياسو 25 مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1402,
+   "name_ar": "كويتياسو 300 مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1409,
+   "name_ar": "لاكوزاديلتا 100مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1421,
+   "name_ar": "لاميكتال 2 مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1429,
+   "name_ar": "ليفنوسيز 1000مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1468,
+   "name_ar": "نودب 10مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1469,
+   "name_ar": "نوكتيبلون 2مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1480,
+   "name_ar": "نيوويل مالتي فيتامين شراب 125 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1487,
+   "name_ar": "هالو سيز شراب 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1490,
+   "name_ar": "هيرمبرو 5مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1500,
+   "name_ar": "افاستين 400مجم/16مل فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1508,
+   "name_ar": "اوجيفري 440مجم فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1524,
+   "name_ar": "ايتوسيد 50 مجم 4 كبسولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1526,
+   "name_ar": "ايزوكسان 1 جم فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1571,
+   "name_ar": "توريزيل 30مجم/1.2مل فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1576,
+   "name_ar": "تيموزولومايد-اكورد 100مجم 5 كبسولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1577,
+   "name_ar": "تيموزولوميد اكورد 250مجم 5 كبسولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1603,
+   "name_ar": "سانترون 20مجم/10 مل فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1608,
+   "name_ar": "سيتوبلاستين 10 مجم/ 10 مل فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1612,
+   "name_ar": "سيسبلاتين ميلان 100 مجم/100 مل فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1613,
+   "name_ar": "سيسبلاتين ميلان 25مجم/25مل فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1615,
+   "name_ar": "سيكرام 1 جم فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1618,
+   "name_ar": "فولفيسترانت -هيكسال 250 مجم/5مل 2 سرنجة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1620,
+   "name_ar": "فيرماجون 80 مجم فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1630,
+   "name_ar": "كا اترا 10مجم 100 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 1654,
+   "name_ar": "لينفيما 4 مجم 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1672,
+   "name_ar": "ميليران 2مجم 100 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1677,
+   "name_ar": "نيوفوس 200مجم/15 مل فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1678,
+   "name_ar": "هيدروكسي يوريا-ميداك 500مجم 100 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1680,
+   "name_ar": "هيرتراز 440 مجم فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1681,
+   "name_ar": "هيرسبتين 150مجم فيال للتسريب الوريدي",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1688,
+   "name_ar": "افانوزا براندي سبراي 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1697,
+   "name_ar": "اوتريبيبي",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1699,
+   "name_ar": "يوتوبيا كولد 6 اكياس 6 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1701,
+   "name_ar": "اوروجينج-إتش غسول 125 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1702,
+   "name_ar": "اوروفار بالليدوكايين 20 قطعة - ملغي",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 1706,
+   "name_ar": "ازياكواتريكس سبراي 100 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1718,
+   "name_ar": "انفلوفاك تيترا مصل سرنجة معبأة للحقن تحت الجلد 0.5 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1721,
+   "name_ar": "بي تو بي ماء البحر سبراي للانف 70 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1735,
+   "name_ar": "بامبيكس سبراي 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1743,
+   "name_ar": "بنتامولفين 325/12.5مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1764,
+   "name_ar": "ستاتومين 50مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1778,
+   "name_ar": "سيفامول 12 قرص فوار",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1785,
+   "name_ar": "شاركراي ادفانس سبراي للانف 100 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1808,
+   "name_ar": "لوجي -تريكس 20 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1820,
+   "name_ar": "نولينتا سبراي للانف 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1823,
+   "name_ar": "نيو مايكليون شراب 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1851,
+   "name_ar": "اسيلوك 75 مجم 20قرص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 1852,
+   "name_ar": "اسيلايت 150 مجم 30 قرص - ألغي",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 1853,
+   "name_ar": "اكتي 20مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1857,
+   "name_ar": "الزاد سيز شراب 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1861,
+   "name_ar": "الفا اميليز شراب 150 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1872,
+   "name_ar": "اميلاميسك 428.6 مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1874,
+   "name_ar": "اميلوميديكس شراب 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1875,
+   "name_ar": "اميليكان شراب 100 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1881,
+   "name_ar": "انتودين 20 مللي 2 مل 6 أمبولات عضليًا وريديًا.",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1886,
+   "name_ar": "اندوبنتين اكس ار 600مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1903,
+   "name_ar": "اورسومكس فورت 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1920,
+   "name_ar": "السيزول 30مجم 20 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1923,
+   "name_ar": "اومنيباك 40مجم 7 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1931,
+   "name_ar": "اونداميتافلكس 8مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1973,
+   "name_ar": "ايزوميبكس 40 مجم بودرة فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 1993,
+   "name_ar": "ايميرست 8مجم/4 مل 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2011,
+   "name_ar": "بافيلاز شراب 100 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2013,
+   "name_ar": "باكلوفين 25مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2020,
+   "name_ar": "بانتوبي 20مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2025,
+   "name_ar": "بانتومريكان 20مجم 14 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2027,
+   "name_ar": "بانتوميريكان 40مجم 14 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2033,
+   "name_ar": "بروبيوتيك صبا نقط فم 7 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2039,
+   "name_ar": "بروكسيد بلس 30 كيس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2054,
+   "name_ar": "بيبزول 20 ملغ أوميبرازول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2083,
+   "name_ar": "غاستروموتيل 10 ملغ 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 2084,
+   "name_ar": "جاستروموتيل 60مجم 5اقماع",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 2096,
+   "name_ar": "دانست 4مجم/2مل 3 أمبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2097,
+   "name_ar": "دانسيت 8مجم/4مل 3 امبولات حقن عضل او وريد",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2126,
+   "name_ar": "ريسيك 20مجم 28 كبسول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2128,
+   "name_ar": "ساروبرازول 20/1680 مجم 30 كيس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2130,
+   "name_ar": "زانتاك 150 مج 20 قرص فوار",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 2145,
+   "name_ar": "سبازمو بيرالجين ام 5 اقماع للكبار",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2153,
+   "name_ar": "ستوميجاز 40/1680مجم باودر لعمل معلق 10 اكياس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2157,
+   "name_ar": "صاني بيفاكايين 20مجم/4مل 50 امبول شوكي",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2237,
+   "name_ar": "لوبوديم 2 مج 10 كبسول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2254,
+   "name_ar": "ماركايين سبينال 0.5% هيفي 5 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2277,
+   "name_ar": "ليمتلس ميلجا ماكس 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2283,
+   "name_ar": "نوبين 20مجم/مل 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2288,
+   "name_ar": "نيفوبام 20مجم/مل 3 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2289,
+   "name_ar": "نيفيوروكس 200مجم/5مل شراب 100 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2332,
+   "name_ar": "اليريد 10مجم/مل نقط فم 10 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2343,
+   "name_ar": "اندستامين 2.5 مجم/5 مل شراب 120مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2351,
+   "name_ar": "تورناليف 5مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2381,
+   "name_ar": "ليرجوبان 5 مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2428,
+   "name_ar": "بيومت 15/500مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2440,
+   "name_ar": "جلوستاكومب 15/850 مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2452,
+   "name_ar": "جليبوفين 5/850مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2468,
+   "name_ar": "جليمبيريد بلس 2/30 مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2576,
+   "name_ar": "يونيفيلين 300مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2577,
+   "name_ar": "يونيفيللين 400مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2602,
+   "name_ar": "برونكيستال شراب 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2612,
+   "name_ar": "بينالكس 120 مل شراب",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2683,
+   "name_ar": "ميكوفينت 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2700,
+   "name_ar": "افوكابي 10 كبسولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2718,
+   "name_ar": "اوريبلكس 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2782,
+   "name_ar": "بونفوس 400 مجم 60 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2848,
+   "name_ar": "روكالترول 0.5 ميكروجرام 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2915,
+   "name_ar": "فورتاتيك 10جرام 20 كيس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 2956,
+   "name_ar": "كالسيتونين ستادا 50 وحدة/مل 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3033,
+   "name_ar": "مياكالسيك 50 وحده أمبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3419,
+   "name_ar": "اس في ار توبياليز جل 200مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3421,
+   "name_ar": "سكارو سيليكون 1 شيت 5*20 سم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3497,
+   "name_ar": "فاست فريز جل التدليك",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3550,
+   "name_ar": "كليروجين تونر التنظيف 120 مل - المرحلة الثانية",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3570,
+   "name_ar": "كينوبريد 5مجم/مل 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3643,
+   "name_ar": "نورفلكس 30مجم/مل 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3726,
+   "name_ar": "اكرينال ايه ان بي 40 8 امبولات * 5 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3832,
+   "name_ar": "كير هيفي سيرم 75 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3923,
+   "name_ar": "سيترولين محلول مضمضة وغرغرة 120 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3943,
+   "name_ar": "اوبتيجارد 3مجم/مل 15 مل نقط عين",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3951,
+   "name_ar": "اومنيفورا 8 أمبولات 2 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 3955,
+   "name_ar": "ايكوتين اليرجي نقط 0.5 مل 10 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4064,
+   "name_ar": "جيكتاكورتين 8 مجم / 2 مل امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4076,
+   "name_ar": "زيمبلار 5مكجم/مل 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4100,
+   "name_ar": "كورتيجين ب6 100وحدة 3امبولات للكبار",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4119,
+   "name_ar": "هيدروكورتيزون روسيل 10 مجم 25 قرص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 4130,
+   "name_ar": "اريكسترا 10 مجم /0.8 مل 10 سرنجات معبأة للحقن تحت الجلد",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4132,
+   "name_ar": "اريكسترا 5مجم /0.4مل حقن 10 سرنجات معبأة للحقن تحت الجلد",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4174,
+   "name_ar": "ابيلكتون 100 مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4244,
+   "name_ar": "تورسريتك 20مجم/2مل 5 امبول وريد أو محلول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4299,
+   "name_ar": "ساندوستاتين 0.1مجم/مل 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4311,
+   "name_ar": "سيلوكينزوك 25مجم 28 قرص ممتد المفعول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4322,
+   "name_ar": "فاتستاتين 80 مجم 10 أقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4336,
+   "name_ar": "فيديلول 12.5مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4366,
+   "name_ar": "كالهيبارين 5000 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4375,
+   "name_ar": "كليكسان 40 مجم / 0.4 مل 2 سرنجة معباة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4376,
+   "name_ar": "كليكسان 60 مجم / 0.6 مل 2 سرنجة معباة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4393,
+   "name_ar": "لاسيبيل 4مجم 7اقراص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 4395,
+   "name_ar": "لانوكسين 0.5مجم/2مل 5 أمبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4396,
+   "name_ar": "لانوكسين 0.05مجم/مل اليكسير اطفال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4466,
+   "name_ar": "نيموتوب 30مجم 30 قرص - استيراد",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 4474,
+   "name_ar": "هيدروزيد 25 مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4486,
+   "name_ar": "ازارين 50 مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4499,
+   "name_ar": "ايموفاكس بوليو امبول - فيال 10 جرعات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4503,
+   "name_ar": "بانسول فيال وريد 500 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4522,
+   "name_ar": "تاورولوك هيب 100 محلول للقسطرة امبول 3 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4535,
+   "name_ar": "دوماكو كاموميل مشروب 150 جم",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4564,
+   "name_ar": "فيسكوم فراكسيني 2 - 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4571,
+   "name_ar": "ميرين 100مجم 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4590,
+   "name_ar": "ادريناماكس 1 مجم / 1 مل 10 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4639,
+   "name_ar": "جيناجين بي جل مهبلي باداة مملؤة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4646,
+   "name_ar": "روادينافيل 20مجم 4 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4675,
+   "name_ar": "فيتروفيج 12% 3 انبوبة 10مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4726,
+   "name_ar": "اسيتابروفين 100مل معلق",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4727,
+   "name_ar": "اسيتابروفين 120 مل معلق",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4743,
+   "name_ar": "انتي-كوكس حقن 15مجم 6 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4794,
+   "name_ar": "بروفينيد 100مجم/2مل 3 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4821,
+   "name_ar": "جريبو 200مجم لبوس",
+   "price_cents_before": 55,
+   "in_stock": 1
+  },
+  {
+   "id": 4852,
+   "name_ar": "ديكلاك 75 مجم 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4853,
+   "name_ar": "ديكلاك 75 مجم 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4872,
+   "name_ar": "روزنام 10 اكياس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4873,
+   "name_ar": "روكسونين 60مجم 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4881,
+   "name_ar": "رومالكس 75مجم/3مل 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4922,
+   "name_ar": "سينوتوسينون 10وحدة/مل وريد 5 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4923,
+   "name_ar": "سينتوسينون 5وحدة 5امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4933,
+   "name_ar": "فام 30مجم/2مل 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4984,
+   "name_ar": "كيتالجيبان 50 مجم 44 * 10 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4985,
+   "name_ar": "كيتوبروف 100مجم/2مل 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4988,
+   "name_ar": "كيتوجيسيك 100مجم/2مل 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4990,
+   "name_ar": "كيتورولين 30مجم/2مل 5 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4991,
+   "name_ar": "كيتوفان حقن 100مجم/2مل 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 4994,
+   "name_ar": "كيتولجين 100مجم 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5011,
+   "name_ar": "موبيك 15مجم/1.5مل 5 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5023,
+   "name_ar": "ميسوليد 100مجم 10قرص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5042,
+   "name_ar": "نيمالوكس 100مجم 10اقراص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5073,
+   "name_ar": "اميكابيوتيك 100 مجم / 2 مل 3 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5074,
+   "name_ar": "اميكابيوتيك 500 مجم / 2 مل 3 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5078,
+   "name_ar": "انافلكس 10% مرهم",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5091,
+   "name_ar": "اوكيوفينيكول 0.5% قطرة 10 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5096,
+   "name_ar": "يونيبيوتك 250مجم 5 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5109,
+   "name_ar": "ابيجينت 20مجم/2مل 3 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5154,
+   "name_ar": "تريكسوماش 500مجم فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5179,
+   "name_ar": "جاراميسين 20 مجم/2مل 6 امبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5181,
+   "name_ar": "جاراميسين 40مجم/مل 6 أمبول",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5243,
+   "name_ar": "زيثروكان 500 مجم 3 كبسولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5281,
+   "name_ar": "سيفادرين 500مجم 12 كبسولا",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5366,
+   "name_ar": "كلافوسين 375 مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5377,
+   "name_ar": "كولوميسن حقن",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5378,
+   "name_ar": "كولوميسين 2 وحدة دولية بودرة للحقن الاطفال او الاستنشاق 10 فيال",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5462,
+   "name_ar": "ابيتويد 100 مجم 3 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5477,
+   "name_ar": "اورنيداز 500مجم 3 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5485,
+   "name_ar": "ايفيرمين 6 مجم 2 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5513,
+   "name_ar": "تريتانريكس اتش بي فيال",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5543,
+   "name_ar": "رافيكس 20مجم 10 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5577,
+   "name_ar": "فلوفيرمال 100مجم 18 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5594,
+   "name_ar": "فيرمول 100 مجم اقراص 6 اقراص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5630,
+   "name_ar": "ناتاميت 5% قطرة عين 5 مل مستورد",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5647,
+   "name_ar": "ابسوربابل سيلينيوم 200 مكجم 100 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5679,
+   "name_ar": "ايفا فيتامين أ سيرم 30 مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5696,
+   "name_ar": "اوبتي-من مالتي فيتامين 240 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5697,
+   "name_ar": "اوبتي وومن مالتي فيتامين 120 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5718,
+   "name_ar": "ناو الترا اوميجا 3 90 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5720,
+   "name_ar": "الترا وومن 50 بلس 120 كابليتس",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 5722,
+   "name_ar": "اوليسب اقراص 30 قطعة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5745,
+   "name_ar": "اونيم 100مجم 10 اكياس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5802,
+   "name_ar": "يورونيميا 100مجم/5 مل 5 أمبولات للتسريب الوريدي",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 5888,
+   "name_ar": "ثيوتاسيد 300مجم 5 امبول 10مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6122,
+   "name_ar": "فوليك اسيد 400 ميكروجرام 250 قرص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 6125,
+   "name_ar": "فيوميرون بلس 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6147,
+   "name_ar": "فيتامين ب 12 2500مكجم 60 قرص تحت اللسان",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 6148,
+   "name_ar": "فيتامين بي-كومبلكس وفيتامين ب-12 90 قرص - مستورد",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 6149,
+   "name_ar": "فيتامين بي-كومبلكس وفيتامين ب-12 90 قرص - مستورد",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6156,
+   "name_ar": "فيتايرا بلس 30 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6176,
+   "name_ar": "فيروميجا شوكولاتة برطمان 200 جرام",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6249,
+   "name_ar": "ليكوبين 40مجم 60كبسول",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 6300,
+   "name_ar": "مستر بير فروتا عصير مانجو شراب 160مل",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6350,
+   "name_ar": "نونيم 10 أكياس",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6355,
+   "name_ar": "اوبيكس نيرف 20 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6363,
+   "name_ar": "نيوروفيت 30 قرص",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 6391,
+   "name_ar": "هيدروكسي كوبالامين 1000 مكجم 5 امبولات",
+   "price_cents_before": 1,
+   "in_stock": 1
+  },
+  {
+   "id": 12459,
+   "name_ar": "ون دايلي مالتي فيتامين 100 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 13980,
+   "name_ar": "ثاليكس 100مجم 30 كبسولة - مستورد",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 13983,
+   "name_ar": "ثاليكس 50مجم 30 كبسول مستورد",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 14703,
+   "name_ar": "كروميوم بيكولينيت 200 ميكروجرام 100 قرص",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 14725,
+   "name_ar": "جابا 750 مجم 90 كبسولة - استيراد",
+   "price_cents_before": 1,
+   "in_stock": 0
+  },
+  {
+   "id": 15281,
+   "name_ar": "كولاجين متحلل 1000 مجم 180 كبسولة",
+   "price_cents_before": 1,
+   "in_stock": 0
+  }
+ ]
+}

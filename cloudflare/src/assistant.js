@@ -222,7 +222,8 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym) {
   // A dirty price and the wrong patient are both worse than an honest "not there": a complaint ask never
   // answers with a one-piastre row, and a grown-up's ask never gets the children's row (or the reverse).
   const kidRow = (r) => /(للاطفال|اطفال|أطفال|رضع|بيبي|حديثي|جونيور)/.test(norm(`${r.name_ar || ''} ${r.name_en || ''}`));
-  const usable = (r) => !sym || ((r.price_cents || 0) >= 100 && kidRow(r) === childAsk);
+  // A price-on-request row has no price to quote, and the assistant never quotes one it does not have.
+  const usable = (r) => !r.price_on_request && (!sym || ((r.price_cents || 0) >= 100 && kidRow(r) === childAsk));
   const clean = (rows.results || []).filter((r) => usable(r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
   const scored = clean
     .filter((r) => !dropAsVariant(norm(`${r.name_ar || ''} ${r.name_en || ''}`)))

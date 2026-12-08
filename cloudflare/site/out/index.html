@@ -441,7 +441,8 @@ window.place=async from=>{
  if(!r.ok)throw new Error(d.error||t('الطلب مامشيش، جرب تاني','The order did not go through, try again'));
  const o=d.order||{};
  window.__placeKey=null;
- cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();toast('تم الطلب رقم '+AR(o.public_id||o.id));location.hash='#/orders'}catch(e){if(__btn){__btn.disabled=false;__btn.innerHTML=__label}toast(e.message||t('الطلب مامشيش، جرب تاني','The order did not go through, try again'))}finally{VOICE.placing=false;window.__placing=false}};
+ cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();
+ toast('تم الطلب رقم '+AR(o.public_id||o.id)+(d.pass_used?' · '+t('التوصيل على الباقة، باقي','Delivery on your pass, left')+' '+AR(d.pass_deliveries_left):''));location.hash='#/orders'}catch(e){if(__btn){__btn.disabled=false;__btn.innerHTML=__label}toast(e.message||t('الطلب مامشيش، جرب تاني','The order did not go through, try again'))}finally{VOICE.placing=false;window.__placing=false}};
 const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في الطريق','Ready, on the way'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled')};
 // ---- offers: the customer takes a code, pays the discounted price at the counter ----
 // Code 39 as inline SVG: the shop scans it off the phone, or types the eight characters under it.
@@ -485,7 +486,10 @@ R['/offer']=async id=>{
   <div style="padding:0 12px"><a class="btn ghost" href="#/offers">${t('رجوع للعروض','Back to offers')}</a></div>`;
 };
 R['/orders']=async()=>{const os=await api('/orders');await loadMe();
- return `<h2>${t('طلباتي','My orders')}</h2>`+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
+ // the pass is a count of deliveries, not money: what is left belongs on this screen, above the orders
+ let passLine='';
+ try{const ps=await api('/pass');if(ps&&ps.deliveries_left>0)passLine=`<div class="card"><div class="row"><b>${t('باقة التوصيل','Delivery pass')}</b><span><b>${AR(ps.deliveries_left)}</b> ${t('توصيلة باقية','deliveries left')}</span></div><div class="sub">${t('التوصيل جاي على الباقة، من غير 20 جنيه.','Your next deliveries ride the pass, with no 20 EGP line.')}</div></div>`}catch(e){}
+ return `<h2>${t('طلباتي','My orders')}</h2>`+passLine+(os.map(o=>`<div class="card"><div class="row"><b>${o.emoji} ${esc(o.merchant_name)} #${AR(o.id)}</b><span class="st-${o.status}"><b>${ST[o.status]}</b></span></div>
  <div class="sub">${o.items.map(i=>esc(splitName(i.name).ar||i.name)+' '+(isW(i.unit)?'<bdi>'+num(i.qty)+'</bdi> '+t('كجم','kg'):'×'+AR(i.qty))).join('، ')}</div>
  ${o.booking_at?`<div class="sub bookwhen">🗓️ ${t('ميعاد السحب','Visit')} ${esc(bookingLabel(o.booking_at))}</div>`:''}
  <div class="tot"><span>${t('الفاتورة','Invoice')}</span><span>${fmt(o.gross)}</span></div>

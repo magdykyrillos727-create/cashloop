@@ -19,6 +19,8 @@ const SHEET_COLUMNS = ['sku', 'barcode', 'name_ar', 'price', 'in_stock'];
 // itself, not something inferred from the row count.
 const COMPLETE_MARKER = '#cashloop-sheet: complete';
 
+import { activatePass, passLeft, passesFor } from './passes.js';
+
 export function splitSheet(csvText) {
   let complete = false;
   const kept = [];
@@ -68,7 +70,9 @@ function csvCell(v) {
 export function sheetCsv(rows) {
   const head = SHEET_COLUMNS.join(',');
   const body = rows.map((p) =>
-    [p.sku, p.barcode, p.name_ar, (p.price_cents / 100).toFixed(p.price_cents % 100 ? 2 : 0), p.in_stock]
+    // A price-on-request row has no price to print: the sheet shows it blank rather than 0, so nobody
+    // writes a zero back over it.
+    [p.sku, p.barcode, p.name_ar, p.price_on_request ? '' : (p.price_cents / 100).toFixed(p.price_cents % 100 ? 2 : 0), p.in_stock]
       .map(csvCell)
       .join(',')
   );
@@ -162,7 +166,14 @@ export async function diffSheet(env, merchantId, rows, complete = false) {
       continue;
     }
     seen.add(r.sku);
-    if (r.price_cents === null || !Number.isFinite(r.price_cents) || r.price_cents < 0) {
+    // A blank price on a row that already exists is not a zero: it means the merchant still has no
+    // price for it, so the row is left exactly as it is.
+    if (r.price_cents === null) {
+      if (bySku.has(r.sku)) { report.unchanged++; continue; }
+      report.failed.push({ line_no: r.line_no, sku: r.sku, error: 'السعر مطلوب' });
+      continue;
+    }
+    if (!Number.isFinite(r.price_cents) || r.price_cents < 0) {
       report.failed.push({ line_no: r.line_no, sku: r.sku, error: 'السعر مش رقم' });
       continue;
     }
@@ -336,7 +347,7 @@ export async function staffRoute(req, env, url, path) {
     const merchantId = merchantFor(who, url, null);
     if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
     const q = await env.DB.prepare(
-      'SELECT sku, barcode, name_ar, price_cents, in_stock FROM products WHERE merchant_id = ? ORDER BY sku'
+      'SELECT sku, barcode, name_ar, price_cents, price_on_request, in_stock FROM products WHERE merchant_id = ? ORDER BY sku'
     ).bind(merchantId).all();
     const rows = q.results || [];
     const csv = sheetCsv(rows);
@@ -377,6 +388,38 @@ export async function staffRoute(req, env, url, path) {
     return json(out, out.error ? out.code || 400 : 200);
   }
 
+  // The delivery pass is activated by the admin, and only by the admin: the money arrives by transfer
+  // outside the app, and this is the record that it arrived. No payment flow is invented here.
+  if (path === '/staff/pass' && req.method === 'POST') {
+    if (who.role !== 'admin') return json({ error: 'غير مصرح' }, 401);
+    const b = await req.json().catch(() => null);
+    if (!b) return json({ error: 'بيانات مطلوبة' }, 400);
+    const phone = String(b.phone || '').replace(/[^0-9]/g, '');
+    let userId = b.user_id ? String(b.user_id) : null;
+    if (!userId && phone) {
+      const u = await env.DB.prepare('SELECT id FROM users WHERE phone=?').bind(phone).first();
+      if (!u) return json({ error: 'مفيش مستخدم بالرقم ده' }, 404);
+      userId = u.id;
+    }
+    if (!userId) return json({ error: 'محتاج user_id أو phone' }, 400);
+    const out = await activatePass(env, {
+      userId, deliveries: b.deliveries, priceCents: b.price_cents,
+      paidVia: b.paid_via || 'transfer', activatedBy: who.label || 'admin', note: b.note || null,
+    });
+    return json(out);
+  }
+  if (path === '/staff/pass' && req.method === 'GET') {
+    if (who.role !== 'admin') return json({ error: 'غير مصرح' }, 401);
+    const phone = String(url.searchParams.get('phone') || '').replace(/[^0-9]/g, '');
+    let userId = url.searchParams.get('user_id') || null;
+    if (!userId && phone) {
+      const u = await env.DB.prepare('SELECT id FROM users WHERE phone=?').bind(phone).first();
+      if (!u) return json({ error: 'مفيش مستخدم بالرقم ده' }, 404);
+      userId = u.id;
+    }
+    if (!userId) return json({ error: 'محتاج user_id أو phone' }, 400);
+    return json({ user_id: userId, deliveries_left: await passLeft(env, userId), passes: await passesFor(env, userId) });
+  }
   if (path === '/staff/products' && req.method === 'GET') {
     const merchantId = merchantFor(who, url, null);
     const limit = Math.min(Number(url.searchParams.get('limit') || 50), 200);

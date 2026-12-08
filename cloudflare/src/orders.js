@@ -10,10 +10,9 @@
 // If any statement in the batch fails, none of it applies.
 
 import { creditCashback, spendFromWallet, balanceCents, keyFor } from './wallet.js';
+import { nextPass, spendPassStatement, passLeft } from './passes.js';
 
-const DELIVERY_FEE_CENTS = 2000;   // fallback delivery fee, matching settings
-const PACK_PRICE_CENTS = 3000;
-const PACK_DELIVERIES = 15;
+const DELIVERY_FEE_CENTS = 2000;   // the 20 EGP delivery line, charged when no pass pays for it
 
 export function publicId() {
   // short, human-readable, and not guessable from another order
@@ -25,7 +24,7 @@ export function publicId() {
 async function priceCart(env, cartId) {
   const rows = await env.DB.prepare(
     `SELECT ci.product_id, ci.variant_id, ci.qty, p.name_ar, p.name_en, p.in_stock,
-            p.merchant_id,
+            p.price_on_request, p.merchant_id,
             COALESCE(pv.price_cents, p.price_cents) AS price_cents
        FROM cart_items ci
        JOIN products p ON p.id = ci.product_id
@@ -37,6 +36,11 @@ async function priceCart(env, cartId) {
   const lines = [];
   for (const r of items) {
     if (!r.in_stock) return { error: `المنتج ${r.name_ar} مش متوفر`, code: 409 };
+    // A price on request is not a price. The pharmacist confirms it before the order, and an order
+    // that quietly charged zero for a medicine would be worse than a refusal.
+    if (r.price_on_request) {
+      return { error: `سعر ${r.name_ar} عند الطلب: الصيدلي يأكده قبل الطلب. شيله من السلة أو كلّم الصيدلية.`, code: 409 };
+    }
     const line = r.qty * r.price_cents;
     subtotal += line;
     lines.push({ ...r, line_total_cents: line });
@@ -93,7 +97,11 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
     const m = byId.get(g.merchant_id);
     return m.sector === 'lab' || m.pickup === 1;
   });
-  const deliveryFee = allCollectOnly ? 0 : DELIVERY_FEE_CENTS;
+  // The pass pays for the delivery when the customer has one left: the order carries no 20 EGP line,
+  // and the delivery is taken off the pass inside the same batch that creates the order.
+  const pass = allCollectOnly ? null : await nextPass(env, userId);
+  const passId = pass ? pass.id : null;
+  const deliveryFee = allCollectOnly ? 0 : (passId ? 0 : DELIVERY_FEE_CENTS);
   const total = subtotal + deliveryFee;
   const merchantCount = groups.size;
   const singleMerchant = merchantCount === 1 ? ids[0] : null;   // null: this basket spans stores
@@ -111,10 +119,13 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   const id = publicId();
   const stmts = [
     env.DB.prepare(
-      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,status)
-       VALUES (?,?,?,?,?,?,?,?,?,?, 'placed')`
-    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, address || null, subtotal, deliveryFee, cashback, total),
+      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,pass_id,status)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?, 'placed')`
+    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, address || null, subtotal, deliveryFee, cashback, total, passId),
   ];
+  // Taken in the same transaction as the order: an order that fails cannot eat a delivery, and a
+  // delivery cannot be spent twice.
+  if (passId) stmts.push(spendPassStatement(env, passId));
   for (const l of lines) {
     stmts.push(env.DB.prepare(
       `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
@@ -156,6 +167,7 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   return {
     order, items: lines, subtotal_cents: subtotal, delivery_fee_cents: deliveryFee,
     cashback_cents: cashback, merchant_count: merchantCount,
+    pass_used: !!passId, pass_id: passId, pass_deliveries_left: await passLeft(env, userId),
     balance_cents: await balanceCents(env, userId),
   };
 }

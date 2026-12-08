@@ -2,6 +2,7 @@ import { placeOrder, markDelivered, cancelOrder } from './orders.js';
 import { staffRoute } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { respond as assistantRespond } from './assistant.js';
+import { passLeft, passesFor } from './passes.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -292,6 +293,8 @@ async function handle(req, env, url) {
             by.get(it.order_id).push(it);
           }
           for (const o of list) {
+            // the storefront shows "free (pass)" on a delivery the pass paid for
+            o.pass_used = !!o.pass_id;
             o.items = by.get(o.id) || [];
             o.merchant_name = o.items[0] ? o.items[0].merchant_name : '';
             o.emoji = o.items[0] ? o.items[0].emoji : '🛒';
@@ -316,6 +319,12 @@ async function handle(req, env, url) {
         const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
         const entries = await env.DB.prepare('SELECT id,order_id,type,amount_cents,created_at,note FROM wallet_entries WHERE user_id=? ORDER BY id DESC LIMIT 100').bind(uid).all();
         return json({ balance_cents: bal ? bal.b : 0, entries: entries.results || [] });
+      }
+      // The customer's own pass: how many deliveries are left, and where they came from. Read-only -
+      // a pass is created by the admin when the transfer arrives, never from the app.
+      if (path === '/pass' && req.method === 'GET') {
+        const uid = who.userId || ('guest:' + who.deviceId);
+        return json({ deliveries_left: await passLeft(env, uid), passes: await passesFor(env, uid) });
       }
       if (path.startsWith('/staff/') || path.startsWith('/admin/')) {
         return await staffRoute(req, env, url, path);
