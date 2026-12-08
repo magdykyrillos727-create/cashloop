@@ -193,13 +193,15 @@ function v2Line(l) {
   const por = !!l.price_on_request;
   const price = por ? t('السعر عند الطلب', 'Price on request') : fmt(l.line);
   const cb = (!por && l.cb > 0) ? `<span class="v2cb">${fmt(l.cb)} ${t('كاش باك', 'cashback')}</span>` : '';
-  const photo = esc(l.image_url || '/img/grocery.jpg');
+  // The deploy carries no /img/grocery.jpg, and Pages answers a missing file with the app shell and a
+  // 200, so that fallback painted a broken photo box on every line. The placeholder that ships is used.
+  const photo = esc(l.image_url || '/img/placeholder.svg');
   // the unit only when the name does not already carry it: "لبن كامل الدسم · لتر", never "1 كيلو · 1 كيلو"
   const nm = cleanNm(l.name || '');
   const unitWord = (!por && l.unit && !nm.includes(String(l.unit).trim())) ? l.unit : null;
   const unit = [l.variant, unitWord].filter(Boolean).join(' · ');
   return `<div class="v2line">
-    <div class="v2photo"><img src="${photo}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/img/grocery.jpg'"></div>
+    <div class="v2photo"><img src="${photo}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/img/placeholder.svg'"></div>
     <div class="v2grow">
       <div class="v2name"><span class="bcheck">✓</span>${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''}</div>
       ${unit || l.qty ? `<div class="v2sub">${esc(unit)}${unit ? ' · ' : ''}${AR(l.qty)} ${t('قطعة', 'pcs')}</div>` : ''}
