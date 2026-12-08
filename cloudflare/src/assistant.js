@@ -864,32 +864,37 @@ async function interpret(env, q) {
 - لو فيها اسم منتج أو نوع منتج اكتبه في search زي ما الناس بتقوله (فيكس بخاخ، مسكن صداع، لبن، جبنة رومي).
 - لو الكلام مش مفهوم أو ناقص، سيب search فاضي واكتب في question سؤال قصير بالمصري يسأله هو عايز إيه، وحط في options كلمتين أو تلاتة قصار يختار منهم.
 - ما تخترعش أسماء منتجات ولا أسعار، وما تردش بأي كلام بره الـ JSON.`;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 12000);
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0, maxOutputTokens: 160, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
-      }),
-      signal: ctl.signal,
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
-    const j = JSON.parse(String(text).replace(/^```json|```$/g, '').trim());
-    const search = String(j.search || '').trim().slice(0, 80);
-    const question = String(j.question || '').trim().slice(0, 160);
-    const options = Array.isArray(j.options) ? j.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 3) : [];
-    if (!search && !question) return null;
-    return { search, question, options, model };
-  } catch (e) {
-    return null;
-  } finally {
-    clearTimeout(timer);
+  // Twice, not once: a read that comes back empty or unparseable is the difference between asking a sensible
+  // question and answering with a row the matcher guessed at.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 160, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
+        }),
+        signal: ctl.signal,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
+        const j = JSON.parse(String(text).replace(/^```json|```$/g, '').trim());
+        const search = String(j.search || '').trim().slice(0, 80);
+        const question = String(j.question || '').trim().slice(0, 160);
+        const options = Array.isArray(j.options) ? j.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 3) : [];
+        if (search || question) return { search, question, options, model };
+      }
+    } catch (e) {
+      // one more try, then the caller decides with what it has
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return null;
 }
 
 async function askModel(env, q, hits) {
@@ -1127,6 +1132,11 @@ async function respondCore(env, q, pending) {
   const hits = await searchProducts(env, query);
   const parts = askParts;
   let basket = basketOf(hits);
+  // A basket whose every row came from a corrected word is a guess on top of a guess. With the model out of
+  // reach there is nothing to check it against, so it is dropped and the customer is asked instead - the tea
+  // that appeared for "مشتغلش ايه المشكله" came exactly this way.
+  const guessedOnly = !!(basket && basket._hits && basket._hits.length && basket._hits.every((h) => h._fix));
+  if (!read && guessedOnly) basket = null;
   // The model's words win when it found something the shelf actually has. A clear shelf match on the words
   // the customer said still stands if the model's reading comes up empty.
   if (read && read.search && norm(read.search) !== norm(query)) {
@@ -1226,8 +1236,10 @@ async function respondCore(env, q, pending) {
       return questionOf(read.question, { need: 'product', options: read.options, pending: { need: 'product', ask: query } });
     }
     if (!basket) {
-      // No model, or it had nothing either. Name what he said, say the shelf does not have it, and ask what
-      // it does: never a bare مفيش, and never a row the matcher guessed at from a word it did not recognise.
+      // The model could not be reached. Say so plainly and ask again rather than answering out of a guess.
+      if (!read) return questionOf('مش سامعك كويس. قوللي تاني عايز إيه؟', { need: 'product', pending: { need: 'product', ask: query } });
+      // It read the sentence and the shelf has nothing by that name. Name what he said and ask what it does:
+      // never a bare مفيش, and never a row the matcher guessed at from a word it did not recognise.
       const what = itemWords(query).slice(0, 4).join(' ') || String(query).slice(0, 30);
       return questionOf(`مفيش ${what} عندنا. قوللي هي بتعمل إيه، أو اكتب اسمها زي ما هو مكتوب على العلبة.`, { need: 'product' });
     }
