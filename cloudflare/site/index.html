@@ -200,6 +200,7 @@ window.ai2Render=async function(){
    <span class="v-tick">${'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</span>
    <span class="v-total">${l.price_on_request?t('عند الطلب','on request'):fmt(l.line)}</span>
    <span class="v-qty">${AR(l.qty)}×</span>
+   <span class="v-qc"><button type="button" onclick="vQty(${l._mid},${l.product_id},1)">+</button><button type="button" onclick="vQty(${l._mid},${l.product_id},-1)">−</button><button type="button" class="v-del" onclick="vDel(${l._mid},${l.product_id})">✕</button></span>
    <span class="v-name">${esc(splitName(l.name).ar||l.name)}<small>${fmt(l.price)} ${t('للوحدة','each')}</small></span>
    <span class="v-thumb">${l._img?`<img src="${esc(l._img)}" alt="" loading="lazy">`:''}</span></div>`).join('');
  const total=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
@@ -211,10 +212,18 @@ window.ai2Render=async function(){
      <div><span>${t('التوصيل','Delivery')}</span><b>${qt.pass_active?t('مجاني','Free'):fmt(qt.delivery_fee)}</b></div>
      <div class="v-grand"><span>${t('الإجمالي','Total')}</span><b>${fmt(total)}</b></div>
    </div>
+   ${(AI2.recs&&AI2.recs.length)?`<div class="v-recs"><div class="v-c-head"><span class="v-c-title">${t('ممكن كمان','Maybe also')}</span></div>
+     ${AI2.recs.map(rc=>`<div class="v-rec"><span class="v-rec-t"><b>${esc(rc.name||'')}</b>${rc.reason?`<small>${esc(rc.reason)}</small>`:''}</span>
+       <button class="btn sm" type="button" onclick="addBasket(${rc.merchant_id||cart.m||0},[[${rc.product_id||rc.id},1]])">${t('أضف','Add')}</button></div>`).join('')}</div>`:''}
    <div class="v-confirm"><button class="v-mic2" type="button" onclick="ai2Toggle&&ai2Toggle()">${sv('mic')}</button>
    <button class="v-go" type="button" onclick="ai2Say('أكد',null,true)">${t('أكد السلة','Confirm the cart')} ${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</button></div>`;
 };
 // A held line goes in only when he sets the quantity himself; skipping it takes it off the list for good.
+// Plus, minus and delete on a confirmed line write into the basket itself, so the totals, the cash to pay and
+// the cashback all move together: the screen re-quotes after every change.
+window.vQty=(mid,pid,d)=>{if(!cart||!cart.i)return;const k=mid+':'+pid;const cur=Number(cart.i[k])||0;const next=cur+d;
+ if(next<1){delete cart.i[k];}else{cart.i[k]=Math.min(20,next);}saveCart();if(typeof cartBar==='function')cartBar();ai2Render()};
+window.vDel=(mid,pid)=>{if(!cart||!cart.i)return;delete cart.i[mid+':'+pid];saveCart();if(typeof cartBar==='function')cartBar();ai2Render()};
 window.revAdd=(pid,mid)=>{const el=document.getElementById('rq-'+pid);const q=Number(el&&el.value);
  if(!(q>=1&&q<=20)){toast(t('اكتب كمية من 1 لـ 20','Enter a quantity from 1 to 20'));return;}
  if(!mid){toast(t('المتجر مش معروف، افتح المنتج من البحث','The shop is not known, open the product from search'));return;}

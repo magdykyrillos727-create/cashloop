@@ -1,7 +1,7 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard } from './orders.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
-import { respond as assistantRespond, transcribeAudio, extractVoice, decideMatch, searchProducts, invoiceFromOrder, orderContext } from './assistant.js';
+import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -227,17 +227,13 @@ async function handle(req, env, url) {
       const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' });
       if (!ex) return bad('مقدرتش أسمع التسجيل', 502);
       const out = { transcript: ex.transcript, store_hint: ex.store_hint, items: ex.items, usage: ex.usage, matched: [] };
-      const confirmed = [];
-      for (const it of ex.items) {
-        const rows = it.spoken_name ? await searchProducts(env, it.spoken_name, 8) : [];
-        const d = decideMatch(it.spoken_name, it.qty, rows);
-        out.matched.push({ spoken_name: it.spoken_name, qty: it.qty, status: d.status, reason: d.reason, closest: d.closest });
-        if (d.status === 'confirmed') confirmed.push({ ...d.row, qty: d.qty });
-      }
+      const rowsBy = {};
+      for (const it of ex.items) rowsBy[it.spoken_name] = it.spoken_name ? await searchProducts(env, it.spoken_name, 8) : [];
       const ctx = await orderContext(env, null);
-      ctx.text = ex.transcript;
-      ctx.store_hint = ex.store_hint;
-      const inv = invoiceFromOrder(confirmed, { items: confirmed.map((r) => ({ product_id: r.id, qty: r.qty })), recommendations: [] }, ctx);
+      const f = runVoiceFlow(ex, (n) => rowsBy[n] || [], ctx);
+      out.matched = f.decisions;
+      out.review = f.review;
+      const inv = f.invoice;
       out.invoice = { goods: inv.goods, delivery: inv.delivery, wallet_used: inv.walletUsed, cash_goods: inv.cashGoods, cash_to_pay: inv.cashToPay, cashback: inv.cashback, lines: inv.items.map((i) => ({ id: i.product_id, name: i.name, qty: i.qty, line: i.line_total })) };
       return json(out);
     }

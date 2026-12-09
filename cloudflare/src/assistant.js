@@ -1199,9 +1199,45 @@ function decideMatch(spoken, qty, rows) {
   const qtyOk = Number.isInteger(q) && q >= 1 && q <= QTY_MAX;
   const nameOk = !!best && bestScore >= NAME_MIN;
   const closest = best ? { name: best.name_ar, score } : null;
+  // The whole spoken name is compared, not its first two words. A spoken name that is a prefix of a longer,
+  // different product ("cream" against "massage cream") is not that product: the row may carry extra words only
+  // when they are a size, a count or a dosage form.
+  const FORM = new Set(['مجم','مج','جم','جرام','كبسول','كبسولات','قرص','اقراص','أقراص','امبول','أمبولات','امبولات','حقن','شراب','نقط','اقراص','مل','ملي','لبوس','فوار','شريط','علبة']);
+  const sp = new Set(normPhon(spoken).split(' ').filter(Boolean));
+  const extra = best ? normPhon(String(best.name_ar || '')).split(' ').filter((t) => t && !sp.has(t) && !/[0-9٠-٩]/.test(t) && !FORM.has(t)) : [];
+  const fullOk = !best || extra.length === 0 || sp.size >= normPhon(String(best.name_ar || '')).split(' ').filter(Boolean).length;
+  if (nameOk && !fullOk) return { status: 'review', reason: 'longer_name', closest, spoken_name: spoken, spoken_qty: qty, row: best };
   if (!nameOk) return { status: 'review', reason: best ? 'name' : 'not_available', closest, spoken_name: spoken, spoken_qty: qty, row: null };
   if (!qtyOk) return { status: 'review', reason: qty == null || qty === '' ? 'qty_missing' : 'qty_unclear', closest, spoken_name: spoken, spoken_qty: qty, row: best };
   return { status: 'confirmed', reason: null, closest, spoken_name: spoken, spoken_qty: q, row: best, qty: q };
+}
+// The whole decision in one pure step so it can be replayed on a captured extraction with no model call. Every
+// spoken item ends up in exactly one place: on the invoice, or in review with the reason. When the two guards
+// disagree (the name guard says yes, the spoken-line check says no) the line is held for review, never dropped.
+function runVoiceFlow(ex, rowsFor, ctx) {
+  const confirmed = [];
+  const review = [];
+  const decisions = [];
+  for (const it of ex.items) {
+    const d = decideMatch(it.spoken_name, it.qty, rowsFor(it.spoken_name));
+    decisions.push({ spoken_name: it.spoken_name, qty: it.qty, status: d.status, reason: d.reason, closest: d.closest });
+    if (d.status === 'confirmed') confirmed.push({ ...d.row, qty: d.qty, _spoken: it.spoken_name });
+    else review.push({ spoken_name: it.spoken_name, spoken_qty: it.qty, reason: d.reason, closest: d.closest, source: 'match' });
+  }
+  const c = { ...ctx, text: ex.transcript, store_hint: ex.store_hint };
+  const inv = invoiceFromOrder(confirmed, { items: confirmed.map((r) => ({ product_id: r.id, qty: r.qty })), recommendations: [] }, c);
+  const onInvoice = new Set(inv.items.map((i) => String(i.product_id)));
+  const heldIds = new Set((inv.held || []).map((h) => String(h.product_id)));
+  for (const h of inv.held || []) {
+    const src = confirmed.find((r) => String(r.id) === String(h.product_id));
+    review.push({ spoken_name: (src && src._spoken) || h.spoken_name, spoken_qty: h.spoken_qty, reason: h.reason || 'line_check', closest: h.closest, source: 'line_guard' });
+  }
+  for (const r of confirmed) {
+    if (!onInvoice.has(String(r.id)) && !heldIds.has(String(r.id))) {
+      review.push({ spoken_name: r._spoken, spoken_qty: r.qty, reason: 'line_check', closest: { name: r.name_ar, score: null }, source: 'line_guard' });
+    }
+  }
+  return { decisions, invoice: inv, review };
 }
 const isMedical = (row) => !!row && (row.merchant_sector === 'pharmacy' || row.merchant_sector === 'lab');
 
@@ -1814,4 +1850,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext };
+export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow };

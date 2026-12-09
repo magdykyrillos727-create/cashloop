@@ -178,6 +178,8 @@ async function ai2Say(text, pick, typed) {
     // Lines the assistant would not invoice: a name it could not match or a quantity it could not read. They
     // are shown for him to confirm or drop - a line that just disappears is a drop, not a review.
     AI2.held = Array.isArray(r.held) ? r.held.slice(0, 6) : [];
+    // What the assistant offered beyond the basket. It never sees a pharmacy row, so nothing here is a drug.
+    AI2.recs = Array.isArray(r.recommendations) ? r.recommendations.slice(0, 2) : [];
     const wItems = Array.isArray(r.items) ? r.items : [];
     if (!r.spoken && r.answer) r.spoken = r.answer;
     if (!r.invoice && wItems.length) {
