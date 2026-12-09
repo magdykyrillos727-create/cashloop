@@ -324,7 +324,10 @@ const CATEGORY_WORDS = new Set();
 // back to the full scan, so a word the index misses cannot disappear from the catalogue.
 async function ftsIds(env, q, cap = 300) {
   try {
-    const toks = [...new Set(words(q).map((t) => bare(t)).filter((t) => t && t.length >= 2))].slice(0, 6);
+    // The index stores names folded the way norm() folds them (أ إ آ -> ا, ى -> ي, ة -> ه, ؤ -> و, ئ -> ي),
+    // so the words looked up have to be folded the same way or «أرز» matches nothing at all.
+    const fold = (t) => String(t).replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ـ/g, '');
+    const toks = [...new Set(words(q).map((t) => fold(bare(t))).filter((t) => t && t.length >= 2))].slice(0, 6);
     if (!toks.length) return null;
     const match = toks.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
     const r = await env.DB.prepare('SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT ?').bind(match, cap).all();
