@@ -14,6 +14,16 @@
 
 const SHEET_COLUMNS = ['sku', 'barcode', 'name_ar', 'price', 'in_stock'];
 
+// What the sheet screen needs for one product, and what a change is compared against.
+const SCREEN_COLUMNS =
+  'id, merchant_id, sku, barcode, name_ar, name_en, category, subcategory, unit, price_cents, price_on_request, in_stock, rx, image_url, updated_at';
+
+const asInt = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? n : null;
+};
+
 // A sheet may declare itself complete for one store. Only a complete sheet may retire
 // anything: a small hand-made file must never wipe a shelf. The marker is a line in the file
 // itself, not something inferred from the row count.
@@ -443,6 +453,198 @@ export async function staffRoute(req, env, url, path) {
           'SELECT id, public_id, status, total_cents, cashback_cents, placed_at FROM orders ORDER BY id DESC LIMIT ?'
         ).bind(limit).all();
     return json({ orders: q.results || [] });
+  }
+
+  // ---- the sheet screen: read one shop's shelf ------------------------------------------
+
+  if (path === '/staff/shelf' && req.method === 'GET') {
+    const merchantId = merchantFor(who, url, null);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const q = String(url.searchParams.get('q') || '').trim();
+    const cat = String(url.searchParams.get('category') || '').trim();
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 40) || 40, 1), 200);
+    const offset = Math.max(Number(url.searchParams.get('offset') || 0) || 0, 0);
+    const where = ['merchant_id = ?'];
+    const vals = [merchantId];
+    if (q) {
+      where.push('(name_ar LIKE ? OR name_en LIKE ? OR sku LIKE ? OR barcode LIKE ?)');
+      const like = '%' + q + '%';
+      vals.push(like, like, like, like);
+    }
+    if (cat) {
+      where.push('category = ?');
+      vals.push(cat);
+    }
+    const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM products WHERE ${where.join(' AND ')}`)
+      .bind(...vals)
+      .first();
+    const rows = await env.DB.prepare(
+      `SELECT ${SCREEN_COLUMNS} FROM products WHERE ${where.join(' AND ')} ORDER BY name_ar LIMIT ? OFFSET ?`
+    )
+      .bind(...vals, limit, offset)
+      .all();
+    const cats = await env.DB.prepare(
+      'SELECT category, COUNT(*) AS n FROM products WHERE merchant_id = ? GROUP BY category ORDER BY n DESC'
+    )
+      .bind(merchantId)
+      .all();
+    const m = await env.DB.prepare(
+      'SELECT id, name, sector, sector_ar, cashback_bp, show_cashback, open FROM merchants WHERE id = ?'
+    )
+      .bind(merchantId)
+      .first();
+    return json({
+      merchant: m,
+      total: total ? total.n : 0,
+      limit,
+      offset,
+      products: rows.results || [],
+      categories: cats.results || [],
+    });
+  }
+
+  // One product changed on the phone. Only the fields the screen actually sends are written, and every
+  // field that really changed leaves a staff_edits row with the value before and after.
+  if (path === '/staff/product' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return json({ error: 'بيانات مطلوبة' }, 400);
+    const merchantId = merchantFor(who, url, body);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const id = asInt(body.id);
+    if (!id) return json({ error: 'محتاج id المنتج' }, 400);
+    const cur = await env.DB.prepare(
+      `SELECT ${SCREEN_COLUMNS} FROM products WHERE id = ? AND merchant_id = ?`
+    )
+      .bind(id, merchantId)
+      .first();
+    if (!cur) return json({ error: 'المنتج مش في المحل ده' }, 404);
+
+    const next = {};
+    // The price arrives the way the screen has it: piasters, or pounds as the sheet writes them.
+    if (body.price_cents !== undefined || body.price !== undefined) {
+      const cents = body.price_cents !== undefined ? asInt(body.price_cents) : Math.round(Number(body.price) * 100);
+      if (cents === null || !Number.isFinite(cents) || cents < 0) return json({ error: 'السعر مش رقم' }, 400);
+      next.price_cents = cents;
+    }
+    for (const f of ['name_ar', 'name_en', 'category', 'subcategory', 'unit', 'image_url', 'sku', 'barcode']) {
+      if (body[f] === undefined) continue;
+      next[f] = body[f] === null ? null : String(body[f]).trim();
+    }
+    if (next.name_ar !== undefined && !next.name_ar) return json({ error: 'الاسم مطلوب' }, 400);
+    for (const f of ['in_stock', 'rx', 'price_on_request']) {
+      if (body[f] !== undefined) next[f] = Number(body[f]) ? 1 : 0;
+    }
+
+    const changed = [];
+    for (const [f, v] of Object.entries(next)) {
+      if (String(cur[f] === null || cur[f] === undefined ? '' : cur[f]) === String(v === null || v === undefined ? '' : v)) continue;
+      changed.push([f, cur[f], v]);
+    }
+    if (!changed.length) return json({ ok: true, changed: [], product: cur });
+
+    await env.DB.prepare(
+      `UPDATE products SET ${changed.map(([f]) => `${f} = ?`).join(', ')}, updated_at = datetime('now')
+        WHERE id = ? AND merchant_id = ?`
+    )
+      .bind(...changed.map(([, , v]) => v), id, merchantId)
+      .run();
+    await env.DB.batch(
+      changed.map(([f, before, after]) =>
+        env.DB.prepare(
+          'INSERT INTO staff_edits (merchant_id, product_id, action, field, old_value, new_value, actor) VALUES (?,?,?,?,?,?,?)'
+        ).bind(merchantId, id, 'changed', f, String(before ?? ''), String(after ?? ''), who.label || who.role)
+      )
+    );
+    const fresh = await env.DB.prepare(`SELECT ${SCREEN_COLUMNS} FROM products WHERE id = ?`).bind(id).first();
+    return json({ ok: true, changed: changed.map(([f, before, after]) => ({ field: f, from: before, to: after })), product: fresh });
+  }
+
+  // A new product from the screen. It needs a name and a price (or "price on request"); the sku is made
+  // here when the shop has none, because the sheet and the archive key on it.
+  if (path === '/staff/product/new' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return json({ error: 'بيانات مطلوبة' }, 400);
+    const merchantId = merchantFor(who, url, body);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const nameAr = String(body.name_ar || '').trim();
+    if (!nameAr) return json({ error: 'الاسم مطلوب' }, 400);
+    const onRequest = Number(body.price_on_request) ? 1 : 0;
+    const cents = body.price_cents !== undefined ? asInt(body.price_cents) : Math.round(Number(body.price) * 100);
+    if (!onRequest && (cents === null || !Number.isFinite(cents) || cents < 0)) {
+      return json({ error: 'السعر مطلوب' }, 400);
+    }
+    const sku = String(body.sku || '').trim() || 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
+    const dup = await env.DB.prepare('SELECT id FROM products WHERE merchant_id = ? AND sku = ?').bind(merchantId, sku).first();
+    if (dup) return json({ error: 'الـ sku مستعمل في المحل ده', code: 'sku_taken' }, 409);
+    const ins = await env.DB.prepare(
+      `INSERT INTO products (merchant_id, sku, barcode, name_ar, name_en, category, subcategory, unit, price_cents,
+         price_on_request, in_stock, rx, image_url, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))`
+    )
+      .bind(
+        merchantId,
+        sku,
+        body.barcode ? String(body.barcode).trim() : null,
+        nameAr,
+        body.name_en ? String(body.name_en).trim() : null,
+        body.category ? String(body.category).trim() : null,
+        body.subcategory ? String(body.subcategory).trim() : null,
+        body.unit ? String(body.unit).trim() : null,
+        onRequest ? (cents || 1) : cents,
+        onRequest,
+        body.in_stock === undefined ? 1 : Number(body.in_stock) ? 1 : 0,
+        Number(body.rx) ? 1 : 0,
+        body.image_url ? String(body.image_url).trim() : null
+      )
+      .run();
+    const id = ins.meta.last_row_id;
+    await env.DB.prepare(
+      'INSERT INTO staff_edits (merchant_id, product_id, action, field, old_value, new_value, actor, note) VALUES (?,?,?,?,?,?,?,?)'
+    )
+      .bind(merchantId, id, 'added', null, null, nameAr, who.label || who.role, sku)
+      .run();
+    const fresh = await env.DB.prepare(`SELECT ${SCREEN_COLUMNS} FROM products WHERE id = ?`).bind(id).first();
+    return json({ ok: true, product: fresh }, 201);
+  }
+
+  // A category's name, renamed across the whole shop at once. Categories are a word on each product, so
+  // this is one UPDATE and one record of it - not one row per product in the log.
+  if (path === '/staff/category' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return json({ error: 'بيانات مطلوبة' }, 400);
+    const merchantId = merchantFor(who, url, body);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const from = String(body.from || '').trim();
+    const to = String(body.to || '').trim();
+    if (!from || !to) return json({ error: 'محتاج اسم القسم القديم والجديد' }, 400);
+    if (from === to) return json({ ok: true, moved: 0 });
+    const r = await env.DB.prepare(
+      "UPDATE products SET category = ?, updated_at = datetime('now') WHERE merchant_id = ? AND category = ?"
+    )
+      .bind(to, merchantId, from)
+      .run();
+    const moved = (r.meta && r.meta.changes) || 0;
+    await env.DB.prepare(
+      'INSERT INTO staff_edits (merchant_id, product_id, action, field, old_value, new_value, actor, note) VALUES (?,?,?,?,?,?,?,?)'
+    )
+      .bind(merchantId, null, 'category', 'category', from, to, who.label || who.role, String(moved) + ' products')
+      .run();
+    return json({ ok: true, moved, from, to });
+  }
+
+  // What a shop changed lately, newest first: the screen shows the last few under the sheet.
+  if (path === '/staff/edits' && req.method === 'GET') {
+    const merchantId = merchantFor(who, url, null);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const limit = Math.min(Number(url.searchParams.get('limit') || 20) || 20, 100);
+    const q = await env.DB.prepare(
+      `SELECT e.id, e.product_id, e.action, e.field, e.old_value, e.new_value, e.actor, e.note, e.at, p.name_ar
+         FROM staff_edits e LEFT JOIN products p ON p.id = e.product_id
+        WHERE e.merchant_id = ? ORDER BY e.id DESC LIMIT ?`
+    )
+      .bind(merchantId, limit)
+      .all();
+    return json({ edits: q.results || [] });
   }
 
   if (path === '/staff/imports' && req.method === 'GET') {
