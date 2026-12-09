@@ -99,12 +99,17 @@
 
   function body() {
     const m = S.shop || {};
-    return `${css}<div class="staff">
-      <h2>${esc(m.name || 'ورقة المحل')}</h2>
-      <div class="tabs">
+    // An admin code has no shop of its own, so it has no menu to show: the board is the whole screen.
+    const isAdmin = S.role === 'admin';
+    const tabs = isAdmin
+      ? `<div class="tabs"><button class="on">الطلبات</button></div>`
+      : `<div class="tabs">
         <button class="${S.tab === 'menu' ? 'on' : ''}" onclick="staffTab('menu')">المنيو</button>
         <button class="${S.tab === 'orders' ? 'on' : ''}" onclick="staffTab('orders')">الطلبات</button>
-      </div>
+      </div>`;
+    return `${css}<div class="staff">
+      <h2>${esc(m.name || (isAdmin ? 'لوحة الطلبات' : 'ورقة المحل'))}</h2>
+      ${tabs}
       ${S.tab === 'orders' ? ordersBody() : menuBody()}
     </div>`;
   }
@@ -248,6 +253,14 @@
   }
 
   async function load() {
+    // The first call tells us whose code this is. An admin code belongs to no shop, so asking for a
+    // shelf would answer "محتاج merchant" and the board would never open.
+    if (!S.role) {
+      const first = await sapi('/staff/orders?limit=1');
+      S.role = first.role || 'merchant';
+      S.shops = first.shops || [];
+      if (S.role === 'admin') { S.tab = 'orders'; await staffOrders(S.ofilter); return; }
+    }
     const j = await sapi('/staff/shelf?limit=' + S.limit + '&offset=' + S.offset + (S.q ? '&q=' + encodeURIComponent(S.q) : ''));
     S.shop = j.merchant;
     S.total = j.total;
