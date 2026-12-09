@@ -712,11 +712,23 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
 // "and": "لبن وبيض وجبنة رومي" is three asks, and only then can each one be answered or honestly
 // reported as not there.
 function asksOf(q) {
-  return String(q || '')
+  const chunks = String(q || '')
     .split(/[،,؛;\n]+/)
-    .flatMap((x) => x.split(/(?:^|\s)و(?=[\p{L}])/u))
+    // Split at every "and" that is its own word, including one attached to a number: "وخمسه انكريسينك" and
+    // "و3 دورابيوتيك" are two more things to buy, and splitting only at the first left three items as two
+    // asks - the second ask then had two products ANDed and could only ever match one of them.
+    .flatMap((x) => x.split(/(?<=\s)و(?=[\p{L}\p{Nd}])/u))
     .map((x) => x.trim())
     .filter(Boolean);
+  // A word can begin with و: "ورق عنب" must not become "رق عنب". When the piece before it is only the request
+  // itself ("عايز"), the و belongs to the word and the two pieces are one ask again.
+  const out = [];
+  for (const chunk of chunks) {
+    const prev = out[out.length - 1];
+    if (prev && itemWords(prev).length === 0) out[out.length - 1] = `${prev} و${chunk}`;
+    else out.push(chunk);
+  }
+  return out;
 }
 
 async function searchProducts(env, q, limit = 6) {
