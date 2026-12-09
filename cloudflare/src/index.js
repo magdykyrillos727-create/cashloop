@@ -165,6 +165,9 @@ async function adopt(req, env, who) {
   return json({ adopted: true });
 }
 
+// A preview Worker version can be given a canned model answer (VOICE_MOCK_JSON) so the whole client path can be
+// run without a model request. Production has no such variable, so the real model is always used there.
+const voiceCallerOf = (env) => env.__voiceCaller || (env.VOICE_MOCK_JSON ? async () => ({ text: env.VOICE_MOCK_JSON, usage: { prompt: 0, output: 0 } }) : undefined);
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -224,7 +227,7 @@ async function handle(req, env, url) {
     if (path === '/voice/order' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b || !b.audio) return bad('التسجيل ناقص', 400);
-      const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, env.__voiceCaller);
+      const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, voiceCallerOf(env));
       if (!ex) return bad('مقدرتش أسمع التسجيل', 502);
       const out = { extraction: ex.items, usage: ex.usage };
       Object.assign(out, await voiceOrder(env, ex, null, env.__voiceSearch));
@@ -291,7 +294,7 @@ async function handle(req, env, url) {
       // text path. A failed hearing is an error the app can show, never a guessed order.
       let r;
       if (b.audio) {
-        const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, env.__voiceCaller);
+        const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, voiceCallerOf(env));
         if (!ex) return bad('مقدرتش أسمع التسجيل', 502);
         r = await voiceOrder(env, ex, who2, env.__voiceSearch);
       } else {

@@ -141,11 +141,12 @@ function ai2StripWake(said, name) {
   }
   return out.replace(/\s+/g, ' ').trim();
 }
-async function ai2Say(text, pick, typed) {
+async function ai2Say(text, pick, typed, audio) {
   if (AI2.busy) return;
-  const said = ai2Norm(text); if (!said) return;
+  // A recording goes to the Worker as it is: it hears it once and the transcript comes back with the answer.
+  const said = audio ? '…' : ai2Norm(text); if (!said) return;
   const name = ai2Norm(AI2.name);
-  const clean = ai2StripWake(said, AI2.name);
+  const clean = audio ? '…' : ai2StripWake(said, AI2.name);
   const woke = clean !== said;
   // Only the hands-free mode waits for her name, and that mode is off unless someone turns it on.
   if (AI2.handsFree && !AI2.awake && !woke && !typed) return;
@@ -163,7 +164,7 @@ async function ai2Say(text, pick, typed) {
   const thinkingAt = AI2.log.length;
   AI2.log.push({ me: true, t: clean }, { me: false, t: 'بفكر...', thinking: true }); ai2Render();
   try {
-    const r = await api('/assistant/voice', { method: 'POST', body: { text: clean, cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, pending: window.__aiPending || undefined, ...(pick || {}) } });
+    const r = await api('/assistant/voice', { method: 'POST', body: { ...(audio ? { audio: audio.data, mime: audio.mime } : { text: clean }), cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, pending: window.__aiPending || undefined, ...(pick || {}) } });
     // The Worker's assistant answers with the shelf itself - answer, items, total, cashback - while the
     // older Node assistant answered with a spoken line, a drawn list and its own cart. The Worker's shape
     // is mapped onto those same fields here, so the screen renders whichever one replied.
@@ -213,7 +214,7 @@ async function ai2Say(text, pick, typed) {
     AI2.sug.forEach(p => AI2.seen.add(p.product_id));
     if (before !== JSON.stringify(cart)) { AI2.history.push(before); if (AI2.history.length > 12) AI2.history.shift(); }
     AI2.log = AI2.log.slice(0, thinkingAt);
-    AI2.log.push({ me: true, t: clean }, { me: false, t: r.spoken, ui: r.ui || null });
+    AI2.log.push({ me: true, t: (audio && r.transcript) || clean }, { me: false, t: r.spoken, ui: r.ui || null });
     AI2.lastVoice = r.voice || r.spoken;   // the ear gets the sentence form, the eye gets the lines
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
@@ -346,11 +347,9 @@ async function ai2Transcribe(blob) {
       fr.onerror = rej;
       fr.readAsDataURL(blob);
     });
-    const r = await api('/stt', { method: 'POST', body: { audio, mime: blob.type || 'audio/webm' } });
-    const said = (r && r.text) || '';
+    // One request: the recording goes straight to the assistant, which hears it and answers. No /stt step.
     AI2.busy = false;
-    if (!said) { ai2AfterNoSpeech(); return; }
-    ai2Say(said, null, true);
+    await ai2Say('', null, true, { data: audio, mime: blob.type || 'audio/webm' });
   } catch (e) {
     AI2.busy = false;
     // The transcription failed: the phone's recogniser is the next best ear, and the text box after it.
@@ -553,3 +552,5 @@ function ai2Render() {
 window.ai2Demo = inv => { AI2.lastInvoice = inv; ai2Render(); };
 // the invoice summary opens and closes the full rows; the choice survives renders
 window.ai2InvToggle = () => { AI2.invOpen = !AI2.invOpen; ai2Render(); };
+// The mic buttons on the voice screen call this. A tap starts listening; a tap while listening cancels it.
+window.ai2Toggle = () => { if (AI2.armed) ai2Stop(); else ai2Start(false); };

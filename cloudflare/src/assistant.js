@@ -1190,13 +1190,14 @@ function readSpokenLine(row, text) {
 // One spoken item decided against the rows the index returned. Pure, so the rule can be proved without a model
 // call or a database: a whole number from 1 to 20 and a name close enough, or it goes to review with a reason and
 // the closest row. Nothing here ever becomes a basket line on a guess.
+const FORM_WORDS = new Set(['كريم','جل','سبراي','مرهم','شراب','نقط','اقراص','قرص','كبسول','كبسولات','فوار','لبوس','حقن','امبول','مج','مجم','جم','مل','ملي','جرام']);
+const coreOf = (spoken) => normPhon(spoken).split(' ').filter((t) => t && !FORM_WORDS.has(t) && !/[0-9٠-٩]/.test(t));
 function decideMatch(spoken, qty, rows) {
   const name = normPhon(spoken).split(' ').filter(Boolean).slice(0, 2).join(' ');
   // The core drug name is what was said minus its form words: a hearing artefact like "كريم" must not pick the
   // product. When the catalogue holds several forms or strengths under that core name, nothing is pinned to one:
   // the line goes to review with every form as an option.
-  const TYPE = new Set(['كريم','جل','سبراي','مرهم','شراب','نقط','اقراص','قرص','كبسول','كبسولات','فوار','لبوس','حقن','امبول','مج','مجم','جم','مل','ملي','جرام']);
-  const coreToks = normPhon(spoken).split(' ').filter((t) => t && !TYPE.has(t) && !/[0-9٠-٩]/.test(t));
+  const coreToks = coreOf(spoken);
   if (coreToks.length === 1) {
     const fam = (rows || []).filter((r) => dice(coreToks[0], normPhon(String(r.name_ar || '')).split(' ')[0] || '') >= 0.85);
     const seen = new Set();
@@ -1238,7 +1239,7 @@ function runVoiceFlow(ex, rowsFor, ctx) {
     const d = decideMatch(it.spoken_name, it.qty, rowsFor(it.spoken_name));
     decisions.push({ spoken_name: it.spoken_name, qty: it.qty, status: d.status, reason: d.reason, closest: d.closest, options: d.options || undefined });
     if (d.status === 'confirmed') confirmed.push({ ...d.row, qty: d.qty, _spoken: it.spoken_name });
-    else review.push({ spoken_name: it.spoken_name, spoken_qty: it.qty, reason: d.reason, closest: d.closest, options: d.options || undefined, product_id: d.row ? d.row.id : undefined, merchant_id: d.row ? d.row.merchant_id : undefined, name: d.row ? d.row.name_ar : (d.closest && d.closest.name) || it.spoken_name, source: 'match' });
+    else review.push({ spoken_name: it.spoken_name, spoken_qty: it.qty, reason: d.reason, closest: d.closest, options: d.options || undefined, product_id: d.row ? d.row.id : undefined, merchant_id: d.row ? d.row.merchant_id : undefined, name: d.options ? it.spoken_name : (d.row ? d.row.name_ar : (d.closest && d.closest.name) || it.spoken_name), source: 'match' });
   }
   const c = { ...ctx, text: ex.transcript, store_hint: ex.store_hint };
   const inv = invoiceFromOrder(confirmed, { items: confirmed.map((r) => ({ product_id: r.id, qty: r.qty })), recommendations: [] }, c);
@@ -1262,7 +1263,16 @@ function runVoiceFlow(ex, rowsFor, ctx) {
 async function voiceOrder(env, ex, caller, search) {
   const find = search || ((n) => searchProducts(env, n, 8));
   const rowsBy = {};
-  for (const it of ex.items) rowsBy[it.spoken_name] = it.spoken_name ? await find(it.spoken_name) : [];
+  for (const it of ex.items) {
+    if (!it.spoken_name) { rowsBy[it.spoken_name] = []; continue; }
+    // The family is looked up by the core drug name, so every form under it comes back, then by the full spoken
+    // name for the rest. A search on "name + form word" alone would only return the forms that carry that word.
+    const core = coreOf(it.spoken_name);
+    const a = core.length === 1 ? await find(core[0]) : [];
+    const b = await find(it.spoken_name);
+    const seen = new Set();
+    rowsBy[it.spoken_name] = [...a, ...b].filter((r) => !seen.has(r.id) && seen.add(r.id));
+  }
   const ctx = await orderContext(env, caller);
   const f = runVoiceFlow(ex, (n) => rowsBy[n] || [], ctx);
   const inv = f.invoice;

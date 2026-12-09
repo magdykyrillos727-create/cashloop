@@ -11,7 +11,8 @@ const ROWS = {
 };
 let modelCalls = 0;
 const db = { prepare: () => ({ bind() { return this; }, first: async () => null, all: async () => ({ results: [] }), run: async () => ({}) }) };
-const env = { DB: db, __voiceCaller: async () => { modelCalls++; return { text: JSON.stringify(CAP), usage: { prompt: 1276, output: 146 } }; }, __voiceSearch: async (n) => ROWS[n] || [] };
+const calls = [];
+const env = { DB: db, __voiceCaller: async () => { modelCalls++; return { text: JSON.stringify(CAP), usage: { prompt: 1276, output: 146 } }; }, __voiceSearch: async (n) => { calls.push(n); return n === 'ميوكول' ? ROWS['ميوكول كريم'] : (ROWS[n] || []); } };
 const call = async (path) => {
   const req = new Request('https://x.test' + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://cashloop.pages.dev', 'x-device-id': 'dev1' }, body: JSON.stringify({ audio: 'AAA', mime: 'audio/mpeg' }) });
   const res = await worker.fetch(req, env);
@@ -23,6 +24,7 @@ console.log('live', live.status, 'proof', proof.status, 'model calls', modelCall
 const L = live.body;
 console.log('items:', JSON.stringify((L.items || []).map((i) => [i.name, i.qty, i.line_total])));
 console.log('held:', JSON.stringify((L.held || []).map((h) => [h.spoken_name, h.reason, (h.options || []).length])));
+console.log('searches:', JSON.stringify(calls.slice(0,5)));
 console.log('missing:', JSON.stringify(L.missing));
 console.log('totals:', JSON.stringify([L.total, L.delivery_fee, L.cash_to_pay, L.cashback]));
 const same = (k) => JSON.stringify(L[k]) === JSON.stringify(proof.body[k]);
