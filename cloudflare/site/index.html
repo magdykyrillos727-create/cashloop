@@ -208,7 +208,7 @@ window.ai2Render=async function(){
    <span class="v-qty">${AR(l.qty)}×</span>
    <span class="v-qc"><button type="button" onclick="vQty(${l._mid},${l.product_id},1)">+</button><button type="button" onclick="vQty(${l._mid},${l.product_id},-1)">−</button><button type="button" class="v-del" onclick="vDel(${l._mid},${l.product_id})">✕</button></span>
    <span class="v-name">${esc(splitName(l.name).ar||l.name)}<small>${fmt(l.price)} ${t('للوحدة','each')}</small></span>
-   <span class="v-thumb">${l._img?`<img src="${esc(l._img)}" alt="" loading="lazy">`:''}</span></div>`).join('');
+   <span class="v-thumb"><img src="${esc(l._img||fbFor(l._mid))}" alt="" loading="lazy" onerror="imgFail(this,${+l._mid||0})"></span></div>`).join('');
  const total=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
  host.innerHTML=heldBlock+`<div class="v-cartcard">
    <div class="v-c-head"><span class="v-c-title">${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'} ${t('السلة المقترحة','Suggested cart')}</span><span class="v-c-n">${AR(lines.length)} ${t('منتجات','items')}</span></div>
@@ -393,7 +393,7 @@ function prodRow(p,sub){
 const nophSvg='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.6 8.6h12.8l-1.1 11a1.5 1.5 0 0 1-1.5 1.3H8.2a1.5 1.5 0 0 1-1.5-1.3l-1.1-11Z"/><path d="M9.1 8.6V7.2a2.9 2.9 0 0 1 5.8 0v1.4"/></svg>';
 // the product's own page: tapping the name or the photo opens it
 const pHref=p=>`#/p/${p.merchant_id}-${p.id}`;
-function thumb(p){if(p.no_photo)return `<span class="noph">${nophSvg}</span>`;return `<img src="${esc(p.image_url||p.image_fallback||'/img/grocery.jpg')}" alt="" loading="lazy" onerror="if(this.dataset.fb){this.remove();}else{this.dataset.fb=1;this.src='${esc(p.image_fallback||'/img/grocery.jpg')}'}">`}
+function thumb(p){if(p.no_photo)return `<span class="noph">${nophSvg}</span>`;return `<img src="${esc(p.image_url||p.image_fallback||fbFor(p.merchant_id))}" alt="" loading="lazy" onerror="imgFail(this,${+p.merchant_id||0})">`}
 window.pickColour=(pid,c)=>{SC[pid]=c;SV[pid]=null;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.pickSize=(pid,vid)=>{if(!vid)return;SV[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};
 window.pickUnit=(pid,vid)=>{if(!vid)return;SU[pid]=vid;const y=scrollY;route(true).then(()=>scrollTo(0,y))};

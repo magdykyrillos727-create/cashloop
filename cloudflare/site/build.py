@@ -1,15 +1,8 @@
 import json, os, re, shutil, unicodedata
 cat=json.load(open('/tmp/catalogue.json'))
 site='/tmp/site'
-# Hyper One photos live in their own Pages project: one project cannot serve this many files.
-# Absolute URLs keep a single address in front of the shop; see DEPLOY-NOTES.md.
-PHOTO_BASE='https://cashloop-photos.pages.dev/'
-for _v in cat.values():
-    for _p in _v['products']:
-        for _k in ('image_url','image_fallback'):
-            _u=_p.get(_k)
-            if isinstance(_u,str) and _u.lstrip('/').startswith('img/products/hyper/'):
-                _p[_k]=PHOTO_BASE.rstrip('/')+'/'+_u.lstrip('/')
+# Every photo ships in this project (about 11k small webp files, well under the 20k-file limit), so image URLs stay
+# site-relative. The hyper photos used to be pointed at a second Pages project; that project does not carry them.
 
 # الشركة المصنعة: من الاسم المطبوع لو موجود، وإلا من داتاسيت eg-drugs، وتختفي لو الاتنين فاضيين
 _mfg_path=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','data','pharmacy-manufacturers.json')

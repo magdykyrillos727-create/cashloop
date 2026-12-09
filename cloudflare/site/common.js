@@ -118,3 +118,8 @@ function applyLang() {
 }
 function toggleLang() { LANG = LANG === 'en' ? 'ar' : 'en'; localStorage.setItem(LANG_KEY, LANG); location.reload(); }
 applyLang();
+
+// A product with no photo, or a photo that fails to load, shows a quiet picture of its own section: the pharmacy
+// one for the pharmacy shop, the hypermarket one for everything else. Both ship with the site; nothing is hotlinked.
+window.fbFor=function(m){var pharm=(m==3||m==='3'||/صيدل/.test(String(m||'')));return pharm?'/img/fb-pharmacy.svg':'/img/fb-hyper.svg'};
+window.imgFail=function(el,m){if(el.dataset.fb){el.onerror=null;return}el.dataset.fb=1;el.src=window.fbFor(m)};

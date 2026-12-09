@@ -418,13 +418,13 @@ function v2Line(l) {
   const cb = (!por && l.cb > 0) ? `<span class="v2cb">${fmt(l.cb)} ${t('كاش باك', 'cashback')}</span>` : '';
   // The deploy carries no /img/grocery.jpg, and Pages answers a missing file with the app shell and a
   // 200, so that fallback painted a broken photo box on every line. The placeholder that ships is used.
-  const photo = esc(l.image_url || '/img/placeholder.svg');
+  const photo = esc(l.image_url || fbFor(l.merchant_id || l.merchant));
   // the unit only when the name does not already carry it: "لبن كامل الدسم · لتر", never "1 كيلو · 1 كيلو"
   const nm = cleanNm(l.name || '');
   const unitWord = (!por && l.unit && !nm.includes(String(l.unit).trim())) ? l.unit : null;
   const unit = [l.variant, unitWord].filter(Boolean).join(' · ');
   return `<div class="v2line">
-    <div class="v2photo"><img src="${photo}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/img/placeholder.svg'"></div>
+    <div class="v2photo"><img src="${photo}" alt="" loading="lazy" onerror="imgFail(this,'${esc(String(l.merchant_id || l.merchant || ''))}')"></div>
     <div class="v2grow">
       <div class="v2name"><span class="bcheck">✓</span>${esc(l.name)}${l.variant ? ' · ' + esc(l.variant) : ''}</div>
       ${unit || l.qty ? `<div class="v2sub">${esc(unit)}${unit ? ' · ' : ''}${AR(l.qty)} ${t('قطعة', 'pcs')}</div>` : ''}
@@ -471,7 +471,7 @@ function ai2Render() {
      // a card that is new to him rises in, one after the other; a card already on screen just is there
      const fresh = (AI2.newIds || []).includes(p.product_id);
      return `<div class="sugcard${fresh ? ' in' : ''}"${fresh ? ` style="animation-delay:${Math.min(i, 6) * 45}ms"` : ''}>
-       <div class="sugimg">${img ? `<img src="${esc(img)}" alt="" onerror="this.parentNode.classList.add('noimg');this.remove()">` : `<span class="sugph">🛍️</span>`}</div>
+       <div class="sugimg"><img src="${esc(img || fbFor(p.merchant_id))}" alt="" onerror="imgFail(this,${+p.merchant_id||0})"></div>
        <div class="sugname">${esc(cleanNm(splitName(p.name_ar || p.name).ar || p.name))}</div>
        <div class="sugfoot"><b>${fmt(p.price)}</b>${cb ? `<span class="cb amount">${fmt(cb)}</span>` : ''}</div>
        <button class="sugadd" onclick="ai2Pick(${i},this)">${t('أضف','Add')}</button>
