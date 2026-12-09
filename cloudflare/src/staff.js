@@ -342,6 +342,43 @@ export async function applySheet(env, who, merchantId, rows, runId, chunk, chunk
   };
 }
 
+// ---- the shelf catches up -----------------------------------------------------------------
+
+// The customer shelves are static files, built from D1. A price a shop saves here is in the database at
+// once, but the shelf a customer sees keeps the old number until the site is built again. Rather than
+// teach every shelf to read live rows, the save asks for a rebuild: one run of the publish workflow
+// builds the catalogue from D1 and deploys it. A shop typing five prices is one deploy, not five, so
+// asks inside the same minute are dropped - the next run is already going to include them.
+const PUBLISH_GAP_SECONDS = 60;
+
+async function pingPublish(env, reason) {
+  const token = env.GITHUB_DISPATCH_TOKEN;
+  if (!token) return { skipped: 'no token' };
+  try {
+    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'publish_last_at'").first();
+    const last = row ? Number(row.value) || 0 : 0;
+    const now = Math.floor(Date.now() / 1000);
+    if (now - last < PUBLISH_GAP_SECONDS) return { skipped: 'too soon', waited: now - last };
+    await env.DB.prepare(
+      "INSERT INTO settings (key, value) VALUES ('publish_last_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind(String(now)).run();
+    const r = await fetch('https://api.github.com/repos/magdykyrillos727-create/cashloop/dispatches', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + token,
+        accept: 'application/vnd.github+json',
+        'content-type': 'application/json',
+        'user-agent': 'cashloop-worker',
+      },
+      body: JSON.stringify({ event_type: 'catalogue-changed', client_payload: { reason, at: new Date(now * 1000).toISOString() } }),
+    });
+    return { status: r.status };
+  } catch (e) {
+    // a rebuild that cannot be asked for must never fail the save: the price is already in the database
+    return { error: String((e && e.message) || e).slice(0, 120) };
+  }
+}
+
 // ---- routes -----------------------------------------------------------------------------
 
 export async function staffRoute(req, env, url, path) {
@@ -556,7 +593,8 @@ export async function staffRoute(req, env, url, path) {
       )
     );
     const fresh = await env.DB.prepare(`SELECT ${SCREEN_COLUMNS} FROM products WHERE id = ?`).bind(id).first();
-    return json({ ok: true, changed: changed.map(([f, before, after]) => ({ field: f, from: before, to: after })), product: fresh });
+    const publish = await pingPublish(env, 'product:' + id);
+    return json({ ok: true, changed: changed.map(([f, before, after]) => ({ field: f, from: before, to: after })), product: fresh, publish });
   }
 
   // A new product from the screen. It needs a name and a price (or "price on request"); the sku is made
@@ -604,7 +642,8 @@ export async function staffRoute(req, env, url, path) {
       .bind(merchantId, id, 'added', null, null, nameAr, who.label || who.role, sku)
       .run();
     const fresh = await env.DB.prepare(`SELECT ${SCREEN_COLUMNS} FROM products WHERE id = ?`).bind(id).first();
-    return json({ ok: true, product: fresh }, 201);
+    const publish = await pingPublish(env, 'new:' + id);
+    return json({ ok: true, product: fresh, publish }, 201);
   }
 
   // A category's name, renamed across the whole shop at once. Categories are a word on each product, so
@@ -629,7 +668,8 @@ export async function staffRoute(req, env, url, path) {
     )
       .bind(merchantId, null, 'category', 'category', from, to, who.label || who.role, String(moved) + ' products')
       .run();
-    return json({ ok: true, moved, from, to });
+    const publish = await pingPublish(env, 'category:' + from);
+    return json({ ok: true, moved, from, to, publish });
   }
 
   // What a shop changed lately, newest first: the screen shows the last few under the sheet.

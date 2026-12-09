@@ -1,0 +1,44 @@
+name: publish storefront
+
+# A shop that changes a price on its sheet must see it on the shelf without anybody rebuilding by hand.
+# The Worker asks for this run when a staff write lands; the run builds the catalogue from D1 and deploys
+# the same output a person would deploy by hand, on the production branch.
+on:
+  repository_dispatch:
+    types: [catalogue-changed]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-storefront
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: build the catalogue from D1 and assemble the site
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 site/build.py
+          bash site/assemble.sh
+
+      - name: deploy to production
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main
