@@ -30,6 +30,9 @@ const asInt = (v) => {
 const COMPLETE_MARKER = '#cashloop-sheet: complete';
 
 import { activatePass, passLeft, passesFor } from './passes.js';
+// The order board moves an order with the same functions the app already uses, so a delivery credits
+// cashback exactly once and a cancel refunds exactly once. Nothing here re-implements either.
+import { deliverGuard, markDelivered, cancelOrderByStaff } from './orders.js';
 
 export function splitSheet(csvText) {
   let complete = false;
@@ -477,19 +480,99 @@ export async function staffRoute(req, env, url, path) {
     return json({ products: q.results || [], limit, offset });
   }
 
+  // ---- the order board ------------------------------------------------------------------
+  // The list a shop works from, and the admin's list across every shop. A shop code only ever sees
+  // orders that carry its own lines. Nothing here writes money: delivering calls the same
+  // markDelivered the customer route uses, and cancelling is the admin's alone.
   if (path === '/staff/orders' && req.method === 'GET') {
     const merchantId = merchantFor(who, url, null);
     const limit = Math.min(Number(url.searchParams.get('limit') || 50), 200);
-    const q = merchantId
-      ? await env.DB.prepare(
-          `SELECT o.id, o.public_id, o.status, o.total_cents, o.cashback_cents, o.placed_at
-             FROM orders o WHERE o.merchant_id = ? OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.merchant_id = ?)
-            ORDER BY o.id DESC LIMIT ?`
-        ).bind(merchantId, merchantId, limit).all()
-      : await env.DB.prepare(
-          'SELECT id, public_id, status, total_cents, cashback_cents, placed_at FROM orders ORDER BY id DESC LIMIT ?'
-        ).bind(limit).all();
-    return json({ orders: q.results || [] });
+    const status = String(url.searchParams.get('status') || '').trim();
+    const shop = Number(url.searchParams.get('shop') || 0) || null;
+    // An admin with no shop picked reads every shop; a shop code is pinned to its own.
+    const scope = who.role === 'admin' ? shop : merchantId;
+    const where = [];
+    const vals = [];
+    if (scope) {
+      where.push('(o.merchant_id = ? OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.merchant_id = ?))');
+      vals.push(scope, scope);
+    }
+    if (status && status !== 'all') {
+      where.push('o.status = ?');
+      vals.push(status);
+    }
+    const sql = `SELECT o.id, o.public_id, o.status, o.total_cents, o.cashback_cents, o.placed_at, o.merchant_id,
+                        (SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.id) AS items_count,
+                        (SELECT COALESCE(SUM(i.qty),0) FROM order_items i WHERE i.order_id = o.id) AS units,
+                        (SELECT COALESCE(u.name,'') FROM users u WHERE u.id = o.user_id) AS customer_name,
+                        (SELECT COALESCE(u.phone,'') FROM users u WHERE u.id = o.user_id) AS customer_phone,
+                        (SELECT m.name FROM merchants m WHERE m.id = o.merchant_id) AS merchant_name
+                   FROM orders o ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+                  ORDER BY o.id DESC LIMIT ?`;
+    const q = await env.DB.prepare(sql).bind(...vals, limit).all();
+    // The admin's list spans every shop, so it also carries the shop names for the quick filter.
+    const shops = who.role === 'admin'
+      ? (await env.DB.prepare('SELECT id, name FROM merchants ORDER BY name').all()).results || []
+      : [];
+    return json({ orders: q.results || [], role: who.role, shops, status: status || 'all', shop: scope || 0 });
+  }
+
+  // One order, with everything the board shows: the lines, the customer, the address, the money
+  // split and the trail of what changed.
+  const odetail = path.match(/^\/staff\/orders\/(\d+)$/);
+  if (odetail && req.method === 'GET') {
+    const gate = await deliverGuard(env, Number(odetail[1]), who);
+    if (gate.error) return json({ error: gate.error }, gate.code || 403);
+    const order = await env.DB.prepare(
+      `SELECT o.*, (SELECT m.name FROM merchants m WHERE m.id = o.merchant_id) AS merchant_name,
+              (SELECT COALESCE(u.name,'') FROM users u WHERE u.id = o.user_id) AS customer_name,
+              (SELECT COALESCE(u.phone,'') FROM users u WHERE u.id = o.user_id) AS customer_phone
+         FROM orders o WHERE o.id = ?`
+    ).bind(Number(odetail[1])).first();
+    const items = await env.DB.prepare(
+      `SELECT i.id, i.product_id, i.merchant_id, i.name_snapshot, i.unit_price_cents, i.qty, i.line_total_cents,
+              (SELECT m.name FROM merchants m WHERE m.id = i.merchant_id) AS merchant_name
+         FROM order_items i WHERE i.order_id = ? ORDER BY i.id`
+    ).bind(order.id).all();
+    const events = await env.DB.prepare(
+      'SELECT from_status, to_status, actor, note, created_at FROM order_events WHERE order_id = ? ORDER BY id'
+    ).bind(order.id).all();
+    return json({ order, items: items.results || [], events: events.results || [], role: who.role });
+  }
+
+  // تأكيد: the shop says it has the order. Only a placed order moves, and only once.
+  const oconfirm = path.match(/^\/staff\/orders\/(\d+)\/confirm$/);
+  if (oconfirm && req.method === 'POST') {
+    const id = Number(oconfirm[1]);
+    const gate = await deliverGuard(env, id, who);
+    if (gate.error) return json({ error: gate.error }, gate.code || 403);
+    const cur = await env.DB.prepare('SELECT id, status FROM orders WHERE id = ?').bind(id).first();
+    if (!cur) return json({ error: 'الطلب مش موجود' }, 404);
+    if (cur.status !== 'placed') return json({ error: 'الطلب اتأكد خلاص', status: cur.status }, 409);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE orders SET status='confirmed', updated_at=datetime('now') WHERE id=?").bind(id),
+      env.DB.prepare('INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)')
+        .bind(id, cur.status, 'confirmed', who.label || who.role, 'المحل أكد الطلب'),
+    ]);
+    return json({ ok: true, status: 'confirmed' });
+  }
+
+  // تم التسليم: the only place cashback is created, through the same function the app already uses.
+  const odeliver = path.match(/^\/staff\/orders\/(\d+)\/deliver$/);
+  if (odeliver && req.method === 'POST') {
+    const id = Number(odeliver[1]);
+    const gate = await deliverGuard(env, id, who);
+    if (gate.error) return json({ error: gate.error }, gate.code || 403);
+    const r = await markDelivered(env, { orderId: id, actor: who.label || who.role });
+    return r.error ? json({ error: r.error }, r.code || 400) : json(r);
+  }
+
+  // إلغاء: admin only. A shop code can move an order forward, never send money back.
+  const ocancel = path.match(/^\/staff\/orders\/(\d+)\/cancel$/);
+  if (ocancel && req.method === 'POST') {
+    if (who.role !== 'admin') return json({ error: 'الإلغاء للإدارة بس' }, 403);
+    const r = await cancelOrderByStaff(env, { orderId: Number(ocancel[1]), actor: who.label || 'admin' });
+    return r.error ? json({ error: r.error }, r.code || 400) : json(r);
   }
 
   // ---- the sheet screen: read one shop's shelf ------------------------------------------
@@ -532,6 +615,7 @@ export async function staffRoute(req, env, url, path) {
       .first();
     return json({
       merchant: m,
+      role: who.role,
       total: total ? total.n : 0,
       limit,
       offset,

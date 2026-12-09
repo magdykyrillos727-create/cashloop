@@ -12,7 +12,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = (c) => (c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2));
 
-  const S = { shop: null, products: [], categories: [], total: 0, q: '', offset: 0, limit: 30, loading: false, msg: null, adding: false, edits: [] };
+  const S = { shop: null, products: [], categories: [], total: 0, q: '', offset: 0, limit: 30, loading: false, msg: null, adding: false, edits: [],
+    tab: 'menu', role: null, orders: [], shops: [], ofilter: 'all', oshop: 0, oid: null, odetail: null, obusy: false };
 
   async function sapi(path, opts) {
     const o = opts || {};
@@ -48,6 +49,29 @@
   .staff .bigbtn{width:100%;border:0;border-radius:12px;background:#7b0d17;color:#fff;padding:13px;font-size:15px}
   .staff .ghost{width:100%;border:1px solid #d9d2cd;background:#fff;border-radius:12px;padding:12px;font-size:14px}
   .staff .err{background:#fdecec;border:1px solid #f3c9c9;color:#a52121;border-radius:12px;padding:10px;font-size:13px}
+  .staff .tabs{display:flex;gap:8px;margin:4px 0 10px}
+  .staff .tabs button{flex:1;border:1px solid #e0d8d3;background:#fff;border-radius:12px;padding:10px;font-size:14px;color:#6b625d}
+  .staff .tabs button.on{background:#7b0d17;color:#fff;border-color:#7b0d17}
+  .staff .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px}
+  .staff .chips button{border:1px solid #e0d8d3;background:#fff;border-radius:999px;padding:7px 11px;font-size:12px;white-space:nowrap;color:#6b625d}
+  .staff .chips button.on{background:#f5e7e9;border-color:#d8a8ae;color:#7b0d17}
+  .staff .ord{border:1px solid #e7e2df;border-radius:14px;padding:11px;margin-bottom:8px;background:#fff}
+  .staff .ord .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .staff .ord .id{font-weight:700;font-size:14px}
+  .staff .ord .sub2{color:#8a817c;font-size:12px;margin-top:4px}
+  .staff .ord .amt{font-weight:700;font-size:15px;margin-top:6px}
+  .staff .chip{font-size:11px;border-radius:999px;padding:4px 9px;background:#f1eeec;color:#6b625d}
+  .staff .chip.new{background:#fff3e0;color:#a05a00}
+  .staff .chip.ok{background:#eaf6ee;color:#1d7a3a}
+  .staff .chip.done{background:#eef3fb;color:#1f4f8f}
+  .staff .chip.bad{background:#fdecec;color:#a52121}
+  .staff .drow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #f1eeec;font-size:13px}
+  .staff .drow:last-child{border-bottom:0}
+  .staff .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .staff .acts button{flex:1;min-width:110px;border:0;border-radius:12px;padding:12px;font-size:14px;color:#fff;background:#7b0d17}
+  .staff .acts button.ok{background:#1d7a3a}
+  .staff .acts button.bad{background:#a52121}
+  .staff .acts button[disabled]{opacity:.5}
   </style>`;
 
   function gate(msg) {
@@ -77,6 +101,121 @@
     const m = S.shop || {};
     return `${css}<div class="staff">
       <h2>${esc(m.name || 'ورقة المحل')}</h2>
+      <div class="tabs">
+        <button class="${S.tab === 'menu' ? 'on' : ''}" onclick="staffTab('menu')">المنيو</button>
+        <button class="${S.tab === 'orders' ? 'on' : ''}" onclick="staffTab('orders')">الطلبات</button>
+      </div>
+      ${S.tab === 'orders' ? ordersBody() : menuBody()}
+    </div>`;
+  }
+
+  // ---- the order board ------------------------------------------------------------------
+  const ST = { placed: ['جديد', 'new'], confirmed: ['مؤكد', 'ok'], packed: ['بيتجهز', 'ok'],
+    out_for_delivery: ['في الطريق', 'ok'], delivered: ['تم التسليم', 'done'], cancelled: ['ملغي', 'bad'], returned: ['مرتجع', 'bad'] };
+  const stChip = (s) => { const x = ST[s] || [s, '']; return `<span class="chip ${x[1]}">${esc(x[0])}</span>`; };
+  const when = (t) => {
+    if (!t) return '';
+    // D1 stores UTC without a zone; the shop reads Cairo time.
+    const d = new Date(String(t).replace(' ', 'T') + 'Z');
+    if (isNaN(d)) return String(t);
+    return d.toLocaleString('ar-EG', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
+
+  function ordersBody() {
+    if (S.oid && S.odetail) return orderDetail();
+    const filters = [['all', 'الكل'], ['placed', 'جديد'], ['confirmed', 'مؤكد'], ['delivered', 'تم التسليم'], ['cancelled', 'ملغي']];
+    const chips = filters.map(([k, lbl]) => `<button class="${S.ofilter === k ? 'on' : ''}" onclick="staffOrders('${k}')">${lbl}</button>`).join('');
+    const shopSel = S.role === 'admin' && S.shops.length
+      ? `<select id="oshop" onchange="staffShop(this.value)" style="width:100%;padding:10px;border:1px solid #d9d2cd;border-radius:11px;margin-bottom:8px">
+           <option value="0">كل المحلات</option>
+           ${S.shops.map((x) => `<option value="${x.id}" ${Number(S.oshop) === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}
+         </select>` : '';
+    const rows = S.orders.map((o) => `
+      <div class="ord" onclick="staffOpenOrder(${o.id})">
+        <div class="top"><span class="id">${esc(o.public_id || ('#' + o.id))}</span>${stChip(o.status)}</div>
+        <div class="sub2">${when(o.placed_at)}${o.merchant_name ? ' · ' + esc(o.merchant_name) : ''}${o.customer_name ? ' · ' + esc(o.customer_name) : ''}</div>
+        <div class="amt">${money(o.total_cents)} ج <span class="sub2" style="font-weight:400">· ${o.items_count || 0} سطر${o.cashback_cents ? ' · كاش باك ' + money(o.cashback_cents) + ' ج' : ''}</span></div>
+      </div>`).join('');
+    return `${shopSel}
+      <div class="chips">${chips}</div>
+      ${S.msg ? `<div class="err">${esc(S.msg)}</div>` : ''}
+      ${rows || `<div class="card sub">مفيش طلبات ${S.ofilter === 'all' ? 'لسه' : 'بالحالة دي'}.</div>`}
+      <button class="ghost" style="margin-top:10px" onclick="staffOrders('${S.ofilter}')">تحديث</button>`;
+  }
+
+  function orderDetail() {
+    const o = S.odetail.order || {};
+    const items = S.odetail.items || [];
+    const events = S.odetail.events || [];
+    const canCancel = S.odetail.role === 'admin' && ['placed', 'confirmed'].includes(o.status);
+    const canConfirm = o.status === 'placed';
+    const canDeliver = ['placed', 'confirmed', 'packed', 'out_for_delivery'].includes(o.status);
+    const acts = [
+      canConfirm ? `<button class="ok" onclick="staffOrderAct(${o.id},'confirm')">تأكيد الطلب</button>` : '',
+      canDeliver ? `<button onclick="staffOrderAct(${o.id},'deliver')">تم التسليم</button>` : '',
+      canCancel ? `<button class="bad" onclick="staffOrderAct(${o.id},'cancel')">إلغاء</button>` : '',
+    ].join('');
+    return `<div class="card">
+        <div class="top" style="display:flex;justify-content:space-between;align-items:center">
+          <b>${esc(o.public_id || ('#' + o.id))}</b>${stChip(o.status)}
+        </div>
+        <div class="sub2" style="color:#8a817c;font-size:12px;margin-top:4px">${when(o.placed_at)}${o.merchant_name ? ' · ' + esc(o.merchant_name) : ''}</div>
+        ${acts ? `<div class="acts">${acts}</div>` : ''}
+        ${S.msg ? `<div class="err" style="margin-top:8px">${esc(S.msg)}</div>` : ''}
+      </div>
+      <div class="card">
+        <b>الطلب</b>
+        ${items.map((i) => `<div class="drow"><span>${esc(i.name_snapshot)} × ${i.qty}</span><b>${money(i.line_total_cents)} ج</b></div>`).join('') || '<div class="sub">مفيش سطور</div>'}
+        <div class="drow"><span>التوصيل</span><b>${money(o.delivery_fee_cents || 0)} ج</b></div>
+        <div class="drow"><span>الإجمالي</span><b>${money(o.total_cents)} ج</b></div>
+        <div class="drow"><span>الكاش باك</span><b>${money(o.cashback_cents || 0)} ج</b></div>
+      </div>
+      <div class="card">
+        <b>العميل</b>
+        <div class="drow"><span>${esc(o.customer_name || 'بدون اسم')}</span><b dir="ltr">${esc(o.customer_phone || '')}</b></div>
+        <div class="sub" style="margin-top:6px">${esc(o.address_text || 'مفيش عنوان')}</div>
+      </div>
+      <div class="card">
+        <b>اللي حصل</b>
+        ${events.map((e) => `<div class="drow"><span>${esc((ST[e.to_status] || [e.to_status])[0])}${e.note ? ' · ' + esc(e.note) : ''}</span><span class="sub2">${when(e.created_at)}</span></div>`).join('') || '<div class="sub">لسه مفيش تغييرات</div>'}
+      </div>
+      <button class="ghost" style="margin-top:8px" onclick="staffBack()">رجوع للطلبات</button>`;
+  }
+
+  window.staffTab = function (t) {
+    S.tab = t; S.oid = null; S.odetail = null; S.msg = null;
+    paint(body());
+    if (t === 'orders' && !S.orders.length) staffOrders(S.ofilter);
+  };
+  window.staffOrders = async function (status) {
+    if (status !== undefined) S.ofilter = status;
+    try {
+      const j = await sapi('/staff/orders?limit=100' + (S.ofilter !== 'all' ? '&status=' + S.ofilter : '') + (S.oshop ? '&shop=' + S.oshop : ''));
+      S.orders = j.orders || []; S.role = j.role || S.role; S.shops = j.shops || S.shops; S.msg = null;
+    } catch (e) { S.msg = e.message; }
+    paint(body());
+  };
+  window.staffShop = function (v) { S.oshop = Number(v) || 0; staffOrders(S.ofilter); };
+  window.staffOpenOrder = async function (id) {
+    try { S.odetail = await sapi('/staff/orders/' + id); S.oid = id; S.msg = null; }
+    catch (e) { S.msg = e.message; }
+    paint(body());
+  };
+  window.staffBack = function () { S.oid = null; S.odetail = null; S.msg = null; paint(body()); };
+  window.staffOrderAct = async function (id, act) {
+    const ask = act === 'cancel' ? 'تلغي الطلب ده؟ المبلغ بيرجع للعميل.' : act === 'deliver' ? 'تم التسليم فعلاً؟ الكاش باك بيتحسب للعميل في اللحظة دي.' : 'تأكد الطلب؟';
+    if (!confirm(ask)) return;
+    try {
+      await sapi('/staff/orders/' + id + '/' + act, { method: 'POST', body: {} });
+      S.odetail = await sapi('/staff/orders/' + id);
+      S.msg = null;
+      staffOrders(S.ofilter);
+    } catch (e) { S.msg = e.message; paint(body()); }
+  };
+
+  function menuBody() {
+    const m = S.shop || {};
+    return `<div>
       <div class="bar">
         <input class="search" id="sq2" value="${esc(S.q)}" placeholder="ابحث بالاسم أو الـ sku" oninput="staffSearch(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();staffSearch(this.value,true)}">
         <div class="muted" style="margin:6px 0 0">${S.total} منتج${S.q ? ' بالبحث ده' : ''}</div>

@@ -214,6 +214,18 @@ export async function cancelOrder(env, { publicId, userId, actor }) {
   const order = await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(publicId).first();
   if (!order) return { error: 'الطلب مش موجود', code: 404 };
   if (order.user_id !== userId) return { error: 'الطلب مش بتاعك', code: 403 };
+  return cancelRows(env, order, actor || 'customer');
+}
+
+// The admin board cancels the same way the customer does: one shared body, so the refund can never
+// drift into two different rules. Authorisation is the caller's job; the rules of cancelling are here.
+export async function cancelOrderByStaff(env, { orderId, actor }) {
+  const order = await env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(orderId).first();
+  if (!order) return { error: 'الطلب مش موجود', code: 404 };
+  return cancelRows(env, order, actor || 'admin');
+}
+
+async function cancelRows(env, order, actor) {
   if (order.status === 'cancelled') return { order, already: true };
   if (!['placed', 'confirmed'].includes(order.status)) {
     return { error: 'الطلب بدأ يتجهز، مينفعش يتلغي من هنا', code: 409 };
