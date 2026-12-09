@@ -175,6 +175,20 @@ window.ai2Render=async function(){
    ? `<div class="v-me"><span class="v-wave">${'<i></i>'.repeat(10)}</span><span>${esc(m.t)}</span></div>`
    : `<div class="v-ai">${esc(m.t)}</div>`).join('');
  box.innerHTML=bubbles+`<div id="v-cart"></div>`;
+ const host=document.getElementById('v-cart');
+ // The lines the assistant would not invoice, shown with what it heard, the closest catalogue row and its
+ // match score, and a quantity he can set himself before it goes in the basket. Nothing is added on his behalf.
+ const heldBlock=(AI2.held&&AI2.held.length)?`<div class="v-cartcard v-review">
+   <div class="v-c-head"><span class="v-c-title">${t('محتاج أتأكد من دول','These need your check')}</span><span class="v-c-n">${AR(AI2.held.length)}</span></div>
+   ${AI2.held.map(h=>`<div class="v-rev">
+     <div class="v-rev-h"><b>${esc(h.name)}</b><span>${h.reason==='name'?t('الاسم مش واضح','The name was not clear'):t('الكمية مش واضحة','The quantity was not clear')}</span></div>
+     <div class="v-rev-l">${t('سمعت','Heard')}: <b>${esc(h.spoken_name||'—')}</b>${h.spoken_qty!=null?' · '+t('الكمية','Quantity')+' '+AR(h.spoken_qty):''}</div>
+     <div class="v-rev-l">${t('أقرب حاجة عندنا','Closest we have')}: <b>${esc(h.name)}</b> · ${Math.round(((h.closest&&h.closest.score)||0)*100)}%</div>
+     <div class="v-rev-a"><input id="rq-${h.product_id}" type="number" min="1" max="20" inputmode="numeric" placeholder="${t('الكمية','Qty')}">
+       <button class="btn sm" type="button" onclick="revAdd(${h.product_id},${h.merchant_id||0})">${t('أضيفها','Add it')}</button>
+       <button class="btn sm alt" type="button" onclick="revDrop(${h.product_id})">${t('استغنى','Skip')}</button></div>
+   </div>`).join('')}</div>`:'';
+ if(host) host.innerHTML=heldBlock;
  const n=cartCount(); if(!n) return;
  const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
  let qt=null; try{ qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}}); }catch(e){ return; }
@@ -189,8 +203,7 @@ window.ai2Render=async function(){
    <span class="v-name">${esc(splitName(l.name).ar||l.name)}<small>${fmt(l.price)} ${t('للوحدة','each')}</small></span>
    <span class="v-thumb">${l._img?`<img src="${esc(l._img)}" alt="" loading="lazy">`:''}</span></div>`).join('');
  const total=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
- const host=document.getElementById('v-cart');
- host.innerHTML=`<div class="v-cartcard">
+ host.innerHTML=heldBlock+`<div class="v-cartcard">
    <div class="v-c-head"><span class="v-c-title">${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'} ${t('السلة المقترحة','Suggested cart')}</span><span class="v-c-n">${AR(lines.length)} ${t('منتجات','items')}</span></div>
    ${rows}</div>
    <div class="v-totals">
@@ -201,6 +214,12 @@ window.ai2Render=async function(){
    <div class="v-confirm"><button class="v-mic2" type="button" onclick="ai2Toggle&&ai2Toggle()">${sv('mic')}</button>
    <button class="v-go" type="button" onclick="ai2Say('أكد',null,true)">${t('أكد السلة','Confirm the cart')} ${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</button></div>`;
 };
+// A held line goes in only when he sets the quantity himself; skipping it takes it off the list for good.
+window.revAdd=(pid,mid)=>{const el=document.getElementById('rq-'+pid);const q=Number(el&&el.value);
+ if(!(q>=1&&q<=20)){toast(t('اكتب كمية من 1 لـ 20','Enter a quantity from 1 to 20'));return;}
+ if(!mid){toast(t('المتجر مش معروف، افتح المنتج من البحث','The shop is not known, open the product from search'));return;}
+ addBasket(mid,[[pid,q]]);window.revDrop(pid)};
+window.revDrop=(pid)=>{AI2.held=(AI2.held||[]).filter(h=>h.product_id!==pid);ai2Render()};
 window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
  try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast(t('تمام، اسمي بقى ','Done, my name is now ')+AI2.name);ai2Speak(t('تمام، ناديني '+AI2.name,'Done, call me '+AI2.name));route()}catch(e){toast(e.message)}};
 R['/ai']=async q=>{window.__askPending=decodeURIComponent(q||'');return R['/voice']()};

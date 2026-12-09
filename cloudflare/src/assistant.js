@@ -1214,7 +1214,7 @@ function invoiceFromOrder(rows, order, ctx) {
       const sp = readSpokenLine(row, ctx.text);
       if (!sp.confident) {
         held.push({
-          product_id: row.id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
+          product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
           suggestedAlternative: null, reason: sp.reason, spoken_name: sp.spokenName,
           spoken_qty: sp.spokenQty, closest: { name: row.name_ar, score: sp.nameScore },
         });
@@ -1326,13 +1326,33 @@ function questionOf(answer, extra = {}) {
 //
 // This is the one place audio comes in, and it is deliberately small: a short clip, a fixed instruction,
 // no thinking, and a plain string back. Any failure returns null and the app carries on with what it has.
+// The names the recogniser is told to expect. He asked for the catalogue's own drug names to be passed to the
+// transcription service so دورابيوتيك and ميوكول come back as themselves instead of near-misses. The service is
+// Gemini with the audio inline, so there is no hints parameter: the list goes into the prompt as text. Bounded to
+// the 150 pharmacy items with the most orders, so the cost per request stays fixed and small.
+const HINT_COUNT = 150;
+async function pharmacyHints(env) {
+  try {
+    const r = await env.DB.prepare(
+      `SELECT p.name_ar, COALESCE(o.n, 0) AS n
+         FROM products p
+         JOIN merchants m ON m.id = p.merchant_id
+         LEFT JOIN (SELECT product_id, COUNT(*) AS n FROM order_items GROUP BY product_id) o ON o.product_id = p.id
+        WHERE m.sector = 'pharmacy' AND p.in_stock = 1
+        ORDER BY n DESC, p.id ASC
+        LIMIT ?`).bind(HINT_COUNT).all();
+    return ((r && r.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
+  } catch (e) { return []; }
+}
 async function transcribeAudio(env, base64, mime) {
   const key = env && env.GEMINI_API_KEY;
   if (!key || !base64) return null;
   const model = (env.STT_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
+  const hintList = await pharmacyHints(env);
+  const hintText = hintList.join('، ');
   const body = {
     contents: [{ role: 'user', parts: [
-      { text: 'اكتب بالحرف اللي بيتقال في التسجيل ده، بالمصري زي ما هو. ممنوع تترجم أو تلخص أو تصلّح. لو مفيش كلام اكتب: مفيش كلام.' },
+      { text: 'اكتب بالحرف اللي بيتقال في التسجيل ده، بالمصري زي ما هو. ممنوع تترجم أو تلخص أو تصلّح. لو مفيش كلام اكتب: مفيش كلام.' + (hintText ? `\n\nأسماء أدوية موجودة في الكتالوج. لو سمعت اسم قريب من واحد منهم اكتبه زي ما هو بالظبط: ${hintText}.` : '') },
       { inlineData: { mimeType: mime || 'audio/webm', data: base64 } },
     ] }],
     generationConfig: { temperature: 0, maxOutputTokens: 120, thinkingConfig: { thinkingBudget: 0 } },
@@ -1353,7 +1373,8 @@ async function transcribeAudio(env, base64, mime) {
     if (!text) return null;
     const clean = text.replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
     if (!clean || /^مفيش كلام\.?$/.test(clean)) return null;
-    return { text: clean, model };
+    const u = (data && data.usageMetadata) || {};
+    return { text: clean, model, usage: { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 }, hints: hintList.length };
   } catch (e) {
     return null;
   } finally {

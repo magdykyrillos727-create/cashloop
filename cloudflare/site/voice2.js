@@ -175,6 +175,9 @@ async function ai2Say(text, pick, typed) {
     // The options ride without a pending half the time ("تقصد ده ولا ده؟" carries no waiting part), so the
     // taps follow the options, not the pending.
     AI2.opts = Array.isArray(r.options) ? r.options.slice(0, 4) : [];
+    // Lines the assistant would not invoice: a name it could not match or a quantity it could not read. They
+    // are shown for him to confirm or drop - a line that just disappears is a drop, not a review.
+    AI2.held = Array.isArray(r.held) ? r.held.slice(0, 6) : [];
     const wItems = Array.isArray(r.items) ? r.items : [];
     if (!r.spoken && r.answer) r.spoken = r.answer;
     if (!r.invoice && wItems.length) {

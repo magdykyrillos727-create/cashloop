@@ -224,7 +224,8 @@ async function handle(req, env, url) {
       const audio = String(b.audio);
       if (audio.length > 2400000) return bad('التسجيل طويل', 413);
       const r = await transcribeAudio(env, audio, b.mime || 'audio/webm');
-      return r ? json({ text: r.text, model: r.model }) : bad('مقدرتش أسمع التسجيل', 502);
+      const dbg = req.headers.get('x-debug') === '1';
+      return r ? json({ text: r.text, model: r.model, ...(dbg ? { usage: r.usage, hints: r.hints } : {}) }) : bad('مقدرتش أسمع التسجيل', 502);
     }
     // The voice screen's path, spoken or typed. It answers a sentence with the shelf's own lines and
     // never places an order, so it is open to a guest: a customer who has not signed up yet must still
