@@ -43,6 +43,14 @@ def main():
         slot['products'].append(p)
     with open(OUT, 'w') as f:
         json.dump(cat, f, ensure_ascii=False)
+    # The spellings we curate ourselves, one row per product. They are what lets a customer who types
+    # «جلكوفاج» or «فينتولين» reach the product without the search ever guessing a medicine name.
+    try:
+        aliases = query('SELECT product_id, alias FROM product_aliases ORDER BY product_id, alias')
+    except SystemExit:
+        aliases = []
+    with open(OUT.replace('.json', '.aliases.json'), 'w') as f:
+        json.dump(aliases, f, ensure_ascii=False)
     print('%s: %d merchants, %d products' % (OUT, len(cat), sum(len(v['products']) for v in cat.values())))
 
 

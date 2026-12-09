@@ -6,6 +6,15 @@ _cat = os.environ.get('CATALOGUE_JSON') or '/tmp/catalogue.json'
 if not os.environ.get('CATALOGUE_JSON'):
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'export_catalogue.py'), _cat], check=True)
 cat = json.load(open(_cat))
+# Spellings we wrote down ourselves for a product: a different transliteration, a split or joined word.
+# They are indexed as name words, so they rank like the name, and they are also the only list the
+# "did you mean" hint is allowed to look in. Search never guesses a medicine name from nothing.
+_aliases={}
+_alias_rows=[]
+_al_path=_cat.replace('.json','.aliases.json')
+if os.path.exists(_al_path):
+    for _r in json.load(open(_al_path)):
+        _aliases.setdefault(int(_r['product_id']),[]).append(_r['alias'])
 site='/tmp/site'
 # Every photo ships in this project (about 11k small webp files, well under the 20k-file limit), so image URLs stay
 # site-relative. The hyper photos used to be pointed at a second Pages project; that project does not carry them.
@@ -56,6 +65,10 @@ for mid,v in cat.items():
         for f in ('name_ar','name_en'):
             for t in norm(p.get(f) or '').split():
                 if len(t)>=2: name_toks.add(t)
+        for a in _aliases.get(p['id'],[]):
+            for t in norm(a).split():
+                if len(t)>=2: name_toks.add(t)
+            _alias_rows.append({'p':p['id'],'a':a,'n':p.get('name_ar') or p.get('name_en') or ''})
         for f in ('category','subcategory'):
             for t in norm(p.get(f) or '').split():
                 if len(t)>=2 and t not in name_toks: other_toks.add(t)
@@ -79,6 +92,8 @@ buck={}
 for pid,p in allprod.items(): buck.setdefault(pid%NB,{})[str(pid)]=p
 os.makedirs(f'{site}/data/p',exist_ok=True)
 for b,mp in buck.items(): json.dump(mp,open(f'{site}/data/p/{b}.json','w'),ensure_ascii=False,separators=(',',':'))
+
+json.dump(_alias_rows,open(f'{site}/data/aliases.json','w'),ensure_ascii=False,separators=(',',':'))
 
 settings={"pack_price":3000,"pack_deliveries":15,"fallback_delivery_fee":2000,"instapay_handle":"","vodafone_cash_number":"","symptom_basket":"children"}
 json.dump({"merchants":merchants,"settings":settings,"total":len(allprod),"buckets":NB,"generated":"2026-12-06"},

@@ -15,6 +15,8 @@ const j = async (u, fresh) => {
   return p;
 };
 const manifestP = j('/data/manifest.json');
+// The spellings we wrote down ourselves, one per product. Only this list may produce a "did you mean".
+const aliasesP = j('/data/aliases.json').catch(() => []);
 const norm = s => String(s||'').toLowerCase()
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
   .replace(/[\u0623\u0625\u0622\u0671]/g,'\u0627')
@@ -97,7 +99,46 @@ async function searchOnce(q, fresh){
   const nq = norm(q);
   prods.sort(rankFn(nq));
   const byId = {}; man.merchants.forEach(m=>byId[m.id]=m);
-  return {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores};
+  const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores};
+  // Nothing found is not the end of the sentence. If a spelling we wrote down is one letter away, offer it
+  // as a question. The list is ours and each entry belongs to one product, so the offer can only ever name
+  // a medicine we chose - the search itself still never guesses.
+  if(!out.products.length && !out.stores.length){
+    const sug = await suggestFor(q);
+    if(sug) out.suggest = sug;
+  }
+  return out;
+}
+// One edit per four letters, at most two: enough for a doubled letter or a swapped one, never enough to
+// turn one drug name into another.
+function editDist(a,b){
+  if(a===b) return 0;
+  if(Math.abs(a.length-b.length)>3) return 99;
+  let prev=[]; for(let j=0;j<=b.length;j++) prev[j]=j;
+  for(let i=1;i<=a.length;i++){
+    const cur=[i];
+    for(let j=1;j<=b.length;j++){
+      cur[j]=Math.min(prev[j]+1, cur[j-1]+1, prev[j-1]+(a[i-1]===b[j-1]?0:1));
+    }
+    prev=cur;
+  }
+  return prev[b.length];
+}
+async function suggestFor(q){
+  try{
+    const list = await aliasesP;
+    const nq = norm(q);
+    if(!list || !list.length || nq.length < 4) return null;
+    let best = null;
+    for(const it of list){
+      const na = norm(it.a);
+      if(!na || na === nq) continue;
+      const d = editDist(nq, na);
+      const allow = na.length >= 7 ? 2 : 1;
+      if(d <= allow && (!best || d < best.d)) best = {d, q: it.a, name: it.n || '', p: it.p};
+    }
+    return best ? {q: best.q, name: best.name, p: best.p} : null;
+  }catch(e){ return null; }
 }
 // The in-shop search box asks for a filtered shelf on every keystroke. It used to call this with a `fresh`
 // that the function never took, so the whole filtered branch threw before it drew anything and the box sat

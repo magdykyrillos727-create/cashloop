@@ -325,7 +325,11 @@ function renderSearch(v,res){const el=$('#results');if(!el)return;
    const r=Array.isArray(res)?res:(res.products||[]);
    const shops=Array.isArray(res)?[]:(res.stores||[]);
    const shopCards=shops.map(m=>`<a href="#/s/${m.id}" class="card row"><span class="emoji">${esc(m.emoji||'🏪')}</span><div class="grow"><b>${esc(m.name)}</b><div class="sub">${esc(m.sector_ar||'')}${m.cashback_bp&&m.show_cashback?` · ${pc(m.cashback_bp)} ${t('كاش باك','cashback')}`:''}</div></div></a>`).join('');
-   el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+shopCards+(r.map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||(shops.length?'':`<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`));
+   // A word we do not have is not a dead end: if one of our own spellings is a letter away, ask the
+   // question instead of only saying no. Tapping it runs the search on that spelling.
+   const sug=(!Array.isArray(res)&&res&&res.suggest)?res.suggest:null;
+   const sugCard=sug?`<div class="card"><b>${t('هل تقصد','Did you mean')} «${esc(sug.q)}»؟</b>${sug.name?`<div class="sub">${esc(sug.name)}</div>`:''}<button class="btn sm" style="margin-top:8px" onclick="doSearch('${esc(sug.q).replace(/'/g,'')}')">${t('دوّر على','Search for')} «${esc(sug.q)}»</button></div>`:'';
+   el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+shopCards+sugCard+(r.map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||(shops.length?'':(sug?'':`<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`)));
    {const _s=$('#stores'); if(_s) _s.style.display='none';}
 };
 // Every way in (the search box, a deep link) lands in the one assistant conversation, not a second copy of it.
