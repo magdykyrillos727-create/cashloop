@@ -326,7 +326,14 @@ async function ftsIds(env, q, cap = 300) {
   try {
     // The index stores names folded the way norm() folds them (أ إ آ -> ا, ى -> ي, ة -> ه, ؤ -> و, ئ -> ي),
     // so the words looked up have to be folded the same way or «أرز» matches nothing at all.
-    const fold = (t) => String(t).replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ـ/g, '');
+    const fold = (t) => {
+      let x = String(t).replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ـ/g, '');
+      // The index carries each word without its article, because a prefix match only matches from the start
+      // of a token: «الأرز» must be looked up as «ارز» or it finds nothing.
+      if (/^(وال|بال|كال|فال|لل)/.test(x) && x.length > 3) x = x.slice(3);
+      else if (/^ال/.test(x) && x.length > 3) x = x.slice(2);
+      return x;
+    };
     const toks = [...new Set(words(q).map((t) => fold(bare(t))).filter((t) => t && t.length >= 2))].slice(0, 6);
     if (!toks.length) return null;
     const match = toks.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
