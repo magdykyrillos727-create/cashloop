@@ -263,7 +263,11 @@ const isModifier = (t) => {
 const ORDER_WORDS = new Set(['اطلب', 'اطلبلي', 'هات', 'هاتلي', 'جيب', 'جيبلي', 'ابعت', 'ابعتلي', 'عايز', 'عاوز',
   'محتاج', 'محتاجه', 'عايزه', 'قولي', 'قوللي', 'وريني', 'شوف', 'عندك', 'عندكم', 'دليفري', 'دليفرى', 'توصيل',
   'مطعم', 'مطاعم', 'المطعم', 'محل', 'المحل', 'محلات', 'المحلات', 'صيدليه', 'الصيدليه', 'سوبر', 'ماركت',
-  'السوبر', 'هايبر', 'اوردر', 'طلب']);
+  'السوبر', 'هايبر', 'اوردر', 'طلب',
+  // "قصدى فكس" and "فكس من الصيدليه" name the same product as "عايز فكس": the correction and the place say
+  // how he asked, not what. Left in, they became part of the product name and the answer read "مفيش قصدى
+  // فكس عندنا", which is the app repeating his own sentence back at him.
+  'قصدى', 'قصدي', 'اقصد', 'أقصد', 'اعني', 'أعني', 'اقصدك', 'يعني']);
 function itemWords(seg) {
   return words(seg).filter((t) => !ORDER_WORDS.has(t) && !ORDER_WORDS.has(bare(t)) && !AUDIENCE_WORDS.has(t) && !isModifier(t));
 }
@@ -1484,6 +1488,13 @@ async function respondCore(env, q, pending, caller) {
 // customer's one-word reply completes it. A reply is joined to the part that was waiting.
 async function respond(env, q, pending, caller) {
   const out = await respondInner(env, q, pending, caller);
+  // Which brain answered, said plainly so it can be checked rather than guessed at: the model by name when
+  // it wrote the sentence, "code" when the answer was built without one (no model, or nothing on the shelf
+  // to show it). It rides alongside the answer and never changes a word the customer hears.
+  if (out && !out.error && !out.brain) {
+    out.brain = out.note && String(out.note).startsWith('model:') ? String(out.note).slice(6)
+      : (out.model_tokens ? 'model' : 'code');
+  }
   return out;
 }
 
