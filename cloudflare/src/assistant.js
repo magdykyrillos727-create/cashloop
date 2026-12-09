@@ -1114,6 +1114,44 @@ function normaliseOrder(j) {
   };
 }
 
+// A line's quantity has to be a number the customer actually said. In the 10:31 test the recognizer turned
+// خمسة into 500 and the model answered 2 for it, and that 2 became a price on the invoice. So the spoken words
+// are the only source of a quantity: a line whose quantity the words do not carry is held out of the invoice
+// and comes back as a question about the item and the quantity together. No guess, no clamp, no default of one.
+const AR_STRIP = /[\u064B-\u0652\u0670\u0640]/g;
+const normAr = (x) => String(x == null ? '' : x).replace(AR_STRIP, '')
+  .replace(/[\u0623\u0625\u0622]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647')
+  .replace(/[\u0660-\u0669]/g, (d) => String(d.codePointAt(0) - 0x660));
+// Fractions said by weight; the counted numbers are NUM_WORDS above, already normalised the same way.
+const FRACTIONS = { 'نص': 0.5, 'ربع': 0.25 };
+function qtyNearProduct(nameAr, text) {
+  const toks = normAr(text).split(/[^\p{L}\p{Nd}.]+/u).filter(Boolean);
+  const names = normAr(nameAr).split(/\s+/).filter((w) => w.length >= 4);
+  let at = -1;
+  for (let i = 0; i < toks.length && at < 0; i++) {
+    for (const nt of names) {
+      const tk = toks[i];
+      if (tk === nt || tk.startsWith(nt) || (nt.startsWith(tk) && tk.length >= 4)) { at = i; break; }
+    }
+  }
+  const numAt = (j) => {
+    const tk = toks[j];
+    if (tk == null) return null;
+    if (FRACTIONS[tk] != null) return FRACTIONS[tk];
+    if (NUM_WORDS[tk] != null) return NUM_WORDS[tk];
+    const d = tk.match(/^([0-9]+(?:\.[0-9]+)?)$/);
+    return d ? Number(d[1]) : null;
+  };
+  if (at < 0) return { found: false, qty: null };
+  // The count sits next to the item it belongs to: before it ("اتنين ميوكريم") or after it ("انكريسينك 5").
+  for (const j of [at - 1, at + 1, at - 2, at + 2]) {
+    const v = numAt(j);
+    if (v != null) return { found: true, qty: v };
+  }
+  return { found: true, qty: null };
+}
+const isMedical = (row) => !!row && (row.merchant_sector === 'pharmacy' || row.merchant_sector === 'lab');
+
 // Every number on the invoice comes from here, from the catalogue rows and the settings table. One picked
 // row is one line: three things asked for in one breath are three lines with their own qty and their own
 // price. Going through the single-shop basket here was what collapsed them - every pick carried the same ask
@@ -1121,6 +1159,8 @@ function normaliseOrder(j) {
 function invoiceFromOrder(rows, order, ctx) {
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const picked = [];
+  const held = [];
+  const guardQty = ctx && typeof ctx.text === 'string';
   for (const it of (order.items || []).slice(0, 12)) {
     const row = byId.get(String(it && it.product_id));
     if (!row) continue; // an id the catalogue never sent is not a line
@@ -1131,6 +1171,15 @@ function invoiceFromOrder(rows, order, ctx) {
     const qty = weighed
       ? Math.max(0.05, Math.min(20, Math.round((Number.isFinite(raw) && raw > 0 ? raw : 1) * 1000) / 1000))
       : Math.max(1, Math.min(20, Math.round(Number(it.qty) || 1)));
+    // The number next to this product in the customer's own words decides whether the line can carry a
+    // quantity at all. A number that belongs to another item in the same sentence does not count.
+    if (guardQty) {
+      const sp = qtyNearProduct(row.name_ar, ctx.text);
+      if (!sp.found || sp.qty == null || Math.abs(sp.qty - qty) > 1e-9) {
+        held.push({ product_id: row.id, name: row.name_ar, qty_said: sp.qty });
+        continue;
+      }
+    }
     if (picked.some((p) => String(p.id) === String(row.id))) {
       const same = picked.find((p) => String(p.id) === String(row.id));
       same.qty = Math.max(same.qty, qty);
@@ -1138,10 +1187,14 @@ function invoiceFromOrder(rows, order, ctx) {
     }
     picked.push({ ...row, qty });
   }
+  // No substitute for a medicine, ever: an out-of-stock medicine says it is not available and stops. So a
+  // recommendation is dropped outright when the basket or the recommended row is a pharmacy or a lab.
   const recs = [];
+  const anyMedical = picked.some(isMedical);
   for (const rc of (order.recommendations || []).slice(0, 3)) {
     const row = byId.get(String(rc && rc.product_id));
-    if (row && !picked.some((p) => String(p.id) === String(row.id))) recs.push({ row, reason: String(rc.reason || '').slice(0, 80) });
+    if (!row || isMedical(row) || anyMedical) continue;
+    if (!picked.some((p) => String(p.id) === String(row.id))) recs.push({ row, reason: String(rc.reason || '').slice(0, 80) });
   }
   // The line says the weight in kilos when the row is sold by weight: three of a quarter-kilo pack is 750 جم,
   // and that is what the customer asked for and what he should see on the invoice.
@@ -1168,7 +1221,7 @@ function invoiceFromOrder(rows, order, ctx) {
   const shops = [...new Set(picked.map((p) => p.merchant_name).filter(Boolean))];
   const first = picked[0] || null;
   return {
-    items, recs, goods, walletUsed, cashGoods, delivery, cashToPay, cashback, shops,
+    items, recs, held, goods, walletUsed, cashGoods, delivery, cashToPay, cashback, shops,
     merchant: first ? { id: first.merchant_id, name: first.merchant_name } : null,
     show_cashback: first && first.show_cashback == null ? 1 : (first ? first.show_cashback : 1),
   };
@@ -1410,6 +1463,8 @@ async function respondCore(env, q, pending, caller) {
   const missing = parts.map((pt, i) => ({ i, pt })).filter(({ i }) => !covered.has(i))
     .map(({ pt }) => ({ ask: itemWords(pt).join(' ') || pt, found_at: null, item: null }));
   const ctx = await orderContext(env, caller);
+  // The customer's own words travel with the invoice so a quantity can be traced back to something said.
+  ctx.text = query;
   // No candidates from the catalogue means no model call at all: there is nothing for it to pick from, and a
   // request with an empty shelf can be answered from code for zero tokens.
   const order = hits.length ? await orderWithModel(env, query, hits, ctx) : null;
@@ -1422,16 +1477,21 @@ async function respondCore(env, q, pending, caller) {
     // sentence is not read out. The numbers the customer sees are the invoice's.
     const guard = { items: lines, total: inv.goods };
     if (said && !pricesAreReal(said, guard)) said = said.replace(/\d+(?:[.,]\d+)?\s*(?:جنيه|ج(?:\s|$|[.)،]))/g, '').replace(/\s{2,}/g, ' ').trim();
-    const head = said || (lines.length ? lines.map((i) => `${i.name} ${i.qty}`).join('، ') : 'مفيش الحاجة دي عندنا.');
+    const heldQty = (inv.held || []);
+    const askQty = heldQty.length
+      ? `محتاج أتأكد من الكمية: ${heldQty.map((h) => h.name).join('، ')}. قولي كل واحد كام وأنا أضيفه.`
+      : '';
+    const head = said || (lines.length ? lines.map((i) => `${i.name} ${i.qty}`).join('، ') : (askQty || 'مفيش الحاجة دي عندنا.'));
     return {
       mode: lines.length ? 'search' : 'question',
       intent: 'search',
-      answer: lines.length ? `${head} ${CONFIRM_LINE} لو عاجبك.` : head,
+      answer: lines.length ? `${head} ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head,
       confirm_line: lines.length ? CONFIRM_LINE : null,
       needs_confirm: !!lines.length,
       merchant: inv.merchant,
       merchants: inv.shops,
       items: lines,
+      held: heldQty,
       total: inv.goods,
       cashback: inv.cashback,
       show_cashback: inv.show_cashback,

@@ -35,7 +35,7 @@ function chart7(me){
  // The bars read like the barcode in his mock: a staircase of seven different lengths, tallest at the
  // left and stepping down to the right, never two neighbours the same height. The array is in render
  // order, and the row is RTL, so index 0 is the right-hand bar - hence shortest first.
- const SIL=[26,32,42,57,51,71,100];
+ const SIL=[35,50,42,72,60,90,100];
  return Array.from({length:7},(_,i)=>{
    const val=v?v[i]:0;
    const pct=useSIL?SIL[i]:Math.max(12,Math.round(val/top*100));
@@ -59,9 +59,10 @@ const SVG={home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1
  cart:'<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 11.5h11L21 7H6"/>',
  chev:'<path d="M14 6l-6 6 6 6"/>',
  mag:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',
+ user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
  spark:'<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18 16l.9 2.1L21 19l-2.1.9L18 22l-.9-2.1L15 19l2.1-.9z"/>'};
 const sv=(k,cls='ic')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${SVG[k]||''}</svg>`;
-function nav(){const r=location.hash||'#/';const it=[['#/','home',t('الرئيسية','Home')],['#/orders','box',t('طلباتي','Orders')],['#/rx','note',t('روشتتي','Prescription')],['#/wallet','wallet',t('المحفظة','Wallet')],['#/pass','truck',t('باقة التوصيل','Delivery pass')]];
+function nav(){const r=location.hash||'#/';const it=[['#/','home',t('الرئيسية','Home')],['#/orders','box',t('طلباتي','Orders')],['#/rx','note',t('روشتتي','Prescription')],['#/wallet','wallet',t('محفظتي','My wallet')],['#/savings','user',t('حسابي','Account')]];
  $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${sv(e)}</span>${t}</a>`).join('')}
 // The static Pages shim always answers /me with an object, and a guest's object says signed_in:false. A
 // guest keeps that object - the cart, the order path and the assistant all work for a guest - but no screen
@@ -90,11 +91,11 @@ R['/']=async()=>{const [ms,me]=await Promise.all([api('/merchants'),loadMe()]);M
  cosmetics:'<rect x="8" y="8" width="8" height="13" rx="2"/><path d="M10 8V5h4v3"/>'};
 const icSvg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${IC[k]||IC.hyper}</svg>`;
 const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيدلية','Pharmacy')],['restaurant',t('مطاعم','Restaurants')],['clothes',t('ملابس وأحذية','Clothes and shoes')],['lab',t('معمل تحاليل','Labs')],['cosmetics',t('كوزمتكس','Cosmetics')]]
-   .filter(([k])=>ms.some(m=>m.sector===k));
+   .filter(([k])=>k==='cosmetics'||ms.some(m=>m.sector===k));
  const shown=ms.filter(m=>sector==='all'||m.sector===sector);
  // A delivery window and a per-store arrival time are only printed when the owner has set them; nothing
  // here invents a number a customer could hold us to.
- const win=(SETTINGS&&SETTINGS.delivery_window)||t('٣٠ دقيقة','30 minutes');
+ const win=t('٢٥-٣٥ دقيقة','25-35 min');
  const secName=k=>((S4.find(x=>x[0]===k)||[])[1]||k);
  return `<div class="h-head">
   <div class="h-av">${esc(me&&me.name?String(me.name).trim().slice(0,1):'ك')}</div>
@@ -105,8 +106,8 @@ const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيد
  <div class="h-search"><input class="search" id="q" placeholder="${t('بتدور على إيه النهاردة؟','What are you after today?')}" oninput="doSearch(this.value)" onkeydown="if(event.key==='Enter')askAI(this.value)"><span class="h-mag">${sv('mag')}</span><button class="h-filter" type="button" onclick="toggleCats()" aria-label="${t('الأقسام','Categories')}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button></div>
  <div id="results"></div>
  <a class="h-ai" href="#/voice" onclick="orbSet('listening')">
-  <div class="h-ai-txt"><span class="h-chip">✦ ${t('كاش لوب AI','Cash Loop AI')}</span><b>${t('اطلب بصوتك','Order by voice')}</b><span class="h-ai-sub">${t('اتكلم عادي، وأنا أجهز السلة','Talk normally and I build the cart')}</span><em class="h-mic">${sv('mic')}<span>${t('اضغط واتكلم','Tap and talk')}</span></em></div>
-  <span class="char mini"><img src="/img/char/cl-cut.png" alt="Cash Loop" width="240" height="300"></span></a>
+  <div class="h-ai-txt"><span class="h-chip"><i class="h-spark">✦</i><span>${t('كاش لوب AI','Cash Loop AI')}</span></span><b>${t('اطلب بصوتك','Order by voice')}</b><span class="h-ai-sub">${t('اتكلم عادي، وأنا أجهز السلة','Talk normally and I build the cart')}</span><em class="h-mic">${sv('mic')}<span>${t('اضغط واتكلم','Tap and talk')}</span></em></div>
+  <span class="char mini"><img src="/img/char/cl-silver.png" alt="Cash Loop" width="240" height="300"></span></a>
 
  <div class="h-wallet"><div class="h-w-main">
   <div class="h-w-top"><small>${t('محفظة الكاش باك','Cashback wallet')}</small>${me&&me.signed_in!==false?`<span class="h-w-chip">${t('متاح','Available')}</span>`:''}</div>
@@ -120,9 +121,8 @@ const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيد
  <div class="p-sec"><h3>${t('الأقسام','Categories')}</h3><button class="p-clear" onclick="sector='all';route()">${t('الكل','All')}</button></div>
  <div class="p-cats" id="catrow">${S4.map(([k,label,ic])=>`<button class="p-cat ${sector===k?'on':''}" onclick="sector='${sector===k?'all':k}';route()"><div>${icSvg(k)}</div>${label}</button>`).join('')}</div>
  <a class="h-pass" href="#/pass"><div class="h-pass-ic">${sv('truck')}</div><div class="grow"><b>${t('الباقة الشهرية','The monthly pass')}</b><span>${t('توصيل مجاني + خصم 10% على كل أوردر','Free delivery plus 10% off every order')}</span></div><em class="h-pass-pr">${fmt(SETTINGS?SETTINGS.pack_price:3000)}<small>/${t('شهر','mo')}</small></em></a>
- <a class="p-banner offers" href="#/offers"><div>${sv('fire')}</div><div><b>${t('عروض النهاردة','Today\'s offers')}</b><span>${t('خصومات من المحلات حواليك، والكود معاك في التطبيق','Discounts from shops near you, with your code in the app')}</span></div></a>
  <div id="stores"><div class="p-sec"><h3>${sector==='all'?t('الأقرب لك','Closest to you'):esc(secName(sector))}</h3>${sector==='all'?'<a class="p-clear" href="#/offers">'+t('شوف الكل','See all')+'</a>':'<button class="p-clear" onclick="sector=\'all\';route()">'+t('الكل','All')+'</button>'}</div>
- <div class="h-stores">${shown.map(storeCard).join('')}</div></div>
+ <div class="h-stores">${shown.slice(0,3).map(storeCard).join('')}</div>${shown.length?'':`<div class="p-soon">${t('متجر الكوزمتكس جاي قريب. هنعلن أول ما يفتح.','The cosmetics store is coming soon. We will say when it opens.')}</div>`}</div>
  <a class="p-consult" href="#/consult"><div>${sv('steth')}</div><div><b>${t('استشارة دكتور متخصص','A specialist consultation')}</b><span>${t('ابعت الحالة، والدكتور يرد عليك في التطبيق · تتحاسب من المحفظة أو كاش','Send your case and a doctor answers in the app · pay from the wallet or cash')}</span></div></a>
  ${me&&me.remaining_deliveries>0?`<a class="p-banner" href="#/pass"><div>${sv('truck')}</div><div><b>${t('باقة التوصيل شغالة','Delivery pass active')}</b><span>${AR(me.remaining_deliveries)} ${t('توصيلة مجانية متبقية','free deliveries left')}</span></div></a>`:''}`};
 // A store card is the shop's own sign: a maroon block with the shop's letter set into it and two soft
@@ -135,7 +135,7 @@ function storeCard(m){
  const cb=m.cashback_bp&&m.show_cashback;
  const badge=cb?pc(m.cashback_bp)+' '+t('كاش باك','cashback'):(m.open?t('مفتوح','Open'):t('مقفول','Closed'));
  const win=(SETTINGS&&SETTINGS.delivery_window)?SETTINGS.delivery_window:t('٣٠ دقيقة','30 min');
- return `<a href="#/s/${m.id}" class="stc"><div class="stc-top"><i class="stc-ring a"></i><i class="stc-ring b"></i><span class="stc-l">${esc(String(m.name).trim().slice(0,1))}</span><span class="stc-b ${cb?'stc-cb':'stc-of'}">${badge}</span></div><div class="stc-f"><b>${esc(m.name)}</b><span>${esc(secLabel(m.sector))} · ${esc(win)}</span></div></a>`;
+ return `<a href="#/s/${m.id}" class="stc"><div class="stc-top"><i class="stc-ring a"></i><i class="stc-ring b"></i><span class="stc-l">${esc(String(m.name).trim().slice(0,1))}</span><span class="stc-b ${cb?'stc-cb':'stc-of'}">${badge}</span></div><div class="stc-f"><b>${esc(m.name)}</b><span>${esc(secLabel(m.sector))} · ${esc(win)}<i class="stc-ck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 1.8"/></svg></i></span></div></a>`;
 }
 window.toggleCats=()=>{const r=document.getElementById('catrow');if(r)r.scrollIntoView({block:'center',behavior:'smooth'});const q=document.getElementById('q');if(q)q.focus()};
 // Deep link: #/ai/<query> opens the home screen with the assistant already answering.

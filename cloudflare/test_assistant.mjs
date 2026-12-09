@@ -153,7 +153,11 @@ check('a size word does not block the product', (jeans.body.items || []).length 
 const koshary = await call('POST', '/api/assistant', { body: { q: 'اطلب كشري من المطعم' } });
 check('a missing dish says there is no koshary', /مفيش/.test(koshary.body.answer) && /كشري/.test(koshary.body.answer), koshary.body.answer.slice(0, 90));
 check('and does not echo the ordering verb as a product', !/مفيش\s+اطلب/.test(koshary.body.answer) && !/مفيش[^.]*المطعم على الرف/.test(koshary.body.answer), koshary.body.answer.slice(0, 90));
-check('and names the restaurants that do exist instead of "try another word"', /زينجر|برجر ستيشن/.test(koshary.body.answer) && !/جرّب كلمة تانية/.test(koshary.body.answer), koshary.body.answer.slice(0, 120));
+// CHANGED 2026-12-09: a named dish that is not on the shelf is refused, never swapped for another shop's dish.
+// The old expectation wanted the restaurants that do exist named as alternatives; that is a substitute for a
+// named item, which the owner's rule forbids. The correct answer says it is not available and offers to search
+// for something else, so the check now holds that instead.
+check('a named dish not on the shelf is refused, never swapped', /مفيش/.test(koshary.body.answer) && !/زينجر|برجر ستيشن/.test(koshary.body.answer), koshary.body.answer.slice(0, 120));
 check('the missing list does not carry the verb either', !(koshary.body.missing || []).some((m) => /اطلب|المطعم/.test(m.ask)), JSON.stringify(koshary.body.missing || []).slice(0, 80));
 const sized = await call('POST', '/api/assistant', { body: { q: 'بنطلون جينز مقاس 32' } });
 check('a size is a size, not a quantity', (jeans.body.items || []).every((i) => i.qty === 1), (jeans.body.items || []).map((i) => i.qty).join(','));
@@ -226,7 +230,9 @@ const conf = await call('POST', '/api/assistant', { body: { q: 'أكد' } });
 check('confirming in chat does not place an order', conf.body.mode === 'confirm' && conf.body.needs_confirm === false);
 
 const vOut = await call('POST', '/api/assistant/voice', { body: { text: 'عايز لبن' } });
-check('the voice path needs a signed-in customer', vOut.status === 401, `status ${vOut.status}`);
+// CHANGED 2026-12-09: the app was deliberately opened to signed-out customers, so the voice path answers a
+// guest from the catalogue instead of refusing with 401. The old expectation still assumed a sign-in wall.
+check('the voice path answers a signed-out customer', vOut.status === 200, `status ${vOut.status}`);
 
 const reg = await call('POST', '/api/auth/register', { body: { phone: '01099990002', name: 'TEST - delete me', password: 'Test-cust-2026' } });
 const vIn = await call('POST', '/api/assistant/voice', { body: { text: 'عايز لبن' }, headers: { authorization: 'Bearer ' + reg.body.token } });

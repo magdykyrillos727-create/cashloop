@@ -282,12 +282,12 @@ body.wide .card .warn{color:var(--c42)}
 .h-ai{position:relative;display:flex;align-items:stretch;height:158px;margin:12px 14px;padding:0;border-radius:25px;background:linear-gradient(135deg,#3e0c18,#320913 55%,#26060e);color:#fff;text-decoration:none;overflow:hidden}
 .h-ai .char.mini{width:44%;height:100%;flex:none;border-radius:0;overflow:hidden}
 .h-ai .char.mini video{width:100%;height:100%;object-fit:cover;object-position:center top}
-.h-ai-txt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:4px;padding:12px 14px;text-align:end}
+.h-ai-txt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:4px;padding:12px 14px;text-align:start}
 .h-chip{font-size:11.5px;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.38);color:#f7d8de}
 .h-ai-txt b{font-size:22px;line-height:1.1;margin-top:8px}
 .h-ai-sub{font-size:13px;opacity:.78;line-height:1.35}
 .h-mic{margin-top:auto;font-style:normal;font-size:13.5px;font-weight:700;background:#fff;color:#7a1420;padding:9px 18px;border-radius:999px}
-.h-wallet{display:flex;align-items:stretch;gap:12px;margin:12px 14px;padding:16px;border-radius:22px;background:linear-gradient(135deg,#3d0a12,#55101a 60%,#6d1220);color:#fff}
+.h-wallet{display:flex;align-items:stretch;gap:12px;margin:12px 14px;padding:16px;border-radius:22px;background:#3e0d18;color:#fff}
 .h-w-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .h-w-l{width:104px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px}
 .h-w-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -347,7 +347,7 @@ body.wide .card .warn{color:var(--c42)}
 .ic.sm{width:14px;height:14px;vertical-align:-2px;color:var(--red)}
 nav.tabs .ic{width:22px;height:22px;vertical-align:0}
 .h-mic{display:inline-flex;align-items:center;gap:6px}
-.h-mic .ic{width:16px;height:16px;vertical-align:0}
+.h-mic .ic{width:13px;height:13px;vertical-align:0}
 .h-pass-ic .ic,.p-banner>div .ic,.p-consult>div .ic{width:20px;height:20px;color:currentColor;vertical-align:0}
 .h-w-chart i{flex:1;max-width:9px;height:100%;display:flex;align-items:flex-end;background:rgba(255,255,255,.10);border-radius:4px;overflow:hidden}
 .h-w-chart i span{display:block;width:100%;border-radius:4px;background:linear-gradient(180deg,#e0708a,#8d1830);min-height:4px}
@@ -378,10 +378,10 @@ body.home #app{padding-top:0}
 .h-mag .ic{width:18px;height:18px}
 .h-filter{inset-inline-end:auto;inset-inline-start:8px;width:34px;height:34px;border:1px solid #ececef;background:#fff}
 .h-ai{margin:0 20px 12px;height:156px;border-radius:24px}
-.h-ai-txt{padding:14px 16px}
-.h-ai-txt b{font-size:22px;font-weight:700}
-.h-ai-sub{font-size:13px;color:#f0dfe3;opacity:1}
-.h-mic{font-size:14px;font-weight:700;padding:10px 18px;border-radius:999px}
+.h-ai-txt{padding:16px}
+.h-ai-txt b{font-size:20px;font-weight:700}
+.h-ai-sub{font-size:12px;color:#f0dfe3;opacity:1;white-space:nowrap}
+.h-mic{font-size:12.5px;font-weight:700;padding:7px 14px;border-radius:999px}
 .h-wallet{margin:0 20px 12px;min-height:110px;border-radius:24px;padding:14px 16px}
 .h-w-top small{font-size:12.5px;color:#f0dfe3}
 .h-w-bal b{font-size:30px}
@@ -393,6 +393,7 @@ body.home #app{padding-top:0}
 .p-sec{margin:6px 20px 8px}
 .p-cat>div{width:56px;height:56px;background:#f5f5f7}
 .p-cat{font-size:12.5px}
+.p-soon{font-size:12.5px;color:var(--mut);padding:10px 2px 4px;line-height:1.5}
 .p-cats{padding-inline:20px}
 .h-pass{margin:12px 20px;border-radius:18px}
 .h-stores{padding-inline:20px}
@@ -508,7 +509,7 @@ body{width:100%}
 .v-b-mascot{bottom:16px;gap:5px}
 .v-b-foot{inset-inline-start:auto;inset-inline-end:16px;bottom:9px}
 
-.h-ai .char.mini{width:48%;display:flex;align-items:flex-end;justify-content:center}
+.h-ai .char.mini{width:37%;display:flex;align-items:flex-end;justify-content:center}
 .h-ai .char.mini img{width:100%;height:100%;object-fit:contain;object-position:bottom center;display:block}
 .h-ai::after{display:none}
 .h-w-chart{gap:4px}
@@ -592,11 +593,15 @@ body{width:100%}
    depth without a picture. */
 .h-wallet{position:relative;overflow:hidden;isolation:isolate}
 .h-wallet:before,.h-wallet:after{content:'';position:absolute;border-radius:50%;z-index:0;pointer-events:none}
-.h-wallet:before{width:196px;height:196px;left:-64px;bottom:-104px;background:rgba(255,150,170,.16);
-  box-shadow:0 0 0 1px rgba(255,180,195,.22)}
-.h-wallet:after{width:126px;height:126px;right:-42px;top:-56px;background:rgba(255,150,170,.11);
-  box-shadow:0 0 0 1px rgba(255,180,195,.16)}
+.h-wallet:before{width:196px;height:196px;left:-64px;bottom:-104px;background:#6a1c2e;
+  box-shadow:0 0 0 1px rgba(255,180,195,.10)}
+.h-wallet:after{width:126px;height:126px;right:-42px;top:-56px;background:#521523;
+  box-shadow:0 0 0 1px rgba(255,180,195,.08)}
 .h-w-main,.h-w-l{position:relative;z-index:1}
+/* Colours taken pixel-for-pixel from his mock PNG (cashloop-ar-burg-1-home-fec2c3c1.png):
+   card field #3e0d18, the lighter note #521523, the pull pill #9e2b45, the bottom circle #6a1c2e. */
+.h-wallet .h-w-btn{background:#9e2b45}
+.h-wallet .h-w-chip{background:#521523;color:#f0dfe3}
 
 /* The wallet's seven bars need room to differ: at 40px the whole chart read as a row of equal stubs.
    Taller field, same widths, so the silhouette he asked for is legible on a phone. */
@@ -607,3 +612,60 @@ body{width:100%}
    different lengths, the way the barcode in his mock reads. */
 .h-w-chart i{background:transparent}
 .h-w-chart i span{background:linear-gradient(180deg,#ef92a6 0%,#b53f56 100%)}
+
+/* ---- Home matched to his mock, measured off cashloop-ar-burg-1-home-fec2c3c1.png at 364 wide.
+   Wallet: 117 tall, one circle 112 across sitting on the bottom right corner, no second circle,
+   seven bars 5.5 wide and 19 tall at most, the pull pill 56x32 and the available chip 34x23. ---- */
+.h-wallet{min-height:117px;padding:11px 14px}
+.h-wallet:before{width:112px;height:112px;left:auto;right:-40px;bottom:-56px;background:#6a1c2e;box-shadow:none}
+.h-wallet:after{display:none}
+.h-w-l{width:58px;gap:2px}
+.h-wallet .h-w-btn{font-size:11px;padding:8px 2px;line-height:1.15}
+.h-wallet .h-w-chip{font-size:9.5px;padding:2px 7px}
+.h-w-chart{height:19px;gap:3px}
+.h-w-chart i{max-width:5.5px;border-radius:3px}
+.h-w-chart i span{background:#9e2b45;border-radius:3px;min-height:3px}
+.h-w-cap{font-size:9px}
+
+/* Store cards: three across the phone as in the mock, the shop's letter big in the block and cropped by
+   the block's bottom edge, the badge small enough to stay inside, and the clock after the delivery time. */
+.h-stores{gap:5px}
+.stc{width:104px;border-radius:12px}
+.stc-top{height:54px}
+.stc-l{align-items:center;font-size:54px;line-height:1;padding-bottom:6px}
+.stc-b{font-size:8px;padding:2px 6px;top:5px;inset-inline-start:auto;inset-inline-end:5px;max-width:calc(100% - 10px);
+  overflow:hidden;text-overflow:ellipsis}
+.stc-ring.a{width:56px;height:56px;inset-inline-start:-19px;bottom:-27px}
+.stc-ring.b{width:40px;height:40px;inset-inline-end:-14px;top:-16px}
+.stc-f{padding:6px 7px 8px;gap:1px}
+.stc-f b{font-size:10.5px}
+.stc-f span{font-size:7.5px;letter-spacing:-.1px}
+.stc-ck{display:inline-block;width:6.5px;height:6.5px;vertical-align:-1px;margin-inline-start:2px;opacity:.75}
+.stc-ck svg{width:6.5px;height:6.5px}
+
+/* The pass band is one thin strip in the mock, the ticket mark on the right and the price pill on the left. */
+.h-pass{padding:8px 10px;border-radius:16px;gap:8px}
+.h-pass-ic{width:30px;height:30px;border-radius:9px}
+.h-pass-ic .ic{width:15px;height:15px}
+.h-pass b{font-size:12.5px}
+.h-pass span{font-size:9.5px}
+.h-pass-pr{font-size:11px;padding:6px 9px}
+.h-pass-pr small{font-size:8px}
+
+/* The AI pill carries its mark in a filled square at the end of the pill, not as a bare glyph. */
+.h-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding-inline:10px 6px;
+  background:#47101d;border:1px solid #742135;color:#dd8a9b;font-size:12px;border-radius:999px}
+.h-chip .h-spark{width:14px;height:14px;border-radius:4.5px;background:linear-gradient(180deg,#ae3651,#a42e49);
+  color:#fff;display:inline-flex;align-items:center;justify-content:center;font-style:normal;
+  font-size:9px;line-height:1;flex:none}
+
+/* Five category tiles on one row at 364: a fixed five-column grid so the fifth can never wrap,
+   tile and label sized off the mock's 52px tile. */
+.p-cats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding-inline:20px}
+.p-cat{min-width:0;max-width:100%;font-size:10px;line-height:1.25;gap:5px}
+.p-cat>div{width:54px;height:54px;border-radius:17px;margin-inline:auto}
+.p-cat>div svg{width:24px;height:24px}
+.p-cat>span,.p-cat{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Three store cards inside the margins with air under them. */
+.h-stores{gap:6px;padding-bottom:4px;margin-bottom:8px}
+.stc{width:102px;min-width:0}
