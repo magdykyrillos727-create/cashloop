@@ -21,4 +21,14 @@ console.log('massage cream is not confirmed from "ميوكول كريم":', t1 ?
 console.log('"وتلاتة" reads as 3: line invoiced, other two in review:', t2 ? 'PASS' : 'FAIL');
 console.log('exact full-name product still confirms:', t3 ? 'PASS' : 'FAIL');
 console.log('guards disagree -> held in review, never dropped:', t4 ? 'PASS' : 'FAIL');
-process.exit(t1 && t2 && t3 && t4 ? 0 : 1);
+// his rule: the core name is ميوكول; several catalogue forms -> review with every form, never pinned to one
+const MU = [R(3635,'ميوكول كريم مساج 60جم',7100),R(3636,'ميوكول جل مساج كولد 60جم',8500),R(3637,'ميوكول جل التدليك 60جم',8500),R(3638,'ميوكول سبراي تدليك 200مل',27000),R(544,'زيميوكولينا 500مجم5مل شراب 30 مل',8900),R(2684,'ميوكولاتور 200مجم 10 اكياس',1320)];
+const f5 = runVoiceFlow({ transcript: 'عايز اتنين ميوكول كريم', store_hint: 'pharmacy', items: [{ spoken_name: 'ميوكول كريم', qty: 2 }] }, () => MU, ctx);
+const f6 = runVoiceFlow({ transcript: 'عايز اتنين ميوكول', store_hint: 'pharmacy', items: [{ spoken_name: 'ميوكول', qty: 2 }] }, () => MU, ctx);
+const o5 = f5.review[0] && f5.review[0].options || [];
+const t5 = f5.invoice.items.length === 0 && f5.review[0].reason === 'several_forms' && o5.length === 4 && !o5.some((o) => /زيميوكولينا|ميوكولاتور/.test(o.name));
+const t6 = f6.invoice.items.length === 0 && f6.review[0].reason === 'several_forms';
+const f7 = runVoiceFlow({ transcript: 'عايز اتنين ميوكول جل', store_hint: 'pharmacy', items: [{ spoken_name: 'ميوكول جل', qty: 2 }] }, () => MU, ctx);
+const t7 = f7.invoice.items.length === 0 && f7.review[0].reason === 'several_forms';
+console.log('ميوكول كريم / ميوكول / ميوكول جل -> review with 4 forms, never pinned:', t5 && t6 && t7 ? 'PASS' : 'FAIL', JSON.stringify(o5.map((o) => o.name)));
+process.exit(t1 && t2 && t3 && t4 && t5 && t6 && t7 ? 0 : 1);

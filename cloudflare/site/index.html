@@ -180,7 +180,13 @@ window.ai2Render=async function(){
  // match score, and a quantity he can set himself before it goes in the basket. Nothing is added on his behalf.
  const heldBlock=(AI2.held&&AI2.held.length)?`<div class="v-cartcard v-review">
    <div class="v-c-head"><span class="v-c-title">${t('محتاج أتأكد من دول','These need your check')}</span><span class="v-c-n">${AR(AI2.held.length)}</span></div>
-   ${AI2.held.map(h=>`<div class="v-rev">
+   ${AI2.held.map(h=>h.options&&h.options.length?`<div class="v-rev">
+     <div class="v-rev-h"><b>${esc(h.spoken_name||'')}</b><span>${t('فيه أكتر من نوع','Several forms')}</span></div>
+     <div class="v-rev-l">${t('سمعت','Heard')}: <b>${esc(h.spoken_name||'—')}</b>${h.spoken_qty!=null?' · '+t('الكمية','Quantity')+' '+AR(h.spoken_qty):''} · ${t('اختار النوع','Pick the form')}</div>
+     ${h.options.map(op=>`<div class="v-rev-a"><span class="v-rev-o">${esc(op.name)} · ${fmt(op.price_cents)}</span><input id="rq-${op.id}" type="number" min="1" max="20" inputmode="numeric" placeholder="${t('الكمية','Qty')}">
+       <button class="btn sm" type="button" onclick="revAdd(${op.id},${op.merchant_id||0})">${t('أضيفها','Add it')}</button></div>`).join('')}
+     <div class="v-rev-a"><button class="btn sm alt" type="button" onclick="revDropSpoken('${esc(h.spoken_name||'').replace(/'/g,'')}')">${t('استغنى','Skip')}</button></div>
+   </div>`:`<div class="v-rev">
      <div class="v-rev-h"><b>${esc(h.name)}</b><span>${/^(name|longer_name|not_available)$/.test(h.reason||'')?t('الاسم مش واضح','The name was not clear'):/^qty/.test(h.reason||'')?t('الكمية مش واضحة','The quantity was not clear'):t('لازم تراجعه','Needs your check')}</span></div>
      <div class="v-rev-l">${t('سمعت','Heard')}: <b>${esc(h.spoken_name||'—')}</b>${h.spoken_qty!=null?' · '+t('الكمية','Quantity')+' '+AR(h.spoken_qty):''}</div>
      <div class="v-rev-l">${t('أقرب حاجة عندنا','Closest we have')}: <b>${esc(h.name)}</b> · ${Math.round(((h.closest&&h.closest.score)||0)*100)}%</div>
@@ -228,6 +234,7 @@ window.revAdd=(pid,mid)=>{const el=document.getElementById('rq-'+pid);const q=Nu
  if(!(q>=1&&q<=20)){toast(t('اكتب كمية من 1 لـ 20','Enter a quantity from 1 to 20'));return;}
  if(!mid){toast(t('المتجر مش معروف، افتح المنتج من البحث','The shop is not known, open the product from search'));return;}
  addBasket(mid,[[pid,q]]);window.revDrop(pid)};
+window.revDropSpoken=(sp)=>{AI2.held=(AI2.held||[]).filter(h=>!(h.options&&(h.spoken_name||'').replace(/'/g,'')===sp));ai2Render()};
 window.revDrop=(pid)=>{AI2.held=(AI2.held||[]).filter(h=>h.product_id!==pid);ai2Render()};
 window.saveName=async()=>{const v=document.getElementById('aname').value.trim();if(!v)return;
  try{const r=await api('/me/assistant-name',{method:'POST',body:{name:v}});AI2.name=r.assistant_name;toast(t('تمام، اسمي بقى ','Done, my name is now ')+AI2.name);ai2Speak(t('تمام، ناديني '+AI2.name,'Done, call me '+AI2.name));route()}catch(e){toast(e.message)}};

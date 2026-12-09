@@ -1192,6 +1192,19 @@ function readSpokenLine(row, text) {
 // the closest row. Nothing here ever becomes a basket line on a guess.
 function decideMatch(spoken, qty, rows) {
   const name = normPhon(spoken).split(' ').filter(Boolean).slice(0, 2).join(' ');
+  // The core drug name is what was said minus its form words: a hearing artefact like "كريم" must not pick the
+  // product. When the catalogue holds several forms or strengths under that core name, nothing is pinned to one:
+  // the line goes to review with every form as an option.
+  const TYPE = new Set(['كريم','جل','سبراي','مرهم','شراب','نقط','اقراص','قرص','كبسول','كبسولات','فوار','لبوس','حقن','امبول','مج','مجم','جم','مل','ملي','جرام']);
+  const coreToks = normPhon(spoken).split(' ').filter((t) => t && !TYPE.has(t) && !/[0-9٠-٩]/.test(t));
+  if (coreToks.length === 1) {
+    const fam = (rows || []).filter((r) => dice(coreToks[0], normPhon(String(r.name_ar || '')).split(' ')[0] || '') >= 0.85);
+    const seen = new Set();
+    const options = fam.filter((r) => !seen.has(r.id) && seen.add(r.id)).slice(0, 6).map((r) => ({ id: r.id, name: r.name_ar, price_cents: r.price_cents, merchant_id: r.merchant_id }));
+    if (options.length > 1) {
+      return { status: 'review', reason: 'several_forms', closest: { name: options[0].name, score: 1 }, options, spoken_name: spoken, spoken_qty: qty, row: null };
+    }
+  }
   let best = null, bestScore = 0;
   for (const r of rows || []) {
     const sc = dice(name, normPhon(String(r.name_ar || '')).split(' ').filter(Boolean).slice(0, 2).join(' '));
@@ -1223,9 +1236,9 @@ function runVoiceFlow(ex, rowsFor, ctx) {
   const decisions = [];
   for (const it of ex.items) {
     const d = decideMatch(it.spoken_name, it.qty, rowsFor(it.spoken_name));
-    decisions.push({ spoken_name: it.spoken_name, qty: it.qty, status: d.status, reason: d.reason, closest: d.closest });
+    decisions.push({ spoken_name: it.spoken_name, qty: it.qty, status: d.status, reason: d.reason, closest: d.closest, options: d.options || undefined });
     if (d.status === 'confirmed') confirmed.push({ ...d.row, qty: d.qty, _spoken: it.spoken_name });
-    else review.push({ spoken_name: it.spoken_name, spoken_qty: it.qty, reason: d.reason, closest: d.closest, source: 'match' });
+    else review.push({ spoken_name: it.spoken_name, spoken_qty: it.qty, reason: d.reason, closest: d.closest, options: d.options || undefined, source: 'match' });
   }
   const c = { ...ctx, text: ex.transcript, store_hint: ex.store_hint };
   const inv = invoiceFromOrder(confirmed, { items: confirmed.map((r) => ({ product_id: r.id, qty: r.qty })), recommendations: [] }, c);
