@@ -415,7 +415,7 @@ async function handle(req, env, url) {
             `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
              VALUES (?,?,?,?,?)
              ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
-             DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
+             DO UPDATE SET qty = MIN(99, cart_items.qty + excluded.qty), updated_at = datetime('now')`
           ).bind(cart.id, p.id, it.variant_id || null, qty, p.price_cents).run();
         }
         const r = await placeOrder(env, {

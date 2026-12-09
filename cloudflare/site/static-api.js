@@ -290,7 +290,9 @@ async function doQuote(items, useWallet){
     const qty = Math.max(1, Number(it.qty)||1);
     const g = groups.get(p.merchant_id) || {id:p.merchant_id, name:(byM.get(p.merchant_id)||{}).name||'',
       emoji:(byM.get(p.merchant_id)||{}).emoji||'🛒', sector:(byM.get(p.merchant_id)||{}).sector||'', lines:[], gross:0};
-    const line = p.price*qty;
+    // Piasters and a weight to a thousandth: the same integer rounding the Worker's invoice uses, so the
+    // drawer and the receipt cannot disagree by a piaster on a quarter kilo.
+    const line = Math.round((p.price * Math.round(qty * 1000)) / 1000);
     if(p.price_on_request) por = true;
     g.gross += line;
     g.lines.push({product_id:Number(it.product_id), name:p.name, price:p.price, qty, line, unit:p.unit, price_on_request:!!p.price_on_request});
