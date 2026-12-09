@@ -1330,17 +1330,28 @@ function questionOf(answer, extra = {}) {
 // transcription service so دورابيوتيك and ميوكول come back as themselves instead of near-misses. The service is
 // Gemini with the audio inline, so there is no hints parameter: the list goes into the prompt as text. Bounded to
 // the 150 pharmacy items with the most orders, so the cost per request stays fixed and small.
-const HINT_COUNT = 150;
+const HINT_COUNT = 60;
 async function pharmacyHints(env) {
+  // No pharmacy orders exist yet, so ranking by orders would be ranking by nothing. Until they do, the sixty are
+  // chosen from the catalogue itself: every subcategory the pharmacy stocks gets its first item before any
+  // subcategory gets a second, and the deepest subcategories come first. That is the shop's own mix rather than
+  // the first sixty ids, and once order lines exist the within-subcategory order is the order count, so the basis
+  // switches to real demand on its own with no code change.
   try {
     const r = await env.DB.prepare(
-      `SELECT p.name_ar, COALESCE(o.n, 0) AS n
-         FROM products p
-         JOIN merchants m ON m.id = p.merchant_id
-         LEFT JOIN (SELECT product_id, COUNT(*) AS n FROM order_items GROUP BY product_id) o ON o.product_id = p.id
-        WHERE m.sector = 'pharmacy' AND p.in_stock = 1
-        ORDER BY n DESC, p.id ASC
-        LIMIT ?`).bind(HINT_COUNT).all();
+      `WITH ph AS (
+         SELECT p.id AS id, p.name_ar AS name_ar, COALESCE(p.subcategory, '') AS sc, COALESCE(o.n, 0) AS n
+           FROM products p
+           JOIN merchants m ON m.id = p.merchant_id
+           LEFT JOIN (SELECT product_id, COUNT(*) AS n FROM order_items GROUP BY product_id) o ON o.product_id = p.id
+          WHERE m.sector = 'pharmacy' AND p.in_stock = 1
+       ), dep AS (SELECT sc, COUNT(*) AS depth FROM ph GROUP BY sc),
+       ranked AS (
+         SELECT ph.name_ar AS name_ar, dep.depth AS depth, ph.n AS n,
+                ROW_NUMBER() OVER (PARTITION BY ph.sc ORDER BY ph.n DESC, ph.id ASC) AS rn
+           FROM ph JOIN dep ON dep.sc = ph.sc
+       )
+       SELECT name_ar FROM ranked ORDER BY rn ASC, depth DESC, n DESC, name_ar ASC LIMIT ?`).bind(HINT_COUNT).all();
     return ((r && r.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
   } catch (e) { return []; }
 }
