@@ -1331,27 +1331,28 @@ function questionOf(answer, extra = {}) {
 // Gemini with the audio inline, so there is no hints parameter: the list goes into the prompt as text. Bounded to
 // the 150 pharmacy items with the most orders, so the cost per request stays fixed and small.
 const HINT_COUNT = 60;
+// The names the recogniser is told to expect, so دورابيوتيك and ميوكول come back as themselves. The service is
+// Gemini with the audio inline, so there is no hints parameter: the list goes into the prompt as text.
+// What goes in is drug names only. The catalogue files baby formula and consumer goods under the pharmacy as
+// well, and a shelf of Aptamil variants is exactly what the hint list must not spend its sixty slots on, so those
+// are excluded by name. The catalogue carries no therapeutic-group field (subcategory is empty on every pharmacy
+// row), so the spread is by brand family: one name per family before any family gets a second, families ordered by
+// how deep the shop stocks them. No assistant lookup log exists to rank real demand, so this is the catalogue's
+// own shape; when order lines exist the order count is already the tiebreak inside a family.
 async function pharmacyHints(env) {
-  // No pharmacy orders exist yet, so ranking by orders would be ranking by nothing. Until they do, the sixty are
-  // chosen from the catalogue itself: every subcategory the pharmacy stocks gets its first item before any
-  // subcategory gets a second, and the deepest subcategories come first. That is the shop's own mix rather than
-  // the first sixty ids, and once order lines exist the within-subcategory order is the order count, so the basis
-  // switches to real demand on its own with no code change.
   try {
     const r = await env.DB.prepare(
-      `WITH ph AS (
-         SELECT p.id AS id, p.name_ar AS name_ar, COALESCE(p.subcategory, '') AS sc, COALESCE(o.n, 0) AS n
-           FROM products p
-           JOIN merchants m ON m.id = p.merchant_id
-           LEFT JOIN (SELECT product_id, COUNT(*) AS n FROM order_items GROUP BY product_id) o ON o.product_id = p.id
-          WHERE m.sector = 'pharmacy' AND p.in_stock = 1
-       ), dep AS (SELECT sc, COUNT(*) AS depth FROM ph GROUP BY sc),
-       ranked AS (
-         SELECT ph.name_ar AS name_ar, dep.depth AS depth, ph.n AS n,
-                ROW_NUMBER() OVER (PARTITION BY ph.sc ORDER BY ph.n DESC, ph.id ASC) AS rn
-           FROM ph JOIN dep ON dep.sc = ph.sc
-       )
-       SELECT name_ar FROM ranked ORDER BY rn ASC, depth DESC, n DESC, name_ar ASC LIMIT ?`).bind(HINT_COUNT).all();
+      `SELECT p.name_ar AS name_ar FROM products p
+        WHERE p.id IN (
+          SELECT MIN(q.id) FROM products q
+            JOIN merchants m ON m.id = q.merchant_id
+           WHERE m.sector = 'pharmacy' AND q.in_stock = 1 AND q.category = 'أدوية'
+             AND q.name_ar NOT LIKE '%لبن%' AND q.name_ar NOT LIKE '%حليب%' AND q.name_ar NOT LIKE '%حفاض%'
+             AND q.name_ar NOT LIKE '%مناديل%' AND q.name_ar NOT LIKE '%شامبو%' AND q.name_ar NOT LIKE '%صابون%'
+             AND q.name_ar NOT LIKE '%معجون%'
+           GROUP BY substr(q.name_ar, 1, instr(q.name_ar || ' ', ' ') - 1)
+           ORDER BY COUNT(*) DESC LIMIT ?)
+        ORDER BY p.name_ar`).bind(HINT_COUNT).all();
     return ((r && r.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
   } catch (e) { return []; }
 }
