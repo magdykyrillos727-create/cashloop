@@ -60,7 +60,10 @@ const SVG={home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1
 const sv=(k,cls='ic')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${SVG[k]||''}</svg>`;
 function nav(){const r=location.hash||'#/';const it=[['#/','home',t('الرئيسية','Home')],['#/orders','box',t('طلباتي','Orders')],['#/rx','note',t('روشتتي','Prescription')],['#/wallet','wallet',t('المحفظة','Wallet')],['#/pass','truck',t('باقة التوصيل','Delivery pass')]];
  $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${sv(e)}</span>${t}</a>`).join('')}
-async function loadMe(){try{ME=await api('/me');$('#who').innerHTML=sv('wallet')+' '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
+// The static Pages shim always answers /me with an object, and a guest's object says signed_in:false. The
+// design screens test `me` for truth, so a guest object would draw a wallet with "withdraw" on it for
+// somebody who has no account. A guest is no user here, exactly as on the API build.
+async function loadMe(){try{ME=await api('/me');if(ME&&ME.signed_in===false)ME=null;if(!ME){$('#who').textContent=t('تسجيل دخول','Sign in');$('#who').onclick=()=>location.hash='#/login';return ME}$('#who').innerHTML=sv('wallet')+' '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
 // An account is only needed for what an account really carries: the wallet, the pass, and orders that
 // stay with him on another phone. Asking a price, filling a basket and placing an order do not need one,
 // so a screen that does need it says why in one line instead of turning him away with a bare "سجّل دخول".
