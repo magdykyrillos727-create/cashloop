@@ -10,3 +10,10 @@ database_id = "afba0d2c-0e03-4a5e-ac9c-9e137ff162ca"
 
 [observability]
 enabled = true
+
+# The AI's candidate ids come from the static search index the storefront ships, not from D1's FTS table,
+# when this is "1". The index is rebuilt by the repo's build on every deploy, so the AI sees a change after
+# the next build, not instantly. SITE_ORIGIN is where that index is served from.
+[vars]
+AI_SEARCH_INDEX = "0"
+SITE_ORIGIN = "https://cashloop.pages.dev"
