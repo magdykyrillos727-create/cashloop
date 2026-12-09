@@ -14,7 +14,12 @@ const norm = s => String(s||'').toLowerCase()
   .replace(/[^\w\u0621-\u064A0-9]+/g,' ').trim();
 const resp = (body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const img = u => { if(!u) return u; return (IMG_BASE && u.startsWith('/img/')) ? IMG_BASE+u : u; };
-const fix = p => { const q=Object.assign({},p); q.image_url=img(p.image_url); q.image_fallback=img(p.image_fallback); return q; };
+// Photos are served with a version tag. A phone that loaded a photo while the asset store was still answering
+// 500 for it keeps that answer for the address it asked for; a different address is a different cache entry,
+// so the tag is what makes a phone that was already open pick the working copy up.
+const IMG_V = '?v=2';
+const bust = u => (u && String(u).indexOf('/img/') === 0) ? u + IMG_V : u;
+const fix = p => { const q=Object.assign({},p); q.image_url=bust(img(p.image_url)); q.image_fallback=bust(img(p.image_fallback)); return q; };
 
 async function idxChar(mid, ch){
   const hex = ch.codePointAt(0).toString(16);
