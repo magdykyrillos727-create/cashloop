@@ -79,3 +79,13 @@ json.dump({"merchants":merchants,"settings":settings,"total":len(allprod),"bucke
           open(f'{site}/data/manifest.json','w'),ensure_ascii=False,separators=(',',':'))
 
 print('products',len(allprod))
+
+# Every data file ends with a newline. JSON parsers do not care, and Pages stores an asset by its content
+# hash: the shards uploaded in one bulk deploy ended up with entries that answer HTTP 500, and a shard that
+# will not load is a search that says "something went wrong". A file ending in a newline is a different
+# asset, so it is stored fresh instead of reusing the broken entry.
+import glob as _glob
+for _f in _glob.glob(f'{site}/data/**/*.json', recursive=True):
+    _b = open(_f, 'rb').read().rstrip()
+    open(_f, 'wb').write(_b + b'\n')
+
