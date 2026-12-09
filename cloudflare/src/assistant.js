@@ -1175,7 +1175,10 @@ function readSpokenLine(row, text) {
   let said = null;
   if (bestAt >= 0) {
     for (const j of [bestAt - 1, bestAt + 1, bestAt - 2, bestAt + 2]) {
-      const v = qtyValue(toks[j]);
+      // "وتلاتة دورابيوتيك": the و is the conjunction glued to the count. Only a count BEFORE the name loses its و,
+      // so the next item's "وخمسة" is never read as this item's quantity.
+      let v = qtyValue(toks[j]);
+      if (v == null && j < bestAt && toks[j] && /^و./.test(toks[j])) v = qtyValue(toks[j].slice(1));
       if (v != null) { said = v; break; }
     }
   }

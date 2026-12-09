@@ -695,3 +695,7 @@ body{width:100%}
 .v-rec-t{display:flex;flex-direction:column;min-width:0}
 .v-rec-t b{font-size:13px;color:var(--ink)}
 .v-rec-t small{font-size:11px;color:#6b6366}
+/* voice screen only: the heading sits above the chips and the bag, never behind them */
+.v-banner .v-b-copy{gap:6px;top:12px}
+.v-banner .v-b-ttl{font-size:15px;line-height:1.3}
+.v-banner .v-b-mascot{bottom:-26px}
