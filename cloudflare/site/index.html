@@ -17,6 +17,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <script src="/char.js?v=20261208a"></script>
 <script src="/box.js?v=20261208a"></script>
 <script src="/voice2.js?v=20261208c"></script>
+<script src="/staff.js?v=20261209a"></script>
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
 let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=false,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
@@ -62,7 +63,7 @@ const SVG={home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1
  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
  spark:'<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18 16l.9 2.1L21 19l-2.1.9L18 22l-.9-2.1L15 19l2.1-.9z"/>'};
 const sv=(k,cls='ic')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${SVG[k]||''}</svg>`;
-function nav(){const r=location.hash||'#/';const it=[['#/','home',t('الرئيسية','Home')],['#/orders','box',t('طلباتي','Orders')],['#/rx','note',t('روشتتي','Prescription')],['#/wallet','wallet',t('محفظتي','My wallet')],['#/savings','user',t('حسابي','Account')]];
+function nav(){const r=location.hash||'#/';if(r.startsWith('#/staff')){$('#nav').innerHTML='';document.body.classList.add('staffmode');return}document.body.classList.remove('staffmode');const it=[['#/','home',t('الرئيسية','Home')],['#/orders','box',t('طلباتي','Orders')],['#/rx','note',t('روشتتي','Prescription')],['#/wallet','wallet',t('محفظتي','My wallet')],['#/savings','user',t('حسابي','Account')]];
  $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${sv(e)}</span>${t}</a>`).join('')}
 // The static Pages shim always answers /me with an object, and a guest's object says signed_in:false. A
 // guest keeps that object - the cart, the order path and the assistant all work for a guest - but no screen
@@ -932,6 +933,8 @@ window.register=async()=>{const p=$('#rp').value,w=$('#rw').value,w2=$('#rw2').v
 // amount the desk marks as collected. Nothing here touches a store or a basket.
 const CST={requested:['مستنية دكتور','warn'],accepted:['الدكتور رد','ok'],closed:['خلصت',''],cancelled:['ملغية','bad']};
 let CS={sp:null,method:'wallet'};
+// The merchant's own sheet. A shop that has no old server behind it still has to be able to change a price.
+R['/staff']=()=>window.staffScreen();
 R['/consult']=async id=>{
  if(id)return consultThread(+id);
  const [d,list]=await Promise.all([api('/consult/specialties'),api('/consult')]);
@@ -978,7 +981,7 @@ window.consultCancel=async id=>{if(!confirm(t('إلغاء الاستشارة؟ �
  try{await api('/consult/'+id+'/cancel',{method:'POST'});toast(t('اتلغت','Cancelled'));route()}catch(e){toast(e.message)}};
 
 async function route(keep){nav();cartBar();const hh=(location.hash||'#/');document.body.classList.toggle('home',hh==='#/'||hh===''||hh==='#/voice');const [,a,b]=(location.hash||'#/').slice(1).split('/');const f=R['/'+(a||'')];
- try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):`<div class="card">${t('الصفحة غير موجودة','Page not found')}</div>`);if(window.shelfWatch)shelfWatch();if(!['/'].includes('/'+(a||'')))loadMe()}
+ try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):`<div class="card">${t('الصفحة غير موجودة','Page not found')}</div>`);if(window.shelfWatch)shelfWatch();if(!['/'].includes('/'+(a||''))&&(a||'')!=='staff')loadMe()}
  catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
 const __lz=new IntersectionObserver(es=>{for(const e of es){const v=e.target;if(e.isIntersecting&&v.dataset.src){v.src=v.dataset.src;v.removeAttribute('data-src');try{v.play()}catch(_){}__lz.unobserve(v)}}},{rootMargin:'150px'});
 window.lazyChar=()=>document.querySelectorAll('video[data-src]').forEach(v=>__lz.observe(v));
