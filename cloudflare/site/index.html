@@ -299,7 +299,7 @@ let st;window.doSearch=v=>{clearTimeout(st);const el=$('#results');if(!el)return
    // seconds is past any answer this app gives, so a hang here means the container is restarting.
    let settled=false, seq=0;
    const showFail=()=>{ if(settled)return; settled=true; if(seq!==searchSeq)return;
-     el.innerHTML=`<div class="card" id="searchfail"><b>${t('حصل خطأ، جرّب تاني','Something went wrong, try again')}</b><div class="sub">${esc(q)}</div><button class="btn" id="searchretry">${t('جرّب تاني','Try again')}</button></div>`;
+     el.innerHTML=`<div class="card" id="searchfail"><b>${t('مش قادرين نجيب النتايج دلوقتي','We cannot load results right now')}</b><div class="sub">${esc(q)}</div><button class="btn" id="searchretry">${t('جرّب تاني','Try again')}</button></div>`;
      {const _s=$('#stores'); if(_s) _s.style.display='none';}
      const b=document.getElementById('searchretry'); if(b)b.onclick=()=>{SEARCH_CACHE.delete(q);doSearch(q)};
    };

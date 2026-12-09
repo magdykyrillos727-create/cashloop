@@ -4,7 +4,16 @@
 const IMG_BASE = window.__IMG_BASE || '';   // '' = images served from this site, or an absolute origin
 const origFetch = window.fetch.bind(window);
 const cache = new Map();
-const j = async u => { if(cache.has(u)) return cache.get(u); const p = origFetch(u).then(r=>{ if(!r.ok) throw new Error(u+' '+r.status); return r.json(); }); cache.set(u,p); return p; };
+// A file that fails once must not stay failed for the rest of the session: the failure is dropped from the
+// cache so the next ask goes back to the network, and `fresh` asks for a copy no cache has seen.
+const j = async (u, fresh) => {
+  const key = fresh ? u + (u.includes('?') ? '&' : '?') + 'cb=' + Date.now() : u;
+  if(cache.has(key)) return cache.get(key);
+  const p = origFetch(key).then(r => { if(!r.ok) throw new Error(u+' '+r.status); return r.json(); });
+  cache.set(key, p);
+  p.catch(() => cache.delete(key));
+  return p;
+};
 const manifestP = j('/data/manifest.json');
 const norm = s => String(s||'').toLowerCase()
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
@@ -21,11 +30,11 @@ const IMG_V = '?v=2';
 const bust = u => (u && String(u).indexOf('/img/') === 0) ? u + IMG_V : u;
 const fix = p => { const q=Object.assign({},p); q.image_url=bust(img(p.image_url)); q.image_fallback=bust(img(p.image_fallback)); return q; };
 
-async function idxChar(mid, ch){
+async function idxChar(mid, ch, fresh){
   const hex = ch.codePointAt(0).toString(16);
-  try { return await j(`/data/idx/${mid}/${hex}.json`); } catch(e){ return null; }
+  try { return await j(`/data/idx/${mid}/${hex}.json`, fresh); } catch(e){ return null; }
 }
-async function searchIds(tokens){
+async function searchIds(tokens, fresh){
   const man = await manifestP;
   const chars = [...new Set(tokens.map(t=>t[0]))];
   let acc = null;
@@ -47,11 +56,11 @@ async function searchIds(tokens){
   }
   return acc ? [...acc] : [];
 }
-async function loadProds(ids, limit){
+async function loadProds(ids, limit, fresh){
   const man = await manifestP; const NB = man.buckets;
   const take = ids.slice(0, limit);
   const buckets = [...new Set(take.map(i=>i%NB))];
-  const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`)));
+  const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`, fresh)));
   const all = Object.assign({}, ...maps);
   return take.map(i=>all[String(i)]).filter(Boolean);
 }
@@ -70,12 +79,21 @@ function rankFn(nq){
   };
 }
 async function doSearch(q){
+  // Search answers or it says nothing was found - it never hands the screen an error. A shard that will not
+  // load is asked for once more past every cache, and if it still will not come, the answer is an empty list
+  // rather than a failure the customer has to read.
+  try { return await searchOnce(q, false); }
+  catch(e) {
+    try { return await searchOnce(q, true); } catch(_) { return { products: [], stores: [], soft: true }; }
+  }
+}
+async function searchOnce(q, fresh){
   const man = await manifestP;
   const tokens = norm(q).split(' ').filter(t=>t.length>=1);
   const stores = man.merchants.filter(m=>norm(m.name).includes(norm(q)) || norm(m.sector_ar||'').includes(norm(q)));
   if(!tokens.length) return {products:[],stores};
-  const ids = await searchIds(tokens);
-  const prods = await loadProds(ids, 120);
+  const ids = await searchIds(tokens, fresh);
+  const prods = await loadProds(ids, 120, fresh);
   const nq = norm(q);
   prods.sort(rankFn(nq));
   const byId = {}; man.merchants.forEach(m=>byId[m.id]=m);
@@ -95,7 +113,7 @@ async function shelf(mid, q, cat, grid, limit, offset){
       const toks = norm(q).split(' ').filter(Boolean);
       let acc=null;
       for(const tok of toks){
-        const set=new Set(); const mp=await idxChar(mid, tok[0]);
+        const set=new Set(); const mp=await idxChar(mid, tok[0], fresh);
         if(mp) for(const k in mp) if(k.startsWith(tok)) for(const id of mp[k]) set.add(id);
         acc = acc===null?set:new Set([...acc].filter(x=>set.has(x)));
       }
