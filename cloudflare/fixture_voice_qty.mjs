@@ -17,6 +17,8 @@ const a = invoiceFromOrder(ROWS, MODEL, { ...CTX, text: SAID });
 
 // 2) Positive control: the same row with a quantity the words really carry.
 const b = invoiceFromOrder(ROWS, { items: [{ product_id: 2420, qty: 2 }], recommendations: MODEL.recommendations }, { ...CTX, text: 'عايز اتنين انكريسينك ٢٥ على ٣٠' });
+// 3) A name the catalogue does not carry: the model still picked the nearest row, but the words do not support it.
+const c = invoiceFromOrder(ROWS, { items: [{ product_id: 2420, qty: 2 }], recommendations: [] }, { ...CTX, text: 'عايز اتنين بنادول' });
 
 const show = (name, r) => {
   console.log(`\n== ${name}`);
@@ -27,10 +29,13 @@ const show = (name, r) => {
 };
 show('captured 10:31:55 request', a);
 show('control: quantity really said', b);
+show('control: name not in the catalogue', c);
 
 const ok1 = a.items.length === 0 && (a.held || []).length === 1 && a.recs.length === 0;
 const ok2 = b.items.length === 1 && b.items[0].qty === 2 && b.recs.length === 0;
+const ok3 = c.items.length === 0 && (c.held || []).length === 1 && c.held[0].reason === 'name' && c.held[0].suggestedAlternative === null;
 console.log('\nRULE 1 (unspoken quantity never invoiced):', ok1 ? 'PASS' : 'FAIL');
 console.log('RULE 2 (no medicine substitute offered)   :', ok2 ? 'PASS' : 'FAIL');
-console.log(ok1 && ok2 ? '\nALL PASS' : '\nFAILED');
-process.exit(ok1 && ok2 ? 0 : 1);
+console.log('RULE 3 (unsupported name goes to review)  :', ok3 ? 'PASS' : 'FAIL');
+console.log(ok1 && ok2 && ok3 ? '\nALL PASS' : '\nFAILED');
+process.exit(ok1 && ok2 && ok3 ? 0 : 1);

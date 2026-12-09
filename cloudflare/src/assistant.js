@@ -1118,37 +1118,71 @@ function normaliseOrder(j) {
 // خمسة into 500 and the model answered 2 for it, and that 2 became a price on the invoice. So the spoken words
 // are the only source of a quantity: a line whose quantity the words do not carry is held out of the invoice
 // and comes back as a question about the item and the quantity together. No guess, no clamp, no default of one.
+// Phonetic normalisation for matching a spoken name against a catalogue name: أإآ to ا, ة to ه, ى to ي, ؤ to و,
+// ئ to ي, doubled و collapsed, everything that is not Arabic or a digit dropped, whitespace collapsed. There is
+// deliberately no letter-for-letter rewriting beyond those: an earlier draft turned كريم into كول, which would
+// have corrupted every cream in the catalogue.
 const AR_STRIP = /[\u064B-\u0652\u0670\u0640]/g;
-const normAr = (x) => String(x == null ? '' : x).replace(AR_STRIP, '')
-  .replace(/[\u0623\u0625\u0622]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647')
-  .replace(/[\u0660-\u0669]/g, (d) => String(d.codePointAt(0) - 0x660));
+function normPhon(x) {
+  return String(x == null ? '' : x).replace(AR_STRIP, '')
+    .replace(/[\u0623\u0625\u0622]/g, '\u0627')
+    .replace(/\u0629/g, '\u0647')
+    .replace(/\u0649/g, '\u064A')
+    .replace(/\u0624/g, '\u0648')
+    .replace(/\u0626/g, '\u064A')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.codePointAt(0) - 0x660))
+    .replace(/\u0648{2,}/g, '\u0648')
+    .replace(/[^\u0621-\u064A0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+// Dice over character bigrams: two spellings of the same drug share most of their bigrams, two different drugs
+// do not.
+function dice(a, b) {
+  const grams = (t) => { const u = String(t).replace(/\s+/g, ''); const g = []; for (let i = 0; i < u.length - 1; i++) g.push(u.slice(i, i + 2)); return g.length ? g : (u ? [u] : []); };
+  const A = grams(a), B = grams(b);
+  if (!A.length || !B.length) return 0;
+  const m = new Map();
+  for (const g of A) m.set(g, (m.get(g) || 0) + 1);
+  let hit = 0;
+  for (const g of B) { const c = m.get(g) || 0; if (c > 0) { hit++; m.set(g, c - 1); } }
+  return (2 * hit) / (A.length + B.length);
+}
 // Fractions said by weight; the counted numbers are NUM_WORDS above, already normalised the same way.
 const FRACTIONS = { 'نص': 0.5, 'ربع': 0.25 };
-function qtyNearProduct(nameAr, text) {
-  const toks = normAr(text).split(/[^\p{L}\p{Nd}.]+/u).filter(Boolean);
-  const names = normAr(nameAr).split(/\s+/).filter((w) => w.length >= 4);
-  let at = -1;
-  for (let i = 0; i < toks.length && at < 0; i++) {
-    for (const nt of names) {
-      const tk = toks[i];
-      if (tk === nt || tk.startsWith(nt) || (nt.startsWith(tk) && tk.length >= 4)) { at = i; break; }
+const QTY_MAX = 20;
+const NAME_MIN = 0.55;
+const qtyValue = (tk) => {
+  if (tk == null) return null;
+  if (FRACTIONS[tk] != null) return FRACTIONS[tk];
+  if (NUM_WORDS[tk] != null) return NUM_WORDS[tk];
+  const d = String(tk).match(/^([0-9]+)$/);
+  return d ? Number(d[1]) : null;
+};
+// What the customer actually said about one catalogue row: the name as heard, how close it is to the row, and the
+// number sitting next to it. A quantity is only usable when it is a whole number from 1 to 20 - a big odd number
+// is a misheard number or a dose read out as a count - and a name is only usable when it is close enough.
+function readSpokenLine(row, text) {
+  const toks = normPhon(text).split(' ').filter(Boolean);
+  const name = normPhon(row && row.name_ar).split(' ').filter(Boolean).slice(0, 2).join(' ');
+  let best = 0, bestAt = -1, bestTok = '';
+  for (let i = 0; i < toks.length; i++) {
+    const cands = [toks[i], toks[i + 1] ? toks[i] + ' ' + toks[i + 1] : toks[i]];
+    for (const cand of cands) {
+      const sc = dice(name, cand);
+      if (sc > best) { best = sc; bestAt = i; bestTok = cand; }
     }
   }
-  const numAt = (j) => {
-    const tk = toks[j];
-    if (tk == null) return null;
-    if (FRACTIONS[tk] != null) return FRACTIONS[tk];
-    if (NUM_WORDS[tk] != null) return NUM_WORDS[tk];
-    const d = tk.match(/^([0-9]+(?:\.[0-9]+)?)$/);
-    return d ? Number(d[1]) : null;
-  };
-  if (at < 0) return { found: false, qty: null };
-  // The count sits next to the item it belongs to: before it ("اتنين ميوكريم") or after it ("انكريسينك 5").
-  for (const j of [at - 1, at + 1, at - 2, at + 2]) {
-    const v = numAt(j);
-    if (v != null) return { found: true, qty: v };
+  let said = null;
+  if (bestAt >= 0) {
+    for (const j of [bestAt - 1, bestAt + 1, bestAt - 2, bestAt + 2]) {
+      const v = qtyValue(toks[j]);
+      if (v != null) { said = v; break; }
+    }
   }
-  return { found: true, qty: null };
+  const qtyOk = said != null && Number.isInteger(said) && said >= 1 && said <= QTY_MAX;
+  const nameOk = best >= NAME_MIN;
+  const reason = !nameOk ? 'name' : (!qtyOk ? (said == null ? 'qty_missing' : 'qty_unclear') : null);
+  return { confident: nameOk && qtyOk, nameScore: Math.round(best * 100) / 100, spokenName: bestTok, spokenQty: said, reason };
 }
 const isMedical = (row) => !!row && (row.merchant_sector === 'pharmacy' || row.merchant_sector === 'lab');
 
@@ -1171,21 +1205,32 @@ function invoiceFromOrder(rows, order, ctx) {
     const qty = weighed
       ? Math.max(0.05, Math.min(20, Math.round((Number.isFinite(raw) && raw > 0 ? raw : 1) * 1000) / 1000))
       : Math.max(1, Math.min(20, Math.round(Number(it.qty) || 1)));
-    // The number next to this product in the customer's own words decides whether the line can carry a
-    // quantity at all. A number that belongs to another item in the same sentence does not count.
+    // The customer's own words decide whether this line can be invoiced at all: the name has to be close enough
+    // to what the catalogue holds, and the number sitting next to it has to be a whole number from 1 to 20. When
+    // either is not there the line leaves the invoice, comes back for review with no substitute attached, and
+    // says why.
+    let saidQty = null;
     if (guardQty) {
-      const sp = qtyNearProduct(row.name_ar, ctx.text);
-      if (!sp.found || sp.qty == null || Math.abs(sp.qty - qty) > 1e-9) {
-        held.push({ product_id: row.id, name: row.name_ar, qty_said: sp.qty });
+      const sp = readSpokenLine(row, ctx.text);
+      if (!sp.confident) {
+        held.push({
+          product_id: row.id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
+          suggestedAlternative: null, reason: sp.reason, spoken_name: sp.spokenName,
+          spoken_qty: sp.spokenQty, closest: { name: row.name_ar, score: sp.nameScore },
+        });
         continue;
       }
+      saidQty = sp.qty;
     }
+    // A confident spoken count is the quantity on the line: it is the number the customer said next to this
+    // product, not one the model supplied on its own.
+    const lineQty = saidQty != null ? saidQty : qty;
     if (picked.some((p) => String(p.id) === String(row.id))) {
       const same = picked.find((p) => String(p.id) === String(row.id));
-      same.qty = Math.max(same.qty, qty);
+      same.qty = Math.max(same.qty, lineQty);
       continue;
     }
-    picked.push({ ...row, qty });
+    picked.push({ ...row, qty: lineQty });
   }
   // No substitute for a medicine, ever: an out-of-stock medicine says it is not available and stops. So a
   // recommendation is dropped outright when the basket or the recommended row is a pharmacy or a lab.
