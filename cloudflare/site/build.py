@@ -1,5 +1,11 @@
-import json, os, re, shutil, unicodedata
-cat=json.load(open('/tmp/catalogue.json'))
+import json, os, re, shutil, subprocess, sys, unicodedata
+# The catalogue comes from D1, through a script that lives in the repository. It used to be a scratch file in
+# /tmp that somebody had to remember how to make, which meant the data had a source nobody could see. Set
+# CATALOGUE_JSON to build from a saved copy instead, which is only for working offline.
+_cat = os.environ.get('CATALOGUE_JSON') or '/tmp/catalogue.json'
+if not os.environ.get('CATALOGUE_JSON'):
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'export_catalogue.py'), _cat], check=True)
+cat = json.load(open(_cat))
 site='/tmp/site'
 # Every photo ships in this project (about 11k small webp files, well under the 20k-file limit), so image URLs stay
 # site-relative. The hyper photos used to be pointed at a second Pages project; that project does not carry them.

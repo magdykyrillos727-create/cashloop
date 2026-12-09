@@ -99,7 +99,24 @@ async function searchOnce(q, fresh){
   const byId = {}; man.merchants.forEach(m=>byId[m.id]=m);
   return {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores};
 }
-async function shelf(mid, q, cat, grid, limit, offset){
+// The in-shop search box asks for a filtered shelf on every keystroke. It used to call this with a `fresh`
+// that the function never took, so the whole filtered branch threw before it drew anything and the box sat
+// on "بيدور…" for every word he typed. It takes the flag now, and a shelf that still cannot load answers
+// with an empty shelf instead of an error the screen cannot show.
+async function doShelf(mid, q, cat, grid, limit, offset){
+  try { return await shelf(mid, q, cat, grid, limit, offset, false); }
+  catch(e) {
+    try { return await shelf(mid, q, cat, grid, limit, offset, true); }
+    catch(_) {
+      const man = await manifestP.catch(()=>({merchants:[]}));
+      const m = (man.merchants||[]).find(x=>x.id===mid) || {};
+      const out = { ...m, products:[], total:0, shown:0, offset, limit, has_more:false, soft:true };
+      delete out.idxChars; delete out.chunks; delete out.chunkSize;
+      return out;
+    }
+  }
+}
+async function shelf(mid, q, cat, grid, limit, offset, fresh){
   const man = await manifestP;
   const m = man.merchants.find(x=>x.id===mid);
   if(!m) throw new Error('no merchant');
@@ -117,7 +134,7 @@ async function shelf(mid, q, cat, grid, limit, offset){
         if(mp) for(const k in mp) if(k.startsWith(tok)) for(const id of mp[k]) set.add(id);
         acc = acc===null?set:new Set([...acc].filter(x=>set.has(x)));
       }
-      rows = await loadProds([...(acc||[])], 2000);
+      rows = await loadProds([...(acc||[])], 2000, fresh);
       rows.sort(rankFn(norm(q)));
     } else {
       for(let i=0;i<m.chunks;i++){
@@ -374,7 +391,7 @@ window.fetch = async function(u, o){
     }
     const clean = v => { v = String(v||'').trim(); return (v==='undefined'||v==='null'||v==='all'||v==='false') ? '' : v; };
     const mm = path.match(/^merchants\/(\d+)$/);
-    if(mm) return resp(await shelf(+mm[1], clean(params.get('q')), clean(params.get('category')), clean(params.get('grid')),
+    if(mm) return resp(await doShelf(+mm[1], clean(params.get('q')), clean(params.get('category')), clean(params.get('grid')),
         Math.min(+(params.get('limit')||24)||24, 120), Math.max(+(params.get('offset')||0)||0, 0)));
     // A product page is answered from the same bucket data the shelf is drawn from: the row, its photo and its price.
     // Only a row this snapshot does not carry goes on to the live API.

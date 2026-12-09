@@ -521,9 +521,23 @@ window.storeSearch = (el, now) => {
         || `<div class="card"><b>${t('مفيش نتايج','No results')}</b><div class="sub">${storeQ ? t('مفيش حاجة بالاسم ده في المحل. جرّب اسم تاني أو امسح البحث.','Nothing in this shop matches that. Try another word or clear the search.') : t('مفيش منتجات','No products yet')}</div></div>`;
       const more = document.getElementById('shelfmore'); if (more) more.innerHTML = '';
       if (now) el.focus();
-    } catch (e) { /* a slow search must not break the page */ }
+    } catch (e) {
+      // A search that fails must say so and offer the way back. It used to swallow the failure, which left
+      // "بيدور…" under the box for good and looked like the shop had stopped answering.
+      if (storeQ.trim() !== q0) return;
+      const box = document.getElementById('shelf');
+      if (!box) return;
+      box.innerHTML = `<div class="card"><b>${t('مش قادر أبحث دلوقتي','Search is not answering right now')}</b><div class="sub">${t('جرّب تاني بعد لحظة، أو امسح البحث وشوف كل المنتجات.','Try again in a moment, or clear the search to see everything in the shop.')}</div><button class="chip on" onclick="storeSearchClear()">${t('امسح البحث','Clear the search')}</button></div>`;
+      const more = document.getElementById('shelfmore'); if (more) more.innerHTML = '';
+    }
   };
   sqTimer = setTimeout(run, now ? 0 : 260);
+};
+window.storeSearchClear = () => {
+  storeQ = '';
+  const el = document.getElementById('sq'); if (el) el.value = '';
+  const y = scrollY;
+  route(true).then(() => scrollTo(0, y));
 };
 window.setGrid = k => { storeGridSel = k; storeCat = ''; const y = scrollY; route(true).then(() => scrollTo(0, y)); };
 window.bookTest=(m,k)=>{if(cart.i[k])delete cart.i[k];else{cart.m=m;cart.i[k]=1}if(!cartCount())cart={m:null,i:{}};saveCart();const y=scrollY;route(true).then(()=>scrollTo(0,y))};
