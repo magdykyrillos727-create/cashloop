@@ -553,3 +553,57 @@ body{width:100%}
   .iline-ctl .icb,.iline-ctl .icdel{width:42px;height:42px;border-radius:12px}
   .iline-ctl .icb{font-size:22px}
 }
+
+/* A store card, to the mock he pointed at: one card, one surface. A maroon block fills the top of the
+   card with the shop's letter set into it and two flat light circles behind it, the shop's rate or state
+   sits on a solid white badge inside the block at its top corner, and a white footer carries the name,
+   the kind of shop and the delivery window. The old rules drew a letter tile and a badge inside a padded
+   white box, which is why the block never filled the card and the name fell outside it.
+   Badge, letter and circles are drawn to be readable at 152px: the badge is opaque white on maroon, the
+   letter is over half-white, and each circle carries its own 1px edge so it reads as a shape and not a
+   smudge. */
+.stc{flex:none;width:152px;scroll-snap-align:start;display:block;background:#fff;
+  border:1px solid rgba(0,0,0,.08);border-radius:16px;overflow:hidden;
+  box-shadow:0 1px 2px rgba(0,0,0,.05);text-decoration:none;color:var(--ink)}
+.stc-top{position:relative;height:106px;background:linear-gradient(150deg,#7d1626 0%,#530e18 100%);overflow:hidden}
+.stc-ring{position:absolute;border-radius:50%;background:rgba(255,255,255,.12);
+  box-shadow:0 0 0 1px rgba(255,255,255,.26)}
+/* both circles sit in the block's corners, cropped by it, so neither runs behind the letter */
+.stc-ring.a{width:112px;height:112px;inset-inline-start:-38px;bottom:-54px}
+.stc-ring.b{width:80px;height:80px;inset-inline-end:-28px;top:-32px;background:rgba(255,255,255,.09);
+  box-shadow:0 0 0 1px rgba(255,255,255,.20)}
+.stc-l{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;
+  font-size:70px;font-weight:800;color:rgba(255,255,255,.56);line-height:1;
+  text-shadow:0 2px 3px rgba(0,0,0,.25)}
+.stc-b{position:absolute;top:9px;inset-inline-start:9px;z-index:2;background:#fff;color:#7a1420;
+  font-size:10.5px;font-weight:800;padding:4px 10px;border-radius:999px;white-space:nowrap;line-height:1.4;
+  box-shadow:0 1px 3px rgba(0,0,0,.2)}
+/* the modifier classes are prefixed too: a bare `cb` collides with prototype.css's cashback pill,
+   which is a later stylesheet and beat the badge's white background */
+.stc-b.stc-cb{color:#1c7a3d}
+.stc-f{padding:10px 11px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.stc-f b{font-size:13.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:100%;min-width:0;display:block}
+.stc-f span{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:100%;min-width:0;display:block}
+
+/* The wallet card carries the same geometry as the store cards: two flat light-maroon circles inside the
+   dark field, one large and one small, each with a visible edge, drawn behind the text so the card has
+   depth without a picture. */
+.h-wallet{position:relative;overflow:hidden;isolation:isolate}
+.h-wallet:before,.h-wallet:after{content:'';position:absolute;border-radius:50%;z-index:0;pointer-events:none}
+.h-wallet:before{width:196px;height:196px;left:-64px;bottom:-104px;background:rgba(255,150,170,.16);
+  box-shadow:0 0 0 1px rgba(255,180,195,.22)}
+.h-wallet:after{width:126px;height:126px;right:-42px;top:-56px;background:rgba(255,150,170,.11);
+  box-shadow:0 0 0 1px rgba(255,180,195,.16)}
+.h-w-main,.h-w-l{position:relative;z-index:1}
+
+/* The wallet's seven bars need room to differ: at 40px the whole chart read as a row of equal stubs.
+   Taller field, same widths, so the silhouette he asked for is legible on a phone. */
+.h-w-chart{height:56px}
+
+/* The seven bars were drawn inside a full-height track, so every column looked the same length whatever
+   the fill did. The track goes nearly invisible and the bars carry the shape: seven solid bars of seven
+   different lengths, the way the barcode in his mock reads. */
+.h-w-chart i{background:transparent}
+.h-w-chart i span{background:linear-gradient(180deg,#ef92a6 0%,#b53f56 100%)}
