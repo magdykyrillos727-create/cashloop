@@ -60,10 +60,10 @@ const SVG={home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1
 const sv=(k,cls='ic')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${SVG[k]||''}</svg>`;
 function nav(){const r=location.hash||'#/';const it=[['#/','home',t('الرئيسية','Home')],['#/orders','box',t('طلباتي','Orders')],['#/rx','note',t('روشتتي','Prescription')],['#/wallet','wallet',t('المحفظة','Wallet')],['#/pass','truck',t('باقة التوصيل','Delivery pass')]];
  $('#nav').innerHTML=it.map(([h,e,t])=>`<a href="${h}" class="${r===h?'on':''}"><span>${sv(e)}</span>${t}</a>`).join('')}
-// The static Pages shim always answers /me with an object, and a guest's object says signed_in:false. The
-// design screens test `me` for truth, so a guest object would draw a wallet with "withdraw" on it for
-// somebody who has no account. A guest is no user here, exactly as on the API build.
-async function loadMe(){try{ME=await api('/me');if(ME&&ME.signed_in===false)ME=null;if(!ME){$('#who').textContent=t('تسجيل دخول','Sign in');$('#who').onclick=()=>location.hash='#/login';return ME}$('#who').innerHTML=sv('wallet')+' '+fmt(ME.wallet)}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
+// The static Pages shim always answers /me with an object, and a guest's object says signed_in:false. A
+// guest keeps that object - the cart, the order path and the assistant all work for a guest - but no screen
+// may read it as "signed in": the wallet card and the header ask signed_in, not "is there an object".
+async function loadMe(){try{ME=await api('/me');if(ME&&ME.signed_in===false){$('#who').textContent=t('تسجيل دخول','Sign in');$('#who').onclick=()=>location.hash='#/login'}else{$('#who').innerHTML=sv('wallet')+' '+fmt(ME?ME.wallet:0)}}catch{ME=null;$('#who').textContent='تسجيل دخول';$('#who').onclick=()=>location.hash='#/login'}return ME}
 // An account is only needed for what an account really carries: the wallet, the pass, and orders that
 // stay with him on another phone. Asking a price, filling a basket and placing an order do not need one,
 // so a screen that does need it says why in one line instead of turning him away with a bare "سجّل دخول".
@@ -95,7 +95,7 @@ const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيد
  const secName=k=>((S4.find(x=>x[0]===k)||[])[1]||k);
  return `<div class="h-head">
   <div class="h-av">${esc(me&&me.name?String(me.name).trim().slice(0,1):'ك')}</div>
-  <div class="grow"><div class="h-hi">${t('أهلاً','Welcome')} ${esc(me?me.name:t('بيك',''))}</div>
+  <div class="grow"><div class="h-hi">${t('أهلاً','Welcome')} ${esc(me&&me.signed_in!==false?me.name:t('بيك',''))}</div>
   <div class="h-sub">${sv('pin','ic sm')} ${esc(t('المنيا','Minya'))} · ${t('توصيل خلال','delivery in')} ${esc(win)}</div></div>
   <button class="h-bell" type="button" onclick="route('#/orders')" aria-label="${t('الإشعارات','Notifications')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 13 6 9z"/><path d="M10 18a2 2 0 0 0 4 0"/></svg><i></i></button>
  </div>
@@ -106,11 +106,11 @@ const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيد
   <span class="char mini"><img src="/img/char/cl-cut.png" alt="Cash Loop" width="240" height="300"></span></a>
 
  <div class="h-wallet"><div class="h-w-main">
-  <div class="h-w-top"><small>${t('محفظة الكاش باك','Cashback wallet')}</small>${me?`<span class="h-w-chip">${t('متاح','Available')}</span>`:''}</div>
-  ${me?`<div class="h-w-bal">${balHtml(me.wallet)}</div>`:''}
+  <div class="h-w-top"><small>${t('محفظة الكاش باك','Cashback wallet')}</small>${me&&me.signed_in!==false?`<span class="h-w-chip">${t('متاح','Available')}</span>`:''}</div>
+  ${me&&me.signed_in!==false?`<div class="h-w-bal">${balHtml(me.wallet)}</div>`:''}
   <div class="h-w-sub">${t('كاش باك 3% على الأوردرات الكاش','3% cashback on cash orders')}</div>
   </div><div class="h-w-l">
-  <a class="h-w-btn" href="${me?'#/wallet':'#/login'}">${me?t('اسحب','Withdraw'):t('سجّل دخول','Log in')}</a>
+  <a class="h-w-btn" href="${me&&me.signed_in!==false?'#/wallet':'#/login'}">${me&&me.signed_in!==false?t('اسحب','Withdraw'):t('سجّل دخول','Log in')}</a>
   <div class="h-w-chart">${chart7(me)}</div>
   <small class="h-w-cap">${t('آخر 7 أيام','Last 7 days')}</small>
   </div></div>
