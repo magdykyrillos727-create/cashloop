@@ -1238,7 +1238,7 @@ function runVoiceFlow(ex, rowsFor, ctx) {
     const d = decideMatch(it.spoken_name, it.qty, rowsFor(it.spoken_name));
     decisions.push({ spoken_name: it.spoken_name, qty: it.qty, status: d.status, reason: d.reason, closest: d.closest, options: d.options || undefined });
     if (d.status === 'confirmed') confirmed.push({ ...d.row, qty: d.qty, _spoken: it.spoken_name });
-    else review.push({ spoken_name: it.spoken_name, spoken_qty: it.qty, reason: d.reason, closest: d.closest, options: d.options || undefined, source: 'match' });
+    else review.push({ spoken_name: it.spoken_name, spoken_qty: it.qty, reason: d.reason, closest: d.closest, options: d.options || undefined, product_id: d.row ? d.row.id : undefined, merchant_id: d.row ? d.row.merchant_id : undefined, name: d.row ? d.row.name_ar : (d.closest && d.closest.name) || it.spoken_name, source: 'match' });
   }
   const c = { ...ctx, text: ex.transcript, store_hint: ex.store_hint };
   const inv = invoiceFromOrder(confirmed, { items: confirmed.map((r) => ({ product_id: r.id, qty: r.qty })), recommendations: [] }, c);
@@ -1246,14 +1246,43 @@ function runVoiceFlow(ex, rowsFor, ctx) {
   const heldIds = new Set((inv.held || []).map((h) => String(h.product_id)));
   for (const h of inv.held || []) {
     const src = confirmed.find((r) => String(r.id) === String(h.product_id));
-    review.push({ spoken_name: (src && src._spoken) || h.spoken_name, spoken_qty: h.spoken_qty, reason: h.reason || 'line_check', closest: h.closest, source: 'line_guard' });
+    review.push({ spoken_name: (src && src._spoken) || h.spoken_name, spoken_qty: h.spoken_qty, reason: h.reason || 'line_check', closest: h.closest, product_id: h.product_id, merchant_id: h.merchant_id, name: h.name, source: 'line_guard' });
   }
   for (const r of confirmed) {
     if (!onInvoice.has(String(r.id)) && !heldIds.has(String(r.id))) {
-      review.push({ spoken_name: r._spoken, spoken_qty: r.qty, reason: 'line_check', closest: { name: r.name_ar, score: null }, source: 'line_guard' });
+      review.push({ spoken_name: r._spoken, spoken_qty: r.qty, reason: 'line_check', closest: { name: r.name_ar, score: null }, product_id: r.id, merchant_id: r.merchant_id, name: r.name_ar, source: 'line_guard' });
     }
   }
   return { decisions, invoice: inv, review };
+}
+// The live voice order: an extraction (from the model, or a mock) goes through the same pure flow the proof
+// route uses and comes back in the shape the app already renders (items, held, totals). Lines that are not a
+// confirmed match never reach items; they come back in held (with every form as options when the core name has
+// several) or in missing (nothing close in the catalogue). No model call happens here.
+async function voiceOrder(env, ex, caller, search) {
+  const find = search || ((n) => searchProducts(env, n, 8));
+  const rowsBy = {};
+  for (const it of ex.items) rowsBy[it.spoken_name] = it.spoken_name ? await find(it.spoken_name) : [];
+  const ctx = await orderContext(env, caller);
+  const f = runVoiceFlow(ex, (n) => rowsBy[n] || [], ctx);
+  const inv = f.invoice;
+  const held = f.review.filter((r) => r.product_id || (r.options && r.options.length));
+  const missing = f.review.filter((r) => !(r.product_id || (r.options && r.options.length))).map((r) => r.spoken_name);
+  const lines = inv.items;
+  const askLines = held.map((h) => h.name || h.spoken_name);
+  const ask = held.length ? `محتاج أتأكد من: ${askLines.join('، ')}.` : '';
+  const gone = missing.length ? ` مش لاقي: ${missing.join('، ')}.` : '';
+  const head = lines.length ? lines.map((i) => `${i.name} ${i.qty}`).join('، ') : '';
+  const answer = lines.length ? `${head} ${CONFIRM_LINE} لو عاجبك. ${ask}${gone}`.trim() : (`${ask}${gone}`.trim() || 'مفيش الحاجة دي عندنا.');
+  return {
+    mode: lines.length ? 'search' : 'question', intent: 'search', answer,
+    confirm_line: lines.length ? CONFIRM_LINE : null, needs_confirm: !!lines.length,
+    merchant: inv.merchant, merchants: inv.shops, items: lines, held, missing,
+    total: inv.goods, cashback: inv.cashback, show_cashback: inv.show_cashback, delivery_fee: inv.delivery,
+    wallet_used: inv.walletUsed, cash_goods: inv.cashGoods, cash_to_pay: inv.cashToPay, results: lines,
+    options: [], recommendations: [], transcript: ex.transcript, store_hint: ex.store_hint,
+    decisions: f.decisions, model_tokens: ex.usage || null,
+  };
 }
 const isMedical = (row) => !!row && (row.merchant_sector === 'pharmacy' || row.merchant_sector === 'lab');
 
@@ -1866,4 +1895,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow };
+export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder };

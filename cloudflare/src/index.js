@@ -1,7 +1,7 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard } from './orders.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
-import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow } from './assistant.js';
+import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -224,17 +224,10 @@ async function handle(req, env, url) {
     if (path === '/voice/order' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b || !b.audio) return bad('التسجيل ناقص', 400);
-      const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' });
+      const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, env.__voiceCaller);
       if (!ex) return bad('مقدرتش أسمع التسجيل', 502);
-      const out = { transcript: ex.transcript, store_hint: ex.store_hint, items: ex.items, usage: ex.usage, matched: [] };
-      const rowsBy = {};
-      for (const it of ex.items) rowsBy[it.spoken_name] = it.spoken_name ? await searchProducts(env, it.spoken_name, 8) : [];
-      const ctx = await orderContext(env, null);
-      const f = runVoiceFlow(ex, (n) => rowsBy[n] || [], ctx);
-      out.matched = f.decisions;
-      out.review = f.review;
-      const inv = f.invoice;
-      out.invoice = { goods: inv.goods, delivery: inv.delivery, wallet_used: inv.walletUsed, cash_goods: inv.cashGoods, cash_to_pay: inv.cashToPay, cashback: inv.cashback, lines: inv.items.map((i) => ({ id: i.product_id, name: i.name, qty: i.qty, line: i.line_total })) };
+      const out = { extraction: ex.items, usage: ex.usage };
+      Object.assign(out, await voiceOrder(env, ex, null, env.__voiceSearch));
       return json(out);
     }
     if (path === '/stt' && req.method === 'POST') {
@@ -293,7 +286,17 @@ async function handle(req, env, url) {
       // The wallet balance and the delivery pass belong to whoever is asking, so the caller is resolved here
       // and handed to the assistant: the invoice lines and the model's context use the same numbers.
       const caller = await identity(req, env);
-      const r = await assistantRespond(env, b.text || b.q, b.pending, { userId: caller && caller.userId, deviceId: caller && caller.deviceId });
+      const who2 = { userId: caller && caller.userId, deviceId: caller && caller.deviceId };
+      // A recording goes through the voice flow: hear it once, decide every spoken item in code. Text keeps the
+      // text path. A failed hearing is an error the app can show, never a guessed order.
+      let r;
+      if (b.audio) {
+        const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, env.__voiceCaller);
+        if (!ex) return bad('مقدرتش أسمع التسجيل', 502);
+        r = await voiceOrder(env, ex, who2, env.__voiceSearch);
+      } else {
+        r = await assistantRespond(env, b.text || b.q, b.pending, who2);
+      }
       if (r.error) return bad(r.error, r.code || 400);
       // A temporary window into what the model read, so the read can be seen on a live request instead of
       // guessed at from the answer. Only when the caller asks for it.
