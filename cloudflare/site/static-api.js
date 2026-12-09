@@ -358,7 +358,16 @@ window.fetch = async function(u, o){
     const pm = path.match(/^p\/(\d+)\/(\d+)$/);
     if(pm){
       const rows = await loadProds([+pm[2]], 1);
-      if(rows.length && String(rows[0].merchant_id) === pm[1]) return resp({product: fix(rows[0])});
+      if(rows.length && String(rows[0].merchant_id) === pm[1]){
+        // The page draws the shop it belongs to and decides from the shop whether to advertise cashback,
+        // so the answer carries the merchant too. Without it the route read an undefined shop, threw, and
+        // the page came up empty - no photo, no name, no add button. The snapshot has no variants table,
+        // so it answers with none rather than leaving the key out.
+        const man = await manifestP;
+        const mc = Object.assign({}, (man.merchants||[]).find(x => String(x.id) === pm[1]) || {});
+        delete mc.chunks; delete mc.chunkSize; delete mc.idxChars;
+        return resp({ product: fix(rows[0]), merchant: mc, variants: [] });
+      }
     }
     // Anything the static layer does not answer itself - the assistant, a product page, the savings
     // meter - goes to the live API, so the preview answers with the real catalogue and the real reply.
