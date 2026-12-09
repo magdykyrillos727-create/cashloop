@@ -1375,6 +1375,86 @@ async function pharmacyHints(env) {
     return ((r && r.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
   } catch (e) { return []; }
 }
+// The two model calls of the voice flow. Both take an injectable caller so the whole path can be proved with a
+// canned model response and no network: the test passes its own caller, production passes nothing.
+async function voiceJson(env, prompt, audio, cfg, caller) {
+  const key = (env && env.GEMINI_API_KEY) || (caller ? 'injected' : null);
+  if (!key) return null;
+  const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
+  const parts = [{ text: prompt }];
+  if (audio && audio.data) parts.push({ inlineData: { mimeType: audio.mime || 'audio/mpeg', data: audio.data } });
+  const body = { contents: [{ role: 'user', parts }], generationConfig: { ...cfg, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } };
+  const doCall = caller || (async (b) => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(b), signal: ctl.signal,
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
+        && data.candidates[0].content.parts && data.candidates[0].content.parts.map((x) => x.text || '').join('').trim();
+      const u = (data && data.usageMetadata) || {};
+      return { text, usage: { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0 } };
+    } finally { clearTimeout(timer); }
+  });
+  const out = await doCall(body);
+  if (!out || !out.text) return null;
+  const raw = String(out.text).replace(/^```(?:json)?|```$/g, '').trim();
+  let json = null;
+  try { json = JSON.parse(raw); } catch (e) { json = null; }
+  return json ? { json, usage: out.usage || null } : null;
+}
+// One call: hear the recording and pull out the items. A quantity that is not clearly a whole number comes back
+// null rather than guessed, and the store hint says which shelf the sentence belongs to.
+const EXTRACT_PROMPT = `اسمع التسجيل ده، مصري عادي، واستخرج اللي العميل طلبه.
+رجّع JSON بس بالشكل ده: {"transcript":"اللي اتقال بالحرف","store_hint":"pharmacy|hyper|unknown","items":[{"spoken_name":"اسم الصنف زي ما اتقال","qty":رقم أو null}]}
+- spoken_name: الاسم اللي سمعته، من غير تصحيح ومن غير ترجمة.
+- qty: عدد صحيح من 1 لـ 20. لو الكمية مش واضحة أو مش متأكد منها سيبها null. ممنوع تخمّن أو تقرّب.
+- store_hint: pharmacy لو الكلام عن دوا أو صيدلية، hyper لو سوبر ماركت، unknown لو مش واضح.
+أسماء أدوية شائعة في الكتالوج، للنطق بس ومش لازم تختار منها: `;
+async function extractVoice(env, audio, caller) {
+  const hints = await pharmacyHints(env);
+  const r = await voiceJson(env, EXTRACT_PROMPT + hints.join('، '), audio, { temperature: 0.1, maxOutputTokens: 300 }, caller);
+  if (!r) return null;
+  const j = r.json || {};
+  const items = (Array.isArray(j.items) ? j.items : []).slice(0, 12).map((it) => ({
+    spoken_name: String((it && it.spoken_name) || '').trim(),
+    qty: it && it.qty != null && it.qty !== '' ? it.qty : null,
+  })).filter((it) => it.spoken_name);
+  const hint = ['pharmacy', 'hyper', 'unknown'].includes(String(j.store_hint)) ? String(j.store_hint) : 'unknown';
+  return { transcript: String(j.transcript || '').trim(), store_hint: hint, items, usage: r.usage };
+}
+// The second call writes the two lines and may name up to two recommendations, but only ids from the hyper
+// candidates it was given. It never sees a pharmacy row, so it cannot recommend a drug even if it tries.
+const REPLY_PROMPT = `اكتب رد قصير بالمصري، سطرين بالكتير، على اللي العميل طلبه.
+رجّع JSON بس: {"reply":"الرد","rec_ids":[أرقام من قائمة الترشيحات بس]}
+- ممنوع تذكر أي سعر أو أي منتج مش في قائمة الترشيحات.
+- ممنوع ترشح أي دوا أو بديل دوا. لو مفيش ترشيحات سيب rec_ids فاضية.`;
+async function replyVoice(env, said, confirmed, candidates, caller) {
+  const facts = confirmed.map((c) => `- ${c.name} × ${c.qty} = ${Math.round((c.line_total || 0) / 100)} جنيه`).join('\n') || '(مفيش أصناف مؤكدة)';
+  const cands = candidates.slice(0, 6).map((c) => `#${c.id} ${c.name_ar} ${Math.round(c.price_cents / 100)} جنيه`).join('\n') || '(مفيش)';
+  const prompt = `${REPLY_PROMPT}\n\nاللي اتقال: ${said}\n\nالمؤكد في الفاتورة:\n${facts}\n\nالترشيحات المسموحة:\n${cands}`;
+  const r = await voiceJson(env, prompt, null, { temperature: 0.2, maxOutputTokens: 200 }, caller);
+  if (!r) return null;
+  const j = r.json || {};
+  return { reply: String(j.reply || '').trim(), rec_ids: (Array.isArray(j.rec_ids) ? j.rec_ids : []).slice(0, 2), usage: r.usage };
+}
+// A recommendation id is only ever a pointer: the price, the name and the shop come from the row, never from the
+// model. An id that is not in the candidates it was given, or that is a drug, is dropped.
+function resolveRecs(candidates, recIds) {
+  const byId = new Map((candidates || []).map((c) => [String(c.id), c]));
+  const out = [];
+  for (const id of recIds || []) {
+    const row = byId.get(String(id));
+    if (!row || isMedical(row)) continue;
+    if (out.some((x) => String(x.id) === String(row.id))) continue;
+    out.push({ id: row.id, name: row.name_ar, price_cents: row.price_cents, merchant_id: row.merchant_id, image_url: row.image_url || '' });
+  }
+  return out;
+}
 async function transcribeAudio(env, base64, mime) {
   const key = env && env.GEMINI_API_KEY;
   if (!key || !base64) return null;
@@ -1734,4 +1814,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice };
+export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT };

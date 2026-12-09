@@ -45,5 +45,31 @@ const n2 = { goods: inv2.goods, wallet_used: inv2.walletUsed, cash_goods: inv2.c
 console.log('== invoice with 100.00 wallet', JSON.stringify(n2));
 ok = ok && n2.wallet_used === 10000 && n2.cash_goods === 27500 && n2.cash_to_pay === 29500 && n2.cashback === 825;
 
-console.log(ok ? '\nALL PASS' : '\nFAILED');
-process.exit(ok ? 0 : 1);
+console.log(ok ? '\nMATCH + INVOICE PASS' : '\nMATCH + INVOICE FAILED');
+
+// --- the two model calls, with the model mocked: no network, no quota -------------------------------
+import { extractVoice, replyVoice, resolveRecs } from './src/assistant.js';
+
+const FAKE_EXTRACT = {
+  transcript: 'عايز اتنين ميوكريم وخمسة انكريسينك',
+  store_hint: 'pharmacy',
+  items: [{ spoken_name: 'ميوكريم', qty: 2 }, { spoken_name: 'انكريسينك', qty: null }, { spoken_name: '', qty: 3 }],
+};
+const fakeExtractCaller = async () => ({ text: JSON.stringify(FAKE_EXTRACT), usage: { prompt: 900, output: 40 } });
+const ex = await extractVoice({}, { data: 'AAA', mime: 'audio/mpeg' }, fakeExtractCaller);
+console.log('\n== extraction (mocked model)', JSON.stringify(ex));
+const exOk = ex && ex.store_hint === 'pharmacy' && ex.items.length === 2 && ex.items[1].qty === null && ex.transcript.includes('ميوكريم');
+console.log('extraction shape, blank names dropped, null qty kept:', exOk ? 'PASS' : 'FAIL');
+
+const HYPER = { id: 900, name_ar: 'لبن جهينة ١ لتر', price_cents: 3200, merchant_id: 1, merchant_sector: 'hyper', image_url: '' };
+const DRUG = { id: 1154, name_ar: 'بارنيتيل 10 مجم', price_cents: 440, merchant_id: 3, merchant_sector: 'pharmacy', image_url: '' };
+const fakeReplyCaller = async () => ({ text: JSON.stringify({ reply: 'تمام، الانكريسينك محتاج كمية.', rec_ids: [900, 1154, 777] }), usage: { prompt: 300, output: 30 } });
+const rp = await replyVoice({}, 'عايز اتنين ميوكريم وخمسة انكريسينك', [{ name: 'انكريسينك', qty: 5, line_total: 37500 }], [HYPER, DRUG], fakeReplyCaller);
+const recs = resolveRecs([HYPER, DRUG], rp.rec_ids);
+console.log('== reply (mocked model)', JSON.stringify(rp), '-> resolved', JSON.stringify(recs));
+const recOk = recs.length === 1 && recs[0].id === 900 && recs[0].price_cents === 3200;
+console.log('a drug id and an unknown id are dropped, price comes from the row:', recOk ? 'PASS' : 'FAIL');
+console.log(exOk && recOk ? 'MODEL CALLS PASS' : 'MODEL CALLS FAILED');
+const all = ok && exOk && recOk;
+console.log(all ? '\nALL PASS' : '\nFAILED');
+process.exit(all ? 0 : 1);
