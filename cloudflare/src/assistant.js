@@ -1221,7 +1221,7 @@ function decideMatch(spoken, qty, rows) {
   // when they are a size, a count or a dosage form.
   const FORM = new Set(['مجم','مج','جم','جرام','كبسول','كبسولات','قرص','اقراص','أقراص','امبول','أمبولات','امبولات','حقن','شراب','نقط','اقراص','مل','ملي','لبوس','فوار','شريط','علبة']);
   const sp = new Set(normPhon(spoken).split(' ').filter(Boolean));
-  const extra = best ? normPhon(String(best.name_ar || '')).split(' ').filter((t) => t && !sp.has(t) && !/[0-9٠-٩]/.test(t) && !FORM.has(t)) : [];
+  const extra = best ? normPhon(String(best.name_ar || '')).split(' ').filter((t) => t && !sp.has(t) && ![...sp].some((x) => dice(x, t) >= 0.8) && !/[0-9٠-٩]/.test(t) && !FORM.has(t)) : [];
   const fullOk = !best || extra.length === 0 || sp.size >= normPhon(String(best.name_ar || '')).split(' ').filter(Boolean).length;
   if (nameOk && !fullOk) return { status: 'review', reason: 'longer_name', closest, spoken_name: spoken, spoken_qty: qty, row: best };
   if (!nameOk) return { status: 'review', reason: best ? 'name' : 'not_available', closest, spoken_name: spoken, spoken_qty: qty, row: null };
