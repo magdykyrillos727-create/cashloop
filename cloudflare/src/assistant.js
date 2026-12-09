@@ -464,7 +464,9 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     if (mustWhere) w = `(${w}) AND ${mustWhere}`;
     // The candidate rows from the index, when there are any: the word logic still decides, it just reads
     // a few hundred rows instead of the whole catalogue.
-    if (ids && ids.length) w = `(${w}) AND p.id IN (${ids.map(() => '?').join(',')})`;
+    // One bound value, not three hundred: D1 caps the number of parameters in a statement, and the candidate
+    // list is a JSON array that json_each turns back into rows.
+    if (ids && ids.length) w = `(${w}) AND p.id IN (SELECT value FROM json_each(?))`;
     return `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
             p.category, p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
             m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
@@ -476,7 +478,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       -- reached the ranking at all.
       LIMIT 500`;
   };
-  const idArgs = ids && ids.length ? ids : [];
+  const idArgs = ids && ids.length ? [JSON.stringify(ids)] : [];
   let rows = await env.DB.prepare(build(' AND ')).bind(...args, ...idArgs).all();
   // The customer said رجالي and the only row that is that product carries no gender in its name
   // ("بنطلون جينز"). Asking again or saying "not available" would both be wrong: the shop's own search
