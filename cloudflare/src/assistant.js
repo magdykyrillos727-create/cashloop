@@ -271,28 +271,66 @@ const ORDER_WORDS = new Set(['اطلب', 'اطلبلي', 'هات', 'هاتلي',
 function itemWords(seg) {
   return words(seg).filter((t) => !ORDER_WORDS.has(t) && !ORDER_WORDS.has(bare(t)) && !AUDIENCE_WORDS.has(t) && !isModifier(t));
 }
-// A complaint is not a word search. "دواء للصداع" used to match the word دواء and hand over whatever
-// carried it - a wrong medicine is worse than no answer, so a symptom ask may only be answered by a
-// medicine that treats that symptom, and says "not available" when the catalogue has none.
-// Words that carry no product meaning once the complaint is known.
+// A complaint is not a word search, and it is not a recommendation either. His rule, set on Dec 5: looking
+// up a medicine he names is fine, picking one for a condition is not. So these lists do one job only - they
+// recognise that a sentence is about a condition - and they carry no medicine names at all, because a list
+// of drugs per symptom is exactly the recommender this rule forbids.
 const ASK_FILLER = new Set(['حاجه', 'حاجا', 'دوا', 'دواء', 'علاج', 'حبوب', 'اقراص', 'قرص', 'شراب', 'لبوس', 'عندك', 'عندكم']);
 const SYMPTOMS = [
-  { words: ['صداع', 'شقيقه', 'ميجرين'], terms: ['باراسيتامول', 'بنادول', 'بانادول', 'كتافلام', 'سيتامول', 'بروفين', 'نوفالجين', 'سولبادين', 'ميجرانيل'], avoid: ['كولد', 'برد', 'زكام', 'رشح', 'احتقان', 'سعال', 'كحه'] },
-  { words: ['معده', 'معدل', 'حرقان', 'قولون', 'حموضه', 'انتفاخ'], terms: ['اوميبرازول', 'انتودين', 'مالوكس', 'دوجماتيل', 'موتيليوم', 'نيكسيوم', 'جاستروجارد'] },
-  { words: ['برد', 'زكام', 'رشح', 'انفلونزا'], terms: ['كونجستال', 'فلوتاب', 'بانادول كولد', 'سيلدين'] },
-  { words: ['سخونيه', 'حراره', 'حمي'], terms: ['باراسيتامول', 'بنادول', 'بانادول', 'سيتامول', 'بروفين'] },
-  { words: ['كحه', 'سعال'], terms: ['توسيفين', 'برونشيكيور', 'كودافين', 'ايزونيل', 'سيلجون', 'ميكوفين'] },
-  { words: ['حساسيه', 'حكه', 'هرش'], terms: ['كلاريتين', 'زيرتك', 'تلفاست', 'لوراتادين', 'سيتريزين', 'فينستيل'] },
-  { words: ['اسهال'], terms: ['انتينال', 'سميكتا', 'فلاجيل', 'زنتاك'] },
-  { words: ['الم', 'وجع', 'مغص'], terms: ['باراسيتامول', 'بنادول', 'بانادول', 'كتافلام', 'بروفين', 'ايبوبروفين'], avoid: ['كولد', 'برد', 'زكام', 'رشح', 'احتقان'] },
+  { words: ['صداع', 'شقيقه', 'ميجرين'] },
+  { words: ['معده', 'معدل', 'حرقان', 'قولون', 'حموضه', 'انتفاخ'] },
+  { words: ['برد', 'زكام', 'رشح', 'انفلونزا'] },
+  { words: ['سخونيه', 'حراره', 'حمي'] },
+  { words: ['كحه', 'سعال'] },
+  { words: ['حساسيه', 'حكه', 'هرش'] },
+  { words: ['اسهال'] },
+  { words: ['الم', 'وجع', 'مغص'] },
 ];
+// The line a condition gets: it names no drug, sends him to the pharmacist, and offers the one thing the app
+// may still do - look up a medicine he names himself.
+const MEDICINE_SAFE = 'الحالة دي محتاجة الصيدلي يشوفها. مش هينفع أرشحلك دوا، بس لو تعرف اسم الدوا اللي بتاخده قوللي وأنا أدور عليه عندنا.';
+const medicineTail = (w) => {
+  const art = /^ال/.test(w) ? '' : 'ال';
+  return `أما ${art}${w} فمحتاج الصيدلي يشوفه، ومش هينفع أرشحلك دوا.`;
+};
+const CONDITION_PREFIXES = ['ل', 'ال', 'ب', 'و', 'لل', 'بال', 'وال', 'ولل'];
+// A complaint is a whole word, with at most a prefix ("للصداع", "بالمعده"): "المنعش" holds the letters
+// of "الم" (pain) and "العالم" holds "الم" too, and neither is a complaint.
+const isConditionToken = (t, w) => t === w || CONDITION_PREFIXES.some((pre) => t === pre + w);
 function symptomFor(seg) {
-  const qn = norm(seg);
-  // A complaint is a whole word, with at most a prefix ("للصداع", "بالمعده"): "المنعش" holds the letters
-  // of "الم" (pain) and "العالم" holds "الم" too, and neither is a complaint.
-  const toks = qn.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const isWord = (t, w) => t === w || ['ل', 'ال', 'ب', 'و', 'لل', 'بال', 'وال', 'ولل'].some((pre) => t === pre + w);
-  return SYMPTOMS.find((sy) => sy.words.some((w) => toks.some((t) => isWord(t, w)))) || null;
+  const toks = norm(seg).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return SYMPTOMS.find((sy) => sy.words.some((w) => toks.some((t) => isConditionToken(t, w)))) || null;
+}
+// The condition is taken out of the sentence before anything else happens to it: what is left is either a
+// product he named (a lookup, which stays exactly as it was) or nothing at all (the safe line).
+function stripCondition(seg, sym) {
+  const toks = norm(seg).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const keep = toks.filter((t) => !sym.words.some((w) => isConditionToken(t, w))
+    && !ASK_FILLER.has(t) && !ASK_FILLER.has(bare(t)));
+  return keep.join(' ');
+}
+// Applied to the whole sentence, before the search and before any model call. A part of the sentence that is
+// about a condition and names no product becomes the safe line; the rest of the sentence is answered as it
+// always was. The condition text itself never goes further than this function.
+function medicineGuard(q) {
+  const raw = String(q || '').trim();
+  if (!raw) return null;
+  const parts = asksOf(raw).length ? asksOf(raw) : [raw];
+  const kept = [];
+  let tail = '';
+  let found = false;
+  for (const pt of parts) {
+    const sym = symptomFor(pt);
+    if (!sym) { kept.push(pt); continue; }
+    // A condition was said. Whether or not it names a medicine, the condition itself is dropped here: it is
+    // not searched and it is never handed to the model.
+    found = true;
+    const stripped = stripCondition(pt, sym);
+    if (itemWords(stripped).length) { kept.push(stripped); continue; }
+    if (!tail) tail = medicineTail(sym.words[0]);
+  }
+  if (!found) return null;
+  return { keep: kept.join('، '), tail };
 }
 // A shelf word is a whole word, with at most a prefix: "كاب" (a cap) is not "كابيكسي" (a shampoo brand).
 function hasWord(qn, list) {
@@ -748,9 +786,9 @@ async function searchProducts(env, q, limit = 6) {
   const ids = await ftsIds(env, q);
   for (let i = 0; i < parts.length; i++) {
     const want = quantityOf(parts[i]);
-    let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), symptomFor(parts[i]), want, false, false, ids);
+    let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, ids);
     // The index is a shortcut, never a gate: if it narrowed the search to nothing, the full scan answers.
-    if (!res.length && ids) res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), symptomFor(parts[i]), want);
+    if (!res.length && ids) res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want);
     if (res.ambiguous) { ambiguous = ambiguous || res.ambiguous; }
     for (const r of res) {
       if (seen.has(r.id)) continue;
@@ -1486,16 +1524,32 @@ async function respondCore(env, q, pending, caller) {
 // A sentence with one unclear part is not a blocked sentence. The parts that are clear are answered, the
 // unclear one (clothes with no gender) becomes a question, and `pending` carries only that part so the
 // customer's one-word reply completes it. A reply is joined to the part that was waiting.
-async function respond(env, q, pending, caller) {
-  const out = await respondInner(env, q, pending, caller);
-  // Which brain answered, said plainly so it can be checked rather than guessed at: the model by name when
-  // it wrote the sentence, "code" when the answer was built without one (no model, or nothing on the shelf
-  // to show it). It rides alongside the answer and never changes a word the customer hears.
+// Which brain answered, said plainly so it can be checked rather than guessed at: the model by name when it
+// wrote the sentence, "code" when the answer was built without one (no model, or nothing on the shelf to
+// show it). It rides alongside the answer and never changes a word the customer hears.
+function withBrain(out) {
   if (out && !out.error && !out.brain) {
     out.brain = out.note && String(out.note).startsWith('model:') ? String(out.note).slice(6)
       : (out.model_tokens ? 'model' : 'code');
   }
   return out;
+}
+
+async function respond(env, q, pending, caller) {
+  // The medicine rule comes before everything: a condition is never searched for, never sent to the model and
+  // never turned into a suggestion. Only a product he names himself goes on from here.
+  const med = medicineGuard(q);
+  if (med) {
+    if (!med.keep) {
+      return withBrain(questionOf(MEDICINE_SAFE, {
+        need: 'product', options: ['أيوه هقولك الاسم'], pending: { need: 'product', ask: '' },
+      }));
+    }
+    const out = await respondInner(env, med.keep, pending, caller);
+    if (out && !out.error && out.answer) out.answer = `${out.answer} ${med.tail}`.trim();
+    return withBrain(out);
+  }
+  return withBrain(await respondInner(env, q, pending, caller));
 }
 
 async function respondInner(env, q, pending, caller) {

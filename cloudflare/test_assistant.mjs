@@ -79,6 +79,10 @@ for (const [id, name, price] of [
     .run(id, 4, 'SKU-' + id, name, 'أدوية', price, 'علبة');
 }
 
+// A medicine he can name himself: the rule allows looking this up by its name.
+db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,?,1)')
+  .run(9303, 4, 'SKU-9303', 'انكريسينك 25/30 مجم 7 اقراص', 'أدوية', 4500, 'علبة');
+
 const call = async (method, path, { body, headers = {}, e = env } = {}) => {
   const res = await worker.fetch(
     new Request('https://cashloop.test' + path, {
@@ -234,7 +238,35 @@ const t0 = Date.now();
 const fallback = await call('POST', '/api/assistant', { body: { q: 'عايز أرز' }, e: withBadKey });
 check('a broken model key falls back to the catalogue', fallback.status === 200 && fallback.body.mode === 'search' && fallback.body.items.length > 0, `mode ${fallback.body.mode} in ${Date.now() - t0}ms`);
 
+// His rule from Dec 5: looking up a medicine he names is fine, recommending one for a condition is not. A
+// condition is never searched, never sent to the model, and never answered with a drug name.
+const DRUGS = ['باراسيتامول', 'كتافلام', 'سيتامول', 'بنادول', 'بانادول', 'بروفين', 'اوميبرازول', 'كونجستال', 'كلاريتين'];
+const noDrug = (txt) => !DRUGS.some((d) => String(txt || '').includes(d));
+const ask = async (q) => (await call('POST', '/api/assistant/voice', { body: { text: q } })).body;
+
+const bare = await ask('عايز حاجة للصداع');
+check('a bare condition gets the safe line, not a suggestion', bare.items.length === 0 && /الصيدلي/.test(bare.answer), bare.answer.slice(0, 90));
+check('the safe line names no drug', noDrug(bare.answer) && noDrug(JSON.stringify(bare.items)), bare.answer.slice(0, 90));
+check('the safe line is built in code', bare.brain === 'code', `brain ${bare.brain}`);
+
+const placed = await ask('عايز حاجة للصداع من الصيدليه');
+check('a condition plus a place is the same safe line', placed.items.length === 0 && /الصيدلي/.test(placed.answer) && noDrug(placed.answer), placed.answer.slice(0, 90));
+
+const mixed = await ask('عايز جبنة رومي وحاجة للصداع و٢ لبن');
+const mixedNames = (mixed.items || []).map((i) => i.name);
+check('a mixed sentence keeps the grocery part', mixed.items.some((i) => /رومي/.test(i.name)) && mixed.items.some((i) => /لبن/.test(i.name)), mixedNames.join(' | '));
+check('and answers the condition with the safe line', /الصيدلي/.test(mixed.answer) && noDrug(mixed.answer), mixed.answer.slice(0, 120));
+check('no medicine from the pharmacy joins that basket', !mixedNames.some((n) => /باراسيتامول|انكريسينك/.test(n)), mixedNames.join(' | '));
+
+const named = await ask('عايز انكريسينك للصداع');
+check('a medicine he names is still looked up', named.items.some((i) => /انكريسينك/.test(i.name)), (named.items || []).map((i) => i.name).join(' | '));
+check('the condition is not carried into the lookup', noDrug(named.answer.replace(/انكريسينك/g, '')) && !/للصداع/.test(named.answer), named.answer.slice(0, 90));
+
+const bareName = await ask('عايز انكريسينك');
+check('the named lookup on its own is unchanged', bareName.items.some((i) => /انكريسينك/.test(i.name)), (bareName.items || []).map((i) => i.name).join(' | '));
+
 db.close();
+
 console.log(out.join('\n'));
 const failed = out.filter((l) => l.startsWith('FAIL')).length;
 console.log(failed ? `${failed} FAILED` : 'ALL PASS');
