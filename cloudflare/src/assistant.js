@@ -1184,6 +1184,25 @@ function readSpokenLine(row, text) {
   const reason = !nameOk ? 'name' : (!qtyOk ? (said == null ? 'qty_missing' : 'qty_unclear') : null);
   return { confident: nameOk && qtyOk, nameScore: Math.round(best * 100) / 100, spokenName: bestTok, spokenQty: said, reason };
 }
+// One spoken item decided against the rows the index returned. Pure, so the rule can be proved without a model
+// call or a database: a whole number from 1 to 20 and a name close enough, or it goes to review with a reason and
+// the closest row. Nothing here ever becomes a basket line on a guess.
+function decideMatch(spoken, qty, rows) {
+  const name = normPhon(spoken).split(' ').filter(Boolean).slice(0, 2).join(' ');
+  let best = null, bestScore = 0;
+  for (const r of rows || []) {
+    const sc = dice(name, normPhon(String(r.name_ar || '')).split(' ').filter(Boolean).slice(0, 2).join(' '));
+    if (sc > bestScore) { bestScore = sc; best = r; }
+  }
+  const score = Math.round(bestScore * 100) / 100;
+  const q = Number(qty);
+  const qtyOk = Number.isInteger(q) && q >= 1 && q <= QTY_MAX;
+  const nameOk = !!best && bestScore >= NAME_MIN;
+  const closest = best ? { name: best.name_ar, score } : null;
+  if (!nameOk) return { status: 'review', reason: best ? 'name' : 'not_available', closest, spoken_name: spoken, spoken_qty: qty, row: null };
+  if (!qtyOk) return { status: 'review', reason: qty == null || qty === '' ? 'qty_missing' : 'qty_unclear', closest, spoken_name: spoken, spoken_qty: qty, row: best };
+  return { status: 'confirmed', reason: null, closest, spoken_name: spoken, spoken_qty: q, row: best, qty: q };
+}
 const isMedical = (row) => !!row && (row.merchant_sector === 'pharmacy' || row.merchant_sector === 'lab');
 
 // Every number on the invoice comes from here, from the catalogue rows and the settings table. One picked
@@ -1235,7 +1254,7 @@ function invoiceFromOrder(rows, order, ctx) {
   // No substitute for a medicine, ever: an out-of-stock medicine says it is not available and stops. So a
   // recommendation is dropped outright when the basket or the recommended row is a pharmacy or a lab.
   const recs = [];
-  const anyMedical = picked.some(isMedical);
+  const anyMedical = picked.some(isMedical) || (ctx && ctx.store_hint === 'pharmacy');
   for (const rc of (order.recommendations || []).slice(0, 3)) {
     const row = byId.get(String(rc && rc.product_id));
     if (!row || isMedical(row) || anyMedical) continue;
@@ -1715,4 +1734,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio };
+export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice };
