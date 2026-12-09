@@ -101,6 +101,9 @@ function nameHtml(n, ar, en){
   return `<b class="nm">${isoLat(esc(sp.name))}</b>`+(sp.size?`<span class="nm-size">${esc(sp.size)}</span>`:'')+(E?`<span class="nm-en">${esc(E)}</span>`:'');
 }
 
+// الشركة المصنعة: سطر صغير تحت اسم المنتج، ويختفي خالص لو مفيش شركة معروفة
+function mfrHtml(p){const m=(p&&(p.manufacturer||p.manufacturer_dataset))||'';return m?`<span class="mfr">${esc(m)}</span>`:''}
+
 // ---- language: the customer picks Arabic or English; Arabic is the default ----
 const LANG_KEY = 'cl_lang';
 let LANG = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'ar';
