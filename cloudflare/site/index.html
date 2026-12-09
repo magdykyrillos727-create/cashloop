@@ -181,7 +181,7 @@ window.ai2Render=async function(){
  const heldBlock=(AI2.held&&AI2.held.length)?`<div class="v-cartcard v-review">
    <div class="v-c-head"><span class="v-c-title">${t('محتاج أتأكد من دول','These need your check')}</span><span class="v-c-n">${AR(AI2.held.length)}</span></div>
    ${AI2.held.map(h=>`<div class="v-rev">
-     <div class="v-rev-h"><b>${esc(h.name)}</b><span>${h.reason==='name'?t('الاسم مش واضح','The name was not clear'):t('الكمية مش واضحة','The quantity was not clear')}</span></div>
+     <div class="v-rev-h"><b>${esc(h.name)}</b><span>${/^(name|longer_name|not_available)$/.test(h.reason||'')?t('الاسم مش واضح','The name was not clear'):/^qty/.test(h.reason||'')?t('الكمية مش واضحة','The quantity was not clear'):t('لازم تراجعه','Needs your check')}</span></div>
      <div class="v-rev-l">${t('سمعت','Heard')}: <b>${esc(h.spoken_name||'—')}</b>${h.spoken_qty!=null?' · '+t('الكمية','Quantity')+' '+AR(h.spoken_qty):''}</div>
      <div class="v-rev-l">${t('أقرب حاجة عندنا','Closest we have')}: <b>${esc(h.name)}</b> · ${Math.round(((h.closest&&h.closest.score)||0)*100)}%</div>
      <div class="v-rev-a"><input id="rq-${h.product_id}" type="number" min="1" max="20" inputmode="numeric" placeholder="${t('الكمية','Qty')}">
