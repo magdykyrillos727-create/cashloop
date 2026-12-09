@@ -14,6 +14,11 @@ cp ./*.png ./*.webmanifest "$OUT"/ 2>/dev/null || true
 cp -r /tmp/site/data "$OUT"/data
 # The photos the cards draw. A card must never point at a file the deploy does not carry.
 if [ -d ../public/img ]; then cp -r ../public/img "$OUT"/img; fi
+# Every photo the built catalogue actually names, from whichever tree has it. The repository's public/img
+# and this project's copy had drifted apart, so a photo that lived only in the repository's copy was named
+# by the data and missing from the deploy, and its card fell back to a grey placeholder. Copying what the
+# data names keeps that from happening without shipping the thousands of photos nothing points at.
+python3 ../scripts/copy_referenced_images.py "$OUT"
 # The Arabic and Latin faces the stylesheet names. Without them /fonts/* answers with the app shell as HTML and
 # the page quietly falls back to a system font.
 if [ -d ../public/fonts ]; then cp -r ../public/fonts "$OUT"/fonts; fi
