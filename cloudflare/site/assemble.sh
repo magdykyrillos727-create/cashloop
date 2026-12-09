@@ -14,7 +14,10 @@ cp ./*.png ./*.webmanifest "$OUT"/ 2>/dev/null || true
 cp -r /tmp/site/data "$OUT"/data
 # The photos the cards draw. A card must never point at a file the deploy does not carry.
 if [ -d ../public/img ]; then cp -r ../public/img "$OUT"/img; fi
-for extra in manifest.webmanifest favicon-32.png icon-192.png icon-512.png; do
+# The Arabic and Latin faces the stylesheet names. Without them /fonts/* answers with the app shell as HTML and
+# the page quietly falls back to a system font.
+if [ -d ../public/fonts ]; then cp -r ../public/fonts "$OUT"/fonts; fi
+for extra in manifest.webmanifest favicon-32.png icon-192.png icon-512.png apple-touch-icon-180.png icon-maskable-512.png; do
   [ -f "../public/$extra" ] && cp "../public/$extra" "$OUT"/ || true
 done
 # Every script and stylesheet link carries its own content hash. A fixed ?v= means a phone that cached

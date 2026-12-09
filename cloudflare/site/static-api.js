@@ -353,6 +353,13 @@ window.fetch = async function(u, o){
     const mm = path.match(/^merchants\/(\d+)$/);
     if(mm) return resp(await shelf(+mm[1], clean(params.get('q')), clean(params.get('category')), clean(params.get('grid')),
         Math.min(+(params.get('limit')||24)||24, 120), Math.max(+(params.get('offset')||0)||0, 0)));
+    // A product page is answered from the same bucket data the shelf is drawn from: the row, its photo and its price.
+    // Only a row this snapshot does not carry goes on to the live API.
+    const pm = path.match(/^p\/(\d+)\/(\d+)$/);
+    if(pm){
+      const rows = await loadProds([+pm[2]], 1);
+      if(rows.length && String(rows[0].merchant_id) === pm[1]) return resp({product: fix(rows[0])});
+    }
     // Anything the static layer does not answer itself - the assistant, a product page, the savings
     // meter - goes to the live API, so the preview answers with the real catalogue and the real reply.
     if(/^(assistant|p\/|customer\/|me\/|consult)/.test(path)) return resp(await worker('/api/'+path+(qs?'?'+qs:''), method, body));
