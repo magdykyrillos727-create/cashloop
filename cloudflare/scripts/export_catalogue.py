@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Export the catalogue from D1 into the file the site build reads.
+
+The build used to read a scratch file in /tmp that somebody had to remember how to make. That made D1 the
+source of the data in name only: nothing in the repository said where the file came from. This is that step,
+written down. It writes the same shape the build already expects, so the built site does not change.
+
+    python3 scripts/export_catalogue.py [/tmp/catalogue.json]
+
+Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment, the same as every other deploy step.
+"""
+import json
+import os
+import subprocess
+import sys
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/catalogue.json'
+DB = os.environ.get('CATALOGUE_DB', 'cashloop')
+
+PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 'subcategory', 'unit',
+                'price_cents', 'image_url', 'emoji', 'in_stock', 'rx', 'price_on_request', 'updated_at', 'barcode']
+
+
+def query(sql):
+    r = subprocess.run(['npx', '--yes', 'wrangler@3.114.0', 'd1', 'execute', DB, '--remote', '--json',
+                        '--command', sql], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit('d1 query failed: ' + (r.stderr or r.stdout)[-400:])
+    return json.loads(r.stdout)[0]['results']
+
+
+def main():
+    merchants = query('SELECT * FROM merchants ORDER BY id')
+    rows = query('SELECT %s FROM products ORDER BY id' % ', '.join(PRODUCT_COLS))
+    cat = {}
+    for m in merchants:
+        cat[str(m['id'])] = {'meta': m, 'products': []}
+    for p in rows:
+        slot = cat.get(str(p['merchant_id']))
+        if slot is None:
+            continue
+        p['price'] = p['price_cents']
+        slot['products'].append(p)
+    with open(OUT, 'w') as f:
+        json.dump(cat, f, ensure_ascii=False)
+    print('%s: %d merchants, %d products' % (OUT, len(cat), sum(len(v['products']) for v in cat.values())))
+
+
+if __name__ == '__main__':
+    main()
