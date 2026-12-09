@@ -34,6 +34,13 @@ def main(cat_path, site):
             row = {"p": p['price'], "n": p['name_ar'] or p['name'], "u": p.get('unit') or ''}
             if p.get('price_on_request'):
                 row["r"] = 1
+            # The unit the customer picked decides the line, so its price travels with the shard. Only
+            # sellable units: a clothing size is picked on the page, not priced in the basket.
+            vm = {str(v['id']): {"p": v.get('price') or 0, "l": v.get('unit_label') or ''}
+                  for v in (p.get('variants') or [])
+                  if v.get('kind') != 'size' and (v.get('price') or 0) > 0}
+            if vm:
+                row["v"] = vm
             shards.setdefault(s, {})[str(p['id'])] = row
         d = os.path.join(out, str(mid))
         os.makedirs(d, exist_ok=True)
