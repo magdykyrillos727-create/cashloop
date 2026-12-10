@@ -101,6 +101,13 @@ json.dump({"merchants":merchants,"settings":settings,"total":len(allprod),"bucke
 
 print('products',len(allprod))
 
+# The per-store price shards the invoice reads, built here from the same catalogue so they can never lag the
+# data they price. They were a step somebody ran by hand, and the deploy shipped a shard from an older file:
+# the basket then priced a meal by the wrong unit and fell back to the single price.
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location('build_price_shards', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build_price_shards.py'))
+_bps = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_bps); _bps.main(_cat, site)
+
 # Every data file ends with a newline. JSON parsers do not care, and Pages stores an asset by its content
 # hash: the shards uploaded in one bulk deploy ended up with entries that answer HTTP 500, and a shard that
 # will not load is a search that says "something went wrong". A file ending in a newline is a different
