@@ -1045,8 +1045,8 @@ async function logTokens(env, model, usage) {
   const day = new Date().toISOString().slice(0, 10);
   try {
     await env.DB.prepare(
-      `INSERT INTO model_usage (day, model, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 0, ?, ?, ?)
-       ON CONFLICT(day, model) DO UPDATE SET prompt_tokens = prompt_tokens + excluded.prompt_tokens,
+      `INSERT INTO model_usage (day, model, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 1, ?, ?, ?)
+       ON CONFLICT(day, model) DO UPDATE SET calls = calls + 1, prompt_tokens = prompt_tokens + excluded.prompt_tokens,
          output_tokens = output_tokens + excluded.output_tokens, total_tokens = total_tokens + excluded.total_tokens`
     ).bind(day, model, usage.prompt || 0, usage.output || 0, usage.total || 0).run();
   } catch (e) {
@@ -1066,11 +1066,9 @@ async function modelBudget(env, model, kind) {
   const limit = paid ? Infinity : await settingNumber(env, `model_daily_limit_${kind}`, 20);
   try {
     const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ?').bind(day, model).first();
-    if (!paid && row && Number(row.calls) >= limit) return false;
-    await env.DB.prepare(
-      'INSERT INTO model_usage (day, model, calls) VALUES (?, ?, 1) ON CONFLICT(day, model) DO UPDATE SET calls = calls + 1'
-    ).bind(day, model).run();
-    return true;
+    // Only an answer counts. A refusal spends none of Google's allowance, so counting it here only taught
+    // the app to stop using a model that had answered nothing at all.
+    return paid || !(row && Number(row.calls) >= limit);
   } catch (e) {
     return true; // a counter that cannot be written must not stop an answer
   }
@@ -1130,8 +1128,27 @@ const ORDER_SYSTEM = `مساعد طلبات Cash Loop - بني مزار. رد ب
 // the next one in the list is tried instead of handing the customer an error.
 function modelChain(env) {
   const listed = String(env.GEMINI_MODEL || '').split(',').map((x) => x.trim()).filter(Boolean);
-  const base = ['gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.6-flash'];
+  // gemini-3.8-flash is out on purpose: it answered "high demand" on every call it was ever given, so its
+  // whole daily allowance went nowhere and every request that reached it paid a wasted round-trip.
+  const base = ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
   return [...new Set([...listed, ...base])];
+}
+
+// A model that answered "unavailable" or "quota spent" today is marked in settings and skipped until
+// tomorrow, instead of being tried again on every request and failing the same way.
+function downKey(model) { return 'model_down_' + model; }
+async function modelDown(env, model) {
+  try {
+    const r = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(downKey(model)).first();
+    return !!(r && String(r.value) === new Date().toISOString().slice(0, 10));
+  } catch (e) { return false; }
+}
+async function markModelDown(env, model) {
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    await env.DB.prepare("INSERT INTO settings (key, value, note) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(downKey(model), day, 'واقع النهاردة: آخر رد منه كان unavailable أو الحصة خلصت').run();
+  } catch (e) { /* a mark that cannot be written must not stop an answer */ }
 }
 
 // What the caller has today: the wallet balance and whether a delivery pass is paying for delivery. Both are
@@ -1167,6 +1184,7 @@ async function orderWithModel(env, query, rows, ctx) {
   });
   const user = JSON.stringify({ q: query, c: catalogue, pass: !!ctx.pass, wallet: ctx.wallet_cents || 0 });
   for (const model of modelChain(env)) {
+    if (await modelDown(env, model)) continue;
     if (!(await modelBudget(env, model, 'order'))) continue;
     const r = await geminiJson(env, model, ORDER_SYSTEM, user, 250);
     if (r.json) {
@@ -1175,7 +1193,10 @@ async function orderWithModel(env, query, rows, ctx) {
       // show what it saw and not just what it said.
       return { ...normaliseOrder(r.json), model, raw: r.text, usage: r.usage || null, sent: catalogue };
     }
-    if (r.error && r.error.startsWith('http 429')) continue; // spent for the day: the next model may not be
+    if (r.error && /http (429|50[0-9])/.test(r.error)) {
+      await markModelDown(env, model); // spent or unavailable: do not pay for it again today
+      continue;
+    }
   }
   return null;
 }
@@ -1482,6 +1503,9 @@ async function askModel(env, q, hits) {
   // gemini-3.8-flash spends its budget thinking and hands back one letter. gemini-3.5-flash with thinking
   // switched off answers in under a second with a real Egyptian sentence, which is what the app reads out.
   const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
+  // The answer path spends the same daily allowance as the order path, so it is counted the same way.
+  if (await modelDown(env, model)) return null;
+  if (!(await modelBudget(env, model, 'answer'))) return null;
   const facts = hits.slice(0, 6).map((h) => `- ${h.name_ar} | ${money(h.price_cents)} جنيه | ${h.merchant_name}`).join('\n') || '(لا يوجد شيء مطابق على الرف)';
   const body = {
     contents: [{ role: 'user', parts: [{ text: `سؤال العميل: ${q}\n\nالمنتجات المتاحة على الرف:\n${facts}` }] }],
@@ -1497,11 +1521,17 @@ async function askModel(env, q, hits) {
       body: JSON.stringify(body),
       signal: ctl.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status === 429 || res.status >= 500) await markModelDown(env, model);
+      return null;
+    }
     const data = await res.json();
+    const u = (data && data.usageMetadata) || {};
     const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
       && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
-    return text ? { text, model } : null;
+    if (!text) return null;
+    await logTokens(env, model, { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 });
+    return { text, model };
   } catch (e) {
     return null;
   } finally {
@@ -1563,6 +1593,9 @@ async function voiceJson(env, prompt, audio, cfg, caller) {
   const key = (env && env.GEMINI_API_KEY) || (caller ? 'injected' : null);
   if (!key) return null;
   const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
+  // The two voice calls are the most expensive ones in the app and were the only ones not counted.
+  if (await modelDown(env, model)) return null;
+  if (!(await modelBudget(env, model, 'voice'))) return null;
   const parts = [{ text: prompt }];
   if (audio && audio.data) parts.push({ inlineData: { mimeType: audio.mime || 'audio/mpeg', data: audio.data } });
   const body = { contents: [{ role: 'user', parts }], generationConfig: { ...cfg, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } };
@@ -1574,7 +1607,10 @@ async function voiceJson(env, prompt, audio, cfg, caller) {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(b), signal: ctl.signal,
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        if (res.status === 429 || res.status >= 500) await markModelDown(env, model);
+        return null;
+      }
       const data = await res.json();
       const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
         && data.candidates[0].content.parts && data.candidates[0].content.parts.map((x) => x.text || '').join('').trim();
@@ -1584,6 +1620,7 @@ async function voiceJson(env, prompt, audio, cfg, caller) {
   });
   const out = await doCall(body);
   if (!out || !out.text) return null;
+  await logTokens(env, model, { prompt: (out.usage && out.usage.prompt) || 0, output: (out.usage && out.usage.output) || 0, total: ((out.usage && out.usage.prompt) || 0) + ((out.usage && out.usage.output) || 0) });
   const raw = String(out.text).replace(/^```(?:json)?|```$/g, '').trim();
   let json = null;
   try { json = JSON.parse(raw); } catch (e) { json = null; }
@@ -1641,6 +1678,9 @@ async function transcribeAudio(env, base64, mime) {
   const key = env && env.GEMINI_API_KEY;
   if (!key || !base64) return null;
   const model = (env.STT_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
+  // Transcription spends the same allowance and used to leave no trace in the counter at all.
+  if (await modelDown(env, model)) return null;
+  if (!(await modelBudget(env, model, 'stt'))) return null;
   const hintList = await pharmacyHints(env);
   const hintText = hintList.join('، ');
   const body = {
@@ -1659,7 +1699,10 @@ async function transcribeAudio(env, base64, mime) {
       body: JSON.stringify(body),
       signal: ctl.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status === 429 || res.status >= 500) await markModelDown(env, model);
+      return null;
+    }
     const data = await res.json();
     const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
       && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
@@ -1667,7 +1710,9 @@ async function transcribeAudio(env, base64, mime) {
     const clean = text.replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
     if (!clean || /^مفيش كلام\.?$/.test(clean)) return null;
     const u = (data && data.usageMetadata) || {};
-    return { text: clean, model, usage: { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 }, hints: hintList.length };
+    const usage = { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 };
+    await logTokens(env, model, usage);
+    return { text: clean, model, usage, hints: hintList.length };
   } catch (e) {
     return null;
   } finally {

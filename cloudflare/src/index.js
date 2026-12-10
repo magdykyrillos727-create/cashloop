@@ -262,9 +262,11 @@ async function handle(req, env, url) {
     // an account. Signing in is what saves the order to a wallet, not what lets him ask a price.
     // Temporary probe: which models this key can still call today, and what each one's free-tier daily limit
     // is. Costs one tiny request per model. Gated on the debug header and removed once the limits are known.
-    if (path === '/_probe' && req.method === 'GET' && req.headers.get('x-debug') === '1') {
+    // One model, one request, and only for whoever holds the probe key. It used to be open to anyone who
+    // sent a debug header, which let a stranger spend the shop's daily allowance six calls at a time.
+    if (path === '/_probe' && req.method === 'GET' && env.PROBE_KEY && req.headers.get('x-probe-key') === env.PROBE_KEY) {
       const key = env.GEMINI_API_KEY;
-      const names = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.8-flash'];
+      const names = [(env.GEMINI_MODEL || 'gemini-3.6-flash').split(',')[0].trim()];
       const out = [];
       for (const n of names) {
         try {
