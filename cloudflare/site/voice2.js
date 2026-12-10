@@ -200,7 +200,8 @@ async function ai2Say(text, pick, typed, audio) {
       if (!cart || !cart.i) cart = { m: r.merchant.id, i: {} };
       cart.m = r.merchant.id;
       for (const it of wItems) {
-        const k = `${r.merchant.id}:${it.product_id}`;
+        // the size is part of the line: the cart keys a line as merchant:product[:variant]
+        const k = `${r.merchant.id}:${it.product_id}${it.variant_id ? ':' + it.variant_id : ''}`;
         cart.i[k] = Math.max(1, Math.min(99, (cart.i[k] || 0) + (Number(it.qty) || 1)));
       }
       saveCart(); if (typeof cartBar === 'function') cartBar();

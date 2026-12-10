@@ -24,7 +24,7 @@ export function publicId() {
 async function priceCart(env, cartId) {
   const rows = await env.DB.prepare(
     `SELECT ci.product_id, ci.variant_id, ci.qty, p.name_ar, p.name_en, p.in_stock,
-            p.price_on_request, p.merchant_id,
+            COALESCE(p.hidden,0) AS hidden, p.price_on_request, p.merchant_id,
             COALESCE(pv.price_cents, p.price_cents) AS price_cents
        FROM cart_items ci
        JOIN products p ON p.id = ci.product_id
@@ -35,7 +35,7 @@ async function priceCart(env, cartId) {
   let subtotal = 0;
   const lines = [];
   for (const r of items) {
-    if (!r.in_stock) return { error: `المنتج ${r.name_ar} مش متوفر`, code: 409 };
+    if (r.hidden || !r.in_stock) return { error: `المنتج ${r.name_ar} مش متوفر`, code: 409 };
     // A price on request is not a price. The pharmacist confirms it before the order, and an order
     // that quietly charged zero for a medicine would be worse than a refusal.
     if (r.price_on_request) {

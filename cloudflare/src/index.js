@@ -89,9 +89,11 @@ async function addItem(req, env, who) {
   if (!b || !b.merchant_id || !b.product_id) return bad('merchant_id و product_id مطلوبين');
   const qty = Math.max(1, Math.min(99, Number(b.qty) || 1));
   const p = await env.DB.prepare(
-    'SELECT id, merchant_id, price_cents, in_stock FROM products WHERE id=?'
+    'SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden FROM products WHERE id=?'
   ).bind(b.product_id).first();
   if (!p) return bad('المنتج مش موجود', 404);
+  // A hidden row is a duplicate the owner took off the shelf: it is not a product the buyer can add.
+  if (p.hidden) return bad('المنتج مش موجود', 404);
   if (p.merchant_id !== Number(b.merchant_id)) return bad('المنتج مش تابع للمحل ده');
   if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
 
@@ -353,7 +355,7 @@ async function handle(req, env, url) {
           `SELECT p.id, p.merchant_id, p.name_ar, p.unit, p.price_cents, p.price_on_request, p.in_stock,
                   m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp
              FROM products p JOIN merchants m ON m.id = p.merchant_id
-            WHERE p.id IN (${ids.map(() => '?').join(',')})`
+            WHERE p.id IN (${ids.map(() => '?').join(',')}) AND COALESCE(p.hidden,0)=0`
         ).bind(...ids).all();
         const by = new Map((rows.results || []).map(r => [r.id, r]));
         // A card can sell the same dish as سنجل and as دابل, each with its own price. The quote charges the
@@ -429,9 +431,9 @@ async function handle(req, env, url) {
         const cart = await openCart(env, who, Number(b.items[0].merchant_id) || 0);
         for (const it of b.items) {
           const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
-          const p = await env.DB.prepare('SELECT id, merchant_id, price_cents, in_stock FROM products WHERE id=?')
+          const p = await env.DB.prepare('SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden FROM products WHERE id=?')
             .bind(Number(it.product_id)).first();
-          if (!p) return bad('المنتج مش موجود', 404);
+          if (!p || p.hidden) return bad('المنتج مش موجود', 404);
           if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
           // The chosen unit's own price goes on the line, not the price of whichever unit the card lists first.
           const v = it.variant_id ? await env.DB.prepare(

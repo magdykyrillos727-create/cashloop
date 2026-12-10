@@ -31,7 +31,9 @@ def query(sql):
 
 def main():
     merchants = query('SELECT * FROM merchants ORDER BY id')
-    rows = query('SELECT %s FROM products ORDER BY id' % ', '.join(PRODUCT_COLS))
+    # A hidden row is a duplicate the owner took off the shelf by name. It is not exported, so it is in
+    # neither the shelf listing nor the site search - and the shelf and the search are built from this file.
+    rows = query('SELECT %s FROM products WHERE COALESCE(hidden,0)=0 ORDER BY id' % ', '.join(PRODUCT_COLS))
     # One row on the shelf, one price per sellable unit. A meal sold in three sizes and a medicine sold as
     # a strip and as a box are both stored this way, and the storefront draws the units as chips and prices
     # the one the customer picks. The variants have to travel with the product or the shelf has no chips.

@@ -176,6 +176,44 @@ function variants(tok) {
   return [...out];
 }
 
+// A size is part of the order, not a word in the dish's name. This catalogue sells a meal once and keeps
+// each size as its own sellable unit on that same meal (product_variants), so "تيستي برجر دابل" is the
+// burger's دابل unit at the دابل price - never the سنجل price with a size written next to it, and never
+// another dish. The words are read here, and only ever matched against the units of the dish that was
+// named; a size a dish does not have is not swapped for one it does.
+const SIZE_ALIASES = new Map([
+  ['سنجل', 'سنجل'], ['سينجل', 'سنجل'], ['سنقل', 'سنجل'], ['سينغل', 'سنجل'], ['single', 'سنجل'],
+  ['دابل', 'دابل'], ['دوبل', 'دابل'], ['دبل', 'دابل'], ['دوبل', 'دابل'], ['دوبلة', 'دابل'], ['double', 'دابل'],
+  ['تريبل', 'تريبل'], ['تربل', 'تريبل'], ['تريبول', 'تريبل'], ['تريپل', 'تريبل'], ['triple', 'تريبل'],
+]);
+function sizeAskedIn(text) {
+  for (const t of norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean)) {
+    const k = SIZE_ALIASES.get(t) || SIZE_ALIASES.get(bare(t));
+    if (k) return { size: k, word: t };
+  }
+  return null;
+}
+const sameSize = (a, b) => {
+  const x = norm(String(a || '')), y = norm(String(b || ''));
+  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+};
+// One query for the units of the rows the search already returned. Bounded to the candidates of this
+// one ask, so a search does not pay for the whole variants table.
+async function variantsFor(env, ids) {
+  const list = [...new Set((ids || []).map(Number).filter(Boolean))].slice(0, 60);
+  if (!list.length) return new Map();
+  const rows = await env.DB.prepare(
+    `SELECT id, product_id, size, price_cents, stock FROM product_variants
+      WHERE product_id IN (${list.map(() => '?').join(',')}) ORDER BY product_id, id`
+  ).bind(...list).all();
+  const by = new Map();
+  for (const v of rows.results || []) {
+    if (!by.has(Number(v.product_id))) by.set(Number(v.product_id), []);
+    by.get(Number(v.product_id)).push(v);
+  }
+  return by;
+}
+
 // A customer names a shelf, not a product. "حاجة ساقعة" is Egyptian for a cold drink; read word by
 // word, ساقعة looks like the opposite of حار and a matcher answers it with noodles, spicy tuna and hot
 // mustard. So a shelf phrase constrains the candidates to that shelf before any word ranking happens,
@@ -407,6 +445,9 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     .filter((t) => !CLOTHES_GENERIC.has(t) && !CLOTHES_GENERIC.has(bare(t)) && !AUDIENCE_WORDS.has(t) && !AUDIENCE_WORDS.has(bare(t)))
     .filter((t) => !(t in NUM_WORDS) && !(bare(t) in NUM_WORDS))
     .filter((t) => !FRESH.includes(t))
+    // A size names a unit of the dish, not a word in its name: the catalogue holds "تيستي برجر" and sells
+    // its دابل as a unit, so a size left in the search words would demand a product name that cannot exist.
+    .filter((t) => !SIZE_ALIASES.has(t) && !SIZE_ALIASES.has(bare(t)))
     .slice(0, 8);
   // Once the complaint names the medicine, the words around it are grammar: "عندك حاجه للكحه" must not
   // demand a product whose name contains حاجه.
@@ -524,7 +565,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
             p.category, p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
             m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
        FROM products p JOIN merchants m ON m.id = p.merchant_id
-      WHERE p.in_stock = 1 AND (${w})
+      WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${w})
       -- The scoring happens in the Worker, so the rows it scores have to include the good ones. At 60,
       -- a token like لبن was answered by whichever 60 rows SQLite happened to return - on this
       -- catalogue that was the pharmacy's infant formula, and the hypermarket's own milk never
@@ -708,7 +749,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     const t = toks[0];
     const probes = [...new Set([t.slice(0, 3), t.slice(-3), t.slice(1, 4)])];
     const near = await env.DB.prepare(
-      `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND (${probes.map(() => `${NAMEX} LIKE ?`).join(' OR ')})${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT 1500`
+      `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${probes.map(() => `${NAMEX} LIKE ?`).join(' OR ')})${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT 1500`
     ).bind(...probes.map((x) => `%${x}%`), ...(onlyMerchant ? [onlyMerchant] : [])).all();
     const limitD = t.length <= 6 ? 1 : 2;
     const found = new Map();
@@ -877,6 +918,7 @@ function basketOf(hits) {
     }
     return {
       product_id: h.id, name: h.name_ar, name_en: h.name_en, qty, unit: h.unit, ask: h.ask,
+      variant_id: h.variant_id || null, size: h.size || null,
       price: h.price_cents, line_total: lineCents(h.price_cents, qty), image_url: h.image_url, emoji: h.emoji,
       price_on_request: h.price_on_request ? 1 : 0, fixed_from: h._fix ? h._fix.from : null,
     };
@@ -904,7 +946,7 @@ async function alternativesFor(env, query) {
     const rows = await env.DB.prepare(
       `SELECT m.name FROM merchants m
         WHERE m.sector = ?
-          AND EXISTS (SELECT 1 FROM products p WHERE p.merchant_id = m.id AND p.in_stock = 1)
+          AND EXISTS (SELECT 1 FROM products p WHERE p.merchant_id = m.id AND p.in_stock = 1 AND COALESCE(p.hidden,0)=0)
         ORDER BY m.name LIMIT 4`
     ).bind(sector).all();
     const merchants = (rows.results || []).map((r) => r.name);
@@ -1378,6 +1420,7 @@ function invoiceFromOrder(rows, order, ctx) {
   };
   const items = picked.map((p) => ({
     product_id: p.id, name: p.name_ar, name_en: p.name_en, qty: p.qty, unit: p.unit,
+    variant_id: p.variant_id || null, size: p.size || null,
     qty_text: weightText(p),
     price: p.price_cents, line_total: lineCents(p.price_cents, p.qty),
     merchant: p.merchant_name, image_url: p.image_url, emoji: p.emoji,
@@ -1473,7 +1516,7 @@ async function pharmacyHints(env) {
         WHERE p.id IN (
           SELECT MIN(q.id) FROM products q
             JOIN merchants m ON m.id = q.merchant_id
-           WHERE m.sector = 'pharmacy' AND q.in_stock = 1 AND q.category = 'أدوية'
+           WHERE m.sector = 'pharmacy' AND q.in_stock = 1 AND COALESCE(q.hidden,0)=0 AND q.category = 'أدوية'
              AND q.name_ar NOT LIKE '%لبن%' AND q.name_ar NOT LIKE '%حليب%' AND q.name_ar NOT LIKE '%حفاض%'
              AND q.name_ar NOT LIKE '%مناديل%' AND q.name_ar NOT LIKE '%شامبو%' AND q.name_ar NOT LIKE '%صابون%'
              AND q.name_ar NOT LIKE '%معجون%'
@@ -1654,6 +1697,10 @@ async function respondCore(env, q, pending, caller) {
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
     query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
   }
+  // "دابل" alone answers "تحب أنهي حجم؟": the size is joined to the dish the question was about.
+  if (pending && pending.need === 'size' && pending.ask && sizeAskedIn(query)) {
+    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+  }
   // "حبوب" on its own answers "حبوب ولا شراب؟": the form is joined to the words the question was about.
   const form = formAnswer(query, pending);
   if (form) query = form;
@@ -1740,8 +1787,67 @@ async function respondCore(env, q, pending, caller) {
   // per model), nothing is guessed: a row that only came from a corrected word is dropped, because a word the
   // catalogue does not have must get nothing rather than the nearest neighbour.
   const hits = await searchProducts(env, query, 12);
+  // The size decides the price, so it is settled on the rows before a basket or an invoice exists. A dish
+  // whose units include the size said takes that unit's own price; a dish that has several sizes and heard
+  // none is never priced at whichever size came first; a size the dish does not have is reported, not
+  // replaced by one it does.
+  const sizeWant = sizeAskedIn(query);
+  const sizeMissing = [];
+  if (hits.length) {
+    const vmap = await variantsFor(env, hits.map((h) => h.id));
+    if (vmap.size) {
+      const kept = [];
+      for (const h of hits) {
+        const vs = vmap.get(Number(h.id)) || [];
+        if (!vs.length) { kept.push(h); continue; }
+        if (sizeWant) {
+          const v = vs.find((x) => sameSize(x.size, sizeWant.size));
+          if (!v) { sizeMissing.push({ name: h.name_ar, sizes: [...new Set(vs.map((x) => x.size).filter(Boolean))] }); continue; }
+          if (Number(v.price_cents) > 0) h.price_cents = Number(v.price_cents);
+          h.variant_id = v.id; h.size = v.size;
+          h.name_ar = `${h.name_ar} ${v.size}`.trim();
+          kept.push(h);
+        } else {
+          // Only the sizes this file can read are a meal's sizes. A shirt's L, M and XL are a fit the shop
+          // confirms, and a pack's weight is in its own name: neither is touched here.
+          const meal = vs.filter((x) => SIZE_ALIASES.has(norm(String(x.size || ''))) && Number(x.price_cents) > 0);
+          if (meal.length > 1) { h._sizes = meal; kept.push(h); }
+          else if (meal.length === 1) {
+            h.price_cents = Number(meal[0].price_cents); h.variant_id = meal[0].id; h.size = meal[0].size;
+            h.name_ar = `${h.name_ar} ${meal[0].size}`.trim();
+            kept.push(h);
+          } else kept.push(h);
+        }
+      }
+      hits.splice(0, hits.length, ...kept);
+    }
+  }
   const parts = askParts;
   let basket = basketOf(hits);
+  // One dish, more than one size, and the customer named none: the sizes and their prices are offered as
+  // taps, and nothing is priced until he picks one. Picking for him is how a سنجل turns into a دابل.
+  if (basket && basket.items.length === 1) {
+    const h = hits.find((x) => Number(x.id) === Number(basket.items[0].product_id));
+    const sizes = h && h._sizes ? h._sizes.filter((v) => Number(v.price_cents) > 0) : [];
+    if (sizes.length > 1) {
+      return questionOf(`${h.name_ar} فيه ${ar(sizes.length)} أحجام: ${sizes.map((v) => `${v.size} بـ${money(v.price_cents)} جنيه`).join('، ')}. تحب أنهي حجم؟`, {
+        need: 'size', options: sizes.map((v) => v.size),
+        pending: { need: 'size', ask: h.name_ar, product_id: h.id, merchant_id: h.merchant_id },
+      });
+    }
+  }
+  // The dish is on the shelf but not in the size he said: say which sizes it does have. No substitute size,
+  // the same way a missing medicine is never answered with another medicine.
+  if (!basket && sizeWant && sizeMissing.length) {
+    const m = sizeMissing[0];
+    const tail = m.sizes.length === 1
+      ? `فيه ${m.sizes[0]} بس. أضيفه؟`
+      : `الأحجام المتاحة: ${m.sizes.join('، ')}. تحب أنهي واحد؟`;
+    return questionOf(`${m.name} مفيش منه ${sizeWant.size}. ${tail}`, {
+      need: 'size', options: m.sizes,
+      pending: { need: 'size', ask: m.name },
+    });
+  }
   // Every ask that loses its item is reported: an answer that quietly drops half a sentence is the customer
   // finding out at the door.
   const covered = new Set(basket ? basket.items.map((i) => i.ask) : []);
