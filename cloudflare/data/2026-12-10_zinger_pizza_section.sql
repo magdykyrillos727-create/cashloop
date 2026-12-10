@@ -1,0 +1,11 @@
+-- Zinger (merchant 7, «زينجر بني مزار»): the section labelled «كنتاكي بيتزا» holds pizza and nothing else, so
+-- the label read as a chicken section on a menu that is mostly pizza. The customer said it should be «بيتزا».
+--
+-- The 17 rows under it, from the built catalogue snapshot (site/out/data/m/7):
+--   11788 بيتزا زنجر، 11789 بيتزا تشيكن، 11790 بيتزا تشيكن رانش، 11791 بيتزا تشيكن باربيكو، 11792 بيتزا فاهيتا،
+--   11793 بيتزا ميكس تشيكن، 11794 بيتزا ميكس لحوم، 11795 بيتزا كرسبي، 11796 بيتزا هوت دوج، 11797 بيتزا فيجيتريان،
+--   11798 بيتزا مفروم، 11799 بيتزا مارجريتا، 11800 بيتزا ميكس جبن، 11801 بيتزا برجر، 11802 بيتزا سوبر سوبريم،
+--   11803 بيتزا بيبروني، 11804 بيتزا تونة
+-- No other merchant carries this label. The two sibling sections («كنتاكي سندوتشات» 15 rows, «كنتاكي كريب»
+-- 15 rows) are left as they are: renaming them is the owner's call, not a fix to this report.
+UPDATE products SET category = 'بيتزا' WHERE merchant_id = 7 AND category = 'كنتاكي بيتزا';
