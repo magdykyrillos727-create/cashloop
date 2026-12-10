@@ -1,0 +1,8 @@
+{
+  "name": "cashloop-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run_tests.mjs"
+  }
+}

@@ -271,6 +271,45 @@ check('the condition is not carried into the lookup', noDrug(named.answer.replac
 const bareName = await ask('عايز انكريسينك');
 check('the named lookup on its own is unchanged', bareName.items.some((i) => /انكريسينك/.test(i.name)), (bareName.items || []).map((i) => i.name).join(' | '));
 
+// ── The readback is the whole basket, not this turn's lines. Two turns on one device: the second answer
+// must state the goods, the delivery and the total the confirm button charges for BOTH lines, and that
+// total must be the same number /quote gives for the same basket. This is the defect that told a customer
+// 126 while the cart held 378.
+{
+  const dev = { 'x-device-id': 'dev-two-turn' };
+  const realFetch = globalThis.fetch;
+  // Only the model call is faked: everything else in this turn is the Worker itself, on the test database.
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).includes('generativelanguage')) return realFetch(url, init);
+    const sent = String((init && init.body) || '');
+    const items = sent.includes('بوستيكس') ? [{ id: 9301, qty: 1 }] : [{ id: 9302, qty: 1 }];
+    return {
+      ok: true, status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ r: 'تمام', i: items }) }] } }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 } }),
+    };
+  };
+  const e2 = { ...env, GEMINI_API_KEY: 'test-key' };
+  try {
+    const t1 = await call('POST', '/api/assistant', { body: { q: 'عايز علبة بوستيكس 32 مجم 30 قرص' }, headers: dev, e: e2 });
+    const t2 = await call('POST', '/api/assistant', { body: { q: 'وكمان علبة باراسيتامول 500 مجم' }, headers: dev, e: e2 });
+    const b2 = t2.body || {};
+    const names = (b2.items || []).map((i) => i.name).join(' | ');
+    check('TWO TURN the second readback carries both lines', (b2.items || []).length === 2, names);
+    check('TWO TURN the goods are the whole basket, 120 + 25', b2.total === 14500, String(b2.total));
+    check('TWO TURN the delivery is on the readback', b2.delivery_fee === 2000, String(b2.delivery_fee));
+    check('TWO TURN the button charges 165, not the 25 of this turn', b2.cash_to_pay === 16500, String(b2.cash_to_pay));
+    check('TWO TURN the sentence says the goods, the delivery and the total',
+      /المنتجات 145/.test(b2.answer || '') && /التوصيل 20/.test(b2.answer || '') && /165/.test(b2.answer || ''), (b2.answer || '').slice(0, 120));
+    // The cart screen prices the same basket through /quote: the readback and the cart must agree to the piastre.
+    const qt = await call('POST', '/quote', { body: { items: [{ product_id: 9301, qty: 1 }, { product_id: 9302, qty: 1 }] }, headers: dev, e: e2 });
+    const grand = (qt.body.subtotal || 0) + (qt.body.pass_active ? 0 : (qt.body.delivery_fee || 0));
+    check('TWO TURN the readback equals the cart grand total', grand === b2.cash_to_pay, `quote ${grand} vs readback ${b2.cash_to_pay}`);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 db.close();
 
 console.log(out.join('\n'));

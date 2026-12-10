@@ -139,12 +139,16 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
     check('the three searches were in the same turn', (body.tool_calls || []).slice(0, 3).every((c) => c.name === 'search_products'));
     check('the three adds came after them', (body.tool_calls || []).slice(3).every((c) => c.name === 'add_to_cart'));
     check('the confirm line is the code built one', /راجع السلة وأكد/.test(body.answer), body.answer.slice(0, 70));
-    // The readback names the order and the code's own total, and nothing else: every price in the sentence
-    // has to be the invoice total, so a number the invoice does not have can never be spoken.
+    // The readback says the goods, the delivery and the number the button charges, and nothing else: every
+    // price in the sentence is one the invoice has, and the last one spoken is what he pays.
     const spoken = [...String(body.answer).matchAll(/(\d+(?:[.,]\d+)?)\s*جنيه/g)].map((m) => Number(m[1].replace(',', '.')));
     const due = body.cash_to_pay != null ? body.cash_to_pay : body.total;
-    check('the readback says what the invoice asks for', spoken.length === 1 && Math.round(spoken[0] * 100) === due, `${JSON.stringify(spoken)} vs ${due}`);
-    check('and no other price is spoken', spoken.every((n) => Math.round(n * 100) === due), body.answer.slice(0, 90));
+    const goods = Number(body.total || 0), delivery = Number(body.delivery_fee || 0);
+    const real = [goods, delivery, goods + delivery, due, Number(body.cashback || 0)].map((n) => Math.round(n) / 100);
+    check('the readback says what the invoice asks for',
+      spoken.length >= 1 && spoken.every((n) => real.some((r) => Math.abs(r - n) < 0.5)) && Math.abs(spoken[spoken.length - 1] - due / 100) < 0.5,
+      `${JSON.stringify(spoken)} vs due ${due}`);
+    check('and no other price is spoken', spoken.every((n) => real.some((r) => Math.abs(r - n) < 0.5)), body.answer.slice(0, 110));
   } finally {
     globalThis.fetch = realFetch;
   }

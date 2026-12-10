@@ -671,7 +671,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   // the customer says it is for a baby or a diet.
   const wantsFormula = askedVariety.length > 0 || /(بيبي|رضع|اطفال|مراحل|فورمولا|صيدليه|رجيم|ريجيم|انشور|بدياشور)/.test(qn);
   const notFormula = (r) => !(staples.length && r.merchant_sector === 'pharmacy' && !wantsFormula);
-  const strengthWant = strengthIn(seg);
+  const strengthWant = strengthAsk(seg, rows.results || []);
   const packWant = packIn(seg);
   const clean = (rows.results || []).filter((r) => usable(r) && notFormula(r) && rawOk(r) && strengthOk(strengthWant, r) && packOk(packWant, r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
 
@@ -1329,7 +1329,7 @@ async function loadCart(env, caller) {
     const q = await env.DB.prepare(
       `SELECT c.merchant_id AS cart_merchant, ci.product_id, ci.qty,
               p.id AS pid, p.name_ar, p.price_cents, p.unit, p.in_stock,
-              p.merchant_id AS pmerchant, m.name AS merchant_name, m.sector AS merchant_sector
+              p.merchant_id AS pmerchant, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp
          FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id
          LEFT JOIN merchants m ON m.id = p.merchant_id
         WHERE c.status='open' AND ` + (uid ? 'c.user_id=?' : 'c.device_id=?') + `
@@ -1341,6 +1341,7 @@ async function loadCart(env, caller) {
       rows: list.map((r) => ({
         id: r.pid, name_ar: r.name_ar, price_cents: r.price_cents, unit: r.unit, in_stock: r.in_stock,
         merchant_id: r.pmerchant, merchant_name: r.merchant_name, merchant_sector: r.merchant_sector,
+        cashback_bp: r.cashback_bp == null ? null : Number(r.cashback_bp),
       })),
       merchantId: (list[0] && list[0].cart_merchant) || null,
     };
@@ -1634,10 +1635,37 @@ function packOk(want, row) {
 // that states a different strength of the same unit is a different product, not a substitute for it.
 const STRENGTH_RE = /(\d+(?:\.\d+)?)\s*(مجم|مل|جم|جرام|مج)/;
 function strengthIn(text) {
-const m = String(text || '').match(STRENGTH_RE);
-if (!m) return null;
+const t = String(text || '');
+const m = t.match(STRENGTH_RE);
+if (m) {
 const unit = m[2] === 'مج' ? 'مجم' : m[2] === 'جرام' ? 'جم' : m[2];
 return { value: Number(m[1]), unit };
+}
+// A strength said without its unit is still the strength: "ارموويك 50" is the 50 mg row, not fifty boxes.
+// It is the number that follows the drug's name, it is too big to be a count someone orders, and it is not
+// followed by a container word - "50 شريط" is fifty strips and stays a quantity.
+return null;
+}
+// A strength said without its unit: "ارموويك 50". Only the catalogue can say whether that number is a
+// strength, so the number is handed over and the rows decide - a number no row carries as a dose is not a
+// strength, and a size in a clothing shop is never one.
+function bareStrengthIn(text) {
+const t = String(text || '');
+if (STRENGTH_RE.test(t)) return null;
+const bare = t.match(/([\p{L}]{3,})\s+(\d{2,4})(?![\d٠-٩])(?!\s*(?:شريط|علبة|علبه|كرتونة|باكيت|زجاجة|كيس|قطعة|مقاس))/u);
+if (!bare) return null;
+const v = Number(bare[2]);
+if (v > 20 && v <= 1000) return { value: v, unit: 'مجم', assumed: true };
+return null;
+}
+// The strength to filter on: the one he said with a unit, or the bare number when the rows carry it as a
+// strength. Without rows, a bare number is nothing.
+function strengthAsk(text, rows) {
+const said = strengthIn(text);
+if (said) return said;
+const bare = bareStrengthIn(text);
+if (!bare) return null;
+return (rows || []).some((r) => strengthIsTheName(r, bare.value)) ? bare : null;
 }
 function strengthOf(hay) {
 const m = String(hay || '').match(STRENGTH_RE);
@@ -1651,11 +1679,17 @@ function strengthOk(want, row) {
 if (!want) return true;
 const has = strengthOf(norm(`${row.name_ar || ''} ${row.name_en || ''}`));
 if (!has) return true;
+// When the unit was not said ("ارموويك 50") the number is what identifies the medicine, so a row of the same
+// number in another unit is not removed for the unit's sake.
+if (want.assumed) return has.value === want.value;
 return has.value === want.value && has.unit === want.unit;
 }
 
 const PACK_DESCRIPTORS = new Set(['مجم', 'مج', 'جم', 'جرام', 'مل', 'ملي', 'مللي', 'قرص', 'اقراص', 'أقراص', 'كبسول',
   'كبسولات', 'امبول', 'امبولات', 'أمبول', 'أمبولات', 'نقط', 'لبوس', 'فوار', 'اكياس', 'أكياس', 'فيال']);
+// The words that name one unit of something. A singular unit word is a quantity of one; a plural is not read
+// as a count, so "شرايط" with no number still asks.
+const SINGLE_UNITS = ['شريط', 'علبة', 'علبه', 'كرتونة', 'كرتونه', 'باكيت', 'زجاجة', 'زجاجه', 'برطمان', 'كيس'];
 function readSpokenLine(row, text) {
   const toks = normPhon(text).split(' ').filter(Boolean);
   const name = normPhon(row && row.name_ar).split(' ').filter(Boolean).slice(0, 2).join(' ');
@@ -1682,6 +1716,10 @@ function readSpokenLine(row, text) {
       if (v != null) { said = v; break; }
     }
   }
+  // "شريط" on its own is one strip: the customer named the product and the unit he buys it in, and the pack
+  // count in the product's own name is not his quantity. Without this the turn asked "how many?" for a
+  // sentence that already said it, and the number in the name was the only number in the sentence.
+  if (said == null && SINGLE_UNITS.some((u) => toks.includes(u))) said = 1;
   const qtyOk = said != null && Number.isInteger(said) && said >= 1 && said <= QTY_MAX;
   const nameOk = best >= NAME_MIN;
   const reason = !nameOk ? 'name' : (!qtyOk ? (said == null ? 'qty_missing' : 'qty_unclear') : null);
@@ -2365,12 +2403,41 @@ async function respondCore(env, q, pending, caller) {
     const row = first ? (toolRun.rows || []).find((r) => String(r.id) === String(first.product_id)) : null;
     await saveCart(env, caller, toolRun.order.items || [], (row && row.merchant_id) || saved.merchantId);
   }
-  const order = toolRun ? toolRun.order : (hits.length ? await orderWithModel(env, query, hits, ctx) : null);
-  const invoiceRows = toolRun ? toolRun.rows : hits;
+  let order = toolRun ? toolRun.order : (hits.length ? await orderWithModel(env, query, hits, ctx) : null);
+  let invoiceRows = toolRun ? toolRun.rows : hits;
+  // The invoice is the whole basket, not this turn's lines. The cart the app shows was filled by earlier
+  // sentences, so a readback built from one sentence told him 126 while the button charged 378. The saved
+  // cart is merged into this turn's order before anything is priced, and the merged basket is written back,
+  // so the cart screen, the quote and the sentence are one basket and one number.
+  if (order && !toolRun) {
+    const pre = (ctx.cartLines || []).map((l) => ({ product_id: String(l.product_id), qty: Math.max(0.05, Number(l.qty) || 1) }));
+    if (pre.length) {
+      const items = pre.map((l) => ({ ...l }));
+      for (const it of (order.items || [])) {
+        const id = String(it && it.product_id);
+        if (!id) continue;
+        const same = items.find((x) => x.product_id === id);
+        // Said again in a new sentence means one more, the same way the cart adds a line it already holds.
+        if (same) same.qty = Math.min(20, same.qty + Math.max(0.05, Number(it.qty) || 1));
+        else items.push({ product_id: id, qty: it.qty });
+      }
+      order = { ...order, items };
+      const seen = new Set(invoiceRows.map((r) => String(r.id)));
+      invoiceRows = [...invoiceRows, ...(ctx.cartRows || []).filter((r) => !seen.has(String(r.id)))];
+    }
+  }
   const alt = null;
   if (order) {
     const inv = invoiceFromOrder(invoiceRows, order, ctx);
     const lines = inv.items;
+    // The basket the invoice just priced is the basket the next sentence and the cart screen work on. Only
+    // the lines that survived the invoice are written back, so a line held for review never becomes a
+    // silent line in the cart that a later turn invoices without asking.
+    if (!toolRun && lines.length) {
+      const firstRow = invoiceRows.find((r) => String(r.id) === String(lines[0].product_id)) || invoiceRows[0];
+      await saveCart(env, caller, lines.map((i) => ({ product_id: i.product_id, qty: i.qty })),
+        (firstRow && firstRow.merchant_id) || saved.merchantId);
+    }
     let said = String(order.reply || '').trim();
     // Second net: the model was told not to name a price, and if it names one that is not on the invoice the
     // sentence is not read out. The numbers the customer sees are the invoice's.
@@ -2381,10 +2448,25 @@ async function respondCore(env, q, pending, caller) {
       ? `محتاج أتأكد من الكمية: ${heldQty.map((h) => h.name).join('، ')}. قولي كل واحد كام وأنا أضيفه.`
       : '';
     const head = said || (lines.length ? lines.map((i) => `${i.name} ${i.qty}`).join('، ') : (askQty || 'مفيش الحاجة دي عندنا.'));
+    // What he pays, in the order the button charges it: the goods, the delivery, and the number that leaves
+    // his hand. When the wallet covers part of it, the number he pays is the one that is said last.
+    const basketTotal = inv.goods + inv.delivery;
+    const payBits = [`المنتجات ${money(inv.goods)} جنيه`];
+    if (inv.delivery) payBits.push(`التوصيل ${money(inv.delivery)} جنيه`);
+    else payBits.push('التوصيل مجاني');
+    const payLine = inv.walletUsed
+      ? `${payBits.join('، ')}، الإجمالي ${money(basketTotal)} جنيه، والمحفظة بتغطي ${money(inv.walletUsed)}، تدفع ${money(inv.cashToPay)} جنيه.`
+      : `${payBits.join('، ')}، الإجمالي ${money(basketTotal)} جنيه.`;
+    // The cashback comes back later and changes nothing about what he pays now, so it is said after the
+    // number and only when the sentence does not already carry it.
+    const cbLine = inv.show_cashback && inv.cashback > 0 && !String(head).includes(money(inv.cashback))
+      ? ` وهيرجعلك ${money(inv.cashback)} جنيه على المحفظة.` : '';
     return {
       mode: lines.length ? 'search' : 'question',
       intent: 'search',
-      answer: lines.length ? `${head}. الإجمالي ${money(inv.cashToPay)} جنيه. ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head,
+      // The cashback is said before the prices, so the sentence ends on the number he pays: a listener who
+      // stops at the last figure stops on the amount leaving his hand, not on money coming back later.
+      answer: lines.length ? `${head}.${cbLine} ${payLine} ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head,
       confirm_line: lines.length ? CONFIRM_LINE : null,
       needs_confirm: !!lines.length,
       merchant: inv.merchant,
@@ -2540,4 +2622,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, readSpokenLine, strengthIn, strengthOk, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { respond, invoiceFromOrder, searchProducts, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

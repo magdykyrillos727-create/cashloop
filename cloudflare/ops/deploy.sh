@@ -49,13 +49,17 @@ require_pushed() {
   [ "$up" = "$SHA" ] || die "HEAD $SHA is not origin/main (${up:-none}) - push first, then deploy"
 }
 deploy_worker() { npx -y wrangler@3.114.0 deploy --var BUILD_COMMIT:"$SHA"; }
+# Nothing is published that has not passed the suite. The rules about a drug's name, its strength and the
+# number the customer pays are tests now, so a change that breaks one of them stops here instead of on the
+# phone of the person ordering. `npm test` is the same command: node run_tests.mjs.
+run_tests() { node run_tests.mjs || die "the test suite failed - nothing was deployed"; }
 case "${1:-}" in
   migrate) need_token; check_scopes; python3 migrate.py --remote ;;
   seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
-  worker)  require_pushed; need_token; deploy_worker; ./ops/parity.sh ;;
+  worker)  require_pushed; run_tests; need_token; deploy_worker; ./ops/parity.sh ;;
   # The storefront and the Worker carry the same commit stamp: a change to a stylesheet moves HEAD too, and
   # a live Worker still reporting yesterday's commit would make parity a lie. The Worker deploy is seconds.
-  pages)   require_pushed; need_token; deploy_worker; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
+  pages)   require_pushed; run_tests; need_token; deploy_worker; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
   verify)
     # A session must survive a restart. The Worker is redeployed between the two calls, which is the
     # closest thing to a restart this platform offers, and the same token has to keep working.
