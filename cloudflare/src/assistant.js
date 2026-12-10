@@ -893,8 +893,14 @@ async function searchProducts(env, q, limit = 6) {
     }
   }
   const capped = out.slice(0, cap);
-  if (ambiguous) capped.ambiguous = ambiguous;
-  return capped;
+  // The strength he named is the medicine's identity, and it is enforced once more here, over every row that
+  // any search path contributed. Inside one path was not enough: the index handed back the 150 mg row for
+  // "ارموويك 50" and the filter never saw the 50 mg row to keep it. A row that states another strength is
+  // removed, never substituted.
+  const want = strengthAsk(q, capped);
+  const kept = want ? capped.filter((r) => strengthOk(want, r)) : capped;
+  if (ambiguous) kept.ambiguous = ambiguous;
+  return kept;
 }
 
 // One shop per answer. Splitting a basket across shops means two deliveries and two fees, and the
@@ -2601,6 +2607,9 @@ async function respondCore(env, q, pending, caller, appCart) {
     show_cashback: basket ? basket.show_cashback : 1,
     missing,
     results: basket ? basket.items : [],
+    // What the search handed over, so a live proof can see the rows the rules worked on and not only the one
+    // line that came out. Only ever returned to a caller that asks for the debug header.
+    debug_hits: (hits || []).map((h) => ({ id: h.id, name: h.name_ar, price: h.price_cents })),
     cart: basket && basket.items.length ? { merchant_id: basket.merchant_id || null,
       items: basket.items.map((i) => ({ merchant_id: i.merchant_id || basket.merchant_id || null, product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) } : null,
   };

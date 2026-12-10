@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import worker from './src/index.js';
+import { searchProducts } from './src/assistant.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FILE = '/tmp/cashloop-assistant-test.db';
@@ -82,6 +83,12 @@ for (const [id, name, price] of [
 // A medicine he can name himself: the rule allows looking this up by its name.
 db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,?,1)')
   .run(9303, 4, 'SKU-9303', 'انكريسينك 25/30 مجم 7 اقراص', 'أدوية', 4500, 'علبة');
+
+// The two strengths of ارموويك, as the live catalogue holds them.
+for (const [id, name, price, unit] of [[9358, 'ارموويك 150مجم 10 اقراص', 3200, 'أقراص'], [9359, 'ارموويك 50مجم 20 قرص شريط', 4300, 'شريط · 10']]) {
+  db.prepare('INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,unit,in_stock) VALUES(?,?,?,?,?,?,?,1)')
+    .run(id, 4, 'SKU-' + id, name, 'أدوية', price, unit);
+}
 
 const call = async (method, path, { body, headers = {}, e = env } = {}) => {
   const res = await worker.fetch(
@@ -329,6 +336,16 @@ check('the named lookup on its own is unchanged', bareName.items.some((i) => /ا
   const qt = await call('POST', '/quote', { body: { items: cart.items.concat([{ product_id: 9302, qty: 1 }]) }, headers: dev });
   const grand = (qt.body.subtotal || 0) + (qt.body.pass_active ? 0 : (qt.body.delivery_fee || 0));
   check('APP CART the readback equals the cart grand total', /الإجمالي 165/.test(a2) && grand === 16500, `quote ${grand}`);
+}
+
+// ── Two strengths of one drug, and the customer says only the number: the 50 mg row answers and the 150 mg
+// row is not a substitute. This is the production shape that answered the wrong strength on 2026-12-10.
+{
+  const rows = await searchProducts(env, 'عايز ارموويك 50', 8);
+  const names = rows.map((r) => r.name_ar);
+  check('SEARCH a bare strength keeps only that strength', names.length === 1 && /50/.test(names[0]), names.join(' | '));
+  const other = await searchProducts(env, 'عايز ارموويك 150', 8);
+  check('SEARCH the other strength still finds its own row', (other.map((r) => r.name_ar).join(' ') || '').includes('150'), other.map((r) => r.name_ar).join(' | '));
 }
 
 db.close();
