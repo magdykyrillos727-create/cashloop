@@ -112,6 +112,11 @@ h3{font-size:17px;font-weight:700}
 .qty.w .wqin:focus{outline:none;border-color:var(--crimson,var(--c47));box-shadow:0 0 0 3px var(--crimson-focus)}
 .qty.w .wunit{font-size:11px;color:var(--c26);margin-inline-start:2px}
 .perk{font-size:11px;color:var(--c26);font-weight:500}
+/* وحدة البيع جنب السعر نفسه: "43 ج · شريط". السعر لوحده ممكن يتقرا سعر علبة وهو سعر شريط. */
+.perk.unit{display:inline-block;margin-inline-start:3px;padding:0 5px;border-radius:6px;background:rgba(0,0,0,.06);font-weight:700}
+.pu,.pu *{white-space:nowrap}
+.iprice .perk.unit{margin-inline-end:6px}
+@media (prefers-color-scheme:dark){.perk.unit{background:rgba(255,255,255,.12)}}
 .wline{color:var(--c26);font-size:12px;margin-inline-start:2px;white-space:nowrap}
 
 /* Product cards in the conversation: the shelf he picks from, not a list of words. */
