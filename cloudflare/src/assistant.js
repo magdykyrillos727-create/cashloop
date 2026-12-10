@@ -190,11 +190,20 @@ const SIZE_ALIASES = new Map([
 ]);
 function sizeAskedIn(text) {
   for (const t of norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean)) {
-    const k = SIZE_ALIASES.get(t) || SIZE_ALIASES.get(bare(t));
+    const k = SIZE_ALIASES.get(t) || SIZE_ALIASES.get(bare(t)) || unitOf(t);
     if (k) return { size: k, word: t };
   }
   return null;
 }
+// A pharmacy row sells its units the way a meal sells its sizes: شريط and علبة, each with its own price and
+// each its own product_variants row. They are read as a choice the customer makes, never guessed - the same
+// machinery that asks "سنجل ولا دابل؟" asks "شريط ولا علبة؟", and only when the drug really has both.
+// norm() folds ة to ه, so the keys are written in the folded form.
+const UNIT_ALIASES = new Map([
+  ['شريط', 'شريط'], ['شرايط', 'شريط'], ['شرايط', 'شريط'], ['استريب', 'شريط'], ['ستريب', 'شريط'],
+  ['علبه', 'علبة'], ['علب', 'علبة'], ['علبهات', 'علبة'], ['باكيت', 'علبة'],
+]);
+const unitOf = (t) => UNIT_ALIASES.get(t) || UNIT_ALIASES.get(bare(t)) || null;
 const sameSize = (a, b) => {
   const x = norm(String(a || '')), y = norm(String(b || ''));
   return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
@@ -449,7 +458,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     .filter((t) => !FRESH.includes(t))
     // A size names a unit of the dish, not a word in its name: the catalogue holds "تيستي برجر" and sells
     // its دابل as a unit, so a size left in the search words would demand a product name that cannot exist.
-    .filter((t) => !SIZE_ALIASES.has(t) && !SIZE_ALIASES.has(bare(t)))
+    .filter((t) => !SIZE_ALIASES.has(t) && !SIZE_ALIASES.has(bare(t)) && !unitOf(t))
     .slice(0, 8);
   // Once the complaint names the medicine, the words around it are grammar: "عندك حاجه للكحه" must not
   // demand a product whose name contains حاجه.
@@ -2184,7 +2193,7 @@ async function respondCore(env, q, pending, caller) {
         } else {
           // Only the sizes this file can read are a meal's sizes. A shirt's L, M and XL are a fit the shop
           // confirms, and a pack's weight is in its own name: neither is touched here.
-          const meal = vs.filter((x) => SIZE_ALIASES.has(norm(String(x.size || ''))) && Number(x.price_cents) > 0);
+          const meal = vs.filter((x) => (SIZE_ALIASES.has(norm(String(x.size || ''))) || unitOf(norm(String(x.size || '')))) && Number(x.price_cents) > 0);
           if (meal.length > 1) { h._sizes = meal; kept.push(h); }
           else if (meal.length === 1) {
             h.price_cents = Number(meal[0].price_cents); h.variant_id = meal[0].id; h.size = meal[0].size;
@@ -2204,7 +2213,13 @@ async function respondCore(env, q, pending, caller) {
     const h = hits.find((x) => Number(x.id) === Number(basket.items[0].product_id));
     const sizes = h && h._sizes ? h._sizes.filter((v) => Number(v.price_cents) > 0) : [];
     if (sizes.length > 1) {
-      return questionOf(`${h.name_ar} فيه ${ar(sizes.length)} أحجام: ${sizes.map((v) => `${v.size} بـ${money(v.price_cents)} جنيه`).join('، ')}. تحب أنهي حجم؟`, {
+      // A drug sold by the strip and by the box is asked as a unit question, in the words a pharmacist uses,
+      // and the two prices are said out loud so the choice is made with the numbers in front of him.
+      const asUnit = unitOf(norm(String(sizes[0].size || '')));
+      const line = asUnit
+        ? `${h.name_ar}: ${sizes.map((v) => `${v.size} بـ${money(v.price_cents)} جنيه`).join('، ')}. تحب شريط ولا علبة؟`
+        : `${h.name_ar} فيه ${ar(sizes.length)} أحجام: ${sizes.map((v) => `${v.size} بـ${money(v.price_cents)} جنيه`).join('، ')}. تحب أنهي حجم؟`;
+      return questionOf(line, {
         need: 'size', options: sizes.map((v) => v.size),
         pending: { need: 'size', ask: h.name_ar, product_id: h.id, merchant_id: h.merchant_id },
       });
