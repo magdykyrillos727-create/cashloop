@@ -297,12 +297,14 @@ async function doQuote(items, useWallet){
     const qty = Math.max(1, Number(it.qty)||1);
     const g = groups.get(p.merchant_id) || {id:p.merchant_id, name:(byM.get(p.merchant_id)||{}).name||'',
       emoji:(byM.get(p.merchant_id)||{}).emoji||'🛒', sector:(byM.get(p.merchant_id)||{}).sector||'', lines:[], gross:0};
+
     // The chips on the card are a promise: the line is the chosen unit's own price, so the total and the
     // cashback that is a percentage of it move with the chip.
     const vid = it.variant_id ? String(it.variant_id) : null;
     const u = vid && p.units ? p.units[vid] : null;
     const unitPrice = u && u.p > 0 ? u.p : p.price;
-    const line = unitPrice*qty;
+    const line = Math.round((unitPrice * Math.round(qty * 1000)) / 1000);
+
     if(p.price_on_request) por = true;
     g.gross += line;
     g.lines.push({product_id:Number(it.product_id), variant_id: vid ? Number(vid) : null, name:p.name,

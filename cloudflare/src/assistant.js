@@ -128,6 +128,15 @@ const isNumberWord = (w) => /^\p{Nd}+(?:[.,]\p{Nd}+)?$/u.test(w) || UNIT_WORDS.h
 const productWords = (s) => words(s).filter((w) => !isNumberWord(w));
 const spokenTokens = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const REQUEST_VERB = /^(عايز|عاوز|عايزه|عاوزه|محتاج|محتاجه|هات|هاتلي|جيب|جيبلي|تجيب|تجيبلي|ابعتلي|تبعتلي|اطلب|اريد|بدي|ابغي|نفسي)$/;
+// Money is piasters and a weight is a thousandth of a unit: a quarter kilo is 0.25, a third is 0.333.
+// The product is done on integers and rounded once, at the line, so a weight the customer typed can never
+// lose or gain a piaster to binary-float noise (1010 × 0.35 is 354, not 353). A count multiplies exactly,
+// so nothing changes for an ordinary order.
+const lineCents = (priceCents, qty) => {
+  const price = Number(priceCents) || 0;
+  const thousandths = Math.round((Number(qty) || 0) * 1000);
+  return Math.round((price * thousandths) / 1000);
+};
 const money = (cents) => {
   const v = (Number(cents) || 0) / 100;
   return Number.isInteger(v) ? String(v) : v.toFixed(2);
@@ -558,7 +567,10 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       if (mustTerms) args = args.slice(0, args.length - mustTerms.length * 2);
       mustWhere = '(' + pats.map(() => '(p.name_ar LIKE ? OR p.name_en LIKE ?)').join(' OR ') + ')';
       args.push(...pats.flatMap((v) => [`%${v}%`, `%${v}%`]));
-      const alt = await env.DB.prepare(build(' AND ')).bind(...args).all();
+      // build() still puts the candidate list in the SQL whenever there are ids, so this second query has
+      // to carry the same bound value. Without it the statement had one placeholder more than values and
+      // the whole reply failed - a complaint word asked about a medicine answered with an error.
+      const alt = await env.DB.prepare(build(' AND ')).bind(...args, ...idArgs).all();
       rows = { results: [...(rows.results || []), ...(alt.results || [])] };
     }
   }
@@ -856,11 +868,11 @@ function basketOf(hits) {
       const asWritten = new RegExp(`(^|[^\\p{Nd}])${String(qty).replace('.', '\\.')}([^\\p{Nd}]|$)`, 'u');
       // A count above a dozen that turns one line past 5,000 جنيه is not an order anyone spoke: twenty
       // packs of water is a real order and counts, a hundred of anything expensive does not.
-      if (asWritten.test(own) || (qty > 12 && Math.round(h.price_cents * qty) > 500000)) qty = 1;
+      if (asWritten.test(own) || (qty > 12 && lineCents(h.price_cents, qty) > 500000)) qty = 1;
     }
     return {
       product_id: h.id, name: h.name_ar, name_en: h.name_en, qty, unit: h.unit, ask: h.ask,
-      price: h.price_cents, line_total: Math.round(h.price_cents * qty), image_url: h.image_url, emoji: h.emoji,
+      price: h.price_cents, line_total: lineCents(h.price_cents, qty), image_url: h.image_url, emoji: h.emoji,
       price_on_request: h.price_on_request ? 1 : 0, fixed_from: h._fix ? h._fix.from : null,
     };
   });
@@ -1362,7 +1374,7 @@ function invoiceFromOrder(rows, order, ctx) {
   const items = picked.map((p) => ({
     product_id: p.id, name: p.name_ar, name_en: p.name_en, qty: p.qty, unit: p.unit,
     qty_text: weightText(p),
-    price: p.price_cents, line_total: Math.round(p.price_cents * p.qty),
+    price: p.price_cents, line_total: lineCents(p.price_cents, p.qty),
     merchant: p.merchant_name, image_url: p.image_url, emoji: p.emoji,
     price_on_request: p.price_on_request ? 1 : 0, fixed_from: null,
   }));
