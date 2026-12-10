@@ -17,6 +17,10 @@ enabled = true
 [vars]
 AI_SEARCH_INDEX = "1"
 SITE_ORIGIN = "https://cashloop.pages.dev"
+# The TTS route is off unless this is "1": a deploy should never switch on a route that spends quota.
+# It is turned on for a proof run and back off in the same run, so the public Worker never carries an open
+# route that spends the Gemini quota.
+TTS_ENABLED = "0"
 # Production answers on Flash, not on the free tier's 20-a-day ceiling: this is the model the app asks
 # for first, and the rest of the chain in src/assistant.js is only the safety net behind it.
 GEMINI_MODEL = "gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite"
