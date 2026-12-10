@@ -1059,10 +1059,14 @@ async function logTokens(env, model, usage) {
 // and the answer is built without it instead of every request paying for a 429.
 async function modelBudget(env, model, kind) {
   const day = new Date().toISOString().slice(0, 10);
-  const limit = await settingNumber(env, `model_daily_limit_${kind}`, 20);
+  // Production is a billed account, not the free tier: with model_paid_tier = 1 the daily ceiling is off and
+  // only the counter is kept, so the price of a thousand orders can still be read out of model_usage. Left at
+  // 0 the free-tier ceiling applies, which is what a project without billing actually has.
+  const paid = (await settingNumber(env, 'model_paid_tier', 0)) === 1;
+  const limit = paid ? Infinity : await settingNumber(env, `model_daily_limit_${kind}`, 20);
   try {
     const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ?').bind(day, model).first();
-    if (row && Number(row.calls) >= limit) return false;
+    if (!paid && row && Number(row.calls) >= limit) return false;
     await env.DB.prepare(
       'INSERT INTO model_usage (day, model, calls) VALUES (?, ?, 1) ON CONFLICT(day, model) DO UPDATE SET calls = calls + 1'
     ).bind(day, model).run();

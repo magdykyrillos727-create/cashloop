@@ -87,6 +87,13 @@ for mid,v in cat.items():
             for t in norm(a).split():
                 if len(t)>=2: name_toks.add(t)
             _alias_rows.append({'p':p['id'],'a':a,'n':p.get('name_ar') or p.get('name_en') or ''})
+        # A size or a colour said out loud is part of the product's name for search. "دابل" was on the
+        # burger's chip and nowhere in the index, so the word the customer says found nothing; the typed
+        # search and the assistant both read this index, so indexing it fixes both at once.
+        for _v in (p.get('variants') or []):
+            for _f in ('size','unit_label','colour'):
+                for t in norm(_v.get(_f) or '').split():
+                    if len(t)>=2: name_toks.add(t)
         for f in ('category','subcategory'):
             for t in norm(p.get(f) or '').split():
                 if len(t)>=2 and t not in name_toks: other_toks.add(t)
