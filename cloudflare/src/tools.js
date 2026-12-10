@@ -50,6 +50,36 @@ export const TOOL_DECLS = [
       required: ['product_id'],
     },
   },
+  {
+    name: 'review_and_confirm_invoice',
+    description: 'راجع الفاتورة قبل الدفع: الأصناف والكميات، التوصيل، خصم المحفظة، الكاش باك، والإجمالي اللي هيتدفع. الأرقام كلها من الكود مش منك، وممنوع تقول رقم مش منها. نادي عليها قبل ما تأكد أي أوردر.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'suggest_alternatives',
+    description: 'لما صنف مش موجود في المحل أو أغلى من ميزانية العميل، بترجع بدائل حقيقية من الرف بنفس القسم أو المحل. ممنوع تمامًا على أي دواء أو صيدلية: الدوا مش بياخد بديل، والرد بيبقى "مش موجود" وخلاص.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'اسم الصنف اللي العميل طلبه' },
+        product_id: { type: 'INTEGER', description: 'رقم الصنف اللي مش موجود، لو معروف من البحث' },
+        budget_egp: { type: 'NUMBER', description: 'أقصى سعر بالجنيه اللي العميل قاله، لو قاله' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'get_store_and_item_info',
+    description: 'معلومات من الداتابيز: المحل فاتح دلوقتي ولا لأ، مدة التوصيل، وحجم أو وزن الصنف وسعره.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        product_id: { type: 'INTEGER', description: 'رقم الصنف اللي العميل بيسأل عنه' },
+        store: { type: 'STRING', description: 'اسم المحل لو العميل سأل عن محل مش عن صنف' },
+      },
+      required: [],
+    },
+  },
 ];
 
 const MAX_LINES = 12;

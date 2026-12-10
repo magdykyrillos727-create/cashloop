@@ -151,6 +151,51 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
   check('a one-product sentence does not use the tool path', got === null);
 }
 
+// ── 5. The three tools he approved: invoice, alternatives, store info ─────────────────────────────
+{
+  const rows = [
+    { id: 9101, name_ar: 'بنادول اكسترا 48 قرص', price_cents: 10800, unit: 'علبة', category: 'أدوية', merchant_id: 1, merchant_name: 'صيدلية الشفاء', merchant_sector: 'pharmacy', in_stock: 1 },
+    { id: 9102, name_ar: 'شامبو هيد اند شولدرز 400 مل', price_cents: 14500, unit: 'زجاجة', category: 'عناية', merchant_id: 1, merchant_name: 'هايبر بني مزار', merchant_sector: 'hyper', in_stock: 1 },
+    { id: 9103, name_ar: 'ميرندا برتقال ١ لتر', price_cents: 1500, unit: 'لتر', category: 'مشروبات', merchant_id: 1, merchant_name: 'هايبر بني مزار', merchant_sector: 'hyper', in_stock: 1 },
+  ];
+  const ctx = { wallet_cents: 0, pass: 0, delivery_fee: 2000, text: '' };
+
+  const med = toolDispatcher(env, rows, ctx);
+  const medOut = await med.dispatch('suggest_alternatives', { query: 'بنادول اكسترا', product_id: 9101 });
+  check('a medicine gets no alternative', medOut.allowed === false && (medOut.alternatives || []).length === 0, JSON.stringify(medOut).slice(0, 80));
+  check('the refusal says why', medOut.reason === 'medicine');
+
+  const pharm = toolDispatcher(env, rows, { ...ctx, store_hint: 'pharmacy' });
+  const pharmOut = await pharm.dispatch('suggest_alternatives', { query: 'شامبو' });
+  check('a pharmacy shop gets no alternatives at all', pharmOut.allowed === false && (pharmOut.alternatives || []).length === 0);
+
+  const food = toolDispatcher(env, rows, ctx);
+  const foodOut = await food.dispatch('suggest_alternatives', { query: 'ميرندا', product_id: 9103 });
+  check('a drink gets real alternatives', foodOut.allowed !== false && Array.isArray(foodOut.alternatives), JSON.stringify(foodOut).slice(0, 90));
+
+  const inv = toolDispatcher(env, rows, { ...ctx, text: 'عايز ٢ ميرندا برتقال' });
+  await inv.dispatch('search_products', { query: 'ميرندا' });
+  await inv.dispatch('add_to_cart', { product_id: 9103, qty: 2 });
+  const bill = await inv.dispatch('review_and_confirm_invoice', {});
+  check('the invoice is built', bill.ok === true, JSON.stringify(bill).slice(0, 90));
+  check('goods come from the row: 2 x 15 = 30', Number(bill.goods_egp) === 30, String(bill.goods_egp));
+  check('delivery is the setting', Number(bill.delivery_egp) === 20, String(bill.delivery_egp));
+  check('the total is goods + delivery', Number(bill.total_egp) === 50, String(bill.total_egp));
+  check('the confirm line is the code built one', bill.confirm_line === 'راجع السلة وأكد', String(bill.confirm_line));
+
+  const guard = toolDispatcher(env, rows, { ...ctx, text: 'عايز ميرندا من غير رقم' });
+  await guard.dispatch('search_products', { query: 'ميرندا' });
+  await guard.dispatch('add_to_cart', { product_id: 9103, qty: 1 });
+  const held = await guard.dispatch('review_and_confirm_invoice', {});
+  check('an unspoken quantity holds the invoice', held.ok === false && held.needs_review === true, JSON.stringify(held).slice(0, 90));
+
+  const info = toolDispatcher(env, rows, ctx);
+  await info.dispatch('search_products', { query: 'شامبو' });
+  const facts = await info.dispatch('get_store_and_item_info', { product_id: 9102 });
+  check('the item comes with its pack and price', facts.item && facts.item.pack === 'زجاجة' && Number(facts.item.price_egp) === 145, JSON.stringify(facts.item));
+  check('the shop says whether it is open', facts.store && facts.store.open_now === 1, JSON.stringify(facts.store));
+}
+
 console.log(out.join('\n'));
 const failed = out.filter((l) => l.startsWith('FAIL'));
 console.log(`\n${out.length - failed.length}/${out.length} passed`);

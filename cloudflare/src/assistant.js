@@ -1274,7 +1274,7 @@ const egp = (cents) => (Number(cents || 0) / 100).toFixed(2);
 // What the model may touch. A search adds its rows to what this turn can add from; add_to_cart accepts
 // nothing else, so an id the model made up is refused instead of priced. Every number handed back is
 // read from the row, and the cart holds ids and quantities only.
-function toolDispatcher(env, seedRows) {
+function toolDispatcher(env, seedRows, ctx) {
   const byId = new Map(seedRows.map((r) => [String(r.id), r]));
   const allowed = new Set();
   const cart = createCart();
@@ -1308,6 +1308,84 @@ function toolDispatcher(env, seedRows) {
     }
     if (name === 'view_cart') return view();
     if (name === 'remove_from_cart') return { removed: cart.remove(args && args.product_id), cart: view() };
+    // The invoice the customer is asked to confirm. Every number comes from invoiceFromOrder, the same code
+    // the order screen uses: the model never states a price of its own, and a line whose quantity the words
+    // do not carry stops the whole invoice instead of being confirmed on a guess.
+    if (name === 'review_and_confirm_invoice') {
+      if (!cart.size()) return { ok: false, error: 'السلة فاضية، ضيف الأصناف الأول' };
+      const order = { items: cart.lines().map((l) => ({ product_id: l.product_id, qty: l.qty })), recommendations: [] };
+      const inv = invoiceFromOrder([...byId.values()], order, ctx || {});
+      const held = inv.held || [];
+      if (held.length) {
+        return {
+          ok: false, needs_review: true,
+          held: held.map((h) => ({ product_id: h.product_id, name: h.name, reason: h.reason })),
+          note: 'الفاتورة موقوفة لحد ما الكمية تتأكد من كلام العميل',
+        };
+      }
+      if (!inv.items.length) return { ok: false, error: 'مفيش صنف في الفاتورة' };
+      return {
+        ok: true,
+        items: inv.items.map((i) => ({
+          product_id: i.product_id, name: i.name, qty: i.qty, unit: i.unit,
+          line_total_egp: egp(i.line_total),
+        })),
+        goods_egp: egp(inv.goods), delivery_egp: egp(inv.delivery), wallet_used_egp: egp(inv.walletUsed),
+        cashback_egp: egp(inv.cashback), total_egp: egp(inv.cashToPay), confirm_line: CONFIRM_LINE,
+      };
+    }
+    // A substitute is for food, grocery and the rest of the shelf. A medicine never gets one: not a near
+    // name, not another strength, not another brand. The refusal is here in the tool, so a model that
+    // ignores the prompt still cannot get a drug alternative out of it.
+    if (name === 'suggest_alternatives') {
+      const q = String((args && args.query) || '').trim().slice(0, 120);
+      const pid = args && args.product_id != null ? String(args.product_id) : '';
+      const src = pid ? byId.get(pid) : null;
+      const budget = args && args.budget_egp != null && Number.isFinite(Number(args.budget_egp))
+        ? Math.round(Number(args.budget_egp) * 100) : null;
+      if ((src && isMedical(src)) || (ctx && ctx.store_hint === 'pharmacy')) {
+        return { allowed: false, reason: 'medicine', alternatives: [], note: 'الدوا مش بياخد بديل. قول للعميل إنه مش موجود وخلاص.' };
+      }
+      if (!q && !src) return { error: 'محتاج اسم الصنف' };
+      const found = await searchProducts(env, q || String(src.name_ar || ''), 8);
+      const pool = found.filter((r) => !isMedical(r) && String(r.id) !== pid
+        && (budget == null || Number(r.price_cents) <= budget));
+      const sameCat = src && src.category ? pool.filter((r) => r.category === src.category) : [];
+      const list = (sameCat.length ? sameCat : pool).slice(0, 3);
+      for (const r of list) { allowed.add(String(r.id)); if (!byId.has(String(r.id))) byId.set(String(r.id), r); }
+      return { count: list.length, alternatives: list.map(visible) };
+    }
+    // What the database knows about a shop and an item: whether it is open, how long delivery takes, and the
+    // pack the price belongs to. Read from D1, never from the model's memory of a catalogue.
+    if (name === 'get_store_and_item_info') {
+      const pid = args && args.product_id != null ? String(args.product_id) : '';
+      const row = pid ? byId.get(pid) : null;
+      const out = { item: null, store: null, delivery: null };
+      if (row) {
+        out.item = {
+          product_id: row.id, name: row.name_ar, pack: row.unit || null,
+          price_egp: egp(row.price_cents), in_stock: row.in_stock ? 1 : 0, category: row.category || null,
+        };
+      }
+      const mid = row ? row.merchant_id : null;
+      const storeName = String((args && args.store) || '').trim().slice(0, 60);
+      try {
+        let m = null;
+        if (mid != null) {
+          m = await env.DB.prepare('SELECT id, name, sector, open FROM merchants WHERE id = ?').bind(mid).first();
+        } else if (storeName) {
+          m = await env.DB.prepare('SELECT id, name, sector, open FROM merchants WHERE name LIKE ? LIMIT 1')
+            .bind('%' + storeName + '%').first();
+        }
+        if (m) out.store = { merchant_id: m.id, name: m.name, open_now: m.open ? 1 : 0 };
+      } catch (e) { /* a database that cannot answer leaves the field empty rather than a made-up value */ }
+      try {
+        const s = await env.DB.prepare("SELECT value FROM settings WHERE key IN ('eta_min','delivery_eta') ORDER BY key LIMIT 1").first();
+        if (s && s.value) out.delivery = String(s.value);
+      } catch (e) { /* same */ }
+      if (!out.item && !out.store) return { error: 'مفيش معلومة عن الصنف أو المحل ده' };
+      return out;
+    }
     return { error: `أداة مش معروفة: ${name}` };
   };
   return { dispatch, cart, byId };
@@ -1317,11 +1395,11 @@ function toolDispatcher(env, seedRows) {
 // model that refused, a model that never called a tool, or a cart it left empty - and the caller falls
 // back to the JSON order exactly as before. A sentence with one product keeps the single call: two round
 // trips are only worth paying for when there is more than one thing to find.
-async function orderWithTools(env, query, rows) {
+async function orderWithTools(env, query, rows, ctx) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return null;
   if (asksOf(query).length < 2) return null;
-  const made = toolDispatcher(env, rows);
+  const made = toolDispatcher(env, rows, ctx || {});
   const question = `جملة العميل: ${query}\n\nابحث عن كل صنف في الجملة، وضيف اللي تلاقيه للسلة.`;
   // A tool turn is two model calls at best (the calls, then the sentence) and the voice screen is waiting:
   // nine seconds is the whole allowance, and a loop still asking at that point gives up its sentence
@@ -2077,7 +2155,7 @@ async function respondCore(env, q, pending, caller) {
   ctx.text = query;
   // No candidates from the catalogue means no model call at all: there is nothing for it to pick from, and a
   // request with an empty shelf can be answered from code for zero tokens.
-  const toolRun = hits.length ? await orderWithTools(env, query, hits) : null;
+  const toolRun = hits.length ? await orderWithTools(env, query, hits, ctx) : null;
   const order = toolRun ? toolRun.order : (hits.length ? await orderWithModel(env, query, hits, ctx) : null);
   const invoiceRows = toolRun ? toolRun.rows : hits;
   const alt = null;
