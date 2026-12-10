@@ -410,12 +410,12 @@ function prodRow(p,sub){
  const vs=p.variants||[];
  // A medicine sold as a strip AND as a box: two sellable units, each with its own price and its own label.
  // The chip says which unit the customer is buying, and the price on the card is that unit's price.
- const allu=vs.filter(v=>v.kind&&v.kind!=='size');   // 'size' variants are clothing sizes, not sellable units
+ const uvs=vs.filter(v=>v.kind&&v.kind!=='size');   // 'size' variants are clothing sizes, not sellable units
  // A garment imported as units: eight colours, each in nine sizes, every row labelled "unit". That is not a
  // pharmacy strip and a box - it is a colour and a size - so it goes to the clothing branch below, which draws
  // one colour's sizes instead of all seventy-two chips.
- const garment=coloursOf(allu).length>1 && new Set(allu.map(v=>String(v.unit_label||v.size||'').trim())).size < allu.length;
- if(allu.length&&!garment){const u=uvs.find(x=>x.id===SU[p.id])||uvs.find(x=>x.stock>0)||uvs[0];SU[p.id]=u?u.id:null;
+ const garment=coloursOf(uvs).length>1 && new Set(uvs.map(v=>String(v.unit_label||v.size||'').trim())).size < uvs.length;
+ if(uvs.length&&!garment){const u=uvs.find(x=>x.id===SU[p.id])||uvs.find(x=>x.stock>0)||uvs[0];SU[p.id]=u?u.id:null;
   const k=keyOf(p,u),q=qtyOf(p.merchant_id,k),out=!u||u.stock<1;
   // A meal sold سنجل / دابل / وسط had no way into its own page: the card was text and chips only, so tapping
   // a restaurant product did nothing. The photo and the name open the page; the chips and counter stay buttons.
