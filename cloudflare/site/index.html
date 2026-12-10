@@ -680,7 +680,7 @@ function drawerLocal(msg){
  <div class="tot b"><span>${t('إجمالي الأصناف','Items')} <span class="tag">${t('تقدير','estimate')}</span></span><span>${allKnown?fmt(sub):'…'}</span></div>
  <div class="sub" id="cartwait">${msg||t('ده تقدير من كتالوج الصفحة لحد ما نجيب السعر النهائي والتوصيل من السيرفر…','This is an estimate from the page catalogue until the server sends the final price and delivery…')}</div>
  <div id="cartretry"></div></div>
- <div style="padding:0 12px">${msg?`<button class="btn off" disabled>${t('تأكيد الطلب','Confirm order')}</button><div class="sub">${t('التأكيد واقف لحد ما الأسعار ترجع.','Confirm stays off until the prices come back.')}</div>`:''}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
+ <div style="padding:0 12px">${msg?`<button class="btn off" disabled style="opacity:.45">${t('تأكيد الطلب','Confirm order')}</button><div class="sub">${t('التأكيد واقف لحد ما الأسعار ترجع.','Confirm stays off until the prices come back.')}</div>`:''}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
 }
 window.cartRetry=()=>openCart();
 window.openCart=async()=>{if(!cartCount())return;
