@@ -1,6 +1,6 @@
-// The numbers on the drawer must be the numbers the server will charge. Before an order is placed, the basket
-// is priced again: if anything moved the drawer shows the new numbers and asks for a second press, and if the
-// server cannot answer at all nothing is ordered. This runs the real pre-charge code from the page.
+// The confirm path: the screen is the reference until the tap, the server is the reference at the tap.
+// This runs the real place() from the page against a stubbed server and checks the three cases the owner
+// named: numbers that match, a price that moved, and a server that does not answer.
 import { readFileSync } from 'node:fs';
 let fail = 0;
 const ok = (cond, msg) => { if (!cond) { fail++; console.log('FAIL ' + msg); } else console.log('ok   ' + msg); };
@@ -8,85 +8,90 @@ const ok = (cond, msg) => { if (!cond) { fail++; console.log('FAIL ' + msg); } e
 const html = readFileSync(new URL('./site/index.html', import.meta.url), 'utf8');
 const MARK = 'window.place=async from=>{';
 const start = html.indexOf(MARK);
-const stopMark = 'VOICE.placing=true; window.__placing=true;';
-const end = html.indexOf(stopMark, start);
-ok(start > 0 && end > start, 'the pre-charge part of place() is in the page');
-const head = html.slice(start + MARK.length, end);
+const endMark = '}finally{VOICE.placing=false;window.__placing=false}};';
+const end = html.indexOf(endMark, start);
+ok(start > 0 && end > start, 'place() is in the page');
+const body = html.slice(start, end + endMark.length);   // the whole statement: window.place=async from=>{...};
+
 const sigStart = html.indexOf('const quoteSig=');
 const sigEnd = html.indexOf('let PRICE_MOVED=false;') + 'let PRICE_MOVED=false;'.length;
 const helpers = html.slice(sigStart, sigEnd);
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-const run = (stubs, from) => new AsyncFunction('stubs', 'from', `
-  const {VOICE,cartCount,CART_POR,LAB_NEEDED,PICKUP,addr,QT,cart,parseKey,api,openCart,toast,t,window,useWallet} = stubs;
-  ${helpers}
-  ${head}
-`)(stubs, from);
 
-const base = () => {
-  const calls = { toast: [], openCart: 0 };
+function harness(serverAnswer) {
+  const seen = { toast: [], openCart: 0, requests: [], hash: null, closed: 0 };
+  const btn = { disabled: false, innerHTML: 'تأكيد الطلب' };
+  const QT = { subtotal: 14900, delivery_fee: 2000, cash_to_pay: 16900, wallet_used: 0,
+    stores: [{ lines: [{ product_id: 59, variant_id: 6356, qty: 2, price: 4300, line: 8600 },
+                       { product_id: 317, variant_id: 6386, qty: 1, price: 6300, line: 6300 }] }] };
   const stubs = {
-    VOICE: { placing: false }, cartCount: () => 1, CART_POR: false, LAB_NEEDED: false, PICKUP: false,
-    addr: 'شارع 1', useWallet: false, cart: { i: { '3:59:6356': 2 } },
+    VOICE: { placing: false }, cartCount: () => 3, CART_POR: false, LAB_NEEDED: false, PICKUP: false,
+    addr: 'شارع 1', useWallet: false,
+    cart: { i: { '3:59:6356': 2, '3:317:6386': 1 } },
+    QT,
     parseKey: (k) => { const [merchant_id, product_id, variant_id] = k.split(':').map(Number); return { merchant_id, product_id, variant_id }; },
-    api: null, openCart: async () => { calls.openCart++; },
-    toast: (m) => { calls.toast.push(m); }, t: (ar) => ar, window: {},
+    api: async () => { throw new Error('unused'); },
+    openCart: async () => { seen.openCart++; },
+    toast: (m) => { seen.toast.push(String(m)); }, t: (ar) => ar, AR: (n) => String(n),
+    rxPhotos: {}, labSlot: null, saveCart: () => {}, closeCart: () => { seen.closed++; },
+    document: { getElementById: () => btn },
+    localStorage: {},
+    location: { set hash(v) { seen.hash = v; }, get hash() { return seen.hash; } },
+    window: { __API_BASE: 'https://api.test', __DEVICE: 'dev1', __placing: false },
+    fetch: async (url, opts) => { seen.requests.push({ url, body: JSON.parse(opts.body) }); return serverAnswer(); },
   };
-  return { stubs, calls };
-};
-const shown = (cash) => ({ subtotal: 14900, delivery_fee: 2000, cash_to_pay: cash, wallet_used: 0,
-  stores: [{ lines: [{ product_id: 59, variant_id: 6356, qty: 2, line: 14900 }] }] });
-
-// 1. The server cannot answer: nothing is ordered, and he is told why.
-{
-  const { stubs, calls } = base();
-  stubs.QT = shown(16900);
-  stubs.api = async () => { throw new Error('7500'); };
-  await run(stubs, 'button');
-  ok(calls.toast.length === 1 && /nothing was ordered|مفيش طلب/.test(calls.toast[0]), 'a quote that fails stops the order and says so');
-  ok(calls.openCart === 0, 'a failed quote does not redraw the basket as if the numbers were fine');
-  ok(stubs.window.__placing === undefined, 'nothing was marked as being placed');
+  const run = new AsyncFunction('S', 'from', `
+    const {VOICE,cartCount,CART_POR,LAB_NEEDED,PICKUP,addr,useWallet,QT,parseKey,api,openCart,toast,t,AR,labSlot,saveCart,closeCart,document,localStorage,location,window,fetch}=S;
+    let cart=S.cart, rxPhotos=S.rxPhotos;   // the page reassigns both when the order lands
+    ${helpers}
+    ${body}
+    return window.place(from);
+  `);
+  return { run: () => run(stubs, 'button'), seen, stubs, btn };
 }
 
-// 2. The price moved: the drawer shows the new numbers and the order waits for a second press.
+// 1. The numbers match: the order is placed, and the lines carry what the drawer showed.
 {
-  const { stubs, calls } = base();
-  stubs.QT = shown(16900);
-  stubs.api = async () => shown(17900);
-  await run(stubs, 'button');
-  ok(calls.openCart === 1, 'a moved price redraws the basket with the new numbers');
-  ok(calls.toast.some((m) => /اتغيرت/.test(m)), 'and says the numbers changed');
-  ok(stubs.window.__placing === undefined, 'the order is not placed on the first press');
+  const h = harness(() => ({ status: 200, ok: true, json: async () => ({ order: { id: 7, public_id: 'CL-7' } }) }));
+  await h.run();
+  const req = h.seen.requests[0];
+  ok(!!req, 'the confirm sends one request');
+  const lines = (req && req.body.items) || [];
+  ok(lines.length === 2, 'every line of the basket goes over');
+  ok(lines.every((l) => l.variant_id), 'each line carries the unit the customer picked');
+  ok(lines[0].unit_price_cents === 4300 && lines[1].unit_price_cents === 6300, 'each line carries the price the drawer showed');
+  ok(h.seen.hash === '#/orders', 'a matching confirm places the order');
+  ok(h.seen.closed === 1, 'the drawer closes on the order it placed');
 }
 
-// 3. Nothing moved: the charge goes ahead.
+// 2. The price moved: nothing is placed, the drawer is redrawn and the customer decides again.
 {
-  const { stubs, calls } = base();
-  stubs.QT = shown(16900);
-  stubs.api = async () => shown(16900);
-  await run(stubs, 'button');
-  ok(calls.openCart === 0 && calls.toast.length === 0, 'the same numbers go straight through to the charge');
+  const h = harness(() => ({ status: 409, ok: false, json: async () => ({ error: 'الأرقام اتغيرت', rule: 'price_changed', lines: [{ product_id: 59, shown: 4300, now: 4700 }] }) }));
+  await h.run();
+  ok(h.seen.hash !== '#/orders', 'a moved price places nothing');
+  ok(h.seen.openCart === 1, 'and the drawer is redrawn with the new numbers');
+  ok(h.seen.toast.some((m) => /اتغيرت/.test(m)), 'and he is told the numbers changed');
 }
 
-// 4. A moved line price is a moved basket even when the cash total happens to match.
+// 3. The server does not answer: nothing is placed, and the button comes back.
 {
-  const { stubs, calls } = base();
-  const a = shown(16900);
-  const b = shown(16900);
-  b.stores[0].lines[0].line = 13900; b.subtotal = 13900; b.delivery_fee = 3000;
-  stubs.QT = a; stubs.api = async () => b;
-  await run(stubs, 'button');
-  ok(calls.openCart === 1, 'a line price that moved is caught even when the cash total is unchanged');
+  const h = harness(() => { const e = new Error('The operation was aborted'); e.name = 'AbortError'; throw e; });
+  await h.run();
+  ok(h.seen.hash !== '#/orders', 'a server that does not answer places nothing');
+  ok(h.seen.toast.length > 0, 'and he is told');
+  ok(h.btn.disabled === false, 'the button comes back so he can try again');
+  ok(h.stubs.window.__placing === false, 'the page is not left thinking an order is in flight');
 }
 
-// 5. The signature ignores the order the stores and lines come back in.
+// 4. The signature still ignores the order lines come back in.
 {
   const s = new Function(`${helpers}; return quoteMoved;`)();
-  const a = shown(16900);
-  const b = shown(16900);
-  b.stores = [{ lines: [...a.stores[0].lines] }];
+  const a = { subtotal: 100, delivery_fee: 20, cash_to_pay: 120, wallet_used: 0, stores: [{ lines: [{ product_id: 1, variant_id: 2, qty: 1, line: 100 }] }] };
+  const b = JSON.parse(JSON.stringify(a));
   ok(s(a, b) === false, 'the same basket in a different order is not a price change');
-  ok(s(a, null) === true, 'a missing quote counts as a change');
+  b.stores[0].lines[0].line = 90;
+  ok(s(a, b) === true, 'a moved line is a price change');
 }
 
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS');

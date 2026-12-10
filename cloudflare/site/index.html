@@ -395,13 +395,27 @@ const SC={},SV={},SU={};   // chosen colour, size and sellable unit (علبة / 
 // The app prints the maker under a product's name when it knows it. This build's catalogue carries
 // no maker field, so the helper renders nothing instead of the page failing on a name it never had.
 function mfrHtml(p){const m=(p&&(p.mfr||p.manufacturer||p.brand))||'';return m?`<div class="sub mfr">${esc(m)}</div>`:'';}
+// A t-shirt is sold in eight colours, each in nine sizes, so its variants carry both. Printing every variant as
+// a "unit" printed the nine sizes eight times, once per colour, with nothing on screen saying why. The colour is
+// chosen first and the units shown are that colour's, and a repeated label at the same price is one chip.
+function coloursOf(vs){return [...new Set(vs.map(v=>String(v.colour||'').trim()).filter(Boolean))];}
+function unitsOf(vs,colour){
+ const rows=colour?vs.filter(v=>String(v.colour||'').trim()===colour):vs;
+ const seen=new Set();const out=[];
+ for(const v of rows){const k=String(v.unit_label||v.size||v.kind||'')+'|'+v.price;if(seen.has(k))continue;seen.add(k);out.push(v);}
+ return out;
+}
 function prodRow(p,sub){
  const cbTag=p.cashback_bp?`<span class="cb">${pc(p.cashback_bp)}</span>`:'';
  const vs=p.variants||[];
  // A medicine sold as a strip AND as a box: two sellable units, each with its own price and its own label.
  // The chip says which unit the customer is buying, and the price on the card is that unit's price.
- const uvs=vs.filter(v=>v.kind&&v.kind!=='size');   // 'size' variants are clothing sizes, not sellable units
- if(uvs.length){const u=uvs.find(x=>x.id===SU[p.id])||uvs.find(x=>x.stock>0)||uvs[0];SU[p.id]=u?u.id:null;
+ const allu=vs.filter(v=>v.kind&&v.kind!=='size');   // 'size' variants are clothing sizes, not sellable units
+ // A garment imported as units: eight colours, each in nine sizes, every row labelled "unit". That is not a
+ // pharmacy strip and a box - it is a colour and a size - so it goes to the clothing branch below, which draws
+ // one colour's sizes instead of all seventy-two chips.
+ const garment=coloursOf(allu).length>1 && new Set(allu.map(v=>String(v.unit_label||v.size||'').trim())).size < allu.length;
+ if(allu.length&&!garment){const u=uvs.find(x=>x.id===SU[p.id])||uvs.find(x=>x.stock>0)||uvs[0];SU[p.id]=u?u.id:null;
   const k=keyOf(p,u),q=qtyOf(p.merchant_id,k),out=!u||u.stock<1;
   // A meal sold سنجل / دابل / وسط had no way into its own page: the card was text and chips only, so tapping
   // a restaurant product did nothing. The photo and the name open the page; the chips and counter stay buttons.
@@ -518,8 +532,14 @@ window.shelfPage = async p => {
 window.shelfWatch = () => shelfStatus();
 // صفحة الصنف: كل حاجة نعرفها عن الصنف في مكان واحد، والقسم بيظهر بس لو فيه بيانات. مفيش عنوان فاضي.
 R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api('/p/'+mid+'/'+pid);const p=d.product,m=d.merchant;
- const units=(d.variants||[]).filter(v=>v.kind&&v.kind!=='size');
- const sizes=(d.variants||[]).filter(v=>v.kind==='size');
+ const allUnits=(d.variants||[]).filter(v=>v.kind&&v.kind!=='size');
+ const pageCols=coloursOf(allUnits);
+ const pageGarment=pageCols.length>1 && new Set(allUnits.map(v=>String(v.unit_label||v.size||'').trim())).size < allUnits.length;
+ const pageCur=allUnits.find(x=>x.id===SU[p.id])||allUnits.find(x=>x.id===SV[p.id]);
+ const pageCol=(pageCur&&String(pageCur.colour||'').trim())||pageCols[0]||'';
+ const units=pageGarment?[]:allUnits;
+ const sizes=(d.variants||[]).filter(v=>v.kind==='size')
+   .concat(pageGarment?allUnits.filter(v=>String(v.colour||'').trim()===pageCol):[]);
  const kv=[];const add=(k,v)=>{if(v&&String(v).trim())kv.push(`<div class="kv"><span>${k}</span><b>${esc(String(v))}</b></div>`)};
  add(t('الشكل','Form'),p.form);
  add(t('الشركة المصنعة','Manufacturer'),p.manufacturer);
@@ -528,6 +548,7 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  add(t('الوحدة','Unit'),p.unit);
  const cheapest=units.length?units.slice().sort((a,b)=>a.price-b.price)[0]:null;
  const basePrice=cheapest?cheapest.price:p.price;
+ const colourChips=pageCols.length>1?`<div class="chiprow"><span class="chiplabel">${t('اللون','Colour')}</span><div class="sizes">${pageCols.map(c=>'<button class="chip '+(c===pageCol?'on':'')+'" onclick="pickColour('+p.id+',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')}</div></div>`:'';
  const unitChips=units.length?`<div class="chiprow"><span class="chiplabel">${t('الوحدة','Unit')}</span><div class="sizes">${units.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''}" onclick="pickUnit(${p.id},${x.id});route(true)">${esc(x.unit_label||x.kind)} · ${fmt(x.price)}</button>`).join('')}</div></div>`:'';
  const sizeChips=sizes.length>1?`<div class="chiprow"><span class="chiplabel">${t('المقاس','Size')}</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id});route(true)">${esc(sizeLabel(x.size)||'')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:'';
  const chosen=(units.find(x=>x.id===SU[p.id])||null)||(sizes.find(x=>x.id===SV[p.id])||null);
@@ -543,7 +564,7 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
    ${nameHtml(p.name,p.name_ar,p.name_en)}
    <div class="sub">${esc([p.category,p.subcategory].filter(Boolean).join(' · '))}</div>
    <div class="sub"><b class="pu">${p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(basePrice)+((unitWord(p,chosen)||p.pack_label)?` <span class="perk unit">${esc(unitWord(p,chosen)||p.pack_label)}</span>`:'')}</b>${p.cashback_bp&&m.show_cashback?` <span class="cb">${pc(p.cashback_bp)}</span>`:''}${p.in_stock?'':` <span class="bad">${t('غير متوفر','Out of stock')}</span>`}</div>
-   ${unitChips}${sizeChips}
+   ${colourChips}${unitChips}${sizeChips}
    <div class="row">${p.in_stock?qtyCtl(p,k,q):''}</div>
   </div></div>
   ${kv.length?`<div class="card"><b>${t('التفاصيل','Details')}</b>${kv.join('')}</div>`:''}
@@ -677,10 +698,14 @@ function drawerLocal(msg){
  const L=localLines();const allKnown=L.every(l=>l.known);const sub=L.reduce((a,l)=>a+(l.line||0),0);
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}</h2>
  <div class="card">${L.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${l.known?fmt(l.line):'…'}</span></div>`).join('')}
- <div class="tot b"><span>${t('إجمالي الأصناف','Items')} <span class="tag">${t('تقدير','estimate')}</span></span><span>${allKnown?fmt(sub):'…'}</span></div>
- <div class="sub" id="cartwait">${msg||t('ده تقدير من كتالوج الصفحة لحد ما نجيب السعر النهائي والتوصيل من السيرفر…','This is an estimate from the page catalogue until the server sends the final price and delivery…')}</div>
+ <div class="tot b"><span>${t('إجمالي الأصناف','Items')}<span id="esttag"></span></span><span>${allKnown?fmt(sub):'…'}</span></div>
+ <div class="sub" id="cartwait">${msg||t('بنجيب التوصيل والكاش باك…','Getting the delivery and the cashback…')}</div>
  <div id="cartretry"></div></div>
  <div style="padding:0 12px">${msg?`<button class="btn off" disabled style="opacity:.45">${t('تأكيد الطلب','Confirm order')}</button><div class="sub">${t('التأكيد واقف لحد ما الأسعار ترجع.','Confirm stays off until the prices come back.')}</div>`:''}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
+ // A cart that answers in a moment needs no label. One still waiting after a second and a half says its number
+ // is an estimate, so a slow server never reads as a final total - and a normal cart never says the word.
+ const token=Date.now(); window.__cartToken=token;
+ if(!msg) setTimeout(()=>{const el=$('#esttag'); if(el&&window.__cartToken===token) el.innerHTML=` <span class="tag">${t('تقدير','estimate')}</span>`;},1500);
 }
 window.cartRetry=()=>openCart();
 window.openCart=async()=>{if(!cartCount())return;
@@ -748,6 +773,7 @@ window.openCart=async()=>{if(!cartCount())return;
   `Your cart has ${cartCount()} item${cartCount()===1?'':'s'} from ${qt.stores.length} store${qt.stores.length===1?'':'s'}. Order total ${cash2(orderTotal)} EGP, you pay ${cash2(qt.cash_to_pay)} EGP cash on delivery.`);
  // The basket is read back as text and confirmed with a button. The microphone lives in the assistant and
  // nowhere else: opening the cart must not ask for it, and nothing here listens.
+ window.__cartToken=0;
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}${storeCount>1?` <span class="sub">(${AR(storeCount)} ${t('متاجر','stores')})</span>`:''}</h2>
  ${PRICE_MOVED?`<div class="card"><b class="bad">${t('الأرقام اتغيرت','The numbers changed')}</b><div class="sub">${t('الأرقام اللي تحت هي الجديدة. راجعها وبعدين اضغط تأكيد تاني.','The numbers below are the new ones. Check them, then press confirm again.')}</div></div>`:''}
  <div class="card">${itemsHtml}
@@ -816,19 +842,11 @@ window.place=async from=>{
  // The basket can change under him (a pass he just bought, a wallet credit, a fee the owner changed).
  // Before charging, ask the server for the current numbers and, if they moved, show them again instead of
  // charging an amount he never saw.
- // The numbers on the screen must be the numbers the server will charge. One re-quote before charging: if
- // anything in it moved, the drawer is redrawn with the new numbers and a line asking him to look again, and
- // the order needs a second press. If the server cannot answer at all nothing is charged - an order placed on
- // numbers nobody could confirm is exactly the mistake this check exists to stop.
- let __fresh=null;
- try{const items0=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
-   __fresh=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items:items0}});}
- catch(e){return toast(t('مش قادرين نتأكد من السعر دلوقتي، فمفيش طلب. جرّب تاني.','We cannot confirm the price right now, so nothing was ordered. Try again.'));}
- if(quoteMoved(__fresh,QT)){
-   PRICE_MOVED=true;
-   await openCart();
-   return toast(t('الأرقام اتغيرت، راجع السلة قبل التأكيد','The numbers changed, check the basket before confirming'));
- }
+ // The screen is the reference until this tap, and the server is the reference at it: the lines go over with
+ // the price the drawer showed, and the server prices those rows in one read and answers "no, these numbers"
+ // if the shelf moved. Nothing is re-quoted here first - that was a whole round trip before the order even
+ // started, and it could disagree with the server in the same way this check cannot.
+
  VOICE.placing=true; window.__placing=true;
  // The tap is taken the moment it lands: the button goes dead and shows it is working, and it
  // stays that way until the answer comes back. Only a real failure gives it back.
@@ -837,7 +855,12 @@ window.place=async from=>{
  if(__btn){__btn.disabled=true;__btn.innerHTML='<span class="spin"></span> '+t('بيتحمّل…','Placing…')}
  if(!window.__placeKey)window.__placeKey='tap-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
  const prescriptions=Object.entries(rxPhotos).map(([product_id,image])=>({product_id:+product_id,image}));
- try{const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
+ // What the drawer showed, line by line, so the server can compare instead of trusting: the unit price of the
+ // exact variant in the basket. The variant goes over too - without it the order was priced on the product's
+ // base price, so a basket of شريط was charged at the علبة price.
+ const shownPrice=new Map();
+ ((QT&&QT.stores)||[]).forEach(st=>(st.lines||[]).forEach(l=>shownPrice.set(l.product_id+'|'+(l.variant_id||0),l.price)));
+ try{const items=Object.entries(cart.i).map(([k,qty])=>{const pk=parseKey(k);return {...pk,qty,unit_price_cents:shownPrice.has(pk.product_id+'|'+(pk.variant_id||0))?shownPrice.get(pk.product_id+'|'+(pk.variant_id||0)):null}});
  if(LAB_NEEDED&&!(labSlot&&labSlot.day&&labSlot.hour)){toast(t('اختار يوم السحب والميعاد الأول','Pick your lab day and window first'));return}
  const booking_at=LAB_NEEDED&&labSlot?`${labSlot.day}T${labSlot.hour}:00`:null;
  // The session goes with the order. This one request is a raw fetch, not the api() helper, so without
@@ -845,8 +868,23 @@ window.place=async from=>{
  // "طلباتي" then showed them nothing. The device id stays, so a guest's order still works.
  // It travels as a bearer token, not x-token: the API's CORS allow-list names authorization and not
  // x-token, so an x-token header here fails the preflight and the order never leaves the phone.
- const r=await fetch(window.__API_BASE+'/api/orders/direct',{method:'POST',headers:{'content-type':'application/json','x-device-id':window.__DEVICE,...(localStorage.token?{authorization:'Bearer '+localStorage.token}:{})},body:JSON.stringify({items:items.map(i=>({merchant_id:i.merchant_id,product_id:i.product_id,qty:i.qty})),address:addr,payment:'cash',idem_key:window.__placeKey})});
- const d=await r.json().catch(()=>({}));
+ // The tap gets an answer in seconds or it gets the button back: a request with no ceiling is how a confirm
+ // hangs with the spinner turning.
+ const ctl=new AbortController();
+ const guard=setTimeout(()=>ctl.abort(),9000);
+ let r,d;
+ try{
+  r=await fetch(window.__API_BASE+'/api/orders/direct',{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json','x-device-id':window.__DEVICE,...(localStorage.token?{authorization:'Bearer '+localStorage.token}:{})},body:JSON.stringify({items:items.map(i=>({merchant_id:i.merchant_id,product_id:i.product_id,variant_id:i.variant_id||null,qty:i.qty,unit_price_cents:i.unit_price_cents})),address:addr,payment:'cash',idem_key:window.__placeKey})});
+  d=await r.json().catch(()=>({}));
+ }finally{clearTimeout(guard)}
+ if(r.status===409&&d&&d.rule==='price_changed'){
+  // The shelf moved under him. Nothing was written: the drawer is redrawn with the server's numbers and the
+  // banner says they changed, and the order needs a second press.
+  PRICE_MOVED=true;window.__placeKey=null;
+  if(__btn){__btn.disabled=false;__btn.innerHTML=__label}
+  await openCart();
+  return toast(t('الأرقام اتغيرت، راجع السلة قبل التأكيد','The numbers changed, check the basket before confirming'));
+ }
  if(!r.ok)throw new Error(d.error||t('الطلب مامشيش، جرب تاني','The order did not go through, try again'));
  const o=d.order||{};
  window.__placeKey=null;

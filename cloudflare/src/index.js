@@ -453,40 +453,80 @@ async function handle(req, env, url) {
         });
         return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
       }
-      // POST /api/orders/direct — the static storefront has no server cart of its own: it sends the
-      // lines it is showing, and this puts them in the customer's one open basket and places the
-      // order in the same request. idem_key makes a double tap harmless.
+      // POST /api/orders/direct — the static storefront has no server cart of its own: it sends the lines it
+      // is showing and this places the order in the same request. idem_key makes a double tap harmless.
+      //
+      // The screen is the reference until the tap, and the server is the reference at the tap. The lines
+      // carry what the customer was shown (the unit price on the drawer), the basket is priced here from one
+      // read of the rows it names - never by walking the catalogue - the arithmetic is in memory, and the
+      // order is written only when the numbers still agree. No model, no second pass.
       if (path === '/orders/direct' && req.method === 'POST') {
         const b = await req.json().catch(() => null);
         if (!b || !Array.isArray(b.items) || !b.items.length) return bad('items مطلوبين');
         const userId = who.userId || ('guest:' + who.deviceId);
-        const cart = await openCart(env, who, Number(b.items[0].merchant_id) || 0);
+        const lines = b.items.map((it) => ({
+          merchant_id: Number(it.merchant_id) || 0,
+          product_id: Number(it.product_id) || 0,
+          variant_id: it.variant_id ? Number(it.variant_id) : 0,
+          qty: Math.max(1, Math.min(99, Number(it.qty) || 1)),
+          // the price the drawer showed, when the page sent one
+          shown: (it.unit_price_cents === null || it.unit_price_cents === undefined || it.unit_price_cents === '')
+            ? null : Number(it.unit_price_cents),
+        })).filter((l) => l.product_id);
+        if (!lines.length) return bad('items مطلوبين');
+
+        // One read for the whole basket and one for its units: six lines are two queries, not twelve, and a
+        // basket that names nothing else reads nothing else.
+        const ids = [...new Set(lines.map((l) => l.product_id))];
+        const prodRows = await env.DB.prepare(
+          `SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden
+             FROM products WHERE id IN (${ids.map(() => '?').join(',')})`
+        ).bind(...ids).all();
+        const prods = new Map((prodRows.results || []).map((r) => [Number(r.id), r]));
+        const vids = [...new Set(lines.map((l) => l.variant_id).filter(Boolean))];
+        const vars = new Map();
+        if (vids.length) {
+          const vRows = await env.DB.prepare(
+            `SELECT id, product_id, price_cents, COALESCE(stock,0) AS stock
+               FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
+          ).bind(...vids).all();
+          for (const r of (vRows.results || [])) vars.set(Number(r.id), r);
+        }
+
+        const priced = [];
+        const moved = [];
+        for (const l of lines) {
+          const p = prods.get(l.product_id);
+          if (!p || p.hidden) return bad('المنتج مش موجود', 404);
+          if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
+          const v = l.variant_id ? vars.get(l.variant_id) : null;
+          if (l.variant_id && (!v || Number(v.product_id) !== p.id)) return bad('الوحدة مش موجودة', 404);
+          if (v && v.stock !== null && Number(v.stock) < 1) return bad('الوحدة مش متوفرة دلوقتي', 409);
+          const unit = (v && v.price_cents > 0) ? Number(v.price_cents) : Number(p.price_cents);
+          if (l.shown !== null && Number.isFinite(l.shown) && l.shown !== unit) {
+            moved.push({ product_id: l.product_id, variant_id: l.variant_id || null, shown: l.shown, now: unit });
+          }
+          priced.push({ ...l, unit });
+        }
+        // The shelf moved between the drawer opening and the tap. Nothing is written: the page shows the new
+        // numbers and the customer decides again. This is the only reason the tap can come back with "no".
+        if (moved.length) return json({ error: 'الأرقام اتغيرت', rule: 'price_changed', lines: moved }, 409);
+
+        const cart = await openCart(env, who, priced[0].merchant_id);
         // What the basket held before this request. A wallet refusal leaves the basket as it was, so the
         // customer can switch to cash and send the same lines again without them being counted twice.
         const before = new Map();
         const had = await env.DB.prepare('SELECT product_id, COALESCE(variant_id,0) AS vid, qty FROM cart_items WHERE cart_id=?').bind(cart.id).all();
         for (const r of (had.results || [])) before.set(r.product_id + '|' + r.vid, r.qty);
-        for (const it of b.items) {
-          const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
-          const p = await env.DB.prepare('SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden FROM products WHERE id=?')
-            .bind(Number(it.product_id)).first();
-          if (!p || p.hidden) return bad('المنتج مش موجود', 404);
-          if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
-          // The chosen unit's own price goes on the line, not the price of whichever unit the card lists first.
-          const v = it.variant_id ? await env.DB.prepare(
-            'SELECT id, price_cents FROM product_variants WHERE id=? AND product_id=?'
-          ).bind(Number(it.variant_id), Number(it.product_id)).first() : null;
-          const unitPrice = (v && v.price_cents > 0) ? v.price_cents : p.price_cents;
-          // The lines sent here are the basket the customer is looking at, so they set the quantity
-          // rather than add to it. Adding is what /cart/items does; if this added too, a second attempt
-          // after a refused payment would charge the same line twice.
-          await env.DB.prepare(
-            `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
-             VALUES (?,?,?,?,?)
-             ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
-             DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
-          ).bind(cart.id, p.id, v ? v.id : null, qty, unitPrice).run();
-        }
+        // The lines sent here are the basket the customer is looking at, so they set the quantity rather than
+        // add to it, and they all go in one batch.
+        const writes = priced.map((l) => env.DB.prepare(
+          `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+           VALUES (?,?,?,?,?)
+           ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+           DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
+        ).bind(cart.id, l.product_id, l.variant_id || null, l.qty, l.unit));
+        await env.DB.batch(writes);
         const r = await placeOrder(env, {
           userId, cartId: cart.id, merchantId: null,
           address: b.address || null, payment: b.payment || 'cash',
@@ -494,11 +534,10 @@ async function handle(req, env, url) {
         });
         if (r.error && r.rule === 'wallet_all_or_nothing') {
           const undo = [];
-          for (const it of b.items) {
-            const pid = Number(it.product_id), vid = it.variant_id ? Number(it.variant_id) : 0;
-            const q = before.get(pid + '|' + vid);
-            if (q === undefined) undo.push(env.DB.prepare('DELETE FROM cart_items WHERE cart_id=? AND product_id=? AND IFNULL(variant_id,0)=?').bind(cart.id, pid, vid));
-            else undo.push(env.DB.prepare('UPDATE cart_items SET qty=? WHERE cart_id=? AND product_id=? AND IFNULL(variant_id,0)=?').bind(q, cart.id, pid, vid));
+          for (const l of priced) {
+            const q = before.get(l.product_id + '|' + (l.variant_id || 0));
+            if (q === undefined) undo.push(env.DB.prepare('DELETE FROM cart_items WHERE cart_id=? AND product_id=? AND IFNULL(variant_id,0)=?').bind(cart.id, l.product_id, l.variant_id || 0));
+            else undo.push(env.DB.prepare('UPDATE cart_items SET qty=? WHERE cart_id=? AND product_id=? AND IFNULL(variant_id,0)=?').bind(q, cart.id, l.product_id, l.variant_id || 0));
           }
           if (undo.length) await env.DB.batch(undo);
         }
