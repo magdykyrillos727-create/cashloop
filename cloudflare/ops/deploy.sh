@@ -65,7 +65,7 @@ case "${1:-}" in
   # the database, and a shell fix should not have to wait for that: the data already in site/out is the
   # catalogue that is live, and it is republished untouched. The push check, the suite and the commit stamp
   # still stand between the change and production; only the catalogue build is skipped, and the run says so.
-  pages-shell) require_pushed; run_tests; need_token; [ -d site/out/data ] || die "no built catalogue in site/out to publish over"; echo "pages-shell: publishing the shell over the catalogue already in site/out (catalogue not rebuilt)"; mkdir -p /tmp/site; rm -rf /tmp/site/data; cp -r site/out/data /tmp/site/data; deploy_worker; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
+  pages-shell) require_pushed; run_tests; need_token; [ -d site/out/data ] || die "no built catalogue in site/out to publish over"; echo "pages-shell: publishing the shell over the catalogue already in site/out (catalogue not rebuilt)"; mkdir -p /tmp/site; rm -rf /tmp/site/data; cp -r site/out/data /tmp/site/data; deploy_worker; ./site/assemble.sh --allow-external-refs; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
   verify)
     # A session must survive a restart. The Worker is redeployed between the two calls, which is the
     # closest thing to a restart this platform offers, and the same token has to keep working.

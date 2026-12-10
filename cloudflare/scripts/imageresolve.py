@@ -54,6 +54,12 @@ def resolve(p, index, bindings=None, exists=None):
     """(image_url, how) for one product. how is own | bound:<key> | placeholder | none."""
     bindings = bindings or {}
     cur = (p.get('image_url') or '').strip()
+    # A photo on someone else's server is not a photo this project ships. The catalogue has carried a few of
+    # those (pharmacy rows copied from a supplier feed) and the rule the owner set is that every photo is
+    # served from the project, so an external URL is ignored here: the row falls through to its own file by
+    # code, and to the placeholder in build.py when it has none.
+    if cur.lower().startswith(('http://', 'https://')):
+        cur = ''
     if cur and not cur.startswith(PLACEHOLDER_PREFIX):
         if exists is None or exists(cur):
             return cur, 'own'

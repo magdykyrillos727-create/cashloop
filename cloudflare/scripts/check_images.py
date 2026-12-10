@@ -8,7 +8,11 @@ and - the only failure - a card whose image_url names a file the deploy does not
 """
 import json, os, sys
 
-out = sys.argv[1] if len(sys.argv) > 1 else 'site/out'
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+# Republishing a catalogue that is already live cannot introduce an external photo, and blocking that
+# republish would not protect anything. Any run that builds the catalogue must be clean.
+allow_external = '--allow-external-refs' in sys.argv
+out = args[0] if args else 'site/out'
 data = os.path.join(out, 'data', 'm')
 if not os.path.isdir(data):
     print('image check: no built data at %s' % data)
@@ -23,6 +27,8 @@ except Exception:
     pass
 
 total = photo = placeholder = none = missing = remote = 0
+remote_hosts = set()
+remote_list = []
 missing_list = []
 for mid in sorted(os.listdir(data), key=lambda x: int(x) if x.isdigit() else 0):
     d = os.path.join(data, mid)
@@ -43,10 +49,15 @@ for mid in sorted(os.listdir(data), key=lambda x: int(x) if x.isdigit() else 0):
                 n += 1
                 continue
             if url.startswith(('http://', 'https://')):
-                # A photo hosted outside the deploy is not a file the deploy has to carry: the browser draws it
-                # from its own host. Counted and printed so the split stays visible, never a build failure.
+                # Two separate things are checked here. A card whose photo file the deploy does not carry is
+                # broken. A card whose photo is loaded from another server is a different failure: the owner's
+                # rule is that every photo is served from this project, so the catalogue build replaces such a
+                # URL with the product's own file or the sector placeholder. This counts it, and fails on it,
+                # unless the run says it is republishing a catalogue that is already live.
                 remote += 1
-                p += 1
+                remote_hosts.add(url.split('/')[2] if url.count('/') > 2 else url)
+                if len(remote_list) < 10:
+                    remote_list.append('%s %s' % (r.get('id'), url))
                 continue
             if url.startswith('/img/fb-'):
                 ph += 1
@@ -71,4 +82,11 @@ if missing:
     for m in missing_list:
         print('   ', m)
     sys.exit(1)
+if remote:
+    print('%s: %d cards load their photo from another server (%s):'
+          % ('WARNING' if allow_external else 'FAILED', remote, ', '.join(sorted(remote_hosts))))
+    for m in remote_list:
+        print('   ', m)
+    if not allow_external:
+        sys.exit(1)
 print('image check passed')

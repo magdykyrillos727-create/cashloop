@@ -15,15 +15,27 @@ from imageresolve import load_index, load_bindings, resolve as _resolve_image
 _IMG_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'public', 'img')
 _IMG = load_index(os.path.join(_IMG_ROOT, 'products'))
 _BIND = load_bindings(os.path.join(_IMG_ROOT, 'bindings.json'))
-_img_stats = {'own': 0, 'bound': 0, 'placeholder': 0, 'none': 0}
+_img_stats = {'own': 0, 'bound': 0, 'placeholder': 0, 'none': 0, 'external': 0}
+# A row with no photo this project ships gets the clean placeholder for its own sector, never a picture
+# loaded from somebody else's server. The sector placeholders are the ones the shop already draws.
+def _placeholder_for(_sector):
+    _name = '/img/fb-%s.svg' % (_sector or '').strip()
+    if os.path.exists(os.path.join(_IMG_ROOT, _name.lstrip('/'))):
+        return _name
+    return '/img/placeholder.svg'
 for _v in cat.values():
+    _sector = ((_v.get('meta') or {}).get('sector') or '')
     for _p in _v['products']:
+        if (_p.get('image_url') or '').strip().lower().startswith(('http://', 'https://')):
+            _img_stats['external'] += 1
         _url, _how = _resolve_image(_p, _IMG, _BIND)
+        if not _url:
+            _url, _how = _placeholder_for(_sector), 'placeholder'
         _img_stats['own' if _how == 'own' else 'bound' if _how.startswith('bound:') else _how] += 1
         if _url != (_p.get('image_url') or ''):
             _p['image_url'] = _url
-print('images: %d from the product, %d bound by code, %d placeholder, %d none'
-      % (_img_stats['own'], _img_stats['bound'], _img_stats['placeholder'], _img_stats['none']))
+print('images: %d from the product, %d bound by code, %d placeholder, %d none (%d rows carried an external URL, all served from the project now)'
+      % (_img_stats['own'], _img_stats['bound'], _img_stats['placeholder'], _img_stats['none'], _img_stats['external']))
 # Spellings we wrote down ourselves for a product: a different transliteration, a split or joined word.
 # They are indexed as name words, so they rank like the name, and they are also the only list the
 # "did you mean" hint is allowed to look in. Search never guesses a medicine name from nothing.
