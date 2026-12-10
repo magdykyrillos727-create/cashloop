@@ -25,7 +25,13 @@ function readCashback(body) {
   if (body.cashback_kind === undefined && body.cashback_value === undefined && body.cashback === undefined) return null;
   const kind = String((body.cashback_kind !== undefined ? body.cashback_kind : (body.cashback && body.cashback.kind)) || '').trim();
   const raw = body.cashback_value !== undefined ? body.cashback_value : (body.cashback ? body.cashback.value : null);
-  if (!kind) return { cashback_kind: null, cashback_value: null };
+  // No kind and no value is "follow the shop" (the screen clears it that way). A value with no kind is a
+  // malformed request, not a clear: it used to wipe the product's own setting without saying so.
+  if (!kind) {
+    const v = typeof raw === 'string' ? raw.trim() : raw;
+    if (v !== null && v !== undefined && v !== '') return { error: 'نوع الكاش باك مطلوب مع القيمة' };
+    return { cashback_kind: null, cashback_value: null };
+  }
   if (kind !== 'percent' && kind !== 'amount') return { error: 'نوع الكاش باك لازم نسبة أو مبلغ' };
   const v = asInt(raw);
   if (v === null || v < 0) return { error: 'قيمة الكاش باك مش رقم' };
@@ -33,11 +39,31 @@ function readCashback(body) {
   return { cashback_kind: kind, cashback_value: v };
 }
 
+// An empty box is not a zero. Number(' ') and Number('') are both 0, and Number(true) is 1, so a blank
+// price or a blank cashback used to be written as a real 0 - a product given away, or a rate wiped.
 const asInt = (v) => {
-  if (v === null || v === undefined || v === '') return null;
-  const n = Math.round(Number(v));
+  if (typeof v === 'boolean' || Array.isArray(v)) return null;
+  const s = typeof v === 'string' ? v.trim() : v;
+  if (s === null || s === undefined || s === '') return null;
+  const n = Math.round(Number(s));
   return Number.isFinite(n) ? n : null;
 };
+
+// The price arrives as piasters, or as pounds the way the sheet writes them. Anything that is not a
+// number is refused here instead of becoming 0 further down.
+function priceCentsFrom(body) {
+  if (body.price_cents !== undefined) {
+    const c = asInt(body.price_cents);
+    if (c === null) return { error: 'السعر مش رقم' };
+    return { cents: c };
+  }
+  const p = body.price;
+  const s = typeof p === 'string' ? p.trim() : p;
+  if (s === null || s === undefined || s === '' || typeof s === 'boolean' || Array.isArray(s)) return { error: 'السعر مش رقم' };
+  const n = Number(s);
+  if (!Number.isFinite(n)) return { error: 'السعر مش رقم' };
+  return { cents: Math.round(n * 100) };
+}
 
 // A sheet may declare itself complete for one store. Only a complete sheet may retire
 // anything: a small hand-made file must never wipe a shelf. The marker is a line in the file
@@ -207,7 +233,7 @@ export async function diffSheet(env, merchantId, rows, complete = false) {
     }
     const cur = bySku.get(r.sku);
     if (!cur) {
-      report.added.push({ line_no: r.line_no, sku: r.sku, name_ar: r.name_ar, price_cents: r.price_cents, in_stock: r.in_stock });
+      report.added.push({ line_no: r.line_no, sku: r.sku, barcode: r.barcode, name_ar: r.name_ar, price_cents: r.price_cents, in_stock: r.in_stock });
       continue;
     }
     const fields = [];
@@ -289,31 +315,16 @@ export async function applySheet(env, who, merchantId, rows, runId, chunk, chunk
 
   if (stmts.length) await env.DB.batch(stmts);
 
-  // A complete sheet is authoritative: anything the store sells that the sheet does not name
-  // stops being sold. Nothing is deleted; order rows point at these ids and the archive has to
-  // survive so a list can be reviewed later. One statement, no full table pulled into memory.
-  let retired = 0;
-  if (complete) {
-    const skus = [...new Set(rows.map((r) => r.sku).filter(Boolean))];
-    for (let i = 0; i < skus.length; i += 100) {
-      const slice = skus.slice(i, i + 100);
-      await env.DB.prepare(
-        `INSERT OR IGNORE INTO import_skus (run_id, sku) VALUES ${slice.map(() => '(?,?)').join(',')}`
-      ).bind(...slice.flatMap((sku) => [runId, sku])).run();
-    }
-    const gone = await env.DB.prepare(
-      `SELECT p.id FROM products p
-        WHERE p.merchant_id = ? AND p.in_stock = 1
-          AND NOT EXISTS (SELECT 1 FROM import_skus s WHERE s.run_id = ? AND s.sku = p.sku)`
-    ).bind(merchantId, runId).all();
-    const ids = (gone.results || []).map((r) => r.id);
-    retired = ids.length;
-    for (let i = 0; i < ids.length; i += 100) {
-      const slice = ids.slice(i, i + 100);
-      await env.DB.prepare(
-        `UPDATE products SET in_stock = 0, updated_at = datetime('now') WHERE id IN (${slice.map(() => '?').join(',')})`
-      ).bind(...slice).run();
-    }
+  // Every chunk records the SKUs it carried, not only a chunk that calls itself complete. The retirement
+  // below reads the union of the whole run, so it has to be there whichever chunk declared the sheet
+  // complete - and the batch is 50 rows of two values, because D1 allows 100 bound values per statement
+  // and 100 rows of (?,?) is 200. At 100 it threw after the products of the chunk were already written.
+  const skus = [...new Set(rows.map((r) => r.sku).filter(Boolean))];
+  for (let i = 0; i < skus.length; i += 50) {
+    const slice = skus.slice(i, i + 50);
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO import_skus (run_id, sku) VALUES ${slice.map(() => '(?,?)').join(',')}`
+    ).bind(...slice.flatMap((sku) => [runId, sku])).run();
   }
 
   // the report: only what changed or failed, with the old and the new value
@@ -345,6 +356,27 @@ export async function applySheet(env, who, merchantId, rows, runId, chunk, chunk
        finished_at = CASE WHEN chunks_done + 1 >= chunks_expected THEN datetime('now') ELSE finished_at END
      WHERE id = ? RETURNING chunks_done, chunks_expected, finished_at`
   ).bind(runId).first();
+
+  // A complete sheet is authoritative: anything the store sells that the sheet does not name stops being
+  // sold. Only on the last chunk of the run - a chunk of a sheet is not the sheet, and retiring on every
+  // chunk emptied a shelf of every product that happened to arrive in a later one. Nothing is deleted;
+  // order rows point at these ids and the archive has to survive so a list can be reviewed later.
+  let retired = 0;
+  if (complete && done && done.chunks_done === done.chunks_expected) {
+    const gone = await env.DB.prepare(
+      `SELECT p.id FROM products p
+        WHERE p.merchant_id = ? AND p.in_stock = 1
+          AND NOT EXISTS (SELECT 1 FROM import_skus s WHERE s.run_id = ? AND s.sku = p.sku)`
+    ).bind(merchantId, runId).all();
+    const ids = (gone.results || []).map((r) => r.id);
+    retired = ids.length;
+    for (let i = 0; i < ids.length; i += 100) {
+      const slice = ids.slice(i, i + 100);
+      await env.DB.prepare(
+        `UPDATE products SET in_stock = 0, updated_at = datetime('now') WHERE id IN (${slice.map(() => '?').join(',')})`
+      ).bind(...slice).run();
+    }
+  }
 
   return {
     run_id: runId,
@@ -569,14 +601,19 @@ export async function staffRoute(req, env, url, path) {
     const id = Number(oconfirm[1]);
     const gate = await deliverGuard(env, id, who);
     if (gate.error) return json({ error: gate.error }, gate.code || 403);
-    const cur = await env.DB.prepare('SELECT id, status FROM orders WHERE id = ?').bind(id).first();
-    if (!cur) return json({ error: 'الطلب مش موجود' }, 404);
-    if (cur.status !== 'placed') return json({ error: 'الطلب اتأكد خلاص', status: cur.status }, 409);
-    await env.DB.batch([
-      env.DB.prepare("UPDATE orders SET status='confirmed', updated_at=datetime('now') WHERE id=?").bind(id),
-      env.DB.prepare('INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)')
-        .bind(id, cur.status, 'confirmed', who.label || who.role, 'المحل أكد الطلب'),
-    ]);
+    // The status is the condition, not something read a moment earlier: two taps cannot both win, and a
+    // cancel or a delivery that lands between the read and the write cannot be overwritten back to
+    // confirmed. No row changed means someone else moved the order first, and that is a 409.
+    const upd = await env.DB.prepare(
+      "UPDATE orders SET status='confirmed', updated_at=datetime('now') WHERE id=? AND status='placed'"
+    ).bind(id).run();
+    if (!upd.meta || !upd.meta.changes) {
+      const now = await env.DB.prepare('SELECT status FROM orders WHERE id = ?').bind(id).first();
+      if (!now) return json({ error: 'الطلب مش موجود' }, 404);
+      return json({ error: 'الطلب مش جديد، اتغيّر قبل كده', status: now.status }, 409);
+    }
+    await env.DB.prepare('INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)')
+      .bind(id, 'placed', 'confirmed', who.label || who.role, 'المحل أكد الطلب').run();
     return json({ ok: true, status: 'confirmed' });
   }
 
@@ -730,15 +767,18 @@ export async function staffRoute(req, env, url, path) {
     const next = {};
     // The price arrives the way the screen has it: piasters, or pounds as the sheet writes them.
     if (body.price_cents !== undefined || body.price !== undefined) {
-      const cents = body.price_cents !== undefined ? asInt(body.price_cents) : Math.round(Number(body.price) * 100);
-      if (cents === null || !Number.isFinite(cents) || cents < 0) return json({ error: 'السعر مش رقم' }, 400);
-      next.price_cents = cents;
+      const pr = priceCentsFrom(body);
+      if (pr.error || pr.cents < 0) return json({ error: 'السعر مش رقم' }, 400);
+      next.price_cents = pr.cents;
     }
     for (const f of ['name_ar', 'name_en', 'category', 'subcategory', 'unit', 'image_url', 'sku', 'barcode']) {
       if (body[f] === undefined) continue;
       next[f] = body[f] === null ? null : String(body[f]).trim();
     }
     if (next.name_ar !== undefined && !next.name_ar) return json({ error: 'الاسم مطلوب' }, 400);
+    // A blank sku is not "no sku": it is the key the sheet matches on, and an empty one makes every later
+    // import of that row fail to find it.
+    if (next.sku !== undefined && !next.sku) return json({ error: 'الكود مطلوب' }, 400);
     for (const f of ['in_stock', 'rx', 'price_on_request']) {
       if (body[f] !== undefined) next[f] = Number(body[f]) ? 1 : 0;
     }
@@ -784,8 +824,14 @@ export async function staffRoute(req, env, url, path) {
     const nameAr = String(body.name_ar || '').trim();
     if (!nameAr) return json({ error: 'الاسم مطلوب' }, 400);
     const onRequest = Number(body.price_on_request) ? 1 : 0;
-    const cents = body.price_cents !== undefined ? asInt(body.price_cents) : Math.round(Number(body.price) * 100);
-    if (!onRequest && (cents === null || !Number.isFinite(cents) || cents < 0)) {
+    let cents = null;
+    if (body.price_cents !== undefined || body.price !== undefined) {
+      const pr = priceCentsFrom(body);
+      if (pr.error) {
+        if (!onRequest) return json({ error: 'السعر مطلوب' }, 400);
+      } else cents = pr.cents;
+    }
+    if (!onRequest && (cents === null || cents < 0)) {
       return json({ error: 'السعر مطلوب' }, 400);
     }
     const sku = String(body.sku || '').trim() || 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
