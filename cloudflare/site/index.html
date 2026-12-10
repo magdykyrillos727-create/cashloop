@@ -387,7 +387,9 @@ function prodRow(p,sub){
  const uvs=vs.filter(v=>v.kind&&v.kind!=='size');   // 'size' variants are clothing sizes, not sellable units
  if(uvs.length){const u=uvs.find(x=>x.id===SU[p.id])||uvs.find(x=>x.stock>0)||uvs[0];SU[p.id]=u?u.id:null;
   const k=keyOf(p,u),q=qtyOf(p.merchant_id,k),out=!u||u.stock<1;
-  return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}
+  // A meal sold سنجل / دابل / وسط had no way into its own page: the card was text and chips only, so tapping
+  // a restaurant product did nothing. The photo and the name open the page; the chips and counter stay buttons.
+  return `<div class="card prodvar"><div class="row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</a>
  <div class="sub">${esc([sub,p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,u)}</b>${out?' <span class="bad">خلص</span>':''}</div></div></div>
  <div class="chiprow"><span class="chiplabel">${t('الوحدة','Unit')}</span><div class="sizes">${uvs.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickUnit(${p.id},${x.id})">${esc(x.unit_label||'')}${x.price>0?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>
  <div class="row">${out?'':qtyCtl(p,k,q)}</div></div>`}
@@ -415,7 +417,10 @@ function prodRow(p,sub){
  const cheapest=inStock.slice().sort((a,b)=>((a.price||p.price)-(b.price||p.price)))[0];
  const v=sizes.find(x=>x.id===SV[p.id]&&x.stock>0)||cheapest||sizes[0]; SV[p.id]=v?v.id:null;
  const k=keyOf(p,v), q=qtyOf(p.merchant_id,k), soldout=!v||v.stock<1;
- return `<div class="card prodvar"><div class="row"><div class="emoji">${thumb(p)}</div><div class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}
+ // A row that sells units or sizes had no way into its own page: the card was plain text and chips, so
+ // tapping a restaurant meal (سنجل / وسط) or a shirt did nothing at all. The photo and the name open the
+ // page; the chips and the counter stay buttons.
+ return `<div class="card prodvar"><div class="row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</a>
  <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,v)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
  ${colours.length>1?`<div class="chiprow"><span class="chiplabel">اللون</span>${colours.map(c=>`<button class="chip col ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')"><i class="swatch" data-c="${esc(c)}"></i>${esc(colourAr({colour:c}))}</button>`).join('')}</div>`:''}
  ${sizes.length>1?`<div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:''}

@@ -101,8 +101,16 @@ for mid, was in old['stores'].items():
 reg = os.path.join(ROOT, 'public', 'img', 'products', 'ai_images.json')
 if os.path.exists(reg):
     try:
-        for it in (json.load(open(reg)).get('images') or []):
-            rel = str(it.get('path') or '').replace('/img/products/', '', 1)
+        # The registry is written by more than one batch, so it is read in both shapes: a list of paths, and
+        # the older {images:[{path:...}]}. A registry that cannot be read is a failure, not a pass.
+        raw = json.load(open(reg))
+        items = raw.get('images') if isinstance(raw, dict) else raw
+        for it in (items or []):
+            if isinstance(it, dict):
+                rel = str(it.get('path') or '')
+            else:
+                rel = str(it or '')
+            rel = rel.replace('/img/products/', '', 1)
             if rel and rel not in now['photo_files']:
                 problems.append('a generated photo listed in ai_images.json is not in the repository: %s' % rel)
     except Exception as e:
