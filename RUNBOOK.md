@@ -1,0 +1,220 @@
+# RUNBOOK — Cashloop
+
+دليل تشغيل المشروع من الصفر: الموارد، المتغيرات، البناء، الاختبار، النشر، الداتابيز، الكتالوج والصور، وقواعد الفلوس.
+مكتوب عشان أي حد (أو شركة مراجعة) يقدر يشغّل ويصون المشروع من غير ما يسأل صاحبه.
+
+آخر تحديث: 2026-12-10 — الكوميت اللي الدليل ده مطابق له: `67fe6a6c`.
+
+---
+
+## 1. الخدمات والموارد
+
+| المورد | الاسم | ملاحظات |
+|---|---|---|
+| الواجهة (ثابتة) | Cloudflare Pages — مشروع `cashloop` | https://cashloop.pages.dev |
+| الـAPI | Cloudflare Worker — `cashloop-api` | https://cashloop-api.cashloop.workers.dev |
+| الداتابيز | Cloudflare D1 — `cashloop` | الـ`database_id` في `cloudflare/wrangler.toml` |
+| المساعد | Google Gemini (عبر مفتاح في الـWorker) | أسماء الموديلات في `GEMINI_MODEL` |
+| الكلام | Gemini TTS عبر مسار `/tts` | مقفول لو `TTS_ENABLED` مش `1` |
+| الريبو | GitHub — `magdykyrillos727-create/cashloop` | الفرع `main` هو المصدر |
+
+الواجهة بتتكلم مع الـWorker على `SITE_ORIGIN`، والـWorker بيسمح بالـCORS لأصل الواجهة بس.
+
+---
+
+## 2. المتطلبات
+
+- Node.js 20+ و`npm`
+- Python 3.10+ (سكربتات الكتالوج والصور)
+- `npx wrangler@3.114.0` — الإصدار مثبَّت في `cloudflare/ops/deploy.sh`، ومستخدم في كل السكربتات. متغيّروش من غير ما تجربوا.
+- توكن Cloudflare بصلاحيات: Workers Scripts (Edit)، D1 (Edit)، Pages (Edit)، Account settings (Read). `deploy.sh` بيتحقق من الصلاحيات بنفسه قبل أي نشر (`check_scopes`).
+
+---
+
+## 3. متغيرات البيئة والأسرار
+
+### 3.1 متغيرات عادية (في `cloudflare/wrangler.toml` تحت `[vars]`)
+
+| الاسم | القيمة الافتراضية | بيعمل إيه |
+|---|---|---|
+| `SITE_ORIGIN` | `https://cashloop.pages.dev` | الأصل المسموح له في CORS |
+| `TTS_ENABLED` | `1` | لو مش `1` مسار `/tts` بيرجع 404 |
+| `GEMINI_MODEL` | `gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite` | ترتيب الموديلات، الأول هو الأساسي |
+| `AI_SEARCH_INDEX` | `1` | البحث بالمؤشر الجاهز بدل الفحص الكامل |
+| `TTS_DAILY_CAP` | `60` | أقصى عدد نداءات TTS في اليوم |
+| `BUILD_COMMIT` | (اختياري) | بيتعرض في `/health` للتأكد من الكوميت اللي شغال |
+| `VOICE_MOCK_JSON` | (اختياري) | رد صوتي ثابت للاختبارات، مش للإنتاج |
+
+### 3.2 أسرار (مش في الريبو — تتحط بأمر واحد لكل واحد)
+
+| الاسم | بيستخدمه | إيه اللي يحصل من غيره |
+|---|---|---|
+| `GEMINI_API_KEY` | `assistant.js` و`tts.js` | المساعد مش هيرد، و`/tts` مقفول |
+| `PROBE_KEY` | مسار `/_probe` في `index.js` | مسار التشخيص بيرجع 404 |
+| `GITHUB_DISPATCH_TOKEN` | `staff.js` (تشغيل workflow من اللوحة) | زر التشغيل في لوحة الموظفين مش هيشتغل |
+| `CLOUDFLARE_API_TOKEN` | النشر فقط (بيتقرأ من ملف، مش من الريبو) | مش هتقدر تنشر |
+
+```bash
+cd cloudflare
+npx -y wrangler@3.114.0 secret put GEMINI_API_KEY
+npx -y wrangler@3.114.0 secret put PROBE_KEY
+npx -y wrangler@3.114.0 secret put GITHUB_DISPATCH_TOKEN
+```
+
+ممنوع تحط أي قيمة سر في ملف متتبَّع في git أو في رسالة شات. القيم بتتحط بالcommand فوق أو من إعدادات Pages.
+
+---
+
+## 4. التشغيل والاختبار محليًا
+
+```bash
+cd cloudflare
+npm install                # better-sqlite3 وqrcode-reader للاختبارات
+node run_tests.mjs         # كل الاختبارات المحلية
+```
+
+- `run_tests.mjs` بيلقط كل `test_*.mjs` ويستثني `test_tts.mjs` (محتاج مفتاح موديل، بيتشغّل لوحده).
+- الاختبارات بتشغّل `worker.fetch` الحقيقي على `better-sqlite3` + ملفات `migrations/` — يعني بتختبر الكود الفعلي مش نسخة منه.
+- أي تعديل في `site/index.html` بيتأثر على اختبارات الواجهة اللي بتقرأ الملف نفسه (`test_cart_price.mjs`، `test_cart_shell.mjs`، `test_shelf_render.mjs`).
+
+### 4.1 جدول الاختبارات
+
+| الملف | بيغطي إيه |
+|---|---|
+| `test_assistant.mjs` | المساعد: الكتالوج بيرد والموديل بيتكلم بس |
+| `test_auth.mjs` | الحسابات والجلسات |
+| `test_cart_price.mjs` | تأكيد الطلب: مطابق، سعر اتحرك، سيرفر واقع، estimate مقفول |
+| `test_cart_shell.mjs` | درج السلة: مفيش مايك، بيفتح على الضغطة |
+| `test_deliver_auth.mjs` | مين مسموح له يعلّم الطلب «اتسلّم» |
+| `test_direct_confirm.mjs` | السيرفر: قراءة `IN` واحدة، حساب في الذاكرة، 409 من غير كتابة |
+| `test_order_auth.mjs` | مسار الطلب تحت جلسة حقيقية |
+| `test_pass.mjs` | باقة التوصيل 30ج / 15 توصيلة |
+| `test_photos.mjs` | كل صورة بتتخدم من المشروع نفسه |
+| `test_shelf_render.mjs` | كارت الرف: ملابس/لون واحد/شريط وعلبة/منتج عادي |
+| `test_site_auth.mjs` | ربط تسجيل الدخول في الواجهة |
+| `test_tools.mjs` | أدوات المساعد (41 فحص) |
+| `test_tts.mjs` | مسار `/tts` من غير موديل ومفتاح (بيتشغّل لوحده) |
+| `test_units.mjs` | الوحدات: «20 قرص» مش كمية، والاسم زي ما هو |
+
+---
+
+## 5. البناء والنشر
+
+كل النشر بيمر من `cloudflare/ops/deploy.sh`. ممنوع `wrangler deploy` يدوي، لأن السكربت هو اللي بيشغّل الاختبارات وبيتحقق من التطابق.
+
+```bash
+cd cloudflare
+CLOUDFLARE_TOKEN_FILE=/path/to/token bash ops/deploy.sh <target>
+```
+
+| الـtarget | بيعمل إيه |
+|---|---|
+| `migrate` | بيشغّل `migrate.py --remote` (كل الـmigrations الجديدة على D1) |
+| `seed` | بينفّذ `seed.sql` على D1 (بيانات أساسية) |
+| `worker` | اختبارات → نشر الـWorker → `parity.sh` |
+| `pages` | اختبارات → نشر الـWorker → `build.py` (كتالوج جديد) → `assemble.sh` → نشر Pages → `parity.sh` |
+| `pages-shell` | نفس `pages` بس من غير إعادة بناء الكتالوج (بيستخدم `site/out/data` الموجود) — للتعديلات في الواجهة بس |
+| `verify` | فحوصات بدون نشر |
+
+شروط مسبقة: الشغل مدفوع على `main` (السكربت بيرفض غير كده)، والاختبارات خضراء، والتوكن موجود.
+
+`ops/parity.sh` بيقارن كل ملف متخدم على الحي بالنسخة اللي في الريبو، وكمان كوميت الـWorker. لو طلع `PARITY FAILED` بعد نشر ناجح، ده غالبًا سباق كاش في CDN: استنى 20 ثانية وأعد نفس الأمر — بيرجع `PARITY OK` من غير أي تغيير.
+
+---
+
+## 6. الداتابيز
+
+- الـschema بالكامل في `cloudflare/migrations/0001..0019` — دي المصدر، مش أي ملف تاني.
+- `cloudflare/seed.sql` فيه البيانات الأساسية (متاجر، إعدادات، منتجات بداية).
+- الجداول الأساسية: `merchants`، `products`، `product_variants`، `product_aliases`، `store_sections`، `carts`، `cart_items`، `orders`، `order_items`، `order_events`، `users`، `addresses`، `wallet_entries`، `delivery_passes`، `cashback_rules`، `settings`، `model_usage`، `staff_tokens`، `staff_edits`، `login_attempts`، `import_runs`، `import_rows`، `import_skus`، وكمان جداول البحث `products_fts`.
+
+```bash
+# نسخة احتياطية (SQL كامل)
+cd cloudflare
+npx -y wrangler@3.114.0 d1 export cashloop --remote --output backup/cashloop-$(date +%F).sql
+# استرجاع
+npx -y wrangler@3.114.0 d1 execute cashloop --remote --file=backup/cashloop-YYYY-MM-DD.sql
+```
+
+تفاصيل النسخ والاسترجاع والتحقق: `cloudflare/ops/backup-and-restore.md`، ولحظة الانتقال: `cloudflare/ops/cutover-reconciliation.md`.
+
+**الحد المجاني:** D1 عندها حد قراءة يومي. لو الرد جه `D1_ERROR: ... exceeded D1's free tier daily row read limit` (كود 7500) فالقراءات بتترفض لحد منتصف الليل UTC. الاختبارات المحلية مش بتتأثر.
+
+---
+
+## 7. الكتالوج (البيانات اللي الواجهة بتقراها)
+
+```bash
+cd cloudflare
+python3 scripts/export_catalogue.py /tmp/catalogue.json     # من D1
+python3 site/build.py                                        # يبني site/data من الكتالوج
+./site/assemble.sh                                           # يجمع site/out (html + js + css + img + data)
+```
+
+- `export_catalogue.py` هو الطريق الرسمي: الكتالوج بيتصدّر من D1 لملف JSON. للشغل أوفلاين: `CATALOGUE_JSON=/path/file.json python3 site/build.py`.
+- `site/build.py` بيكتب shards في `site/data` (مجلد لكل متجر) — الواجهة بتقراها من غير أي API.
+- `assemble.sh` بيجمع `site/out` وينسخ الصور والخطوط من `public/`، وبيستقبل فلاج `--allow-external-refs` للـshell بس.
+- `scripts/check_no_loss.py` بيتأكد إن عدد المنتجات والصور في البناء مطابق للكتالوج قبل النشر.
+
+---
+
+## 8. الصور والربط
+
+- صور الموقع الحالي: `cloudflare/public/img` — منها `products/` (13,181 ملف)، `char/` (شخصية المساعد)، و`placeholder.svg` و`fb-hyper.svg` و`fb-pharmacy.svg`.
+- **ملف الربط:** `cloudflare/public/img/bindings.json` — 28,225 مدخل، المفتاح id المنتج والقيمة مسار الصورة (مثال: `"10000": "/img/products/hyper/10000.webp"`). ده اللي بيمنع الصور إنها تضيع لما الكتالوج يتغير.
+- الصورة بتتربط بكود ثابت (باركود ← sku ← id)، مش بترتيب الصف في الشيت: `scripts/imageresolve.py`.
+- `scripts/check_images.py` فيه **فحصين منفصلين**: (1) الملف المذكور مش موجود، (2) المرجع خارجي (`http(s)://`). المرجع الخارجي فشل، إلا لو اتبعت `--allow-external-refs` (بيستخدمها `pages-shell` بس وبيطبع تحذير).
+- سكربتات مساعدة: `sync_images.py` (تنزيل صور من مصدر)، `copy_referenced_images.py`، `image_bind.py` (توليد `bindings.json`).
+- صور النسخة القديمة موجودة في `public/` بجذر الريبو (17,914 ملف) — مش مستخدمة في بناء الموقع الحالي.
+
+---
+
+## 9. الفلوس: الأسعار، الكاش باك، المحفظة
+
+كل الأرقام دي في الكود أو في جدول `settings`، ومفيش رقم بيتحسب في المتصفح كمرجع نهائي.
+
+| القاعدة | القيمة | المكان |
+|---|---|---|
+| رسوم التوصيل | 2,000 قرش (20 ج) | `DELIVERY_FEE` في `src/index.js` و`settings.delivery_fee_cents` |
+| الكاش باك | 300 نقطة أساس = 3% | `settings.cashback_bp` و`merchants.cashback_bp` |
+| باقة التوصيل | 3,000 قرش (30 ج) مقابل 15 توصيلة | `PASS_PRICE_CENTS` و`PASS_DELIVERIES` في `src/passes.js` |
+| حد الموديل اليومي | 20 نداء لكل موديل | `settings.model_daily_limit_order` |
+
+- **الكاش باك على المدفوع كاش بس.** الرصيد المحفوظ والباقة مش بيكسّبوا كاش باك.
+- **المحفظة** قيود في `wallet_entries`، مفيش رصيد سالب، ومفيش خصم أكبر من الرصيد.
+- **الباقة** عدد توصيلات مش فلوس: مش بتشتري سلع، وبتتخصم توصيلة لكل طلب، وبتتفعّل من الأدمن بعد ما التحويل يوصل.
+- **تأكيد الطلب:** الصفحة بتبعت السطور اللي على الشاشة (منتج + وحدة + كمية + السعر المعروض)، والسيرفر بيعمل **قراءة واحدة `WHERE id IN (...)`** للأسعار، بيحسب الإجمالي والتوصيل والكاش باك **في الذاكرة**، وبيكتب الطلب في batch واحد بس لو الأرقام مطابقة. لو سعر اتحرك: `409 {rule:'price_changed', lines:[...]}` ومفيش أي كتابة.
+- **ممنوع اختراع سعر:** سعر الوحدة من الـvariant، والصنف اللي سعره عند الطلب بيفضل من غير سعر، والصورة/الاسم ما بيغيروش سعر.
+- **اسم منتج مش موجود في الرف** → «مش متاح». مفيش بديل ولا دواء بديل.
+
+---
+
+## 10. المساعد الصوتي وTTS
+
+- العقل: `src/assistant.js` — بيفهم الطلب، بيختار أداة، ويرد. الأدوات نفسها في `src/tools.js` (`runToolLoop`) ومغطاة بـ`test_tools.mjs`.
+- الموديلات: `GEMINI_MODEL` (لستة بترتيب الأولوية). المفتاح `GEMINI_API_KEY`.
+- الحد اليومي لكل موديل في `settings.model_daily_limit_order`، والاستخدام بيتسجل في `model_usage` — التطبيق بيعرف امتى صرف حصة اليوم وبيقف.
+- الصوت: `/tts` بيحوّل الرد لكلام، مقفول بـ`TTS_ENABLED` ومحدود بـ`TTS_DAILY_CAP`.
+- التشخيص: `GET /_probe` بهيدر `x-probe-key: $PROBE_KEY`.
+- في الواجهة: `site/voice2.js` (المايك والتحويل) و`site/char.js` (الشخصية). السلة نفسها **ما بتطلبش المايك** أبدًا.
+
+---
+
+## 11. مشاكل شائعة
+
+| العرض | السبب | الحل |
+|---|---|---|
+| `D1_ERROR ... 7500` | الحد اليومي للقراءة | استنى منتصف الليل UTC، أو قلّل القراءات |
+| `PARITY FAILED` بعد نشر ناجح | سباق كاش في CDN | استنى 20 ثانية وأعد `deploy.sh` |
+| صفحة قديمة في المتصفح | كاش المتصفح | افتح `?x=<commit>` أو hard reload |
+| المساعد مش بيرد | `GEMINI_API_KEY` مش متظبط أو الحصة خلصت | `secret put` أو استنى تصفير الحصة |
+| `/tts` بيرجع 404 | `TTS_ENABLED` مش `1` | ظبط المتغير وأعد النشر |
+| الرف فاضي وخطر في الكونسول | خطأ JS في رسم الكارت | `node test_shelf_render.mjs` بيمسكه |
+| صور مش ظاهرة بعد بناء | `check_images.py` فشل أو `bindings.json` قديم | راجع تقرير البناء وأعد `image_bind.py` |
+
+---
+
+## 12. اللي محتاج قيم أسرار حقيقية عند التسليم
+
+`GEMINI_API_KEY`، `PROBE_KEY`، `GITHUB_DISPATCH_TOKEN`، و`CLOUDFLARE_API_TOKEN` (للنشر).
+كلهم بيتحطوا بأوامر `wrangler secret put` أو من إعدادات المشروع — مش في الريبو، ومش في أي ملف في الحزمة.
