@@ -22,7 +22,7 @@ try:
 except Exception:
     pass
 
-total = photo = placeholder = none = missing = 0
+total = photo = placeholder = none = missing = remote = 0
 missing_list = []
 for mid in sorted(os.listdir(data), key=lambda x: int(x) if x.isdigit() else 0):
     d = os.path.join(data, mid)
@@ -42,6 +42,12 @@ for mid in sorted(os.listdir(data), key=lambda x: int(x) if x.isdigit() else 0):
             if not url:
                 n += 1
                 continue
+            if url.startswith(('http://', 'https://')):
+                # A photo hosted outside the deploy is not a file the deploy has to carry: the browser draws it
+                # from its own host. Counted and printed so the split stays visible, never a build failure.
+                remote += 1
+                p += 1
+                continue
             if url.startswith('/img/fb-'):
                 ph += 1
                 continue
@@ -58,8 +64,8 @@ for mid in sorted(os.listdir(data), key=lambda x: int(x) if x.isdigit() else 0):
     print('%-22s cards %5d  photo %5d  placeholder %5d  no image %4d' % (names.get(mid, mid)[:22], t, p, ph, n))
 
 print('---')
-print('all stores: cards %d, photo %d, placeholder %d, no image %d, broken reference %d'
-      % (total, photo, placeholder, none, missing))
+print('all stores: cards %d, photo %d (of them hosted outside the deploy %d), placeholder %d, no image %d, broken reference %d'
+      % (total, photo, remote, placeholder, none, missing))
 if missing:
     print('FAILED: %d cards name a file the deploy does not carry:' % missing)
     for m in missing_list:
