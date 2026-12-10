@@ -381,7 +381,8 @@ async function handle(req, env, url) {
           const unitPrice = (v && Number(v.product_id) === Number(p.id) && v.price_cents > 0) ? v.price_cents : p.price_cents;
           const line = unitPrice * qty;
           g.gross += line;
-          g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, name: p.name_ar,
+          g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null,
+            name: (v && v.size) ? `${p.name_ar} ${v.size}` : p.name_ar,
             price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
           groups.set(p.merchant_id, g);
         }

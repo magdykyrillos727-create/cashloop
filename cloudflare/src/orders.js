@@ -24,6 +24,7 @@ export function publicId() {
 async function priceCart(env, cartId) {
   const rows = await env.DB.prepare(
     `SELECT ci.product_id, ci.variant_id, ci.qty, p.name_ar, p.name_en, p.in_stock,
+            pv.size AS variant_size,
             COALESCE(p.hidden,0) AS hidden, p.price_on_request, p.merchant_id,
             COALESCE(pv.price_cents, p.price_cents) AS price_cents
        FROM cart_items ci
@@ -133,7 +134,8 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
     stmts.push(env.DB.prepare(
       `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
        SELECT id,?,?,?,?,?,?,? FROM orders WHERE public_id=?`
-    ).bind(l.merchant_id, l.product_id, l.variant_id || null, l.name_ar || l.name_en, l.price_cents, l.qty, l.line_total_cents, id));
+    ).bind(l.merchant_id, l.product_id, l.variant_id || null,
+      ((l.name_ar || l.name_en) + (l.variant_size ? ' ' + l.variant_size : '')), l.price_cents, l.qty, l.line_total_cents, id));
   }
   stmts.push(env.DB.prepare(
     `INSERT INTO order_events (order_id,from_status,to_status,actor,note)

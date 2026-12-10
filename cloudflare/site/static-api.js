@@ -307,7 +307,8 @@ async function doQuote(items, useWallet){
 
     if(p.price_on_request) por = true;
     g.gross += line;
-    g.lines.push({product_id:Number(it.product_id), variant_id: vid ? Number(vid) : null, name:p.name,
+    g.lines.push({product_id:Number(it.product_id), variant_id: vid ? Number(vid) : null,
+      name: (u && u.l) ? `${p.name} ${u.l}` : p.name,
       price:unitPrice, qty, line, unit:(u && u.l) || p.unit, price_on_request:!!p.price_on_request});
     groups.set(p.merchant_id, g);
   }
