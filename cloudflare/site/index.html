@@ -668,7 +668,7 @@ const labBlock=()=>`<div class="card labbook"><b>${t('يوم السحب في ا�
  ${labSlot&&labSlot.day&&labSlot.hour?'':`<div class="sub bad">${t('اختار اليوم والميعاد قبل التأكيد','Pick a day and a window before confirming')}</div>`}</div>`;
 // What the page already knows about a cart line, from the catalogue the home screen loaded. No network call.
 function localLine(k,qty){const p=parseKey(k);const m=MS.find(x=>x.id==(p.merchant_id||cart.m));const pr=m&&(m.products||[]).find(x=>x.id==p.product_id);const price=pr?(pr.price||0):0;
- return {...p,qty:Number(qty)||1,known:!!pr,name:(pr&&(pr.name_ar||pr.name))||('# '+p.product_id),price:pr?price:null,line:pr?price*(Number(qty)||1):null,unit:(pr&&pr.unit)||''};}
+ return {...p,qty:Number(qty)||1,known:!!pr,name:(pr&&(pr.name_ar||pr.name))||t('صنف','Item'),price:pr?price:null,line:pr?price*(Number(qty)||1):null,unit:(pr&&pr.unit)||''};}
 function localLines(){return Object.entries(cart.i).map(([k,q])=>localLine(k,q));}
 // The invoice as the page can already draw it: the lines and the goods total. The delivery, the wallet and
 // the cashback come from the server's quote a moment later; until then the drawer says so instead of sitting

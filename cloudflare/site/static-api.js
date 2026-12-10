@@ -233,6 +233,8 @@ function setToken(t){
   TOKEN = t || '';
   try { if (TOKEN) { localStorage.setItem('cl_token', TOKEN); localStorage.setItem('token', TOKEN); } else { localStorage.removeItem('cl_token'); localStorage.removeItem('token'); } } catch(e){}
 }
+// Until when the quote should not bother the live API (set when it fails or times out).
+let QUOTE_API_DOWN_UNTIL = 0;
 async function worker(path, method, body){
   const headers = {'content-type':'application/json', 'x-device-id': DEVICE};
   if (TOKEN) headers.authorization = 'Bearer ' + TOKEN;
@@ -463,7 +465,25 @@ window.fetch = async function(u, o){
       // The live API owns the prices, including the unit picked on the card: a meal sold سنجل and دابل is
       // two prices on one card, and the basket has to charge the one on the chip. The local quote below is
       // the answer only when the API cannot be reached, so a basket still opens with the API down.
-      try { return resp(await worker('/api/quote', method, body)); } catch(e) {}
+      // The API is asked first, but never for long: a Worker that cannot answer leaves the request hanging,
+      // and the basket used to sit there waiting before it drew anything. 1.2s and the local quote answers.
+      // A failed attempt is remembered for half a minute so every + or - does not pay that wait again.
+      if(Date.now() >= QUOTE_API_DOWN_UNTIL){
+        const ctl = new AbortController();
+        const timer = setTimeout(()=>ctl.abort(), 1200);
+        try {
+          const r = await origFetch(API_BASE + '/api/quote', {
+            method: method || 'POST',
+            headers: Object.assign({'content-type':'application/json','x-device-id':DEVICE}, TOKEN?{authorization:'Bearer '+TOKEN}:{}),
+            body: body ? JSON.stringify(body) : undefined,
+            signal: ctl.signal,
+          });
+          const d = await r.json().catch(()=>({}));
+          if(!r.ok) throw new Error(d.error || ('خطأ ' + r.status));
+          return resp(d);
+        } catch(e) { QUOTE_API_DOWN_UNTIL = Date.now() + 30000; }
+        finally { clearTimeout(timer); }
+      }
       const items=(body&&body.items)||[];
       const q=await doQuote(items, !!(body&&body.use_wallet));
       // A basket built from an assistant reply can name products this snapshot has not got: the reply
