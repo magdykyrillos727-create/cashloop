@@ -83,13 +83,16 @@ export function createCart() {
 
 // The loop. `callModel(contents)` returns {ok, parts, usage, model} or {ok:false, reason, down};
 // `dispatch(name, args)` returns the JSON that goes back to the model and never throws.
-export async function runToolLoop({ question, callModel, dispatch, maxRounds = 3 }) {
+export async function runToolLoop({ question, callModel, dispatch, maxRounds = 3, deadline = 0 }) {
   const contents = [{ role: 'user', parts: [{ text: String(question || '') }] }];
   const trace = [];
   let usage = null;
   let model = null;
   for (let round = 1; round <= maxRounds; round++) {
-    const res = await callModel(contents);
+    // The voice screen is waiting on this: a loop that keeps asking is worth less than a plain answer
+    // that arrives. Past the deadline the calls already made still count, only the sentence is dropped.
+    if (deadline && Date.now() > deadline) return { ok: false, reason: 'deadline', trace, rounds: round };
+    const res = await callModel(contents, deadline ? Math.max(1200, deadline - Date.now()) : 0);
     if (!res || !res.ok) return { ok: false, reason: (res && res.reason) || 'model', down: !!(res && res.down), trace, rounds: round };
     model = res.model || model;
     if (res.usage) {

@@ -89,6 +89,13 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
   check('the model turn is replayed as it came', second[second.length - 2].role === 'model' && second[second.length - 2].parts.length === 3);
 }
 
+// A spent deadline stops the loop before another model call: the voice screen is waiting.
+{
+  let calls = 0;
+  const r = await runToolLoop({ question: 'x', deadline: Date.now() - 1, callModel: async () => { calls++; return { ok: true, parts: [{ text: 'a' }] }; }, dispatch: async () => ({}) });
+  check('a spent deadline stops the loop before another call', !r.ok && r.reason === 'deadline' && calls === 0, `reason ${r.reason} calls ${calls}`);
+}
+
 // ── 2. The dispatcher: an id it never searched cannot be added, a searched one can ─────────────────
 {
   const made = toolDispatcher(env, []);

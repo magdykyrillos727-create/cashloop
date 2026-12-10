@@ -1235,11 +1235,12 @@ const TOOL_SYSTEM = `انت مساعد طلبات Cash Loop - بني مزار. �
 - لما تخلص رد بجملة أو جملتين بالمصري من غير مقدمات، وقول الأصناف اللي ضفتها.`;
 
 // One turn of the loop: the sentence, the tool declarations, and whatever the model sends back.
-async function geminiToolTurn(env, model, contents) {
+async function geminiToolTurn(env, model, contents, remaining = 0) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return { ok: false, reason: 'no key' };
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), Math.min(await modelTimeout(env), 7000));
+  const budget = Math.min(await modelTimeout(env), 7000, remaining > 0 ? remaining : Infinity);
+  const timer = setTimeout(() => ctl.abort(), budget);
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
@@ -1322,12 +1323,17 @@ async function orderWithTools(env, query, rows) {
   if (asksOf(query).length < 2) return null;
   const made = toolDispatcher(env, rows);
   const question = `جملة العميل: ${query}\n\nابحث عن كل صنف في الجملة، وضيف اللي تلاقيه للسلة.`;
+  // A tool turn is two model calls at best (the calls, then the sentence) and the voice screen is waiting:
+  // nine seconds is the whole allowance, and a loop still asking at that point gives up its sentence
+  // rather than its customer.
+  const deadline = Date.now() + 9000;
   const run = await withModelChain(env, 'order', async (model) => {
     const r = await runToolLoop({
       question,
-      callModel: (contents) => geminiToolTurn(env, model, contents),
+      callModel: (contents, remaining) => geminiToolTurn(env, model, contents, remaining),
       dispatch: made.dispatch,
       maxRounds: 3,
+      deadline,
     });
     // Calls were made and the cart is built even if the last round ran out: that is a usable order.
     if (r.ok || (r.trace && r.trace.length)) {
