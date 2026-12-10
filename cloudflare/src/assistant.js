@@ -57,6 +57,12 @@ function quantityOf(q) {
     if (SIZE_G[u] != null && grams === null) grams = Math.round(Number(num.replace(',', '.')) * SIZE_G[u]);
     return ' ';
   });
+  // A pack count in the drug's own name is what the box holds, not how many boxes he wants: "بيوريفامين
+  // 200مجم 20 قرص شريط" read as twenty strips invoiced 1,260 instead of 63. Ten or more tablets, capsules,
+  // ampoules or sachets after a number describe the pack; a small number next to a pill form - "2 اقراص" -
+  // is still something a customer asks for, so it stays a quantity.
+  n = n.replace(/(\d+(?:[.,]\d+)?)\s*(كبسولات|كبسوله|كبسولة|كبسول|اقراص|أقراص|قرص|امبولات|أمبولات|امبول|أمبول|فيال|تحاميل|لبوس|نقط|اكياس|أكياس|فوار)(?![\u0621-\u064A])/g,
+    (m, num) => (Number(String(num).replace(',', '.')) >= 10 ? ' ' : m));
   const digits = n.match(/(?:^|\s)(\d+(?:[.,]\d+)?)(?=\s|$|[^\d])/);
   // A number with a counting unit next to it - "٢٠ علبة", "3 أكياس" - is how many.
   const countingUnit = /(^|\s)(علبه|علبة|كيس|اكياس|قطعه|قطعة|عدد|شوال|برطمان|كوب|كوبايه)(\s|$)/.test(n);
@@ -665,7 +671,10 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   // the customer says it is for a baby or a diet.
   const wantsFormula = askedVariety.length > 0 || /(بيبي|رضع|اطفال|مراحل|فورمولا|صيدليه|رجيم|ريجيم|انشور|بدياشور)/.test(qn);
   const notFormula = (r) => !(staples.length && r.merchant_sector === 'pharmacy' && !wantsFormula);
-  const clean = (rows.results || []).filter((r) => usable(r) && notFormula(r) && rawOk(r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
+  const strengthWant = strengthIn(seg);
+  const packWant = packIn(seg);
+  const clean = (rows.results || []).filter((r) => usable(r) && notFormula(r) && rawOk(r) && strengthOk(strengthWant, r) && packOk(packWant, r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
+
   const scored = clean
     .filter((r) => !dropAsVariant(norm(`${r.name_ar || ''} ${r.name_en || ''}`)))
     .map((r) => {
@@ -733,6 +742,12 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
         if (g != null && Math.abs(g - want.grams) <= Math.max(25, want.grams * 0.06)) score += 4;
         else if (g != null) score -= 1;
       }
+      // The row that states the strength he said is the row he means: 50 مجم is not the 150.
+      if (packWant != null && packIn(hay) === packWant) score += 6;
+      if (strengthWant) {
+        const srow = strengthOf(hay);
+        if (srow && srow.value === strengthWant.value) score += 6;
+      }
       // A long ask is a product name, and a name that appears whole in a row beats a row that shares
       // a few of its words. This is what stops a full name answering with a different product.
       const phrase = toks.join(' ');
@@ -788,7 +803,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       if (words.length > 1 && words[0][1].n >= words[1][1].n * 4) words = [words[0]];
       words = words.map(([w]) => w);
       if (words.length === 1) {
-        const again = await searchSegment(env, words[0], limit, onlyMerchant, sector, sym, want, true, relaxed);
+        const again = await searchSegment(env, withStrength(words[0], seg), limit, onlyMerchant, sector, sym, want, true, relaxed);
         return Object.assign(again.map((r) => ({ ...r, _fix: { from: t, to: words[0] } })), {});
       }
       if (words.length > 1) return Object.assign([], { ambiguous: words.slice(0, 2) });
@@ -804,7 +819,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       // The gender is not a modifier here: it picks which shelf row answers, so it goes back into the ask.
       const aud = audienceOf(qn);
       const audWord = aud === 'men' ? ' رجالي' : aud === 'women' ? ' نسائي' : aud === 'kids' ? ' اطفال' : '';
-      const again = await searchSegment(env, kept.join(' ') + audWord, limit, onlyMerchant, sector, sym, want, pruned, true);
+      const again = await searchSegment(env, withStrength(kept.join(' ') + audWord, seg), limit, onlyMerchant, sector, sym, want, pruned, true);
       if (again.ambiguous) return again;
       if (again.length) {
         const dropped = toks.filter((t) => !kept.includes(t));
@@ -1571,6 +1586,57 @@ const qtyValue = (tk) => {
 // What the customer actually said about one catalogue row: the name as heard, how close it is to the row, and the
 // number sitting next to it. A quantity is only usable when it is a whole number from 1 to 20 - a big odd number
 // is a misheard number or a dose read out as a count - and a name is only usable when it is close enough.
+// The words that turn a number into part of the product's own name: a strength, a dose, or a pill's form.
+// A container word is deliberately not in here - "٢ علبة" is a quantity, "٢٠ قرص" is what the box holds.
+// The strength he said is part of which medicine he means, so a retry that drops the words around it must not
+// drop it too: "ارموويك 50 مجم" relaxed to "ارموويك" answered the 150. The number is a modifier to the
+// matcher, but it is the product to the customer.
+function withStrength(text, from) {
+  let out = text;
+  const w = strengthIn(from);
+  if (w && !strengthIn(out)) out = `${out} ${w.value} ${w.unit}`;
+  const k = packIn(from);
+  if (k != null && packIn(out) == null) out = `${out} ${k} قرص`;
+  return out;
+}
+// A pack count is how many tablets the box holds, and it is part of which pack he means: بيوريفامين 200مجم
+// comes as a 10-tablet pack and a 20-tablet pack, and "20 قرص" asked for the second one.
+const PACK_RE = /(\d+)\s*(كبسولات|كبسوله|كبسولة|كبسول|اقراص|أقراص|قرص|امبولات|أمبولات|امبول|أمبول|فيال|تحاميل|لبوس|اكياس|أكياس|فوار)/;
+function packIn(text) {
+  const m = String(text || '').match(PACK_RE);
+  return m && Number(m[1]) >= 10 ? Number(m[1]) : null;
+}
+function packOk(want, row) {
+  if (want == null) return true;
+  const has = packIn(norm(`${row.name_ar || ''} ${row.name_en || ''}`));
+  return has == null || has === want;
+}
+// A strength is a number and its unit: "50 مجم", "500 مل", "1 جم". It is part of what a medicine is, so a row
+// that states a different strength of the same unit is a different product, not a substitute for it.
+const STRENGTH_RE = /(\d+(?:\.\d+)?)\s*(مجم|مل|جم|جرام|مج)/;
+function strengthIn(text) {
+const m = String(text || '').match(STRENGTH_RE);
+if (!m) return null;
+const unit = m[2] === 'مج' ? 'مجم' : m[2] === 'جرام' ? 'جم' : m[2];
+return { value: Number(m[1]), unit };
+}
+function strengthOf(hay) {
+const m = String(hay || '').match(STRENGTH_RE);
+if (!m) return null;
+const unit = m[2] === 'مج' ? 'مجم' : m[2] === 'جرام' ? 'جم' : m[2];
+return { value: Number(m[1]), unit };
+}
+// A row that states no strength at all is not contradicted by the ask, so it stays: only a row that states a
+// different one is removed.
+function strengthOk(want, row) {
+if (!want) return true;
+const has = strengthOf(norm(`${row.name_ar || ''} ${row.name_en || ''}`));
+if (!has) return true;
+return has.value === want.value && has.unit === want.unit;
+}
+
+const PACK_DESCRIPTORS = new Set(['مجم', 'مج', 'جم', 'جرام', 'مل', 'ملي', 'مللي', 'قرص', 'اقراص', 'أقراص', 'كبسول',
+  'كبسولات', 'امبول', 'امبولات', 'أمبول', 'أمبولات', 'نقط', 'لبوس', 'فوار', 'اكياس', 'أكياس', 'فيال']);
 function readSpokenLine(row, text) {
   const toks = normPhon(text).split(' ').filter(Boolean);
   const name = normPhon(row && row.name_ar).split(' ').filter(Boolean).slice(0, 2).join(' ');
@@ -1589,6 +1655,11 @@ function readSpokenLine(row, text) {
       // so the next item's "وخمسة" is never read as this item's quantity.
       let v = qtyValue(toks[j]);
       if (v == null && j < bestAt && toks[j] && /^و./.test(toks[j])) v = qtyValue(toks[j].slice(1));
+      // A number the drug's own name carries is a pack count, a strength or a dose, not a quantity. "20 قرص"
+      // in بيوريفامين 200مجم 20 قرص is the box's content; reading it as twenty strips priced 1,260 instead of
+      // 63. A number followed by a pill form or a dose unit describes the product; a number followed by a
+      // container (علبة، شريط، كرتونة) is how many of them he wants.
+      if (v != null && j + 1 < toks.length && PACK_DESCRIPTORS.has(toks[j + 1])) v = null;
       if (v != null) { said = v; break; }
     }
   }
@@ -2433,4 +2504,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { respond, invoiceFromOrder, searchProducts, readSpokenLine, strengthIn, strengthOk, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
