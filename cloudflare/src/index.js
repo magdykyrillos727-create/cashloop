@@ -1,7 +1,7 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
-import { synthesize } from './tts.js';
+import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './tts.js';
 import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 
@@ -230,9 +230,17 @@ async function handle(req, env, url) {
     if (path === '/tts' && req.method === 'POST') {
       if (env.TTS_ENABLED !== '1') return bad('مش موجود', 404);
       const b = await req.json().catch(() => null);
-      if (!b || !b.text) return bad('النص ناقص', 400);
-      const t = await synthesize(env, { text: String(b.text).slice(0, 1500), voice: b.voice, style: b.style });
+      // The answer's first sentence, not a page of text: a long body is a slow request and a long wait.
+      const text = String((b && b.text) || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+      if (!text) return bad('النص ناقص', 400);
+      // The app counts its own spoken answers and stops before Google does. Past the count the phone speaks
+      // with its own voice and the text is already on screen, so the customer loses the nicer voice, not the answer.
+      const cap = Number(env.TTS_DAILY_CAP || 60);
+      const used = await ttsCallsToday(env);
+      if (used >= cap) return bad('صوت النهاردة خلص', 429);
+      const t = await synthesize(env, { text, voice: (b && b.voice) || TTS_VOICE, style: (b && b.style) || TTS_STYLE });
       if (t.error) return bad(t.error, t.code || 502);
+      await noteTtsCall(env);
       return json(t);
     }
     if (path === '/assistant' && req.method === 'POST') {

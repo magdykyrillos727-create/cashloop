@@ -55,11 +55,11 @@ function ai2WarmVoice() {
     synth.speak(u);              // inside the tap: this is what unlocks iOS
   } catch (e) {}
 }
-// His ears come first. The phone's own ar-EG voice starts on the same frame the words appear and costs
-// nothing, so it is the default for a live reply. Gemini's voice sounds better but a fresh sentence takes
-// minutes on the free tier, so it sits behind a setting (localStorage.voiceEngine = 'gemini') and is meant
-// for pre-written text, never for a conversation.
-function ai2VoiceEngine() { try { return localStorage.voiceEngine === 'gemini' ? 'gemini' : 'device'; } catch (e) { return 'device'; } }
+// Charon is the voice he picked, and the server voice is the default now: a sentence comes back in about two
+// seconds, so the phone's own voice is the fallback and not the other way round. The toggle stays for the case
+// where the day's spoken allowance is spent or the network is too slow to wait for it.
+const AI2_VOICE = 'Charon';
+function ai2VoiceEngine() { try { return localStorage.voiceEngine === 'device' ? 'device' : 'gemini'; } catch (e) { return 'gemini'; } }
 function ai2SpeakDevice(text, finish) {
   if (!window.speechSynthesis) return false;
   if (ai2Muted()) return false;
@@ -79,27 +79,55 @@ function ai2SpeakDevice(text, finish) {
     return true;
   } catch (e) { return false; }
 }
-async function ai2SpeakGemini(text, finish) {
-  const r = await api('/tts', { method: 'POST', body: { text } });
+async function ai2SpeakGemini(text, finish, onProgress) {
+  const r = await api('/tts', { method: 'POST', body: { text, voice: AI2_VOICE } });
   if (!r || !r.audio) return false;
   const bytes = Uint8Array.from(atob(r.audio), c => c.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'audio/wav' }));
   const a = new Audio(url); AI2.audio = a; AI2.voiceSource = 'gemini';
-  a.addEventListener('playing', () => orbSet('speaking'), { once: true });
-  const done = () => { URL.revokeObjectURL(url); AI2.audio = null; finish(); };
+  // The words land at the pace of the voice: the reply starts empty and fills while it is being said, so the
+  // eye never reads ahead of the ear. The clock is the audio's own currentTime, and a character-count estimate
+  // covers the first moment before the browser knows the duration.
+  let raf = 0;
+  const pace = () => (isFinite(a.duration) && a.duration > 0 ? a.duration : Math.max(1.2, text.length * 0.085));
+  const tick = () => {
+    if (AI2.audio !== a) return;
+    onProgress && onProgress(Math.min(1, (a.currentTime || 0) / pace()));
+    raf = requestAnimationFrame(tick);
+  };
+  a.addEventListener('playing', () => { orbSet('speaking'); onProgress && onProgress(0); raf = requestAnimationFrame(tick); }, { once: true });
+  const done = () => { try { cancelAnimationFrame(raf); } catch (e) {} onProgress && onProgress(1); URL.revokeObjectURL(url); AI2.audio = null; finish(); };
   a.onended = done; a.onerror = done;
   await a.play().catch(done);
   return true;
+}
+// The reply is the last thing in the conversation, and it is the only line that fills as it is spoken.
+function ai2BotNode() {
+  const n = document.querySelectorAll('#ai2 .cl-msg.bot');
+  return n.length ? n[n.length - 1] : null;
+}
+function ai2RevealAt(full, spoken, f) {
+  const el = ai2BotNode(); if (!el) return;
+  const rest = String(full || spoken || ''); const said = String(spoken || rest);
+  el.textContent = f >= 1 ? rest : said.slice(0, Math.max(1, Math.round(said.length * Math.max(0, f))));
 }
 async function ai2Speak(text, onend) {
   if (!text || ai2Muted()) { onend && onend(); return; }
   AI2.speaking = true;
   let ended = false;
   const finish = () => { if (ended) return; ended = true; AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
-  // The setting: Gemini's voice, generated on our server (the key never reaches the phone).
+  // The server voice: Charon, generated on the Worker (the key never reaches the phone).
   if (ai2VoiceEngine() === 'gemini') {
-    orbSet('thinking');
-    try { if (await ai2SpeakGemini(text, finish)) return; } catch (e) {}
+    const node = ai2BotNode();
+    const full = node ? node.textContent : text;   // the whole line, kept before it is cleared for the reveal
+    orbSet('speaking');
+    if (node) node.textContent = '';
+    try {
+      const ok = await ai2SpeakGemini(text, () => { ai2RevealAt(full, text, 1); finish(); }, f => ai2RevealAt(full, text, f));
+      if (ok) return;
+    } catch (e) {}
+    // No audio (the day's allowance is spent, or the network refused): the words go up whole, at once.
+    ai2RevealAt(full, text, 1);
   }
   // The phone speaks, or - when it has no Arabic voice - stays quiet and lets the text do the talking.
   if (ai2SpeakDevice(text, finish)) return;
@@ -107,7 +135,7 @@ async function ai2Speak(text, onend) {
 }
 function ai2ToggleVoice() {
   try { localStorage.voiceEngine = ai2VoiceEngine() === 'gemini' ? 'device' : 'gemini'; } catch (e) {}
-  toast(ai2VoiceEngine() === 'gemini' ? 'الصوت: جيميني (أبطأ وأحلى)' : 'الصوت: الموبايل (فوري)');
+  toast(ai2VoiceEngine() === 'gemini' ? 'الصوت: شارون' : 'الصوت: الموبايل');
   ai2Render();
 }
 function ai2BargeIn() { if (AI2.speaking) { try { AI2.audio && AI2.audio.pause(); } catch (e) {} try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }

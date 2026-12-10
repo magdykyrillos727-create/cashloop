@@ -7,10 +7,10 @@
 // directed instead of hoped for.
 export const TTS_MODEL = 'gemini-3.8-flash-tts';
 export const TTS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-export const TTS_VOICE = 'Kore';
+export const TTS_VOICE = 'Charon';
 // Sustained delivery belongs in the style, not in the transcript: a transcript with stage directions in it
 // is read out loud as words.
-export const TTS_STYLE = 'speaking casually in Egyptian Arabic, like a customer at a shop counter: warm, quick, natural, not reading aloud';
+export const TTS_STYLE = 'speaking Egyptian Arabic to a customer at a shop counter: quick, warm, ordinary speech between two people, not an announcement, not reading aloud';
 
 export function ttsBody({ text, voice = TTS_VOICE, style = TTS_STYLE, model = TTS_MODEL }) {
   return {
@@ -61,4 +61,38 @@ export async function synthesize(env, opts) {
   const a = pickAudio(json);
   if (!a) return { error: 'no audio', code: 502 };
   return { audio: a.audio, mime: a.mime, model: (opts && opts.model) || TTS_MODEL, chars: String((opts && opts.text) || '').length };
+}
+
+// What the day's spoken answers are counted under. The free tier is small and shared, so the app counts its
+// own calls before Google refuses them, and the phone falls back to its own voice when the count is spent.
+export const TTS_BUDGET_KEY = 'tts:' + TTS_MODEL;
+
+// Pacific midnight is when Google's own daily allowance resets, so the counter's day is the Pacific day and
+// not the UTC one: counting in UTC would hand back a fresh allowance three hours early.
+export function ttsDay(now = Date.now()) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(now));
+  } catch (e) {
+    return new Date(now - 8 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+}
+
+export async function ttsCallsToday(env) {
+  try {
+    const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ?').bind(ttsDay(), TTS_BUDGET_KEY).first();
+    return row ? Number(row.calls) || 0 : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+export async function noteTtsCall(env) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO model_usage (day, model, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 1, 0, 0, 0)
+       ON CONFLICT(day, model) DO UPDATE SET calls = calls + 1`
+    ).bind(ttsDay(), TTS_BUDGET_KEY).run();
+  } catch (e) {
+    // A counter that cannot be written must not turn a spoken answer into silence.
+  }
 }
