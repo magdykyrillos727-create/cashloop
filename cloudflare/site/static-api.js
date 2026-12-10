@@ -480,7 +480,7 @@ window.fetch = async function(u, o){
       // A failed attempt is remembered for half a minute so every + or - does not pay that wait again.
       if(Date.now() >= QUOTE_API_DOWN_UNTIL){
         const ctl = new AbortController();
-        const timer = setTimeout(()=>ctl.abort(), 1200);
+        const timer = setTimeout(()=>ctl.abort(), 2500);
         try {
           const r = await origFetch(API_BASE + '/api/quote', {
             method: method || 'POST',
@@ -491,7 +491,12 @@ window.fetch = async function(u, o){
           const d = await r.json().catch(()=>({}));
           if(!r.ok) throw new Error(d.error || ('خطأ ' + r.status));
           return resp(d);
-        } catch(e) { QUOTE_API_DOWN_UNTIL = Date.now() + 30000; }
+        } catch(e) {
+          // A timeout is not proof the API is down, it may only be slow: only a refusal or a network error
+          // stands the API down for half a minute. The ceiling is generous for the same reason - a slow
+          // but working API must still be the one that prices the basket.
+          if(!(e && e.name === 'AbortError')) QUOTE_API_DOWN_UNTIL = Date.now() + 30000;
+        }
         finally { clearTimeout(timer); }
       }
       const items=(body&&body.items)||[];
