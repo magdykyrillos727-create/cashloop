@@ -310,6 +310,27 @@ check('the named lookup on its own is unchanged', bareName.items.some((i) => /ا
   }
 }
 
+// ── The same rule on the code-built path, with the cart the screen sends: the app's own basket, priced from
+// its rows, plus this turn's line. This is the path a turn takes when the model is not available, and it
+// used to state the goods of one sentence while the cart held more.
+{
+  const dev = { 'x-device-id': 'dev-app-cart' };
+  const t1 = await call('POST', '/assistant/voice', {
+    body: { text: 'عايز علبة بوستيكس 32 مجم 30 قرص', cart: { merchant_id: 4, items: [] } }, headers: dev,
+  });
+  const cart = { merchant_id: 4, items: [{ merchant_id: 4, product_id: 9301, qty: 1 }] };
+  const t2 = await call('POST', '/assistant/voice', {
+    body: { text: 'وكمان علبة باراسيتامول 500 مجم', cart }, headers: dev,
+  });
+  const a2 = String((t2.body || {}).answer || '');
+  check('APP CART the second turn names both lines', (t2.body.items || []).length === 2, (t2.body.items || []).map((i) => i.name).join(' | '));
+  check('APP CART the readback says the goods of the whole basket', /المنتجات 145/.test(a2), a2.slice(0, 120));
+  check('APP CART and the delivery and the total he pays', /التوصيل 20/.test(a2) && /الإجمالي 165/.test(a2), a2.slice(0, 120));
+  const qt = await call('POST', '/quote', { body: { items: cart.items.concat([{ product_id: 9302, qty: 1 }]) }, headers: dev });
+  const grand = (qt.body.subtotal || 0) + (qt.body.pass_active ? 0 : (qt.body.delivery_fee || 0));
+  check('APP CART the readback equals the cart grand total', /الإجمالي 165/.test(a2) && grand === 16500, `quote ${grand}`);
+}
+
 db.close();
 
 console.log(out.join('\n'));

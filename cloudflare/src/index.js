@@ -333,11 +333,11 @@ async function handle(req, env, url) {
         // The words the customer said go through the same assistant the text path uses, so a spoken sentence
         // reaches the tools: the search, the cart, the invoice, the alternatives and the shop's own facts. The
         // deterministic spoken flow stays as the fallback if the assistant cannot answer.
-        r = await assistantRespond(env, ex.transcript, b.pending, who2);
+        r = await assistantRespond(env, ex.transcript, b.pending, who2, b.cart);
         if (!r || r.error) r = await voiceOrder(env, ex, who2, env.__voiceSearch);
         if (r && !r.error) { r.transcript = ex.transcript; r.store_hint = ex.store_hint; r.decisions = r.decisions || ex.items; }
       } else {
-        r = await assistantRespond(env, b.text || b.q, b.pending, who2);
+        r = await assistantRespond(env, b.text || b.q, b.pending, who2, b.cart);
       }
       if (r.error) return bad(r.error, r.code || 400);
       // A temporary window into what the model read, so the read can be seen on a live request instead of

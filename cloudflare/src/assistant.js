@@ -1019,7 +1019,7 @@ function oneQuestion(text) {
   return `${first}${rest ? ' ' + rest : ''}`.trim();
 }
 
-function answerFor(basket, hits, q, missing, alt) {
+function answerFor(basket, hits, q, missing, alt, pay) {
   const lost = (missing || []).filter((m) => m && m.ask);
   const lostText = lost.length
     ? ' ' + lost.map((m) => (m.found_at
@@ -1044,7 +1044,16 @@ function answerFor(basket, hits, q, missing, alt) {
   // The order is read back with the total the invoice itself computed, then it waits for him. A total the
   // sentence does not carry is a customer adding up prices in his head while the shop already knows the answer.
   const goods = basket.items.reduce((a, i) => a + Number(i.price || 0) * Number(i.qty || 1), 0);
-  const totalLine = goods > 0 ? ` الإجمالي ${money(goods)} جنيه.` : '';
+  // What he pays, not just what the goods cost: the delivery is on the button too, and a wallet that covers
+  // part of it changes the number that leaves his hand. Without this the sentence said 63 while the cart
+  // said 83, which is the mismatch that made the readback untrustworthy.
+  const delivery = pay && goods ? (pay.pass ? 0 : Number(pay.delivery_fee) || 0) : 0;
+  const due = goods + delivery;
+  const wallet = pay ? Math.min(Math.max(0, Number(pay.wallet_cents) || 0), due) : 0;
+  const totalLine = goods > 0
+    ? ` المنتجات ${money(goods)} جنيه${delivery ? `، التوصيل ${money(delivery)} جنيه` : ''}، الإجمالي ${money(due)} جنيه`
+      + (wallet ? `، والمحفظة بتغطي ${money(wallet)}، تدفع ${money(due - wallet)} جنيه` : '') + '.'
+    : '';
   return `${head}${more}${cash}${lostText}${totalLine} ${CONFIRM_LINE} لو عاجبك.`;
 }
 
@@ -1348,6 +1357,42 @@ async function loadCart(env, caller) {
   } catch (e) {
     // A guest with no cart table access still gets an answer: the sentence works on the lines it names.
     return empty;
+  }
+}
+
+// The rows behind the cart the app is showing. The screen sends merchant, product, variant and qty, so the
+// price is the price of the unit he picked - a strip is not charged at the box price - and nothing here is
+// guessed from a sentence.
+async function cartRowsFor(env, items) {
+  const ids = [...new Set((items || []).map((i) => Number(i && i.product_id)).filter(Boolean))];
+  if (!ids.length) return [];
+  try {
+    const q = await env.DB.prepare(
+      `SELECT p.id, p.name_ar, p.price_cents, p.unit, p.in_stock, p.merchant_id, m.name AS merchant_name,
+              m.sector AS merchant_sector, m.cashback_bp
+         FROM products p LEFT JOIN merchants m ON m.id = p.merchant_id
+        WHERE p.id IN (${ids.map(() => '?').join(',')})`
+    ).bind(...ids).all();
+    const base = (q && q.results) || [];
+    const vids = [...new Set((items || []).map((i) => Number(i && i.variant_id)).filter(Boolean))];
+    const vrows = vids.length ? ((await env.DB.prepare(
+      `SELECT id, product_id, price_cents, size FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
+    ).bind(...vids).all()).results || []) : [];
+    const vby = new Map(vrows.map((v) => [Number(v.id), v]));
+    return base.map((r) => {
+      const line = (items || []).find((i) => Number(i && i.product_id) === Number(r.id));
+      const v = line && line.variant_id ? vby.get(Number(line.variant_id)) : null;
+      const priced = v && Number(v.product_id) === Number(r.id) && v.price_cents > 0;
+      return {
+        id: r.id, name_ar: r.name_ar, price_cents: priced ? v.price_cents : r.price_cents,
+        unit: (v && v.size) || r.unit, in_stock: r.in_stock, merchant_id: r.merchant_id,
+        merchant_name: r.merchant_name, merchant_sector: r.merchant_sector,
+        cashback_bp: r.cashback_bp == null ? null : Number(r.cashback_bp),
+        variant_id: priced ? Number(v.id) : null, size: priced ? v.size : null,
+      };
+    });
+  } catch (e) {
+    return [];
   }
 }
 
@@ -1916,7 +1961,7 @@ function invoiceFromOrder(rows, order, ctx) {
     return grams >= 1000 ? `${Math.round((grams / 1000) * 100) / 100} كجم` : `${grams} جم`;
   };
   const items = picked.map((p) => ({
-    product_id: p.id, name: p.name_ar, name_en: p.name_en, qty: p.qty, unit: p.unit,
+    product_id: p.id, merchant_id: p.merchant_id, name: p.name_ar, name_en: p.name_en, qty: p.qty, unit: p.unit,
     variant_id: p.variant_id || null, size: p.size || null,
     qty_text: weightText(p),
     price: p.price_cents, line_total: lineCents(p.price_cents, p.qty),
@@ -2216,7 +2261,7 @@ function formAnswer(q, pending) {
   return null;
 }
 
-async function respondCore(env, q, pending, caller) {
+async function respondCore(env, q, pending, caller, appCart) {
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
@@ -2393,6 +2438,17 @@ async function respondCore(env, q, pending, caller) {
   ctx.cartLines = saved.lines;
   ctx.cartRows = saved.rows;
   ctx.preIds = saved.lines.map((l) => String(l.product_id));
+  // The app sends the cart it is showing, with the unit he picked. That basket is what the screen and the
+  // confirm button work on, so it is the basket the readback prices; the saved cart is the fallback for a
+  // caller with no screen. Without this the sentence and the cart were two different baskets.
+  if (appCart && Array.isArray(appCart.items) && appCart.items.length) {
+    const rows = await cartRowsFor(env, appCart.items);
+    if (rows.length) {
+      ctx.cartLines = appCart.items.map((i) => ({ product_id: String(i.product_id), qty: Math.max(0.05, Number(i.qty) || 1) }));
+      ctx.cartRows = rows;
+      ctx.preIds = ctx.cartLines.map((l) => String(l.product_id));
+    }
+  }
   // No candidates from the catalogue means no model call at all: there is nothing for it to pick from, and a
   // request with an empty shelf can be answered from code for zero tokens.
   const toolRun = wantsTools(query, hits) ? await orderWithTools(env, query, hits, ctx) : null;
@@ -2482,6 +2538,10 @@ async function respondCore(env, q, pending, caller) {
       cash_to_pay: inv.cashToPay,
       missing: [],
       results: lines,
+      // The screen adopts this as its cart, so what it shows is the basket that was just priced instead of
+      // its own copy that could drift by a line.
+      cart: lines.length ? { merchant_id: (lines[0] && lines[0].merchant_id) || null,
+        items: lines.map((i) => ({ merchant_id: i.merchant_id || null, product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) } : null,
       options: inv.recs.map((r) => r.row.name_ar),
       recommendations: inv.recs.map((r) => ({ product_id: r.row.id, name: r.row.name_ar, reason: r.reason })),
       note: `model:${order.model}`,
@@ -2495,6 +2555,20 @@ async function respondCore(env, q, pending, caller) {
   // No model, no invented answer: keep only the rows that matched the words he actually said.
   const sure = hits.filter((h) => !h._fix);
   if (basket && basket._hits && basket._hits.some((h) => h._fix)) basket = basketOf(sure);
+  // The cart the screen holds is on this invoice too. A code-built answer that totals only the sentence he
+  // just said reads one number while the confirm button charges another, and that is the whole defect.
+  if (basket && ctx.cartLines && ctx.cartLines.length) {
+    const extra = [];
+    for (const l of ctx.cartLines) {
+      if (basket.items.some((i) => String(i.product_id) === String(l.product_id))) continue;
+      const row = (ctx.cartRows || []).find((r) => String(r.id) === String(l.product_id));
+      if (!row) continue;
+      const qty = Math.max(1, Number(l.qty) || 1);
+      extra.push({ product_id: row.id, name: row.name_ar, price: row.price_cents, qty, line_total: Number(row.price_cents) * qty,
+        unit: row.unit, merchant: row.merchant_name });
+    }
+    if (extra.length) basket = { ...basket, items: [...basket.items, ...extra] };
+  }
   // Nothing to put on the invoice. This answer is built in code, with no model call: it says the word he
   // actually said, says it is not there, and asks one short question he can answer. Never a bare مفيش, and
   // never "write the name more clearly" - that is the line he called a database.
@@ -2507,7 +2581,8 @@ async function respondCore(env, q, pending, caller) {
   const base = {
     mode: 'search', intent: 'search',
     answer: (basket && basket._hits.some((h) => h._fix)
-      ? `فهمتها ${basket._hits.find((h) => h._fix)._fix.to}. ` : '') + (basket ? answerFor(basket, hits, query, missing, alt) : answerFor(null, [], query, missing, alt)),
+      ? `فهمتها ${basket._hits.find((h) => h._fix)._fix.to}. ` : '') + (basket ? answerFor(basket, hits, query, missing, alt, { delivery_fee: ctx.delivery_fee, pass: ctx.pass, wallet_cents: ctx.wallet_cents })
+        : answerFor(null, [], query, missing, alt)),
     confirm_line: basket ? CONFIRM_LINE : null,
     needs_confirm: !!basket,
     merchant: basket ? { id: basket.merchant_id, name: basket.merchant_name } : null,
@@ -2517,6 +2592,8 @@ async function respondCore(env, q, pending, caller) {
     show_cashback: basket ? basket.show_cashback : 1,
     missing,
     results: basket ? basket.items : [],
+    cart: basket && basket.items.length ? { merchant_id: basket.merchant_id || null,
+      items: basket.items.map((i) => ({ merchant_id: i.merchant_id || basket.merchant_id || null, product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) } : null,
   };
 
   // A colour or a size that is not on the shelf does not lose the product: the answer says which one it
@@ -2578,7 +2655,7 @@ function withBrain(out) {
   return out;
 }
 
-async function respond(env, q, pending, caller) {
+async function respond(env, q, pending, caller, appCart) {
   // The medicine rule comes before everything: a condition is never searched for, never sent to the model and
   // never turned into a suggestion. Only a product he names himself goes on from here.
   const med = medicineGuard(q);
@@ -2588,18 +2665,18 @@ async function respond(env, q, pending, caller) {
         need: 'product', options: ['أيوه هقولك الاسم'], pending: { need: 'product', ask: '' },
       }));
     }
-    const out = await respondInner(env, med.keep, pending, caller);
+    const out = await respondInner(env, med.keep, pending, caller, appCart);
     if (out && !out.error && out.answer) out.answer = oneQuestion(`${out.answer} ${med.tail}`.trim());
     return withBrain(out);
   }
-  const final = await respondInner(env, q, pending, caller);
+  const final = await respondInner(env, q, pending, caller, appCart);
   if (final && !final.error && final.answer) final.answer = oneQuestion(final.answer);
   return withBrain(final);
 }
 
-async function respondInner(env, q, pending, caller) {
+async function respondInner(env, q, pending, caller, appCart) {
   let query = String(q || '').trim().slice(0, 300);
-  if (!query) return respondCore(env, q, pending, caller);
+  if (!query) return respondCore(env, q, pending, caller, appCart);
   // A one-word reply that finishes the waiting ask is joined here, and then the waiting ask is spent: the
   // answer may not read the same reply a second time.
   let waiting = pending;
@@ -2610,8 +2687,8 @@ async function respondInner(env, q, pending, caller) {
   const parts = asksOf(query).length ? asksOf(query) : [query];
   const unclear = parts.filter((pt) => sectorFor(pt) === 'clothes' && !audienceOf(norm(pt)));
   const clear = parts.filter((pt) => !unclear.includes(pt));
-  if (!unclear.length || !clear.length) return respondCore(env, query, waiting, caller);
-  const r = await respondCore(env, clear.join('، '), null, caller);
+  if (!unclear.length || !clear.length) return respondCore(env, query, waiting, caller, appCart);
+  const r = await respondCore(env, clear.join('، '), null, caller, appCart);
   if (r.error) return r;
   const Q = 'رجالي ولا نسائي ولا أطفال؟';
   return {
