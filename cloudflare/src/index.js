@@ -1,6 +1,7 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
+import { synthesize } from './tts.js';
 import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 
@@ -224,6 +225,16 @@ async function handle(req, env, url) {
     }
     // The assistant. Public, like the Node one: the catalogue search reads only public rows, and a
     // customer who is not signed in can still ask what something costs.
+    // Gemini TTS behind a flag. A route that spends quota is not something a deploy switches on by itself:
+    // with TTS_ENABLED unset it answers 404 exactly like a route that does not exist.
+    if (path === '/tts' && req.method === 'POST') {
+      if (env.TTS_ENABLED !== '1') return bad('مش موجود', 404);
+      const b = await req.json().catch(() => null);
+      if (!b || !b.text) return bad('النص ناقص', 400);
+      const t = await synthesize(env, { text: String(b.text).slice(0, 1500), voice: b.voice, style: b.style });
+      if (t.error) return bad(t.error, t.code || 502);
+      return json(t);
+    }
     if (path === '/assistant' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
