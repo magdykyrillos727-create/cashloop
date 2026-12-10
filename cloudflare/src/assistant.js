@@ -1274,10 +1274,76 @@ const egp = (cents) => (Number(cents || 0) / 100).toFixed(2);
 // What the model may touch. A search adds its rows to what this turn can add from; add_to_cart accepts
 // nothing else, so an id the model made up is refused instead of priced. Every number handed back is
 // read from the row, and the cart holds ids and quantities only.
+// The customer's real basket. The tool path works on the cart the app shows, not on a basket invented for
+// one sentence: the first sentence fills it, the next one removes from it, and the cart screen reads the same
+// rows. Everything is read from D1 (carts/cart_items) and written back only when the turn touched the cart.
+async function loadCart(env, caller) {
+  const empty = { lines: [], rows: [], merchantId: null };
+  try {
+    const uid = caller && caller.userId;
+    const dev = caller && caller.deviceId;
+    if (!uid && !dev) return empty;
+    const q = await env.DB.prepare(
+      `SELECT c.merchant_id AS cart_merchant, ci.product_id, ci.qty,
+              p.id AS pid, p.name_ar, p.price_cents, p.unit, p.in_stock,
+              p.merchant_id AS pmerchant, m.name AS merchant_name, m.sector AS merchant_sector
+         FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id
+         LEFT JOIN merchants m ON m.id = p.merchant_id
+        WHERE c.status='open' AND ` + (uid ? 'c.user_id=?' : 'c.device_id=?') + `
+        ORDER BY ci.id LIMIT 40`
+    ).bind(uid || dev).all();
+    const list = (q && q.results) || [];
+    return {
+      lines: list.map((r) => ({ product_id: String(r.product_id), qty: Number(r.qty) || 1 })),
+      rows: list.map((r) => ({
+        id: r.pid, name_ar: r.name_ar, price_cents: r.price_cents, unit: r.unit, in_stock: r.in_stock,
+        merchant_id: r.pmerchant, merchant_name: r.merchant_name, merchant_sector: r.merchant_sector,
+      })),
+      merchantId: (list[0] && list[0].cart_merchant) || null,
+    };
+  } catch (e) {
+    // A guest with no cart table access still gets an answer: the sentence works on the lines it names.
+    return empty;
+  }
+}
+
+// The basket the turn ended with, written back to the open cart so the app and the next sentence see it.
+async function saveCart(env, caller, lines, merchantId) {
+  try {
+    const uid = caller && caller.userId;
+    const dev = caller && caller.deviceId;
+    if ((!uid && !dev) || !merchantId) return false;
+    let cart = await env.DB.prepare(
+      `SELECT id FROM carts WHERE status='open' AND ` + (uid ? 'user_id=?' : 'device_id=?') + ` ORDER BY created_at DESC LIMIT 1`
+    ).bind(uid || dev).first();
+    if (!cart) {
+      const id = crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO carts (id,user_id,device_id,merchant_id) VALUES (?,?,?,?)')
+        .bind(id, uid || null, dev || null, merchantId).run();
+      cart = { id };
+    }
+    await env.DB.prepare('DELETE FROM cart_items WHERE cart_id=?').bind(cart.id).run();
+    for (const l of (lines || []).slice(0, 12)) {
+      const qty = Math.max(0.05, Math.min(20, Number(l.qty) || 1));
+      await env.DB.prepare(
+        `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+         SELECT ?, id, NULL, ?, price_cents FROM products WHERE id=?`
+      ).bind(cart.id, qty, Number(l.product_id)).run();
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function toolDispatcher(env, seedRows, ctx) {
   const byId = new Map(seedRows.map((r) => [String(r.id), r]));
   const allowed = new Set();
   const cart = createCart();
+  // What was already in the basket before this sentence: those lines are on the invoice without being said
+  // again, so the spoken-quantity guard only covers the lines this turn added.
+  for (const r of (ctx && ctx.cartRows) || []) if (!byId.has(String(r.id))) byId.set(String(r.id), r);
+  for (const l of (ctx && ctx.cartLines) || []) cart.add(l.product_id, l.qty);
   const visible = (r) => ({
     product_id: r.id, name: r.name_ar, price_egp: egp(r.price_cents),
     merchant: r.merchant_name, unit: r.unit || null, in_stock: r.in_stock ? 1 : 0,
@@ -1395,10 +1461,20 @@ function toolDispatcher(env, seedRows, ctx) {
 // model that refused, a model that never called a tool, or a cart it left empty - and the caller falls
 // back to the JSON order exactly as before. A sentence with one product keeps the single call: two round
 // trips are only worth paying for when there is more than one thing to find.
+// When the tools are worth two model calls: a sentence with more than one thing in it, a sentence about the
+// cart, the invoice, delivery or a price, and any sentence the shelf could not answer - that last one is how a
+// missing item gets real alternatives instead of a bare «مفيش».
+const CART_OR_INFO = /(السلة|السله|سلة|سله|شيل|أشيل|اشيل|امسح|احذف|ضيف|ضيفه|حط|الفاتورة|فاتوره|فاتورة|راجع|مراجعة|الاجمالي|الإجمالي|اجمالي|إجمالي|بديل|بدائل|فاتح|مقفول|قافل|التوصيل|يوصل|بكام|كام|العلبة|علبه|الوزن|حجم|متاح)/;
+function wantsTools(query, rows) {
+  if (asksOf(query).length >= 2) return true;
+  if (CART_OR_INFO.test(String(query || ''))) return true;
+  if (!rows || !rows.length) return true;
+  return false;
+}
 async function orderWithTools(env, query, rows, ctx) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return null;
-  if (asksOf(query).length < 2) return null;
+  if (!wantsTools(query, rows)) return null;
   const made = toolDispatcher(env, rows, ctx || {});
   const question = `جملة العميل: ${query}\n\nابحث عن كل صنف في الجملة، وضيف اللي تلاقيه للسلة.`;
   // A tool turn is two model calls at best (the calls, then the sentence) and the voice screen is waiting:
@@ -1645,7 +1721,8 @@ function invoiceFromOrder(rows, order, ctx) {
     // either is not there the line leaves the invoice, comes back for review with no substitute attached, and
     // says why.
     let saidQty = null;
-    if (guardQty) {
+    const before = !!(ctx && ctx.preIds && ctx.preIds.indexOf(String(row.id)) >= 0);
+    if (guardQty && !before) {
       const sp = readSpokenLine(row, ctx.text);
       if (!sp.confident) {
         held.push({
@@ -2153,9 +2230,21 @@ async function respondCore(env, q, pending, caller) {
   const ctx = await orderContext(env, caller);
   // The customer's own words travel with the invoice so a quantity can be traced back to something said.
   ctx.text = query;
+  // The cart on the shelf is the cart the app shows: read before the turn, written back when the turn changed it.
+  const saved = await loadCart(env, caller);
+  ctx.cartLines = saved.lines;
+  ctx.cartRows = saved.rows;
+  ctx.preIds = saved.lines.map((l) => String(l.product_id));
   // No candidates from the catalogue means no model call at all: there is nothing for it to pick from, and a
   // request with an empty shelf can be answered from code for zero tokens.
-  const toolRun = hits.length ? await orderWithTools(env, query, hits, ctx) : null;
+  const toolRun = wantsTools(query, hits) ? await orderWithTools(env, query, hits, ctx) : null;
+  // A turn that added or removed something is written back to the cart, so the next sentence and the cart
+  // screen work on the same basket.
+  if (toolRun && (toolRun.trace || []).some((t) => t.name === 'add_to_cart' || t.name === 'remove_from_cart')) {
+    const first = (toolRun.order.items || [])[0];
+    const row = first ? (toolRun.rows || []).find((r) => String(r.id) === String(first.product_id)) : null;
+    await saveCart(env, caller, toolRun.order.items || [], (row && row.merchant_id) || saved.merchantId);
+  }
   const order = toolRun ? toolRun.order : (hits.length ? await orderWithModel(env, query, hits, ctx) : null);
   const invoiceRows = toolRun ? toolRun.rows : hits;
   const alt = null;
@@ -2329,4 +2418,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder };
+export { respond, invoiceFromOrder, searchProducts, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

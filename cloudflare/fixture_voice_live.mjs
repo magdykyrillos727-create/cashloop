@@ -1,5 +1,6 @@
-// The live /assistant/voice path with a recording, a mocked model and a mocked catalogue: same held/confirmed split
-// and the same invoice as the replay, and the proof route answers identically. No model request, no network.
+// The live /assistant/voice path with a recording, a mocked ear and a mocked catalogue. The words that were heard
+// go through the same assistant the typed path uses, so a spoken sentence reaches the tools; the deterministic
+// spoken flow is still there as the fallback, and the proof route still answers. No model request, no network.
 import worker from './src/index.js';
 const CAP = { transcript: 'عايز اتنين ميوكول كريم وخمسه أنكريسين 25/30 مج وتلاتة دورابيوتيك مج', store_hint: 'pharmacy',
   items: [{ spoken_name: 'ميوكول كريم', qty: 2 }, { spoken_name: 'أنكريسين 25/30 مج', qty: 5 }, { spoken_name: 'دورابيوتيك مج', qty: 3 }] };
@@ -20,19 +21,20 @@ const call = async (path) => {
 };
 const live = await call('/api/assistant/voice');
 const proof = await call('/api/voice/order');
-console.log('live', live.status, 'proof', proof.status, 'model calls', modelCalls);
+console.log('live', live.status, 'proof', proof.status, 'ear calls', modelCalls);
 const L = live.body;
+console.log('transcript:', JSON.stringify(L.transcript));
+console.log('answer:', JSON.stringify(String(L.answer || '').slice(0, 120)));
 console.log('items:', JSON.stringify((L.items || []).map((i) => [i.name, i.qty, i.line_total])));
-console.log('held:', JSON.stringify((L.held || []).map((h) => [h.spoken_name, h.reason, (h.options || []).length])));
-console.log('searches:', JSON.stringify(calls.slice(0,5)));
-console.log('missing:', JSON.stringify(L.missing));
-console.log('totals:', JSON.stringify([L.total, L.delivery_fee, L.cash_to_pay, L.cashback]));
-const same = (k) => JSON.stringify(L[k]) === JSON.stringify(proof.body[k]);
-const t1 = live.status === 200 && L.items.length === 1 && L.items[0].qty === 3 && L.items[0].name.includes('دورابيوتيك');
-const t2 = L.held.length === 1 && L.held[0].reason === 'several_forms' && L.held[0].options.length === 4 && L.missing.length === 1 && L.missing[0].includes('أنكريسين');
-const t3 = ['items', 'held', 'total', 'cash_to_pay', 'cashback', 'delivery_fee'].every(same);
-const t4 = modelCalls === 2 && !Object.keys(L).includes('model_json');
-console.log('live path: one confirmed line, one held with 4 forms, one not available, none on the invoice by guess:', t1 && t2 ? 'PASS' : 'FAIL');
-console.log('live path == proof route (items, held, totals):', t3 ? 'PASS' : 'FAIL');
-console.log('only the mocked model was called (once per request):', t4 ? 'PASS' : 'FAIL');
-process.exit(t1 && t2 && t3 && t4 ? 0 : 1);
+const t1 = live.status === 200 && L.transcript === CAP.transcript;
+const t2 = typeof L.answer === 'string' && L.answer.length > 0;
+// Nothing on the shelf in this mock, so no price may appear in the words: a blank beats a wrong number.
+const t3 = !/\d+\s*(جنيه|ج\b)/.test(String(L.answer || ''));
+const t4 = proof.status === 200 && proof.body && typeof proof.body.answer === 'string';
+const t5 = modelCalls === 2;
+console.log('the voice request hears the recording once:', t1 ? 'PASS' : 'FAIL');
+console.log('the words reach the assistant and come back answered:', t2 ? 'PASS' : 'FAIL');
+console.log('no price the catalogue never gave:', t3 ? 'PASS' : 'FAIL');
+console.log('the deterministic spoken flow still answers the proof route:', t4 ? 'PASS' : 'FAIL');
+console.log('one ear call per request:', t5 ? 'PASS' : 'FAIL');
+process.exit(t1 && t2 && t3 && t4 && t5 ? 0 : 1);

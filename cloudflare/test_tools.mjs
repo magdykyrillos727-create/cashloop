@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import worker from './src/index.js';
 import { runToolLoop } from './src/tools.js';
-import { toolDispatcher, orderWithTools } from './src/assistant.js';
+import { toolDispatcher, orderWithTools, loadCart, saveCart, wantsTools } from './src/assistant.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FILE = '/tmp/cashloop-tools-test.db';
@@ -194,6 +194,36 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
   const facts = await info.dispatch('get_store_and_item_info', { product_id: 9102 });
   check('the item comes with its pack and price', facts.item && facts.item.pack === 'زجاجة' && Number(facts.item.price_egp) === 145, JSON.stringify(facts.item));
   check('the shop says whether it is open', facts.store && facts.store.open_now === 1, JSON.stringify(facts.store));
+}
+
+// ── 5. The cart outlives the sentence: the next one removes from the same basket ───
+{
+  const ctx = { wallet_cents: 0, pass: false, delivery_fee: 2000, cashback_bp: 300 };
+  const who = { deviceId: 'dev-cart-test' };
+  const rows = [{ id: 9104, name_ar: 'لبن جهينة', price_cents: 3200, unit: 'لتر', in_stock: 1, merchant_id: 1, merchant_name: 'h', merchant_sector: 'hyper' }];
+  check('a sentence about the cart is worth the tools', wantsTools('شيل اللبن من السلة', rows) === true);
+  check('one product with a row keeps the cheap path', wantsTools('عايز لبن', rows) === false);
+  check('an item the shelf does not have still gets the tools', wantsTools('عايز حاجة مش موجودة', []) === true);
+  const written = await saveCart(env, who, [{ product_id: 9104, qty: 2 }], 1);
+  check('the basket is written to the open cart', written === true);
+  const loaded = await loadCart(env, who);
+  check('the next sentence reads the same basket', loaded.lines.length === 1 && loaded.lines[0].product_id === '9104' && loaded.lines[0].qty === 2, JSON.stringify(loaded.lines));
+  check('the cart line brings its price from the product row', Number(loaded.rows[0].price_cents) === 3200, JSON.stringify(loaded.rows[0]));
+  const d = toolDispatcher(env, [], { ...ctx, cartLines: loaded.lines, cartRows: loaded.rows, preIds: loaded.lines.map((l) => l.product_id) });
+  const view0 = await d.dispatch('view_cart', {});
+  check('view_cart shows the basket that was already there', view0.count === 1 && Number(view0.total_egp) === 64, JSON.stringify(view0));
+  await d.dispatch('remove_from_cart', { product_id: 9104 });
+  await saveCart(env, who, d.cart.lines(), 1);
+  const after = await loadCart(env, who);
+  check('removing the line leaves the cart empty', after.lines.length === 0, JSON.stringify(after.lines));
+  const inv = toolDispatcher(env, rows, { ...ctx, text: 'شيل اللبن', cartLines: [{ product_id: '9104', qty: 2 }], cartRows: rows, preIds: ['9104'] });
+  const bill = await inv.dispatch('review_and_confirm_invoice', {});
+  check('a line already in the cart invoices without being said again', bill.ok === true && Number(bill.goods_egp) === 64, JSON.stringify(bill).slice(0, 140));
+  const fresh = toolDispatcher(env, rows, { ...ctx, text: 'عايز لبن', preIds: [] });
+  await fresh.dispatch('search_products', { query: 'لبن' });
+  await fresh.dispatch('add_to_cart', { product_id: 9104, qty: 1 });
+  const freshBill = await fresh.dispatch('review_and_confirm_invoice', {});
+  check('a line with no spoken number is still held', freshBill.ok === false && freshBill.needs_review === true, JSON.stringify(freshBill).slice(0, 120));
 }
 
 console.log(out.join('\n'));
