@@ -416,10 +416,11 @@ function prodRow(p,sub){
  // one colour's sizes instead of all seventy-two chips.
  // A garment can also come in one colour: nine rows labelled S..6X-Large are sizes, not sellable units, and
  // a shirt card that says "الوحدة" over a size is the same mistake as printing the sizes eight times.
- const sizeLike=/^([2-7]XL|[2-7]X-Large|X{0,3}[SML])$/i;
- const labels=uvs.map(v=>String(v.unit_label||v.size||'').trim());
+ const sizeLike={test:x=>isSizeLabel(x)};
+ const labels=uvs.map(v=>normSize(String(v.unit_label||v.size||'').trim()));
  const sizeRows=labels.filter(x=>sizeLike.test(x)).length;
- const garment=(labels.length>1&&sizeRows>=2&&sizeRows*2>=labels.length)
+ // One size is still a size: a shirt that only comes in L was called a "unit" and the card said الوحدة.
+ const garment=(labels.length&&sizeRows*2>=labels.length)
   || (coloursOf(uvs).length>1&&new Set(labels).size<uvs.length);
  if(uvs.length&&!garment){const u=uvs.find(x=>x.id===SU[p.id])||uvs.find(x=>x.stock>0)||uvs[0];SU[p.id]=u?u.id:null;
   const k=keyOf(p,u),q=qtyOf(p.merchant_id,k),out=!u||u.stock<1;
@@ -440,12 +441,23 @@ function prodRow(p,sub){
  ${p.in_stock?qtyCtl(p,k,q):''}</div>`}
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
+ // The name names one colour while the row carries the whole colour matrix. Hiding the other colours
+ // would take 347 options off sale that no other row offers, so every colour stays on the card; the
+ // duplicate rows behind them are a catalogue question, not a display one.
  const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
  const allSizes=sortSizes(vs.filter(v=>((v.colour||v.colour_ar||'—')===col)));
  // Only the sizes this product actually sells: a chip that is neither in stock nor priced is an empty
  // button, and a one-size product does not need a chip row at all.
  const sellableSizes=allSizes.filter(x=>x.stock>0||x.price>0);
- const sizes=sellableSizes.length?sellableSizes:allSizes;
+ // a kids' line sold in bare numbers (2, 4, 6) is sold in years, and the card says so
+ const yearsCtx=sizeYearsCtx(vs.map(v=>sizeLabel(v.size)||v.unit_label||''))||/أطفال|اطفال/.test(String(p.category||'')+' '+String(sub||''));
+ const seenSz=new Set();
+ // Two rows that print the same size at the same price are one chip: the supplier wrote "10" and
+ // "10 سنوات" for one age, and the card was offering the customer both.
+ const uniqSizes=(sellableSizes.length?sellableSizes:allSizes).filter(x=>{
+   const k=sizeInSet(x.size,yearsCtx)+'|'+(x.price||0);
+   if(seenSz.has(k))return false; seenSz.add(k); return true;});
+ const sizes=uniqSizes;
  // never land on a size with no stock: fall back to one the customer can actually buy
  // the default size is the cheapest one in stock, not the first letter in the alphabet:
  // a printed menu lists سنجل / دابل / تريبل and the smallest is the one a customer means
@@ -459,8 +471,8 @@ function prodRow(p,sub){
  return `<div class="card prodvar"><div class="row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</a>
  <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub">${soldout?`<span class="bad">خلص</span>`:`<b>${priceTxt(p,v)}</b>`}</div></div></div>
  ${colours.length>1?`<div class="chiprow"><span class="chiplabel">اللون</span>${colours.map(c=>`<button class="chip col ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')"><i class="swatch" data-c="${esc(c)}"></i>${esc(colourAr({colour:c}))}</button>`).join('')}</div>`:''}
- ${sizes.length>1?`<div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:''}
- <div class="row">${v?`<div class="sub">${esc([colourAr(v),sizeLabel(v.size)].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join(' · '))} · ${v.stock<1?'خلص':v.stock<=2?'آخر قطعة':'متوفر'}</div>`:'<div class="sub">مفيش مقاسات</div>'}
+ ${sizes.length>1?`<div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeInSet(x.size,yearsCtx)||'مقاس واحد')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:''}
+ <div class="row">${v?`<div class="sub">${esc([colourAr(v),sizeInSet(v.size,yearsCtx)].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join(' · '))} · ${v.stock<1?'خلص':v.stock<=2?'آخر قطعة':'متوفر'}</div>`:'<div class="sub">مفيش مقاسات</div>'}
  ${soldout?'':qtyCtl(p,k,q)}</div></div>`}
 // منتج من غير صورة بتاعته: بنرسم شنطة بسيطة بدل ما نسيب خانة فاضية أو نستلف صورة منتج تاني.
 // الرسمة SVG جوّه الصفحة، مش حرف ولا إيموجي، عشان تطلع زي ما هي على أي موبايل.
@@ -540,12 +552,21 @@ window.shelfWatch = () => shelfStatus();
 R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api('/p/'+mid+'/'+pid);const p=d.product,m=d.merchant;
  const allUnits=(d.variants||[]).filter(v=>v.kind&&v.kind!=='size');
  const pageCols=coloursOf(allUnits);
- const pageGarment=pageCols.length>1 && new Set(allUnits.map(v=>String(v.unit_label||v.size||'').trim())).size < allUnits.length;
+ const pageLabels=allUnits.map(v=>normSize(String(v.unit_label||v.size||'').trim()));
+ const pageSizeRows=pageLabels.filter(x=>isSizeLabel(x)).length;
+ const pageGarment=(pageLabels.length&&pageSizeRows*2>=pageLabels.length)
+  || (pageCols.length>1 && new Set(pageLabels).size < allUnits.length);
  const pageCur=allUnits.find(x=>x.id===SU[p.id])||allUnits.find(x=>x.id===SV[p.id]);
  const pageCol=(pageCur&&String(pageCur.colour||'').trim())||pageCols[0]||'';
  const units=pageGarment?[]:allUnits;
- const sizes=(d.variants||[]).filter(v=>v.kind==='size')
-   .concat(pageGarment?allUnits.filter(v=>String(v.colour||'').trim()===pageCol):[]);
+ // Sorted, and one chip per size: the page was drawing the sizes in whatever order the rows came back,
+ // which put 3XL above S on the t-shirt that started this.
+ const pageYears=sizeYearsCtx(pageLabels)||/أطفال|اطفال/.test(String(p.category||'')+' '+String(p.subcategory||''));
+ const seenPage=new Set();
+ const sizes=sortSizes((d.variants||[]).filter(v=>v.kind==='size')
+   .concat(pageGarment?allUnits.filter(v=>String(v.colour||'').trim()===pageCol):[]))
+   .filter(v=>{const k=sizeInSet(v.size,pageYears)+'|'+(v.price||0);
+     if(seenPage.has(k))return false; seenPage.add(k); return true;});
  const kv=[];const add=(k,v)=>{if(v&&String(v).trim())kv.push(`<div class="kv"><span>${k}</span><b>${esc(String(v))}</b></div>`)};
  add(t('الشكل','Form'),p.form);
  add(t('الشركة المصنعة','Manufacturer'),p.manufacturer);
@@ -556,7 +577,7 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  const basePrice=cheapest?cheapest.price:p.price;
  const colourChips=pageCols.length>1?`<div class="chiprow"><span class="chiplabel">${t('اللون','Colour')}</span><div class="sizes">${pageCols.map(c=>'<button class="chip '+(c===pageCol?'on':'')+'" onclick="pickColour('+p.id+',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')}</div></div>`:'';
  const unitChips=units.length?`<div class="chiprow"><span class="chiplabel">${t('الوحدة','Unit')}</span><div class="sizes">${units.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''}" onclick="pickUnit(${p.id},${x.id});route(true)">${esc(x.unit_label||x.kind)} · ${fmt(x.price)}</button>`).join('')}</div></div>`:'';
- const sizeChips=sizes.length>1?`<div class="chiprow"><span class="chiplabel">${t('المقاس','Size')}</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id});route(true)">${esc(sizeLabel(x.size)||'')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:'';
+ const sizeChips=sizes.length>1?`<div class="chiprow"><span class="chiplabel">${t('المقاس','Size')}</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id});route(true)">${esc(sizeInSet(x.size,pageYears)||'')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:'';
  const chosen=(units.find(x=>x.id===SU[p.id])||null)||(sizes.find(x=>x.id===SV[p.id])||null);
  // السطر تحت الصورة: الصورة بتبان علبة كاملة والبيع بشريط، فبنقولها على صفحة الصنف بس — مش على الكروت
  const packUnitAr=(String(p.name_ar||p.name||'').split('|')[1]||'').trim();

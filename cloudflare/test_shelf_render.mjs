@@ -21,13 +21,20 @@ for (; i < html.length; i++) {
 ok(from > 0 && start > from && end > start, 'prodRow is in the page');
 const src = html.slice(from, end);
 
+// the size helpers are the real ones, not stubs: the card calls normSize and sizeLabel, and a stub that
+// says "return the label unchanged" would pass while the shop printed "2X" beside "XXL".
+const common = readFileSync(new URL('./site/common.js', import.meta.url), 'utf8');
+const sizeSrc = common.slice(common.indexOf('const SIZE_ONE='), common.indexOf('function colourAr'));
+const SZH = new Function(`${sizeSrc}; return { normSize, sizeLabel, sizeRank, sortSizes, isSizeLabel, sizeYearsCtx, sizeInSet, nameColour };`)();
+
 const SB = {
+  normSize: SZH.normSize, sizeLabel: SZH.sizeLabel, sizeRank: SZH.sizeRank, sortSizes: SZH.sortSizes, isSizeLabel: SZH.isSizeLabel, sizeYearsCtx: SZH.sizeYearsCtx, sizeInSet: SZH.sizeInSet, nameColour: SZH.nameColour,
   t: (ar) => ar, esc: (s) => String(s == null ? '' : s), fmt: (n) => (Number(n || 0) / 100).toFixed(2),
   thumb: () => '<img>', nameHtml: (a, b) => String(b || a || ''), mfrHtml: () => '', pHref: () => '#/p/1-1',
   keyOf: () => '1:1', qtyOf: () => 0, qtyCtl: () => '<qty>', priceTxt: () => 'price', pc: () => '3%',
-  sortSizes: (a) => a, splitSize: () => ({}), splitName: (a) => ({ ar: a }), isW: () => false,
+  splitSize: () => ({}), splitName: (a) => ({ ar: a }), isW: () => false,
   num: (n) => String(n), AR: (n) => String(n), sv: () => '', cart: { i: {} }, SC: {}, SU: {}, SV: {}, MS: [],
-  sizeLabel: (x) => String(x || ''), colourAr: (v) => String((v && v.colour) || ''), pickColour: () => '', pickSize: () => '', pickUnit: () => '', splitName: (a) => ({ ar: a }),
+  colourAr: (v) => String((v && v.colour) || ''), pickColour: () => '', pickSize: () => '', pickUnit: () => '', splitName: (a) => ({ ar: a }),
 };
 const prodRow = new Function('SB', `with(SB){ ${src}; return prodRow; }`)(SB);
 
@@ -78,6 +85,43 @@ const base = { id: 10918, merchant_id: 4, name_ar: 'تيشيرت رجالي قط
   catch (e) { ok(false, 'a product with no variants draws without throwing - ' + e.message); }
   ok(/سكر/.test(out), 'and it still shows the name');
 }
+
+// 5. The supplier feeds write one size a dozen ways. Every one of them has to come out as one short
+// label, or the chip row reads like a broken export: 'Medium' next to 'M', '9-12 Months' next to
+// '6-9 months', 'One Size' next to 'وان سايز'.
+{
+  const cases = [['Medium','M'],['Large','L'],['SMALL','S'],['US XXL','XXL'],['X Large','XL'],
+    ['2X','2XL'],['6X-Large','6XL'],['XXXXL','4XL'],['XXXL','3XL'],['4 اكس لارج','4XL'],['M cm','M'],
+    ['9-12 Months','9-12 شهر'],['3 - 4 Years','3-4 سنوات'],['16 YEARS سنوات','16 سنوات'],['12Y سنوات','12 سنوات'],
+    ['One Size','مقاس واحد'],['وان سايز','مقاس واحد'],['FREE','مقاس واحد'],['M (Pack of 2)','M ×2'],
+    ['Blue-M','M'],['XL-70KG','XL'],['2-XXL','2XL'],['2-3XL','2XL-3XL'],['M/L','M-L'],['38','38']];
+  const bad = cases.filter(([raw, want]) => SZH.normSize(raw) !== want).map(([raw, want]) => `${raw} -> ${SZH.normSize(raw)} (want ${want})`);
+  ok(!bad.length, 'every feed spelling folds into one label' + (bad.length ? ' - ' + bad.join(', ') : ''));
+}
+
+// 6. A knit that comes in eight colours and one size: one size is not eight chips, and the size row
+// must not appear at all - the colour row carries the choice.
+{
+  const vs = ['بيج','أسود','أخضر','رمادي','كحلي','أوف وايت','أبيض','زهري'].map((c, k) =>
+    ({ id: 700 + k, kind: 'unit', colour: c, unit_label: 'مقاس واحد', size: 'مقاس واحد', price: 29900, stock: 50 }));
+  let out = '';
+  try { out = prodRow({ ...base, id: 11208, name_ar: 'تريكو نسائي', variants: vs }, 'نسائي'); }
+  catch (e) { ok(false, 'a one-size knit draws without throwing - ' + e.message); }
+  ok((out.match(/class="chip sz/g) || []).length === 0, 'a one-size knit shows no size chips');
+  ok((out.match(/class="chip col/g) || []).length === 8, 'and its eight colours');
+  ok(/مقاس واحد/.test(out), 'and says مقاس واحد instead of leaving the size out');
+}
+
+// 7. Kids sizes sort by age, not alphabetically, and months come before years.
+{
+  const vs = ['8-10 سنوات','3-4 سنوات','6-9 Months','12-18 Months','6-7 سنوات'].map((sz, k) =>
+    ({ id: 800 + k, kind: 'unit', colour: 'أبيض', unit_label: sz, size: sz, price: 15000, stock: 3 }));
+  const out = prodRow({ ...base, id: 11250, name_ar: 'طقم أطفال', variants: vs }, 'أطفال');
+  const chips = [...out.matchAll(/class="chip sz[^"]*"[^>]*>([^<]+)</g)].map((m) => m[1].split(' · ')[0].trim());
+  ok(JSON.stringify(chips) === JSON.stringify(['6-9 شهر','12-18 شهر','3-4 سنوات','6-7 سنوات','8-10 سنوات']),
+    'kids sizes run months then years, in order - got ' + chips.join(' / '));
+}
+
 
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS');
 process.exit(fail ? 1 : 0);

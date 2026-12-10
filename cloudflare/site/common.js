@@ -53,25 +53,122 @@ function stripColourFromEn(en, ar) {
   const arWord = COLOUR_EN_AR[m[1].trim().toLowerCase()];
   return arWord && a.includes(arWord) ? e.slice(0, m.index).trim() : e;
 }
-// size labels come straight from the supplier feed ('m', 'Large', 'one size', 'L (Pack of 2)')
-// and looked sloppy side by side on a card: short latin codes upper case, word labels title case.
-function sizeLabel(s){
+// size labels come straight from the supplier feed and the feed writes one size a dozen ways:
+// 'm', 'Medium', 'US L', 'X Large', '2X', '2-XXL', '6X-Large', 'XXXXL', '4 اكس لارج', 'M cm',
+// '9-12 Months', '16 YEARS سنوات', '...2-4year', 'One Size', 'وان سايز', 'FREE', 'M (Pack of 2)'.
+// Side by side on one card that reads as broken, so every one of them is folded into one short spelling
+// before it is printed: the Latin size codes, «مقاس واحد» for a single size, and «6-9 شهر» / «3-4 سنوات»
+// for baby and kids sizing. The pack count stays, as ×2, because it changes what the customer receives.
+const SIZE_ONE=/^(free|freesize|onesize|onesizefitsall|وانسايز|مقاسواحد|مقاسموحد)$/;
+const SIZE_WORD={small:'S',medium:'M',large:'L',xlarge:'XL',xlarge2:'XXL'};
+const AR_DIG=d=>String(d.charCodeAt(0)-0x0660);
+const AR_NUM=x=>String(x).replace(/[\u0660-\u0669]/g,AR_DIG);
+function sizeNum(t){
+  const m=AR_NUM(t).match(/^(\d+(?:\.\d+)?)(?:\s*[-/]\s*(\d+(?:\.\d+)?))?$/);
+  return m?[parseFloat(m[1]),m[2]?parseFloat(m[2]):null]:null;
+}
+function normSize(s){
   let t=String(s==null?'':s).trim();
   if(!t) return '';
-  t=t.replace(/[\u0660-\u0669]/g,d=>String(d.charCodeAt(0)-0x0660));   // sizes print in Latin digits like everything else
-  if(/^[0-9a-z]{1,4}$/i.test(t)) return t.toUpperCase();
+  t=t.replace(/[\u0660-\u0669]/g,AR_DIG);
+  t=t.replace(/^[.\s]+|[.\s]+$/g,'');                                   // "...2-4year", trailing dots
+  t=t.replace(/[–—]/g,'-').replace(/\s*\/\s*/g,'/').replace(/\s*-\s*/g,'-').replace(/\s+/g,' ').trim();
+  if(!t) return '';
+  // the pack count is a second fact, not part of the size: 'M (Pack of 2)' is M, in twos
+  let pack='';
+  const pm=t.match(/\(?\s*pack\s*(?:of)?\s*(\d+)\s*\)?/i);
+  if(pm){pack=pm[1];t=t.replace(pm[0],'').replace(/\s+/g,' ').trim();}
+  const key=t.replace(/\s+/g,'').toLowerCase();
+  let out='';
+  if(SIZE_ONE.test(key)) out='مقاس واحد';
+  else if(key==='سنتين') out='2 سنوات';
+  else if(key==='سنة') out='1 سنة';
+  else {
+    // months and years: '9-12 Months', '3 - 4 Years', 'years 3-4', '12 M', '12Y سنوات', '6 سنوات'
+    const months=/month|شهر|شهور/i.test(t) || /^\d+\s*m$/i.test(t);
+    const years=/year|سنوات|سنة|سنين/i.test(t) || /^\d+(?:\s*\/\s*\d+)?\s*y$/i.test(t);
+    const nums=t.match(/\d+(?:\.\d+)?/g)||[];
+    if((months||years)&&nums.length&&nums.length<=2){
+      const a=nums[0], b=nums[1];
+      const span=b?a+'-'+b:a;
+      out=span+' '+(months?'شهر':'سنوات');
+      if(!b&&a==='1'&&!months) out='1 سنة';
+    } else {
+      // 'US L', 'M cm', 'Blue-M' (a colour that leaked into the size field), 'XL-70KG' (a weight hint)
+      let u=t.replace(/^(?:US|UK|EU)\s+/i,'').replace(/\s*(?:cm|سم)$/i,'').trim();
+      u=u.replace(/^(?:blue|red|green|black|white|navy|beige|grey|gray|pink|yellow|purple|أزرق|أحمر|أسود|أبيض|أخضر|كحلي|بيج|رمادي|وردي)\s*-\s*/i,'');
+      u=u.replace(/-?\d+\s*kg$/i,'').trim();
+      const low=u.replace(/\s+/g,' ').toLowerCase();
+      // 'Medium', 'Large', 'SMALL', 'X Large', 'X-LARGE'
+      const w=low.replace(/[\s-]/g,'');
+      if(w==='small'||w==='s') out='S';
+      else if(w==='medium'||w==='m') out='M';
+      else if(w==='large'||w==='l') out='L';
+      else if(/^x{1,2}large$/.test(w)) out=(w.length>8?'XXL':'XL');      // X Large, XX Large
+      else if(/^[2-9]xlarge$/.test(w)) out=w[0]+'XL';                    // 2X Large
+      else if(/^x{3,6}l$/.test(w)) out=(w.length-1)+'XL';                // XXXL -> 3XL, XXXXL -> 4XL
+      else if(/^x{2,6}$/.test(w)) out=w.length===2?'XXL':w.length+'XL';  // XX -> XXL, XXX -> 3XL, XXXX -> 4XL
+      else if(/^[2-9]x$/.test(w)) out=w[0]+'XL';                         // 2X -> 2XL
+      else if(/^[2-9][2-9]xl$/.test(w)) out=w[0]+'XL-'+w[1]+'XL';        // 2-3XL is the pair 2XL-3XL
+      else if(/^[2-9]xxl$/.test(w)) out=w[0]+'XL';                       // 2-XXL -> 2XL
+      else if(/^x{0,2}[sml]$/.test(w)||/^[2-9]xl$/.test(w)) out=w.toUpperCase();   // m, L, xxl, 2XL, XS
+      else if(/^[4-7]اكسلارج$/.test(w.replace(/\s+/g,''))) out=w.replace(/\D/g,'')+'XL'; // 4 اكس لارج
+      else if(/^[a-z]{1,2}(\/[a-z]{1,2}|-[a-z]{1,3})$/.test(low.replace(/\s+/g,'')))
+        out=low.replace(/\s+/g,'').toUpperCase().replace('/','-');       // M/L, XS-S -> M-L, XS-S
+      else out=u;
+    }
+  }
+  return pack?out+' ×'+pack:out;
+}
+// What counts as a size on a garment: the letter codes, the one-size labels, the ages a kids' line is
+// sold in (6-9 شهر, 3-4 سنوات) and the bare numbers a shoe or a waist comes in (38, 32, 128).
+// A pharmacy's "20 قرص" is a pack size, not a size, so a number only counts on its own.
+const SIZE_LABEL_RE=/^(XXS|XS|S|M|L|XL|XXL|[2-9]XL|ONE ?SIZE|مقاس واحد|مقاس موحد)$|^\d+(?:\.\d+)?(?:[-/]\d+(?:\.\d+)?)?\s*(?:شهر|شهور|سنوات|سنة)$|^\d{1,3}$/i;
+function isSizeLabel(s){ return SIZE_LABEL_RE.test(String(normSize(s)||'').trim()); }
+function sizeLabel(s){
+  const t=normSize(s);
+  if(!t) return '';
+  if(/×|[\u0600-\u06FF]/.test(t)) return t;
+  if(/^[0-9a-z]{1,5}$/i.test(t)||/^[0-9a-z]{1,4}(?:-[0-9a-z]{1,4})+$/i.test(t)) return t.toUpperCase();
   const small=/^(of|in|and|the|with|per)$/i;
   return t.replace(/[A-Za-z]+/g, (w,i)=>small.test(w)&&i>0?w.toLowerCase():w.charAt(0).toUpperCase()+w.slice(1).toLowerCase());
 }
+// The catalogue imported each colour row as its own product but attached the whole colour matrix to every
+// one of them, so a card called "تيشيرت رجالي قطن سادة - أزرق" offered eight colours and one blue photo.
+// Used by the store audit to tell a row that names its colour from one that does not. The card keeps every
+// colour on the shelf: 347 colour options exist only inside these matrices, so hiding them would take them
+// off sale. The longest match wins, so "بني فاتح" beats "بني".
+function nameColour(nm, cols){
+  const n=String(nm||''); let best='';
+  for(const c of (cols||[])){ const t=String(c||'').trim(); if(t&&t!=='—'&&n.includes(t)&&t.length>best.length) best=t; }
+  return best;
+}
+// One kids' product is written both ways: "10" and "10 سنوات" for the same age, and the card printed
+// them as two chips a customer could not tell apart. When a product's labels include a years label, a
+// bare number up to 18 is a year as well. A shoe product has no years label, so its 38 stays 38.
+function sizeYearsCtx(labels){ return (labels||[]).some(x=>/سنوات|سنة|years?/i.test(String(x))); }
+function sizeInSet(s, yearsCtx){
+  const t=sizeLabel(s);
+  if(yearsCtx && /^\d{1,2}$/.test(t) && +t<=18) return t+' سنوات';
+  return t;
+}
 // size chips came out in feed order (11-12 before 13-14 before 7-8), which is hard to scan.
-const SIZE_ORDER={XXS:1,XS:2,S:3,M:4,L:5,XL:6,XXL:7,'3XL':8,'4XL':9,'5XL':10};
-const AR_DIG=d=>String(d.charCodeAt(0)-0x0660);
+// One ladder for every product: letters, then baby months, then kids years, then the numbers a shoe
+// or a waist is sold in, and anything unreadable at the end.
+const SIZE_ORDER={XXS:1,XS:2,S:3,M:4,L:5,XL:6,XXL:7,'2XL':7.01,'3XL':8,'4XL':9,'5XL':10,'6XL':11,'7XL':12,'8XL':13};
 function sizeRank(s){
-  const t=sizeLabel(s).replace(/سنوات|سنة|شهور|شهر|Years?|Months?/gi,'').trim();
-  const rng=t.match(/^([0-9\u0660-\u0669]+(?:\.[0-9]+)?)(?:\s*[-\u2013]\s*([0-9\u0660-\u0669]+))?$/);
-  if(rng){const a=parseFloat(rng[1].replace(/[\u0660-\u0669]/g,AR_DIG));const b=rng[2]?parseFloat(rng[2].replace(/[\u0660-\u0669]/g,AR_DIG)):a;return a+b/1000}
+  const t=sizeLabel(s).replace(/\s*×\d+$/,'');
+  if(!t) return 950;
   const k=t.replace(/\s+/g,'').toUpperCase();
-  return SIZE_ORDER[k]||900;
+  if(SIZE_ORDER[k]!==undefined) return SIZE_ORDER[k];
+  const n=sizeNum(AR_NUM(t).replace(/سنوات|سنة|شهور|شهر|Years?|Months?/gi,'').replace(/\s*\/\s*/,'-').trim());
+  if(n){
+    const base=/شهر|month/i.test(t)?100:/سنوات|سنة|year/i.test(t)?200:300;
+    return base+n[0]+(n[1]||0)/1000;
+  }
+  const r=t.match(/^(XS|S|M|L|XL|XXL|[2-9]XL)-(XS|S|M|L|XL|XXL|[2-9]XL)$/i);
+  if(r) return (SIZE_ORDER[r[1].toUpperCase()]||900)+0.5;
+  return 900;
 }
 function sortSizes(list){return (list||[]).slice().sort((a,b)=>{const d=sizeRank(a.size)-sizeRank(b.size);return d||String(a.size||'').localeCompare(String(b.size||''))})}
 // the shoe feed carries English colour names ("black", "white") next to Arabic ones in the clothing
