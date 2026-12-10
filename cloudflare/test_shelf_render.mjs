@@ -50,7 +50,18 @@ const base = { id: 10918, merchant_id: 4, name_ar: 'تيشيرت رجالي قط
   ok(/اللون/.test(out), 'and it offers the colours');
 }
 
-// 2. A medicine sold as a strip and as a box: two real units, each with its own price.
+// 2. The same shirt in one colour only: nine sizes labelled as units are still sizes.
+{
+  const vs = ['S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL', '5XL', '6X-Large'].map((sz, k) =>
+    ({ id: 500 + k, kind: 'unit', colour: 'أسود', unit_label: sz, size: sz, price: 27500, stock: 4 }));
+  let out = '';
+  try { out = prodRow({ ...base, id: 10919, name_ar: 'تيشيرت رجالي قطن سادة أسود', variants: vs }, 'ملابس'); }
+  catch (e) { ok(false, 'a one-colour garment draws without throwing - ' + e.message); }
+  ok(!/الوحدة/.test(out), 'a one-colour garment does not call its sizes a unit');
+  ok((out.match(/class="chip sz/g) || []).length === 9, 'and it shows its nine sizes');
+}
+
+// 3. A medicine sold as a strip and as a box: two real units, each with its own price.
 {
   const out = prodRow({ ...base, id: 316, variants: [
     { id: 6384, kind: 'unit', unit_label: 'شريط', price: 6300, stock: 5 },
@@ -60,7 +71,7 @@ const base = { id: 10918, merchant_id: 4, name_ar: 'تيشيرت رجالي قط
   ok((out.match(/class="chip sz/g) || []).length === 2, 'and exactly two of them');
 }
 
-// 3. A plain product with no variants at all.
+// 4. A plain product with no variants at all.
 {
   let out = '';
   try { out = prodRow({ ...base, id: 9002, name_ar: 'سكر', price: 2600, variants: [] }, 'بقالة'); }

@@ -414,7 +414,13 @@ function prodRow(p,sub){
  // A garment imported as units: eight colours, each in nine sizes, every row labelled "unit". That is not a
  // pharmacy strip and a box - it is a colour and a size - so it goes to the clothing branch below, which draws
  // one colour's sizes instead of all seventy-two chips.
- const garment=coloursOf(uvs).length>1 && new Set(uvs.map(v=>String(v.unit_label||v.size||'').trim())).size < uvs.length;
+ // A garment can also come in one colour: nine rows labelled S..6X-Large are sizes, not sellable units, and
+ // a shirt card that says "الوحدة" over a size is the same mistake as printing the sizes eight times.
+ const sizeLike=/^([2-7]XL|[2-7]X-Large|X{0,3}[SML])$/i;
+ const labels=uvs.map(v=>String(v.unit_label||v.size||'').trim());
+ const sizeRows=labels.filter(x=>sizeLike.test(x)).length;
+ const garment=(labels.length>1&&sizeRows>=2&&sizeRows*2>=labels.length)
+  || (coloursOf(uvs).length>1&&new Set(labels).size<uvs.length);
  if(uvs.length&&!garment){const u=uvs.find(x=>x.id===SU[p.id])||uvs.find(x=>x.stock>0)||uvs[0];SU[p.id]=u?u.id:null;
   const k=keyOf(p,u),q=qtyOf(p.merchant_id,k),out=!u||u.stock<1;
   // A meal sold سنجل / دابل / وسط had no way into its own page: the card was text and chips only, so tapping
