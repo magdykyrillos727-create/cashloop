@@ -2,7 +2,7 @@
 //   1. "20 قرص" inside a drug's name was read as a quantity, so one strip of 63 was invoiced at 1,260.
 //   2. "ارموويك 50 مجم" was answered with the 150 mg row, which is a different medicine strength.
 //   node cloudflare/test_units.mjs
-import { readSpokenLine, strengthIn, strengthOk } from './src/assistant.js';
+import { readSpokenLine, strengthIn, strengthOk, invoiceFromOrder } from './src/assistant.js';
 
 const out = [];
 const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
@@ -42,7 +42,20 @@ const row = { name_ar: 'بيوريفامين 200مجم 20 قرص شريط', name
   check('a volume strength is read the same way', want && want.value === 500 && want.unit === 'مل', JSON.stringify(want));
 }
 
+// A strength said without its unit is still the strength. Found on production: «وكمان ارموويك 50» invoiced
+// fifty boxes of ارموويك 150مجم at 1,600 instead of one at 32.
+{
+  const rows = [{ id: 59, name_ar: 'ارموويك 50مجم 20 قرص', merchant_id: 3, price_cents: 4300,
+    unit: 'شريط · 10', in_stock: 1, merchant_name: 'صيدلية الشفاء', category: 'أدوية' }];
+  const inv = invoiceFromOrder(rows, { items: [{ product_id: 59, qty: 50 }] }, { text: 'وكمان ارموويك 50', preIds: [] });
+  const line = (inv.items || [])[0];
+  // Either the line is held for review or it is one pack: what must never happen is fifty.
+  check('a strength said without its unit is never a quantity of fifty', !line || line.qty === 1,
+    line ? String(line.qty) : 'held for review: ' + ((inv.held || [])[0] || {}).reason);
+}
+
 console.log(out.join('\n'));
 const failed = out.filter((l) => l.startsWith('FAIL'));
 console.log(`\n${out.length - failed.length}/${out.length} passed`);
 process.exit(failed.length ? 1 : 0);
+

@@ -1803,6 +1803,17 @@ const isMedical = (row) => !!row && (row.merchant_sector === 'pharmacy' || row.m
 // row is one line: three things asked for in one breath are three lines with their own qty and their own
 // price. Going through the single-shop basket here was what collapsed them - every pick carried the same ask
 // index and the builder keeps one line per ask.
+// A strength said without its unit is still a strength. "ارموويك 50" is the 50 mg row, not fifty boxes: when the
+// number he said sits in the product's own name right before a dose unit, the name is what he means and the
+// line is one pack. This is the same rule as the pack count, one step further out.
+function strengthIsTheName(row, n) {
+  if (n == null) return false;
+  const num = String(Number(n));
+  const name = String((row && (row.name_ar || row.name_en)) || '');
+  const re = new RegExp(`(^|[^\\d])${num.replace('.', '\\.')}\\s*(مجم|ملجم|مج|مل|جم|جرام|mg|ml|g)(?![\\p{L}\\p{N}])`, 'u');
+  return re.test(name);
+}
+
 function invoiceFromOrder(rows, order, ctx) {
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const picked = [];
@@ -1840,7 +1851,8 @@ function invoiceFromOrder(rows, order, ctx) {
     }
     // A confident spoken count is the quantity on the line: it is the number the customer said next to this
     // product, not one the model supplied on its own.
-    const lineQty = saidQty != null ? saidQty : qty;
+    // A number that is the drug's own strength is not a count: "ارموويك 50" is one pack of the 50 mg row.
+    const lineQty = saidQty != null ? (strengthIsTheName(row, saidQty) ? 1 : saidQty) : qty;
     if (picked.some((p) => String(p.id) === String(row.id))) {
       const same = picked.find((p) => String(p.id) === String(row.id));
       same.qty = Math.max(same.qty, lineQty);

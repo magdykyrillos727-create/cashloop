@@ -208,7 +208,7 @@ window.ai2Render=async function(){
    <span class="v-total">${l.price_on_request?t('عند الطلب','on request'):fmt(l.line)}</span>
    <span class="v-qty">${AR(l.qty)}×</span>
    <span class="v-qc"><button type="button" onclick="vQty(${l._mid},${l.product_id},1)">+</button><button type="button" onclick="vQty(${l._mid},${l.product_id},-1)">−</button><button type="button" class="v-del" onclick="vDel(${l._mid},${l.product_id})">✕</button></span>
-   <span class="v-name">${esc(splitName(l.name).ar||l.name)}<small>${fmt(l.price)} ${t('للوحدة','each')}</small></span>
+   <span class="v-name">${esc(splitName(l.name).ar||l.name)}<small>${(String(l.unit||'').split('·')[0].trim()?esc(String(l.unit).split('·')[0].trim())+' · ':'')}${fmt(l.price)} ${t('للوحدة','each')}</small></span>
    <span class="v-thumb"><img src="${esc(l._img||fbFor(l._mid))}" alt="" loading="lazy" onerror="imgFail(this,${+l._mid||0})"></span></div>`).join('');
  const total=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
  host.innerHTML=heldBlock+`<div class="v-cartcard">
