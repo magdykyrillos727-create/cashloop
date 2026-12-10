@@ -5,6 +5,7 @@
 #   ops/deploy.sh seed       load the catalogue (only on a fresh database)
 #   ops/deploy.sh worker     publish the Worker
 #   ops/deploy.sh pages      build and publish the storefront
+#   ops/deploy.sh pages-shell  publish the storefront shell over the catalogue already built
 #   ops/deploy.sh verify <phone> <password>   prove a session survives a restart
 #
 # The token is never an argument and never printed: it is read from the file the vault wrote,
@@ -60,6 +61,11 @@ case "${1:-}" in
   # The storefront and the Worker carry the same commit stamp: a change to a stylesheet moves HEAD too, and
   # a live Worker still reporting yesterday's commit would make parity a lie. The Worker deploy is seconds.
   pages)   require_pushed; run_tests; need_token; deploy_worker; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
+  # The app shell only, when the change touches the page and not the catalogue. Rebuilding the catalogue needs
+  # the database, and a shell fix should not have to wait for that: the data already in site/out is the
+  # catalogue that is live, and it is republished untouched. The push check, the suite and the commit stamp
+  # still stand between the change and production; only the catalogue build is skipped, and the run says so.
+  pages-shell) require_pushed; run_tests; need_token; [ -d site/out/data ] || die "no built catalogue in site/out to publish over"; echo "pages-shell: publishing the shell over the catalogue already in site/out (catalogue not rebuilt)"; mkdir -p /tmp/site; rm -rf /tmp/site/data; cp -r site/out/data /tmp/site/data; deploy_worker; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
   verify)
     # A session must survive a restart. The Worker is redeployed between the two calls, which is the
     # closest thing to a restart this platform offers, and the same token has to keep working.

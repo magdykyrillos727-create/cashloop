@@ -666,9 +666,38 @@ const labBlock=()=>`<div class="card labbook"><b>${t('يوم السحب في ا�
  <div class="chiprow">${labDays().map(d=>`<button class="chip ${labSlot&&labSlot.day===d.ds?'on':''}" onclick="pickLabDay('${d.ds}')">${esc(d.label)}</button>`).join('')}</div>
  <div class="chiprow">${LAB_SLOTS.map(([h,l])=>`<button class="chip ${labSlot&&labSlot.hour===h?'on':''}" onclick="pickLabHour('${h}')">${esc(l)}</button>`).join('')}</div>
  ${labSlot&&labSlot.day&&labSlot.hour?'':`<div class="sub bad">${t('اختار اليوم والميعاد قبل التأكيد','Pick a day and a window before confirming')}</div>`}</div>`;
-window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.hash='#/login';return}
+// What the page already knows about a cart line, from the catalogue the home screen loaded. No network call.
+function localLine(k,qty){const p=parseKey(k);const m=MS.find(x=>x.id==(p.merchant_id||cart.m));const pr=m&&(m.products||[]).find(x=>x.id==p.product_id);const price=pr?(pr.price||0):0;
+ return {...p,qty:Number(qty)||1,known:!!pr,name:(pr&&(pr.name_ar||pr.name))||('# '+p.product_id),price:pr?price:null,line:pr?price*(Number(qty)||1):null,unit:(pr&&pr.unit)||''};}
+function localLines(){return Object.entries(cart.i).map(([k,q])=>localLine(k,q));}
+// The invoice as the page can already draw it: the lines and the goods total. The delivery, the wallet and
+// the cashback come from the server's quote a moment later; until then the drawer says so instead of sitting
+// blank.
+function drawerLocal(msg){
+ const L=localLines();const allKnown=L.every(l=>l.known);const sub=L.reduce((a,l)=>a+(l.line||0),0);
+ $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}</h2>
+ <div class="card">${L.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${l.known?fmt(l.line):'…'}</span></div>`).join('')}
+ <div class="tot b"><span>${t('إجمالي الأصناف','Items')}</span><span>${allKnown?fmt(sub):'…'}</span></div>
+ <div class="sub" id="cartwait">${msg||t('بنجيب التوصيل والكاش باك…','Getting the delivery and the cashback…')}</div>
+ <div id="cartretry"></div></div>
+ <div style="padding:0 12px"><button class="btn ghost" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
+}
+window.cartRetry=()=>openCart();
+window.openCart=async()=>{if(!cartCount())return;
+ // The drawer opens at once from what the page holds. A tap that waits on the server reads as a dead button,
+ // and when the server cannot answer the cart looked like it was hanging.
+ drawerLocal();
+ if(!await loadMe()){location.hash='#/login';return}
  const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
- let qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}});
+ let qt=null;
+ try{qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}});}
+ catch(e){
+  // No quote means no numbers to confirm against, so the drawer stays on what it already knows and says why
+  // instead of sitting there as if the tap did nothing.
+  drawerLocal(t('مش قادرين نجيب الأسعار دلوقتي. جرّب تاني بعد شوية.','We cannot get the prices right now. Try again in a moment.'));
+  const r=$('#cartretry'); if(r) r.innerHTML=`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`;
+  return;
+ }
  QT=qt;
  // A lab booking is paid at the lab on collection day, so the saved balance is not offered for it: a
  // customer who ticks the wallet and then reads "pay at the lab" cannot tell what they are paying.
@@ -677,7 +706,11 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  // they are paying. One basket, one answer about where the money goes.
  const labOnlyQ=q=>!!(q.stores&&q.stores.length&&q.stores.every(st=>st.sector==='lab'));
  const hasLabQ=q=>!!(q.stores||[]).some(st=>st.sector==='lab');
- if((hasLabQ(qt)||qt.wallet_allowed===0)&&useWallet){useWallet=false;qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});}
+ if((hasLabQ(qt)||qt.wallet_allowed===0)&&useWallet){
+  useWallet=false;
+  try{qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});}
+  catch(e){drawerLocal(t('مش قادرين نجيب الأسعار دلوقتي. جرّب تاني بعد شوية.','We cannot get the prices right now. Try again in a moment.'));const r=$('#cartretry');if(r)r.innerHTML=`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`;return;}
+ }
  LAB_NEEDED=hasLabQ(qt);
  const LAB_ONLY=labOnlyQ(qt);
  PICKUP=!LAB_ONLY&&!!(qt.stores&&qt.stores.length&&qt.stores.every(st=>st.sector==='lab'||st.pickup));   // collection-only shops: no delivery line, no address
@@ -713,7 +746,8 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  const nItems=cartCount(), nStores=qt.stores.length;
  const readback=t(`السلة فيها ${arCount(nItems,'صنف واحد','صنفين','أصناف')} من ${arCount(nStores,'متجر واحد','متجرين','متاجر')}، إجمالي الطلب ${cash2(orderTotal)} جنيه، هتدفع ${cash2(qt.cash_to_pay)} جنيه كاش${qt.wallet_used?` بعد ${cash2(qt.wallet_used)} جنيه من رصيدك`:''}.`,
   `Your cart has ${cartCount()} item${cartCount()===1?'':'s'} from ${qt.stores.length} store${qt.stores.length===1?'':'s'}. Order total ${cash2(orderTotal)} EGP, you pay ${cash2(qt.cash_to_pay)} EGP cash on delivery.`);
- armVoice({fingerprint:basketFingerprint(),total:orderTotal,count:cartCount(),cash:qt.cash_to_pay},readback);
+ // The basket is read back as text and confirmed with a button. The microphone lives in the assistant and
+ // nowhere else: opening the cart must not ask for it, and nothing here listens.
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}${storeCount>1?` <span class="sub">(${AR(storeCount)} ${t('متاجر','stores')})</span>`:''}</h2>
  <div class="card">${itemsHtml}
  <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}</span><span>${fmt(qt.subtotal)}</span></div>
@@ -732,7 +766,7 @@ window.openCart=async()=>{if(!cartCount())return;if(!await loadMe()){location.ha
  <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?t('✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة','✓ '+Object.keys(rxPhotos).length+' photo(s) uploaded'):t('اختياري: مفيش صور مرفوعة','Optional: no photos uploaded')}</div></div>`:''})()}
  <div class="card readback"><b>${t('راجع قبل التأكيد','Check before you confirm')}</b><div class="sub">${esc(readback)}</div>
   <div class="card" style="margin-top:8px"><button class="btn sm alt" onclick="waInvoice()">📲 ${t('ابعت الفاتورة واتساب','Send the invoice on WhatsApp')}</button><div class="sub">${t('تفتح واتساب والفاتورة مكتوبة، وتبعت لمين ما تحب.','Opens WhatsApp with the invoice written out, ready to send to whoever you pick.')}</div></div>
- <div class="sub" id="voicestat">${VOICE.ok?t('🎙️ قول "أكد" أو "أيوه أكد" وأنا أنفّذ نفس التأكيد','🎙️ Say "confirm" and I place the same order'):t('🎙️ الصوت مش مدعوم على الجهاز ده، اضغط تأكيد','🎙️ Voice is not supported on this device, tap confirm')}</div></div>
+ </div>
  ${qt.has_price_on_request?`<div class="card"><b>${t('فيه صنف سعره عند الطلب','An item priced on request')}</b><div class="sub">${t('الصيدلي هو اللي يأكد سعر الصنف ده. كلّم الصيدلية، أو شيله من السلة واطلب الباقي عادي.','The pharmacist confirms the price of that item. Call the pharmacy, or remove it and order the rest normally.')}</div></div>`:''}
  <div style="padding:0 12px">${qt.has_price_on_request?`<button class="btn off" onclick="toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'))">${t('السعر عند الطلب','Price on request')}</button>`:`<button class="btn" id="placebtn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button>`}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
 // The invoice as words on a real phone: the same lines, total and delivery the screen shows, handed to
@@ -755,32 +789,12 @@ window.waInvoice=()=>{
   window.open('https://wa.me/?text='+encodeURIComponent(L.join('\n')),'_blank');
 };
 window.closeCart=()=>{disarmVoice();$('#drawer').innerHTML=''};
-// ---- voice confirm: only for the basket that is on screen right now ----
-const VOICE={ok:typeof (window.SpeechRecognition||window.webkitSpeechRecognition)==='function',armed:null,rec:null,placing:false};
-const CONFIRM_PHRASES=['أكد','اكد','أيوه أكد','ايوه اكد','تمام أكد','تمام اكد','اعمله','إعمله','أكد الطلب','اكد الطلب'];
+// The cart has no voice confirm. The microphone belongs to the assistant: a drawer that starts a recognizer
+// and speaks its own total is a drawer that asks for the mic on a screen that never needed it. The button
+// confirms, and the numbers it confirms are the server's quote.
+const VOICE={placing:false,armed:null};
 const basketFingerprint=()=>JSON.stringify(Object.entries(cart.i).sort());
-const normSpeech=t=>String(t||'').replace(/[\u064B-\u065F\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[^\p{L}\s]/gu,' ').replace(/\s+/g,' ').trim();
-function armVoice(snapshot,readback){
-  VOICE.armed=snapshot;
-  if(!VOICE.ok)return;
-  try{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const r=new SR();r.lang='ar-EG';r.continuous=true;r.interimResults=false;
-   r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;onSpoken(e.results[i][0].transcript)}};
-   r.onerror=()=>{};r.onend=()=>{if(VOICE.armed){try{r.start()}catch{}}};
-   r.start();VOICE.rec=r}catch{VOICE.ok=false}
-  try{orbSet('speaking');const u=new SpeechSynthesisUtterance(readback);u.lang='ar-EG';u.onend=()=>orbSet(VOICE.armed?'listening':'idle');speechSynthesis.speak(u)}catch{orbSet('idle')}
-}
-function disarmVoice(){VOICE.armed=null;try{VOICE.rec&&VOICE.rec.stop()}catch{}VOICE.rec=null;orbSet('idle')}
-function onSpoken(text){
-  // nothing on screen -> a spoken confirm does nothing at all
-  if(!VOICE.armed||!$('.drawer'))return;
-  const said=normSpeech(text);
-  const hit=CONFIRM_PHRASES.some(p=>said.includes(normSpeech(p)));
-  if(!hit)return;
-  // the basket must be exactly the one that was read back
-  if(basketFingerprint()!==VOICE.armed.fingerprint)return;
-  const st=$('#voicestat');if(st)st.textContent='✅ سمعت التأكيد، بنفّذ…';
-  place('voice');
-}
+function disarmVoice(){VOICE.armed=null}
 window.setRx=(pid,input)=>{const f=input.files[0];if(!f)return;if(f.size>1500000)return toast(t('الصورة كبيرة، صورها بجودة أقل','The photo is too large, take it at a lower quality'));
  const r=new FileReader();r.onload=()=>{rxPhotos[pid]=r.result;const el=$('#rxstat');if(el)el.textContent='✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة'};r.readAsDataURL(f)};
 // The one place an order is ever created. The button and the voice confirm both land here,
@@ -789,7 +803,7 @@ window.place=async from=>{
  if(VOICE.placing||window.__placing)return;                                     // no double submit
  if(!cartCount())return toast('السلة فاضية');
  if(CART_POR)return toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'));
- if(from==='voice'&&(!VOICE.armed||basketFingerprint()!==VOICE.armed.fingerprint))return;
+ if(from==='voice')return;                                                     // nothing calls this any more
  if(!LAB_NEEDED&&!PICKUP&&!addr.trim())return toast('اكتب عنوان التوصيل');   // a lab visit has no address to deliver to
  // The basket can change under him (a pass he just bought, a wallet credit, a fee the owner changed).
  // Before charging, ask the server for the current numbers and, if they moved, show them again instead of
