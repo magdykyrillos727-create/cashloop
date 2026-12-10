@@ -1,0 +1,142 @@
+{
+ "burger": {
+  "title": "Cheeseburger 2",
+  "url": "https://upload.wikimedia.org/wikipedia/commons/a/ac/Cheeseburger_2.jpg",
+  "license": "cc0",
+  "creator": "Kurtkaiser",
+  "page": "https://commons.wikimedia.org/w/index.php?curid=125077266",
+  "source": "wikimedia",
+  "w": 4608,
+  "h": 3456
+ },
+ "chicken_burger": {
+  "title": "Chicken burger, garnished with cheese, red onion and lettuce. Buns sprinkled wit",
+  "url": "https://pd.w.org/2024/02/31865c7d753895f47.99510493-2048x1540.jpeg",
+  "license": "cc0",
+  "creator": "Shipon Karmakar",
+  "page": "https://wordpress.org/photos/photo/31865c7d75/",
+  "source": "wordpress",
+  "w": 2048,
+  "h": 1540
+ },
+ "pizza": {
+  "title": "Pizza Margherita San Marzano tomatoes",
+  "url": "https://images.rawpixel.com/editor_1024/czNmcy1wcml2YXRlL3Jhd3BpeGVsX2ltYWdlcy93ZWJzaXRlX2NvbnRlbnQvbHIvYTAxOS1qYWt1YmstMDc0Ni1iYXNpYy1waXp6YS1tYXJnaGVyaXRhLmpwZw.jpg",
+  "license": "cc0",
+  "creator": "Jakub Kapusnak",
+  "page": "https://www.rawpixel.com/image/448258/authentic-italian-pizza-pieces",
+  "source": "rawpixel",
+  "w": 1024,
+  "h": 683
+ },
+ "pasta": {
+  "title": "Penne Pasta",
+  "url": "https://cdn.stocksnap.io/img-thumbs/960w/9LX5SD7P96.jpg",
+  "license": "cc0",
+  "creator": "Patryk Dziejma",
+  "page": "https://stocksnap.io/photo/penne-pasta-9LX5SD7P96",
+  "source": "stocksnap",
+  "w": 960,
+  "h": 640
+ },
+ "wrap": {
+  "title": "A piece of fried chicken wrapped in a paper held in a hand.",
+  "url": "https://pd.w.org/2026/05/52369f7b2cd1c3ee4.26900070-1536x2048.jpeg",
+  "license": "cc0",
+  "creator": "Moses Cursor Ssebunya",
+  "page": "https://wordpress.org/photos/photo/52369f7b2c/",
+  "source": "wordpress",
+  "w": 1536,
+  "h": 2048
+ },
+ "chicken_strips": {
+  "title": "A plate filled with crispy chicken tenders, crinkle-cut fries, a sesame seed bun",
+  "url": "https://pd.w.org/2026/05/9466a142de8935f91.96119527-1981x2048.jpeg",
+  "license": "cc0",
+  "creator": "Manjil Aryal",
+  "page": "https://wordpress.org/photos/photo/9466a142de/",
+  "source": "wordpress",
+  "w": 1981,
+  "h": 2048
+ },
+ "chicken_box": {
+  "title": "A wooden table is set with three plates of food. One plate holds a deep-dish piz",
+  "url": "https://pd.w.org/2022/07/94062c82c96092b97.25805783-1536x2048.jpg",
+  "license": "cc0",
+  "creator": "Saad Iqbal",
+  "page": "https://wordpress.org/photos/photo/94062c82c9/",
+  "source": "wordpress",
+  "w": 1536,
+  "h": 2048
+ },
+ "rice": {
+  "title": "Chicken Rice",
+  "url": "https://cdn.stocksnap.io/img-thumbs/960w/MS5GA8U814.jpg",
+  "license": "cc0",
+  "creator": "Krzysztof%20Puszczy%u0144ski",
+  "page": "https://stocksnap.io/photo/chicken-rice-MS5GA8U814",
+  "source": "stocksnap",
+  "w": 960,
+  "h": 643
+ },
+ "onion_rings": {
+  "title": "Onion rings served on a wooden serving tray with a small bowl of dipping sauce",
+  "url": "https://pd.w.org/2026/09/3586aa90d68ac4b38.94432608-1536x2048.jpg",
+  "license": "cc0",
+  "creator": "Swetha B Chandran",
+  "page": "https://wordpress.org/photos/photo/3586aa90d6/",
+  "source": "wordpress",
+  "w": 1536,
+  "h": 2048
+ },
+ "shawarma": {
+  "title": "A top-down view of a rectangular platter filled with chicken shawarma, French fr",
+  "url": "https://pd.w.org/2025/08/760689671681dc6e6.07877914-2048x1153.jpg",
+  "license": "cc0",
+  "creator": "Jose Varghese",
+  "page": "https://wordpress.org/photos/photo/7606896716/",
+  "source": "wordpress",
+  "w": 2048,
+  "h": 1153
+ },
+ "hotdog": {
+  "title": "A hot dog with sausages, drizzled with mustard and ketchup, on lettuce in a bun,",
+  "url": "https://pd.w.org/2026/05/5726a0bddef08c449.25178208-1612x2048.jpeg",
+  "license": "cc0",
+  "creator": "Manjil Aryal",
+  "page": "https://wordpress.org/photos/photo/5726a0bdde/",
+  "source": "wordpress",
+  "w": 1612,
+  "h": 2048
+ },
+ "lasagna": {
+  "title": "Lasagna Food",
+  "url": "https://cdn.stocksnap.io/img-thumbs/960w/0FAEA43A95.jpg",
+  "license": "cc0",
+  "creator": "Daria Nepriakhina",
+  "page": "https://stocksnap.io/photo/lasagna-food-0FAEA43A95",
+  "source": "stocksnap",
+  "w": 960,
+  "h": 536
+ },
+ "fries": {
+  "title": "Potato Fries",
+  "url": "https://cdn.stocksnap.io/img-thumbs/960w/DXFFSUQCWQ.jpg",
+  "license": "cc0",
+  "creator": "Hans Vivek",
+  "page": "https://stocksnap.io/photo/potato-fries-DXFFSUQCWQ",
+  "source": "stocksnap",
+  "w": 960,
+  "h": 638
+ },
+ "chicken_fillet": {
+  "title": "Grilled Chicken",
+  "url": "https://cdn.stocksnap.io/img-thumbs/960w/34LMASJHCT.jpg",
+  "license": "cc0",
+  "creator": "Krzysztof%20Puszczy%u0144ski",
+  "page": "https://stocksnap.io/photo/grilled-chicken-34LMASJHCT",
+  "source": "stocksnap",
+  "w": 960,
+  "h": 643
+ }
+}
