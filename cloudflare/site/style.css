@@ -703,3 +703,9 @@ body{width:100%}
 
 /* photo note: a small line under the product photo, product page only */
 .packnote{padding:0 0 8px;text-align:center;font-size:12px;line-height:1.6;color:#7c7c7c}
+
+/* The shelf and the search results end with a count and one button, never with a silent stop. */
+.shelfcount{text-align:center;font-size:13px;color:var(--muted,#8a7b7b);padding:14px 0 6px}
+/* The basket bar sits over the bottom of the page; the button has to clear it or it is half hidden. */
+#shelfmore .btn,#searchmore .btn{margin:6px 0 108px}
+#shelfmore:empty,#searchmore:empty{padding:0}

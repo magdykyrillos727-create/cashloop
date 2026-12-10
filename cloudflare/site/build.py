@@ -107,6 +107,9 @@ for mid,v in cat.items():
         json.dump({k:(sorted(v['n'])+sorted(v['c']-v['n'])) for k,v in mp.items()},
                   open(fn,'w'),ensure_ascii=False,separators=(',',':'))
     m['chunks']=max(1,(len(prods)+CH-1)//CH); m['chunkSize']=CH
+    # How many rows the shop really has. The shelf pages through them, and a "see more" button can only
+    # know when to disappear - and a count can only be honest - if the total is written down here.
+    m['total']=len(prods)
     m['idxChars']=sorted(ord(c).__format__('x') for c in idx)
     merchants.append(m)
     print(mid,m['name'],len(prods),'chunks',m['chunks'],'chars',len(idx))

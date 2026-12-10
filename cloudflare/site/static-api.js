@@ -95,11 +95,15 @@ async function searchOnce(q, fresh){
   const stores = man.merchants.filter(m=>norm(m.name).includes(norm(q)) || norm(m.sector_ar||'').includes(norm(q)));
   if(!tokens.length) return {products:[],stores};
   const ids = await searchIds(tokens, fresh);
-  const prods = await loadProds(ids, 120, fresh);
+  // The results page shows a hundred and twenty at most. When the index holds more than that, say so
+  // rather than printing a total we never counted: the number under the list must be a number we have.
+  const CAP = 120;
+  const prods = await loadProds(ids, CAP, fresh);
   const nq = norm(q);
   prods.sort(rankFn(nq));
   const byId = {}; man.merchants.forEach(m=>byId[m.id]=m);
-  const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores};
+  const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores,
+    found: ids.length, capped: ids.length > CAP};
   // Nothing found is not the end of the sentence. If a spelling we wrote down is one letter away, offer it
   // as a question. The list is ours and each entry belongs to one product, so the offer can only ever name
   // a medicine we chose - the search itself still never guesses.
@@ -197,7 +201,12 @@ async function shelf(mid, q, cat, grid, limit, offset, fresh){
   const start = offset - first*m.chunkSize;
   const page = rows.slice(start, start+limit).map(fix);
   out.products=page; out.shown=page.length; out.offset=offset; out.limit=limit;
-  out.total=m.total; out.has_more = offset+page.length < m.total;
+  // The total is what the shop really has. An older snapshot without it would otherwise answer
+  // has_more=false on the first page and the shelf would stop at the first batch forever, which is
+  // exactly what the storefront did: 40 cards and no way past them. A full page means there may be
+  // more; a short page is the end.
+  out.total = (typeof m.total === 'number') ? m.total : (offset + page.length + (page.length >= limit ? 1 : 0));
+  out.has_more = offset + page.length < out.total;
   return out;
 }
 const EMPTY_ME = {id:0,name:'',wallet:0,remaining_deliveries:0,assistant_name:null,phone:''};
