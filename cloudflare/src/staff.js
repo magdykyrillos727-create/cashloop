@@ -96,14 +96,24 @@ async function sha256hex(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// A shop or admin code is a password that never changes unless someone changes it, so it has an age too.
+// Seven days, and the admin code can issue a fresh one without me: an expiry with no way to rotate would
+// just lock him out of his own panel.
+const STAFF_TOKEN_DAYS = 7;
+
 export async function staffWho(req, env) {
   const h = req.headers.get('authorization') || '';
   const token = (h.replace(/^Bearer\s+/i, '').trim() || req.headers.get('x-staff-token') || '').trim();
   if (!token) return null;
   const row = await env.DB.prepare(
-    'SELECT token_hash, merchant_id, role, label FROM staff_tokens WHERE token_hash = ? AND revoked_at IS NULL'
+    'SELECT token_hash, merchant_id, role, label, created_at FROM staff_tokens WHERE token_hash = ? AND revoked_at IS NULL'
   ).bind(await sha256hex(token)).first();
-  return row || null;
+  if (!row) return null;
+  if (row.created_at) {
+    const issued = Date.parse(String(row.created_at).replace(' ', 'T') + (String(row.created_at).includes('T') ? '' : 'Z'));
+    if (Number.isFinite(issued) && Date.now() - issued > STAFF_TOKEN_DAYS * 86400000) return { expired: true };
+  }
+  return row;
 }
 
 // A merchant token may only touch its own catalogue. An admin token may name any merchant.
@@ -434,6 +444,7 @@ async function pingPublish(env, reason) {
 export async function staffRoute(req, env, url, path) {
   const who = await staffWho(req, env);
   if (!who) return json({ error: 'غير مصرح' }, 401);
+  if (who.expired) return json({ error: 'الكود ده انتهى، محتاج كود جديد من الإدارة', code: 'expired' }, 401);
   // the admin board reads the same lists, but only an admin token may
   if (path.startsWith('/admin/')) {
     if (who.role !== 'admin') return json({ error: 'غير مصرح' }, 401);
@@ -446,6 +457,22 @@ export async function staffRoute(req, env, url, path) {
   const askedShop = Number(url.searchParams.get('merchant') || 0) || null;
   if (who.role !== 'admin' && askedShop && askedShop !== who.merchant_id) {
     return json({ error: 'مش من حقك' }, 403);
+  }
+
+  // A new shop or admin code, issued by the admin and shown once. Without this an expiring code would
+  // leave a shop with no way back into its own panel.
+  if (path === '/staff/token' && req.method === 'POST') {
+    if (who.role !== 'admin') return json({ error: 'غير مصرح' }, 403);
+    const body = (await req.json().catch(() => null)) || {};
+    const role = body.role === 'admin' ? 'admin' : 'merchant';
+    const merchantId = role === 'admin' ? null : Number(body.merchant_id) || null;
+    if (role === 'merchant' && !merchantId) return json({ error: 'محتاج merchant_id' }, 400);
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const code = 'cl-' + [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+    await env.DB.prepare('INSERT INTO staff_tokens (token_hash, merchant_id, role, label) VALUES (?,?,?,?)')
+      .bind(await sha256hex(code), merchantId, role, String(body.label || '').slice(0, 60) || role)
+      .run();
+    return json({ ok: true, code, role, merchant_id: merchantId, days: STAFF_TOKEN_DAYS }, 201);
   }
 
   if (path === '/staff/sheet' && req.method === 'GET') {
@@ -624,7 +651,7 @@ export async function staffRoute(req, env, url, path) {
     const gate = await deliverGuard(env, id, who);
     if (gate.error) return json({ error: gate.error }, gate.code || 403);
     const r = await markDelivered(env, { orderId: id, actor: who.label || who.role });
-    return r.error ? json({ error: r.error }, r.code || 400) : json(r);
+    return r.error ? json({ error: r.error, status: r.status, credited: r.credited }, r.code || 400) : json(r);
   }
 
   // إلغاء: admin only. A shop code can move an order forward, never send money back.

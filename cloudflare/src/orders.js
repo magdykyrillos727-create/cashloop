@@ -71,6 +71,11 @@ export function lineCashbackCents(line, merchantBp) {
   return Math.floor((gross * (Number(merchantBp) || 0)) / 10000);
 }
 
+// The one sentence the wallet rule is: the whole order from the wallet, or nothing. A part-payment
+// would need a second settlement rule (what happens to the rest if the cash never arrives), and the app
+// has none - so this is a rule, not a balance check that happens to fail.
+export const WALLET_RULE = 'الطلب من المحفظة يا كله من المحفظة يا يترفض';
+
 export async function placeOrder(env, { userId, cartId, merchantId, address, payment, idemKey }) {
   const cart = await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(cartId).first();
   if (!cart) return { error: 'السلة مش موجودة', code: 404 };
@@ -146,6 +151,18 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
       merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
   }
 
+  // The rule, said out loud and checked before anything is written: a wallet order is paid by the wallet
+  // in full, or it is not placed at all. There is no part-payment rule, so a balance below the total is
+  // refused here - no order row, no ledger row, the basket left as it was - and the customer is told the
+  // rule itself, not just that something failed.
+  if (payment === 'wallet') {
+    const bal = await balanceCents(env, userId);
+    if (bal < total) {
+      return { error: WALLET_RULE + ': الرصيد مش مكفي', code: 409, rule: 'wallet_all_or_nothing',
+        balance_cents: bal, total_cents: total };
+    }
+  }
+
   const id = publicId();
   const stmts = [
     env.DB.prepare(
@@ -190,9 +207,9 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
       await env.DB.batch([
         env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE id=?").bind(order.id),
         env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
-          .bind(order.id, 'placed', 'cancelled', 'system', 'الرصيد مش كافي'),
+          .bind(order.id, 'placed', 'cancelled', 'system', WALLET_RULE),
       ]);
-      return { error: 'الرصيد مش كافي', code: 409, balance_cents: await balanceCents(env, userId) };
+      return { error: WALLET_RULE + ': الرصيد مش مكفي', code: 409, rule: 'wallet_all_or_nothing', balance_cents: await balanceCents(env, userId) };
     }
   }
   return {
@@ -225,12 +242,25 @@ export async function deliverGuard(env, orderId, staff) {
 export async function markDelivered(env, { orderId, actor }) {
   const order = await env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(orderId).first();
   if (!order) return { error: 'الطلب مش موجود', code: 404 };
-  if (order.status === 'delivered') return { order, credited: false };
-  await env.DB.batch([
-    env.DB.prepare("UPDATE orders SET status='delivered', updated_at=datetime('now') WHERE id=?").bind(orderId),
-    env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
-      .bind(orderId, order.status, 'delivered', actor || 'system', 'تم التسليم'),
-  ]);
+  // Delivered once, and only from a state that can still be delivered. A second tap used to answer
+  // success: nothing was credited twice - the ledger key held - but the shop was told a tap worked when
+  // it did nothing, and a screen that retries is exactly where that happens.
+  if (order.status === 'delivered') {
+    return { error: 'الطلب متسلّم خلاص', code: 409, status: order.status, credited: false };
+  }
+  if (!['placed', 'confirmed', 'packed', 'out_for_delivery'].includes(order.status)) {
+    return { error: 'الطلب ملغي أو مرتجع، مش بيتسلّم', code: 409, status: order.status, credited: false };
+  }
+  const upd = await env.DB.prepare(
+    `UPDATE orders SET status='delivered', updated_at=datetime('now')
+      WHERE id=? AND status IN ('placed','confirmed','packed','out_for_delivery')`
+  ).bind(orderId).run();
+  if (!upd.meta || !upd.meta.changes) {
+    const now = await env.DB.prepare('SELECT status FROM orders WHERE id=?').bind(orderId).first();
+    return { error: 'الطلب اتغيّر قبل كده', code: 409, status: now && now.status, credited: false };
+  }
+  await env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
+    .bind(orderId, order.status, 'delivered', actor || 'system', 'تم التسليم').run();
   const credited = await creditCashback(env, order);
   return { order: { ...order, status: 'delivered' }, credited: credited.written };
 }

@@ -209,7 +209,7 @@ async function handle(req, env, url) {
     if (path === '/auth/login' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
-      const r = await loginUser(env, { identifier: b.identifier || b.phone, password: b.password });
+      const r = await loginUser(env, { identifier: b.identifier || b.phone, password: b.password, deviceId: who && who.deviceId });
       if (r.error) return bad(r.error, r.code || 400);
       if (who && who.deviceId) await adopt(req, env, { userId: r.user.id, deviceId: who.deviceId });
       return json(r);
@@ -425,7 +425,7 @@ async function handle(req, env, url) {
           cartId: b.cart_id, merchantId: b.merchant_id ? Number(b.merchant_id) : null,
           address: b.address || null, payment: b.payment || 'cash',
         });
-        return r.error ? bad(r.error, r.code || 400) : json(r);
+        return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
       }
       // POST /api/orders/direct — the static storefront has no server cart of its own: it sends the
       // lines it is showing, and this puts them in the customer's one open basket and places the
@@ -435,6 +435,11 @@ async function handle(req, env, url) {
         if (!b || !Array.isArray(b.items) || !b.items.length) return bad('items مطلوبين');
         const userId = who.userId || ('guest:' + who.deviceId);
         const cart = await openCart(env, who, Number(b.items[0].merchant_id) || 0);
+        // What the basket held before this request. A wallet refusal leaves the basket as it was, so the
+        // customer can switch to cash and send the same lines again without them being counted twice.
+        const before = new Map();
+        const had = await env.DB.prepare('SELECT product_id, COALESCE(variant_id,0) AS vid, qty FROM cart_items WHERE cart_id=?').bind(cart.id).all();
+        for (const r of (had.results || [])) before.set(r.product_id + '|' + r.vid, r.qty);
         for (const it of b.items) {
           const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
           const p = await env.DB.prepare('SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden FROM products WHERE id=?')
@@ -446,11 +451,14 @@ async function handle(req, env, url) {
             'SELECT id, price_cents FROM product_variants WHERE id=? AND product_id=?'
           ).bind(Number(it.variant_id), Number(it.product_id)).first() : null;
           const unitPrice = (v && v.price_cents > 0) ? v.price_cents : p.price_cents;
+          // The lines sent here are the basket the customer is looking at, so they set the quantity
+          // rather than add to it. Adding is what /cart/items does; if this added too, a second attempt
+          // after a refused payment would charge the same line twice.
           await env.DB.prepare(
             `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
              VALUES (?,?,?,?,?)
              ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
-             DO UPDATE SET qty = MIN(99, cart_items.qty + excluded.qty), updated_at = datetime('now')`
+             DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
           ).bind(cart.id, p.id, v ? v.id : null, qty, unitPrice).run();
         }
         const r = await placeOrder(env, {
@@ -458,7 +466,17 @@ async function handle(req, env, url) {
           address: b.address || null, payment: b.payment || 'cash',
           idemKey: b.idem_key ? String(b.idem_key).slice(0, 64) : null,
         });
-        return r.error ? bad(r.error, r.code || 400) : json(r);
+        if (r.error && r.rule === 'wallet_all_or_nothing') {
+          const undo = [];
+          for (const it of b.items) {
+            const pid = Number(it.product_id), vid = it.variant_id ? Number(it.variant_id) : 0;
+            const q = before.get(pid + '|' + vid);
+            if (q === undefined) undo.push(env.DB.prepare('DELETE FROM cart_items WHERE cart_id=? AND product_id=? AND IFNULL(variant_id,0)=?').bind(cart.id, pid, vid));
+            else undo.push(env.DB.prepare('UPDATE cart_items SET qty=? WHERE cart_id=? AND product_id=? AND IFNULL(variant_id,0)=?').bind(q, cart.id, pid, vid));
+          }
+          if (undo.length) await env.DB.batch(undo);
+        }
+        return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
       }
       if (path === '/orders' && req.method === 'GET') {
         const rows = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY placed_at DESC LIMIT 50')
@@ -505,7 +523,7 @@ async function handle(req, env, url) {
         const gate = await deliverGuard(env, Number(od[1]), staff);
         if (gate.error) return bad(gate.error, gate.code || 400);
         const r = await markDelivered(env, { orderId: Number(od[1]), actor: staff.label || staff.role });
-        return r.error ? bad(r.error, r.code || 400) : json(r);
+        return r.error ? json({ error: r.error, status: r.status, credited: r.credited }, r.code || 400) : json(r);
       }
       if (path === '/wallet' && req.method === 'GET') {
         const uid = who.userId || ('guest:' + who.deviceId);
