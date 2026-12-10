@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#150004"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Cash Loop">
-<title>Cash Loop</title><link rel="stylesheet" href="/theme.css?v=20261210b"><link rel="stylesheet" href="/style.css?v=20261210b"><link rel="stylesheet" href="/prototype.css?v=20261210b"><link rel="stylesheet" href="/orb.css?v=20261210b"><link rel="stylesheet" href="/char.css?v=20261210b"><script>try{document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--statusbar').trim()}catch(e){}</script><style id="previewfix">
+<title>Cash Loop</title><link rel="stylesheet" href="/theme.css?v=20261210c"><link rel="stylesheet" href="/style.css?v=20261210c"><link rel="stylesheet" href="/prototype.css?v=20261210c"><link rel="stylesheet" href="/orb.css?v=20261210c"><link rel="stylesheet" href="/char.css?v=20261210c"><script>try{document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--statusbar').trim()}catch(e){}</script><style id="previewfix">
 html,body{overflow-x:hidden}
 body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 .tabs{max-width:560px;margin:0 auto;left:0;right:0}
@@ -13,9 +13,9 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <style>body.staffmode header{display:none}</style><header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
-<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=10"></script><script src="/common.js?v=20261210b"></script>
-<script src="/char.js?v=20261210b"></script>
-<script src="/box.js?v=20261210b"></script>
+<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=10"></script><script src="/common.js?v=20261210c"></script>
+<script src="/char.js?v=20261210c"></script>
+<script src="/box.js?v=20261210c"></script>
 <script src="/voice2.js?v=20261208c"></script>
 <script src="/staff.js?v=20261209a"></script>
 <script>
@@ -406,7 +406,7 @@ function prodRow(p,sub){
   // A meal sold سنجل / دابل / وسط had no way into its own page: the card was text and chips only, so tapping
   // a restaurant product did nothing. The photo and the name open the page; the chips and counter stay buttons.
   return `<div class="card prodvar"><div class="row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</a>
- <div class="sub">${esc([sub,p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,u)}</b>${out?' <span class="bad">خلص</span>':''}</div></div></div>
+ <div class="sub">${esc([sub,p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub">${out?`<span class="bad">خلص</span>`:`<b>${priceTxt(p,u)}</b>`}</div></div></div>
  <div class="chiprow"><span class="chiplabel">${t('الوحدة','Unit')}</span><div class="sizes">${uvs.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickUnit(${p.id},${x.id})">${esc(x.unit_label||'')}${x.price>0?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>
  <div class="row">${out?'':qtyCtl(p,k,q)}</div></div>`}
  if(p.service){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);
@@ -416,7 +416,7 @@ function prodRow(p,sub){
  <div class="sub"><b>${fmt(p.price)}</b> <span class="appr">${t('تقريبي','approx')}</span>${p.in_stock?'':' <span class="bad">غير متاح دلوقتي</span>'}</div></div>
  ${p.in_stock?`<button class="btn sm book ${q?'on':''}" onclick="bookTest(${p.merchant_id},'${k}')">${q?t('في الحجز ✓','Booked ✓'):t('احجز','Book')}</button>`:''}</div>`}
  if(!vs.length){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);return `<div class="card row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</a>
- <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))} ${cbTag}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p)}</b>${p.in_stock?'':' <span class="bad">غير متوفر</span>'}</div></div>
+ <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))} ${cbTag}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub">${p.in_stock?`<b>${priceTxt(p)}</b>`:`<span class="bad">غير متوفر</span>`}</div></div>
  ${p.in_stock?qtyCtl(p,k,q):''}</div>`}
  // clothing / shoes: colour swatches, then sizes of the chosen colour, stock per variant
  const colours=[...new Set(vs.map(v=>v.colour||v.colour_ar||'—'))];
@@ -437,7 +437,7 @@ function prodRow(p,sub){
  // tapping a restaurant meal (سنجل / وسط) or a shirt did nothing at all. The photo and the name open the
  // page; the chips and the counter stay buttons.
  return `<div class="card prodvar"><div class="row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</a>
- <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub"><b>${priceTxt(p,v)}</b>${soldout?' <span class="bad">خلص</span>':''}</div></div></div>
+ <div class="sub">${esc([sub,splitSize(p.name_ar||p.name||'').size?'':p.unit].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub">${soldout?`<span class="bad">خلص</span>`:`<b>${priceTxt(p,v)}</b>`}</div></div></div>
  ${colours.length>1?`<div class="chiprow"><span class="chiplabel">اللون</span>${colours.map(c=>`<button class="chip col ${c===col?'on':''}" onclick="pickColour(${p.id},'${esc(c)}')"><i class="swatch" data-c="${esc(c)}"></i>${esc(colourAr({colour:c}))}</button>`).join('')}</div>`:''}
  ${sizes.length>1?`<div class="chiprow"><span class="chiplabel">المقاس</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id})">${esc(sizeLabel(x.size)||'مقاس واحد')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:''}
  <div class="row">${v?`<div class="sub">${esc([colourAr(v),sizeLabel(v.size)].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join(' · '))} · ${v.stock<1?'خلص':v.stock<=2?'آخر قطعة':'متوفر'}</div>`:'<div class="sub">مفيش مقاسات</div>'}
