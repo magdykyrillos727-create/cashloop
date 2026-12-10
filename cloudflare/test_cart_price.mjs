@@ -84,7 +84,18 @@ function harness(serverAnswer) {
   ok(h.stubs.window.__placing === false, 'the page is not left thinking an order is in flight');
 }
 
-// 4. The signature still ignores the order lines come back in.
+// 4. An estimate is not a price to charge: numbers that came from the page catalogue because the server did
+// not answer keep the confirm off, even if a stale screen still has the button in reach.
+{
+  const h = harness(() => ({ status: 200, ok: true, json: async () => ({ order: { id: 8, public_id: 'CL-8' } }) }));
+  h.stubs.QT._local = true;
+  await h.run();
+  ok(h.seen.requests.length === 0, 'an estimate sends nothing to the server');
+  ok(h.seen.hash !== '#/orders', 'and places no order');
+  ok(h.seen.toast.some((m) => /تقدير/.test(m)), 'and he is told the numbers are an estimate');
+}
+
+// 5. The signature still ignores the order lines come back in.
 {
   const s = new Function(`${helpers}; return quoteMoved;`)();
   const a = { subtotal: 100, delivery_fee: 20, cash_to_pay: 120, wallet_used: 0, stores: [{ lines: [{ product_id: 1, variant_id: 2, qty: 1, line: 100 }] }] };

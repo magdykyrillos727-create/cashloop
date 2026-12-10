@@ -778,7 +778,7 @@ window.openCart=async()=>{if(!cartCount())return;
  ${PRICE_MOVED?`<div class="card"><b class="bad">${t('الأرقام اتغيرت','The numbers changed')}</b><div class="sub">${t('الأرقام اللي تحت هي الجديدة. راجعها وبعدين اضغط تأكيد تاني.','The numbers below are the new ones. Check them, then press confirm again.')}</div></div>`:''}
  <div class="card">${itemsHtml}
  <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}${qt._local?` <span class="tag">${t('تقدير','estimate')}</span>`:''}</span><span>${fmt(qt.subtotal)}</span></div>
- ${qt._local?`<div class="sub">${t('الأرقام دي من كتالوج الصفحة لأن السيرفر مش بيرد دلوقتي، فهي تقدير. التأكيد بيجيب السعر النهائي من السيرفر الأول.','These numbers come from the page catalogue because the server is not answering, so they are an estimate. Confirm asks the server for the final price first.')}</div>`:''}
+ ${qt._local?`<div class="sub">${t('الأرقام دي من كتالوج الصفحة لأن السيرفر مش بيرد دلوقتي، فهي تقدير. التأكيد واقف لحد ما الأسعار ترجع من السيرفر.','These numbers come from the page catalogue because the server is not answering, so they are an estimate. Confirm stays off until the prices come back from the server.')}</div>`:''}
  ${(LAB_ONLY||PICKUP)?'':`<div class="tot"><span>${t('التوصيل','Delivery')} ${qt.pass_active?`<span class="tag">${t('باقة: متبقي','pass: left')} ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?t('مجاني (باقة)','free (pass)'):fmt(qt.delivery_fee)}</span></div>
  ${qt.pass_active?`<div class="sub">${t('باقي في باقتك','Left on your pass')}: <b>${AR(qt.remaining_deliveries)}</b> ${t('توصيلة، والتوصيل ده واحد منهم.','deliveries, and this delivery is one of them.')}</div>`:''}`}
  ${qt.wallet_allowed===0?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
@@ -796,7 +796,7 @@ window.openCart=async()=>{if(!cartCount())return;
   <div class="card" style="margin-top:8px"><button class="btn sm alt" onclick="waInvoice()">📲 ${t('ابعت الفاتورة واتساب','Send the invoice on WhatsApp')}</button><div class="sub">${t('تفتح واتساب والفاتورة مكتوبة، وتبعت لمين ما تحب.','Opens WhatsApp with the invoice written out, ready to send to whoever you pick.')}</div></div>
  </div>
  ${qt.has_price_on_request?`<div class="card"><b>${t('فيه صنف سعره عند الطلب','An item priced on request')}</b><div class="sub">${t('الصيدلي هو اللي يأكد سعر الصنف ده. كلّم الصيدلية، أو شيله من السلة واطلب الباقي عادي.','The pharmacist confirms the price of that item. Call the pharmacy, or remove it and order the rest normally.')}</div></div>`:''}
- <div style="padding:0 12px">${qt.has_price_on_request?`<button class="btn off" onclick="toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'))">${t('السعر عند الطلب','Price on request')}</button>`:`<button class="btn" id="placebtn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button>`}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
+ <div style="padding:0 12px">${qt.has_price_on_request?`<button class="btn off" onclick="toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'))">${t('السعر عند الطلب','Price on request')}</button>`:qt._local?`<button class="btn off" disabled style="opacity:.45">${t('تأكيد الطلب','Confirm order')}</button><div class="sub">${t('التأكيد واقف لحد ما الأسعار ترجع.','Confirm stays off until the prices come back.')}</div><button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`:`<button class="btn" id="placebtn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button>`}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
 // The invoice as words on a real phone: the same lines, total and delivery the screen shows, handed to
 // WhatsApp as text. Nothing is sent from here - the phone opens the share sheet and he picks the chat.
 window.waInvoice=()=>{
@@ -837,6 +837,9 @@ window.place=async from=>{
  if(VOICE.placing||window.__placing)return;                                     // no double submit
  if(!cartCount())return toast('السلة فاضية');
  if(CART_POR)return toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'));
+ // An estimate is not a price to charge. When the drawer is showing numbers that came from the page catalogue
+ // because the server did not answer, the confirm stays off and the customer waits for the server's numbers.
+ if(QT&&QT._local)return toast(t('الأسعار دي تقدير، استنى الأسعار ترجع من السيرفر','Those prices are an estimate - wait for the prices to come back from the server'));
  if(from==='voice')return;                                                     // nothing calls this any more
  if(!LAB_NEEDED&&!PICKUP&&!addr.trim())return toast('اكتب عنوان التوصيل');   // a lab visit has no address to deliver to
  // The basket can change under him (a pass he just bought, a wallet credit, a fee the owner changed).
