@@ -23,6 +23,9 @@ python3 ../scripts/copy_referenced_images.py "$OUT"
 # does not carry. The counts are printed on every build so a store losing its photos is visible, not
 # discovered by a customer.
 python3 ../scripts/check_images.py "$OUT"
+# Nothing falls out between builds: a store losing rows, a product losing its photo, or a photo file leaving
+# the repository stops the build. Adding something new must never take something old away.
+python3 ../scripts/check_no_loss.py "$OUT"
 # The Arabic and Latin faces the stylesheet names. Without them /fonts/* answers with the app shell as HTML and
 # the page quietly falls back to a system font.
 if [ -d ../public/fonts ]; then cp -r ../public/fonts "$OUT"/fonts; fi

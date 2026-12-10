@@ -1,0 +1,11 @@
+{
+  "_what": "Every product photo made by an image model, one entry per file. A generated photo is a normal product photo: it is applied by id like any other, and the row carries photo_generated=1 so it can always be told apart from a photograph of the real pack. An empty list means no generated photo has been added yet.",
+  "_fields": {
+    "path": "the file as the app serves it, /img/products/...",
+    "model": "the image model that made it",
+    "prompt": "what it was asked for, so it can be made again",
+    "date": "YYYY-MM-DD",
+    "for_ids": "the product ids it was made for"
+  },
+  "images": []
+}

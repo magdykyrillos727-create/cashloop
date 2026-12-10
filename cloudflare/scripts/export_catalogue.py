@@ -19,7 +19,7 @@ DB = os.environ.get('CATALOGUE_DB', 'cashloop')
 
 PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 'subcategory', 'unit',
                 'price_cents', 'image_url', 'emoji', 'in_stock', 'rx', 'price_on_request', 'updated_at', 'barcode',
-                'cashback_kind', 'cashback_value']
+                'cashback_kind', 'cashback_value', 'photo_generated']
 
 
 def query(sql):

@@ -70,6 +70,9 @@ for mid,v in cat.items():
         for p in prods[i:i+CH]:
             r={k:p[k] for k in KEEP if p.get(k) not in (None,'')}
             if not r.get('image_url') and p.get('image_fallback'): r['image_fallback']=p['image_fallback']
+            # A photo made by an image model travels with the row and says so, so it can always be told
+            # apart from a photograph of the real pack.
+            if p.get('photo_generated'): r['gen']=1
             rows.append(r)
         json.dump(rows,open(f'{d}/{i//CH}.json','w'),ensure_ascii=False,separators=(',',':'))
     # search index per merchant per first char
