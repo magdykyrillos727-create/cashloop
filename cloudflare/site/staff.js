@@ -13,7 +13,8 @@
   const money = (c) => (c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2));
 
   const S = { shop: null, products: [], categories: [], rules: [], total: 0, q: '', offset: 0, limit: 30, loading: false, msg: null, adding: false, edits: [],
-    tab: 'menu', role: null, orders: [], shops: [], ofilter: 'all', oshop: 0, oid: null, odetail: null, obusy: false };
+    tab: 'menu', role: null, orders: [], shops: [], ofilter: 'all', oshop: 0, oid: null, odetail: null, obusy: false,
+    sale: { lines: [], q: '', results: [], busy: false, done: null, msg: null } };
 
   async function sapi(path, opts) {
     const o = opts || {};
@@ -168,14 +169,100 @@
       ? `<div class="tabs"><button class="on">الطلبات</button></div>`
       : `<div class="tabs">
         <button class="${S.tab === 'menu' ? 'on' : ''}" onclick="staffTab('menu')">المنيو</button>
+        <button class="${S.tab === 'sale' ? 'on' : ''}" onclick="staffTab('sale')">الكاشير</button>
         <button class="${S.tab === 'orders' ? 'on' : ''}" onclick="staffTab('orders')">الطلبات</button>
       </div>`;
     return `${css}<div class="staff">
       <h2>${esc(m.name || (isAdmin ? 'لوحة الطلبات' : 'ورقة المحل'))}</h2>
       ${tabs}
-      ${S.tab === 'orders' ? ordersBody() : menuBody()}
+      ${S.tab === 'orders' ? ordersBody() : S.tab === 'sale' ? saleBody() : menuBody()}
     </div>`;
   }
+
+  // ---- the counter ------------------------------------------------------------------------
+  // The cashier rings up what the customer is holding and takes the cash. Every price comes from the shop's
+  // own shelf, never typed at the counter, and the sale becomes a real order the moment it is paid: stock
+  // comes off the shelf and the shop's order board shows it. No delivery, no cashback - it is cash over
+  // the counter, and the customer walks out with it.
+  function saleBody() {
+    const s = S.sale;
+    if (s.done) {
+      const d = s.done;
+      return `<div class="card" style="text-align:center;padding:20px">
+        <div style="font-size:40px">✅</div>
+        <h3 style="margin:6px 0">اتحصلت ${money(d.total_cents)} ج</h3>
+        <div class="sub">أوردر ${esc(d.public_id || '')}</div>
+        <button class="bigbtn" style="margin-top:14px" onclick="staffSaleClear()">بيعة جديدة</button></div>`;
+    }
+    const lines = s.lines || [];
+    const total = lines.reduce((a, l) => a + l.price_cents * l.qty, 0);
+    const results = (s.results || []).map((p) => `<div class="srow">
+        <div style="flex:1"><b>${esc(p.name_ar || p.name_en || '')}</b>
+          <div class="sub">${p.price_cents ? money(p.price_cents) + ' ج' + (p.unit ? ' · ' + esc(p.unit) : '') : 'من غير سعر'}</div></div>
+        <button class="save" onclick="staffSaleAdd(${p.id})">+</button></div>`).join('');
+    const basket = lines.length ? lines.map((l, i) => `<div class="srow">
+        <div style="flex:1"><b>${esc(l.name)}</b><div class="sub">${money(l.price_cents)} ج × ${l.qty} = ${money(l.price_cents * l.qty)} ج</div></div>
+        <button class="tog" onclick="staffSaleQty(${i}, -1)">−</button>
+        <b style="min-width:20px;text-align:center">${l.qty}</b>
+        <button class="tog" onclick="staffSaleQty(${i}, 1)">+</button></div>`).join('')
+      : '<div class="sub">دوّر على الصنف فوق واضغط + عشان يتحط في البيعة.</div>';
+    return `<div class="card"><input id="saleq" placeholder="دوّر بالاسم أو الباركود" value="${esc(s.q || '')}"
+        oninput="staffSaleSearch(this.value)" style="width:100%;padding:11px;border:1px solid #d9d2cd;border-radius:11px;font-size:15px">
+      ${results}</div>
+      <div class="card"><b>البيعة</b>${basket}
+        <div class="drow" style="margin-top:10px"><span>الإجمالي</span><b>${money(total)} ج</b></div>
+        ${lines.length ? `<button class="bigbtn" style="margin-top:10px" onclick="staffSalePay()"${s.busy ? ' disabled' : ''}>تحصيل ${money(total)} ج</button>` : ''}
+        ${s.msg ? `<div class="err" style="margin-top:8px">${esc(s.msg)}</div>` : ''}</div>`;
+  }
+
+  let saleTimer = null;
+  window.staffSaleSearch = function (q) {
+    S.sale.q = q;
+    S.sale.msg = null;
+    clearTimeout(saleTimer);
+    saleTimer = setTimeout(async () => {
+      try {
+        const r = await sapi('/staff/shelf?q=' + encodeURIComponent(q) + '&limit=20');
+        S.sale.results = (r.products || []).filter((p) => p.price_cents && !p.price_on_request);
+      } catch (e) { S.sale.results = []; }
+      paint(body());
+    }, 250);
+  };
+  window.staffSaleAdd = function (pid) {
+    const p = (S.sale.results || []).find((x) => Number(x.id) === Number(pid));
+    if (!p || !p.price_cents) return;
+    const have = (S.sale.lines || []).find((l) => Number(l.product_id) === Number(pid));
+    if (have) have.qty = Math.min(99, have.qty + 1);
+    else S.sale.lines.push({ product_id: p.id, name: p.name_ar || p.name_en || '', price_cents: Number(p.price_cents), qty: 1 });
+    S.sale.msg = null;
+    paint(body());
+  };
+  window.staffSaleQty = function (i, d) {
+    const l = (S.sale.lines || [])[i];
+    if (!l) return;
+    l.qty += d;
+    if (l.qty < 1) S.sale.lines.splice(i, 1);
+    else l.qty = Math.min(99, l.qty);
+    paint(body());
+  };
+  window.staffSaleClear = function () {
+    S.sale = { lines: [], q: '', results: [], busy: false, done: null, msg: null };
+    paint(body());
+  };
+  window.staffSalePay = async function () {
+    if (S.sale.busy) return;
+    if (!(S.sale.lines || []).length) return;
+    S.sale.busy = true; S.sale.msg = null; paint(body());
+    try {
+      const r = await sapi('/staff/sale', { method: 'POST', body: { items: S.sale.lines.map((l) => ({ product_id: l.product_id, qty: l.qty })) } });
+      S.sale.done = r.sale || { total_cents: 0, public_id: '' };
+      S.sale.lines = []; S.sale.results = []; S.sale.q = '';
+    } catch (e) {
+      S.sale.msg = e.message || 'مش قادر أسجل البيعة';
+    }
+    S.sale.busy = false;
+    paint(body());
+  };
 
   // ---- the order board ------------------------------------------------------------------
   const ST = { placed: ['جديد', 'new'], confirmed: ['مؤكد', 'ok'], packed: ['بيتجهز', 'ok'],

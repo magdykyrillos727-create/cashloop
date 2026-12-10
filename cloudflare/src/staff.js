@@ -76,7 +76,7 @@ const COMPLETE_MARKER = '#cashloop-sheet: complete';
 import { activatePass, passLeft, passesFor } from './passes.js';
 // The order board moves an order with the same functions the app already uses, so a delivery credits
 // cashback exactly once and a cancel refunds exactly once. Nothing here re-implements either.
-import { deliverGuard, markDelivered, cancelOrderByStaff } from './orders.js';
+import { deliverGuard, markDelivered, cancelOrderByStaff, publicId } from './orders.js';
 
 export function splitSheet(csvText) {
   let complete = false;
@@ -670,6 +670,80 @@ export async function staffRoute(req, env, url, path) {
 
   // ---- the sheet screen: read one shop's shelf ------------------------------------------
 
+  // A counter sale. The cashier rings up what the customer is holding, takes the cash, and the customer
+  // walks out with it. It is a real order - the same orders and order_items rows, the same invoice - but it
+  // belongs to no account, carries no delivery and no cashback, and it is delivered the moment it is paid.
+  // Every price comes from the shelf, never from the phone at the counter.
+  if (path === '/staff/sale' && req.method === 'POST') {
+    const merchantId = who.role === 'admin' ? Number(url.searchParams.get('merchant') || 0) || null : who.merchant_id;
+    if (!merchantId) return json({ error: 'اختار المحل الأول' }, 400);
+    const body = (await req.json().catch(() => null)) || {};
+    const items = Array.isArray(body.items) ? body.items : [];
+    const ids = [...new Set(items.map((i) => Number(i.product_id) || 0).filter(Boolean))];
+    if (!ids.length) return json({ error: 'مفيش أصناف في البيعة' }, 400);
+    const rows = await env.DB.prepare(
+      `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.price_on_request
+         FROM products p WHERE p.merchant_id = ? AND p.id IN (${ids.map(() => '?').join(',')})`
+    ).bind(merchantId, ...ids).all();
+    const byId = new Map((rows.results || []).map((r) => [Number(r.id), r]));
+    const vids = [...new Set(items.map((i) => Number(i.variant_id) || 0).filter(Boolean))];
+    const vrows = vids.length ? await env.DB.prepare(
+      `SELECT id, product_id, size, price_cents, stock, unit_label FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
+    ).bind(...vids).all() : { results: [] };
+    const vById = new Map((vrows.results || []).map((v) => [Number(v.id), v]));
+    const lines = [];
+    let subtotal = 0;
+    for (const it of items) {
+      const p = byId.get(Number(it.product_id) || 0);
+      if (!p) return json({ error: 'الصنف مش على رف المحل ده' }, 400);
+      const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
+      const v = it.variant_id ? vById.get(Number(it.variant_id)) : null;
+      if (it.variant_id && (!v || Number(v.product_id) !== Number(p.id))) return json({ error: 'الوحدة دي مش بتاعة الصنف ده' }, 400);
+      const price = v ? Number(v.price_cents) : Number(p.price_cents);
+      if (!price || p.price_on_request) return json({ error: `السعر مش متسجل لـ${p.name_ar || p.name_en}` }, 400);
+      const name = `${p.name_ar || p.name_en}${v && v.unit_label ? ' ' + v.unit_label : ''}`;
+      const lineTotal = price * qty;
+      subtotal += lineTotal;
+      lines.push({ product_id: p.id, variant_id: v ? v.id : null, name, unit: v ? (v.unit_label || '') : '',
+        price_cents: price, qty, line_total_cents: lineTotal });
+    }
+    const invoice = { merchant_id: merchantId, subtotal_cents: subtotal, delivery_fee_cents: 0,
+      cashback_cents: 0, total_cents: subtotal, items: lines };
+    // dry=1 answers the same invoice without writing anything, so the cashier screen can show the total
+    // before the customer hands over the money.
+    if (String(url.searchParams.get('dry') || '') === '1') return json({ dry: true, invoice });
+    const id = publicId();
+    const stmts = [
+      env.DB.prepare(
+        `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,status)
+         VALUES (?,?,?,1,?,?,0,0,?,'delivered')`
+      ).bind(id, 'counter:' + merchantId, merchantId, 'بيع من الكاشير', subtotal, subtotal),
+    ];
+    for (const l of lines) {
+      stmts.push(env.DB.prepare(
+        `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
+         SELECT id,?,?,?,?,?,?,? FROM orders WHERE public_id=?`
+      ).bind(merchantId, l.product_id, l.variant_id, l.name, l.price_cents, l.qty, l.line_total_cents, id));
+    }
+    stmts.push(env.DB.prepare(
+      `INSERT INTO order_events (order_id,from_status,to_status,actor,note)
+       SELECT id,NULL,'delivered','cashier','اتدفعت كاش على الكاشير' FROM orders WHERE public_id=?`
+    ).bind(id));
+    // What is sold comes off the shelf. Stock lives on the sellable unit (product_variants), not on the
+    // product row - a product has no stock column - so only a line that names its unit takes stock down.
+    for (const l of lines) {
+      if (l.variant_id) stmts.push(env.DB.prepare('UPDATE product_variants SET stock = MAX(0, stock - ?) WHERE id = ?').bind(l.qty, l.variant_id));
+    }
+    try {
+      await env.DB.batch(stmts);
+    } catch (e) {
+      // A shop's own staff is told what the database refused, so a counter that cannot ring a sale says why
+      // instead of "something went wrong" while a customer waits.
+      return json({ error: 'مش قادر أسجل البيعة: ' + (e && e.message ? e.message : 'خطأ') }, 500);
+    }
+    const sale = await env.DB.prepare('SELECT id, public_id, total_cents, placed_at FROM orders WHERE public_id=?').bind(id).first();
+    return json({ sale, invoice });
+  }
   if (path === '/staff/shelf' && req.method === 'GET') {
     const merchantId = merchantFor(who, url, null);
     if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
