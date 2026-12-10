@@ -407,6 +407,14 @@ export async function staffRoute(req, env, url, path) {
     if (who.role !== 'admin') return json({ error: 'غير مصرح' }, 401);
     path = '/staff/' + path.slice('/admin/'.length);
   }
+  // A shop code may name its own shop and nothing else. merchantFor answers null for two very different
+  // callers - an admin with no shop picked, and a shop asking for someone else's - and the list routes
+  // read null as "no filter", which handed any shop code every other shop's products, orders and import
+  // runs. Refusing the second caller here closes it for every route at once.
+  const askedShop = Number(url.searchParams.get('merchant') || 0) || null;
+  if (who.role !== 'admin' && askedShop && askedShop !== who.merchant_id) {
+    return json({ error: 'مش من حقك' }, 403);
+  }
 
   if (path === '/staff/sheet' && req.method === 'GET') {
     const merchantId = merchantFor(who, url, null);
