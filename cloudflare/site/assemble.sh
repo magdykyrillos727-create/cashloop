@@ -19,6 +19,10 @@ if [ -d ../public/img ]; then cp -r ../public/img "$OUT"/img; fi
 # by the data and missing from the deploy, and its card fell back to a grey placeholder. Copying what the
 # data names keeps that from happening without shipping the thousands of photos nothing points at.
 python3 ../scripts/copy_referenced_images.py "$OUT"
+# What every card will draw, and the one thing that must stop a publish: a card naming a photo the deploy
+# does not carry. The counts are printed on every build so a store losing its photos is visible, not
+# discovered by a customer.
+python3 ../scripts/check_images.py "$OUT"
 # The Arabic and Latin faces the stylesheet names. Without them /fonts/* answers with the app shell as HTML and
 # the page quietly falls back to a system font.
 if [ -d ../public/fonts ]; then cp -r ../public/fonts "$OUT"/fonts; fi

@@ -6,6 +6,24 @@ _cat = os.environ.get('CATALOGUE_JSON') or '/tmp/catalogue.json'
 if not os.environ.get('CATALOGUE_JSON'):
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'export_catalogue.py'), _cat], check=True)
 cat = json.load(open(_cat))
+# A photo belongs to a product by its stable code, never by its position in a sheet: the file named after
+# its barcode, else its sku, else its row id. A product's own image_url wins when that file exists, so a
+# photo that was set on the product is never overruled by the tree - and a photo that only exists as a
+# file still lands on the right product after a catalogue refresh.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+from imageresolve import load_index, load_bindings, resolve as _resolve_image
+_IMG_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'public', 'img')
+_IMG = load_index(os.path.join(_IMG_ROOT, 'products'))
+_BIND = load_bindings(os.path.join(_IMG_ROOT, 'bindings.json'))
+_img_stats = {'own': 0, 'bound': 0, 'placeholder': 0, 'none': 0}
+for _v in cat.values():
+    for _p in _v['products']:
+        _url, _how = _resolve_image(_p, _IMG, _BIND)
+        _img_stats['own' if _how == 'own' else 'bound' if _how.startswith('bound:') else _how] += 1
+        if _url != (_p.get('image_url') or ''):
+            _p['image_url'] = _url
+print('images: %d from the product, %d bound by code, %d placeholder, %d none'
+      % (_img_stats['own'], _img_stats['bound'], _img_stats['placeholder'], _img_stats['none']))
 # Spellings we wrote down ourselves for a product: a different transliteration, a split or joined word.
 # They are indexed as name words, so they rank like the name, and they are also the only list the
 # "did you mean" hint is allowed to look in. Search never guesses a medicine name from nothing.

@@ -12,7 +12,10 @@
 // price is in pounds, as he writes it; the database keeps piasters, so 223 becomes 22300.
 // Nothing here writes money, orders or wallet entries. It only touches products.
 
-const SHEET_COLUMNS = ['sku', 'barcode', 'name_ar', 'price', 'in_stock'];
+// The sheet's columns. image_url is last and optional in both directions: a sheet without the column, or
+// with it blank on a row, says nothing about that row's photo, so the photo already on the product stays.
+// Only a value in the cell changes it - a photo must never be lost because a merchant re-uploaded a sheet.
+const SHEET_COLUMNS = ['sku', 'barcode', 'name_ar', 'price', 'in_stock', 'image_url'];
 
 // What the sheet screen needs for one product, and what a change is compared against.
 const SCREEN_COLUMNS =
@@ -136,7 +139,7 @@ export function sheetCsv(rows) {
   const body = rows.map((p) =>
     // A price-on-request row has no price to print: the sheet shows it blank rather than 0, so nobody
     // writes a zero back over it.
-    [p.sku, p.barcode, p.name_ar, p.price_on_request ? '' : (p.price_cents / 100).toFixed(p.price_cents % 100 ? 2 : 0), p.in_stock]
+    [p.sku, p.barcode, p.name_ar, p.price_on_request ? '' : (p.price_cents / 100).toFixed(p.price_cents % 100 ? 2 : 0), p.in_stock, p.image_url || '']
       .map(csvCell)
       .join(',')
   );
@@ -197,6 +200,7 @@ export function parseSheet(text) {
       name_ar: get('name_ar'),
       price_cents: priceText === '' ? null : Math.round(Number(priceText) * 100),
       in_stock: get('in_stock') === '' ? 1 : Number(get('in_stock')) ? 1 : 0,
+      image_url: get('image_url'),
     });
   }
   return { header, rows: out };
@@ -213,7 +217,7 @@ export async function diffSheet(env, merchantId, rows, complete = false) {
   for (let i = 0; i < skus.length; i += 90) {
     const slice = skus.slice(i, i + 90);
     const q = await env.DB.prepare(
-      `SELECT id, sku, barcode, name_ar, price_cents, in_stock FROM products
+      `SELECT id, sku, barcode, name_ar, price_cents, in_stock, image_url FROM products
         WHERE merchant_id = ? AND sku IN (${slice.map(() => '?').join(',')})`
     ).bind(merchantId, ...slice).all();
     for (const p of q.results || []) bySku.set(p.sku, p);
@@ -243,7 +247,7 @@ export async function diffSheet(env, merchantId, rows, complete = false) {
     }
     const cur = bySku.get(r.sku);
     if (!cur) {
-      report.added.push({ line_no: r.line_no, sku: r.sku, barcode: r.barcode, name_ar: r.name_ar, price_cents: r.price_cents, in_stock: r.in_stock });
+      report.added.push({ line_no: r.line_no, sku: r.sku, barcode: r.barcode, name_ar: r.name_ar, price_cents: r.price_cents, in_stock: r.in_stock, image_url: r.image_url || '' });
       continue;
     }
     const fields = [];
@@ -251,6 +255,8 @@ export async function diffSheet(env, merchantId, rows, complete = false) {
     if (cur.in_stock !== r.in_stock) fields.push(['in_stock', cur.in_stock, r.in_stock]);
     if (r.name_ar && cur.name_ar !== r.name_ar) fields.push(['name_ar', cur.name_ar, r.name_ar]);
     if (r.barcode && (cur.barcode || '') !== r.barcode) fields.push(['barcode', cur.barcode || '', r.barcode]);
+    // A blank image cell is not "delete the photo": the row says nothing about the photo, so it stays.
+    if (r.image_url && (cur.image_url || '') !== r.image_url) fields.push(['image_url', cur.image_url || '', r.image_url]);
     if (fields.length) report.changed.push({ line_no: r.line_no, sku: r.sku, id: cur.id, fields });
     else report.unchanged++;
   }
@@ -288,9 +294,9 @@ export async function applySheet(env, who, merchantId, rows, runId, chunk, chunk
   for (const a of report.added) {
     stmts.push(
       env.DB.prepare(
-        `INSERT INTO products (merchant_id, sku, barcode, name_ar, price_cents, in_stock, updated_at)
-         VALUES (?,?,?,?,?,?,datetime('now'))`
-      ).bind(merchantId, a.sku, a.barcode || null, a.name_ar || a.sku, a.price_cents, a.in_stock)
+        `INSERT INTO products (merchant_id, sku, barcode, name_ar, price_cents, in_stock, image_url, updated_at)
+         VALUES (?,?,?,?,?,?,?,datetime('now'))`
+      ).bind(merchantId, a.sku, a.barcode || null, a.name_ar || a.sku, a.price_cents, a.in_stock, a.image_url || null)
     );
   }
   for (const c of report.changed) {
@@ -800,6 +806,9 @@ export async function staffRoute(req, env, url, path) {
     }
     for (const f of ['name_ar', 'name_en', 'category', 'subcategory', 'unit', 'image_url', 'sku', 'barcode']) {
       if (body[f] === undefined) continue;
+      // An empty photo box is the merchant not touching the photo, not asking for it to be removed. A
+      // blank used to be written as '', which is how a saved product lost its picture.
+      if (f === 'image_url' && body[f] !== null && !String(body[f]).trim()) continue;
       next[f] = body[f] === null ? null : String(body[f]).trim();
     }
     if (next.name_ar !== undefined && !next.name_ar) return json({ error: 'الاسم مطلوب' }, 400);
