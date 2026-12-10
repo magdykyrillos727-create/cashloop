@@ -102,9 +102,12 @@ async function ai2SpeakGemini(text, finish, onProgress) {
   return true;
 }
 // The reply is the last thing in the conversation, and it is the only line that fills as it is spoken.
+// The order screen draws her bubbles as .v-ai; the older panel drew .cl-msg.bot, so both are looked for.
 function ai2BotNode() {
-  const n = document.querySelectorAll('#ai2 .cl-msg.bot');
-  return n.length ? n[n.length - 1] : null;
+  const n = document.querySelectorAll('#ai2 .v-ai');
+  if (n.length) return n[n.length - 1];
+  const m = document.querySelectorAll('#ai2 .cl-msg.bot');
+  return m.length ? m[m.length - 1] : null;
 }
 function ai2RevealAt(full, spoken, f) {
   const el = ai2BotNode(); if (!el) return;
@@ -121,7 +124,9 @@ async function ai2Speak(text, onend) {
     const node = ai2BotNode();
     const full = node ? node.textContent : text;   // the whole line, kept before it is cleared for the reveal
     orbSet('speaking');
-    if (node) node.textContent = '';
+    // Three dots while the voice is being made: an empty bubble for two or three seconds reads as a dropped
+    // answer, and the words are about to arrive.
+    if (node) node.textContent = '…';
     try {
       const ok = await ai2SpeakGemini(text, () => { ai2RevealAt(full, text, 1); finish(); }, f => ai2RevealAt(full, text, f));
       if (ok) return;

@@ -494,7 +494,9 @@ window.fetch = async function(u, o){
     }
     // Anything the static layer does not answer itself - the assistant, a product page, the savings
     // meter - goes to the live API, so the preview answers with the real catalogue and the real reply.
-    if(/^(assistant|p\/|customer\/|me\/|consult)/.test(path)) return resp(await worker('/api/'+path+(qs?'?'+qs:''), method, body));
+    // tts is the spoken reply: the phone asks for the answer's audio here, and it comes from the Worker
+    // with the key that never reaches the browser.
+    if(/^(assistant|tts|p\/|customer\/|me\/|consult)/.test(path)) return resp(await worker('/api/'+path+(qs?'?'+qs:''), method, body));
     return resp({error:'النسخة التجريبية الثابتة: الخدمة دي مش متاحة هنا'}, 503);
   }catch(e){
     // Keep the live API's own status: a 401 is 'sign in', not a broken network, and the page says so.
