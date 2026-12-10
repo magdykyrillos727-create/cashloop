@@ -709,3 +709,9 @@ body{width:100%}
 /* The basket bar sits over the bottom of the page; the button has to clear it or it is half hidden. */
 #shelfmore .btn,#searchmore .btn{margin:6px 0 108px}
 #shelfmore:empty,#searchmore:empty{padding:0}
+
+/* The pager under the shelf and the search results: numbers he can tap, not a "more" button. */
+.pager{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;padding:2px 0 104px}
+.pager .chip.pageno{min-width:42px;justify-content:center;padding:9px 10px;font-size:15px}
+.pager .chip.pageno[aria-current="page"]{cursor:default}
+.pagedots{color:#8a7b7b;padding:0 2px;font-size:15px}

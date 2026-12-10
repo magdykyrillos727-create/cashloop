@@ -321,9 +321,9 @@ let st;window.doSearch=v=>{clearTimeout(st);const el=$('#results');if(!el)return
      showFail();
    }finally{ if(failTimer)clearTimeout(failTimer) }
  },280)};
-let SR = [], SRi = 0, SRCAP = 0;
-// Search results arrive as one list; the page shows the first batch and «شوف كمان» adds the next, the same
-// way the shelf does. The count under them is what is really on the page, not what we hoped to find.
+let SR = [], SRP = 1, SRCAP = 0;
+// Search results are paged the same way the shelf is: 20 to a page, numbered pages under the list, each
+// number a button that opens that page.
 const SEARCH_STEP = 20;
 function renderSearch(v,res){const el=$('#results');if(!el)return;
    const r=Array.isArray(res)?res:(res.products||[]);
@@ -333,31 +333,32 @@ function renderSearch(v,res){const el=$('#results');if(!el)return;
    // question instead of only saying no. Tapping it runs the search on that spelling.
    const sug=(!Array.isArray(res)&&res&&res.suggest)?res.suggest:null;
    const sugCard=sug?`<div class="card"><b>${t('هل تقصد','Did you mean')} «${esc(sug.q)}»؟</b>${sug.name?`<div class="sub">${esc(sug.name)}</div>`:''}<button class="btn sm" style="margin-top:8px" onclick="doSearch('${esc(sug.q).replace(/'/g,'')}')">${t('دوّر على','Search for')} «${esc(sug.q)}»</button></div>`:'';
-   SR = r; SRi = Math.min(SEARCH_STEP, r.length);
+   SR = r; SRP = 1;
    // When the index holds more matches than the page can show, the count says "the closest 120" instead
    // of pretending that is everything the shop has.
    SRCAP = (!Array.isArray(res) && res && res.capped) ? r.length : 0;
    const empty = (shops.length||sug) ? '' : `<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`;
    el.innerHTML=`<h2>${t('نتائج البحث','Results')}</h2>`+shopCards+sugCard
-     +`<div id="searchlist">${r.slice(0,SRi).map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||empty}</div>`
+     +`<div id="searchlist">${r.slice(0,SEARCH_STEP).map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||empty}</div>`
      +`<div id="searchmore"></div>`;
    searchStatus();
    {const _s=$('#stores'); if(_s) _s.style.display='none';}
 };
 window.searchStatus=()=>{const box=document.getElementById('searchmore'); if(!box) return;
   if(!SR.length){ box.innerHTML=''; return; }
+  const pages = Math.max(1, Math.ceil(SR.length / SEARCH_STEP));
+  const page = Math.min(Math.max(1, SRP), pages);
   const count = SRCAP
-    ? `<div class="shelfcount sub">${t('ظهر','Showing')} ${AR(SRi)} ${t('من','of')} ${AR(SR.length)} ${t('نتيجة','results')} · ${t('أقرب النتايج للكلمة','closest matches to the word')}</div>`
-    : `<div class="shelfcount sub">${t('ظهر','Showing')} ${AR(SRi)} ${t('من','of')} ${AR(SR.length)} ${t('نتيجة','results')}</div>`;
-  box.innerHTML = SRi < SR.length
-    ? count + `<button class="btn" id="searchmorebtn" type="button" onclick="searchMoreTap()">${t('شوف كمان','See more')}</button>`
-    : count;
+    ? `<div class="shelfcount sub">${t('صفحة','Page')} ${AR(page)} / ${AR(pages)} · ${AR(SR.length)} ${t('نتيجة','results')} · ${t('أقرب النتايج للكلمة','closest matches to the word')}</div>`
+    : `<div class="shelfcount sub">${t('صفحة','Page')} ${AR(page)} / ${AR(pages)} · ${AR(SR.length)} ${t('نتيجة','results')}</div>`;
+  box.innerHTML = count + pagerHtml(page, pages, 'searchPage');
 };
-window.searchMoreTap=()=>{const box=document.getElementById('searchlist'); if(!box) return;
-  const b=document.getElementById('searchmorebtn'); if(b){ b.disabled=true; b.textContent=t('بجيب…','Loading…'); }
-  const next=SR.slice(SRi, SRi+SEARCH_STEP); SRi+=next.length;
-  box.insertAdjacentHTML('beforeend', next.map(p=>prodRow(cardOf(p),p.merchant_name)).join(''));
+window.searchPage=(p)=>{const box=document.getElementById('searchlist'); if(!box) return;
+  const pages=Math.max(1, Math.ceil(SR.length/SEARCH_STEP));
+  p=Math.min(Math.max(1, Math.round(+p)||1), pages); SRP=p;
+  box.innerHTML = SR.slice((p-1)*SEARCH_STEP, p*SEARCH_STEP).map(x=>prodRow(cardOf(x), x.merchant_name)).join('');
   searchStatus();
+  box.scrollIntoView({block:'start'});
 };
 // Every way in (the search box, a deep link) lands in the one assistant conversation, not a second copy of it.
 window.askAI=v=>{const q=String(v||'').trim();if(!q)return;window.__askPending=q;
@@ -433,59 +434,66 @@ let storeQ='',storeCat='';
 // The shelf arrives in batches. The first one is small enough that the page opens on a weak phone
 // connection, and «شوف كمان» under the list pulls the next one when he asks for it. Nothing loads on its
 // own: on a slow network automatic loading fetches the next batch while he is still reading this one.
+// The shelf is paged: 24 products to a page, numbered pages at the bottom, and tapping a number opens that
+// page. The first page is small enough that the shop opens on a weak phone connection, and a page he has
+// already opened is kept, so going back to it costs nothing.
 const SHELF_STEP = 24;
-let SP = [], SPi = 0, IO = null;
+let SPC = {};   // page number -> the cards already fetched for it
+let IO = null;
 // A product card has to say the same thing wherever it appears: the shop name under it, and the cashback
 // badge only where the merchant allows cashback to be advertised (pharmacies do not).
 const cardOf = p => ({ ...p, cashback_bp: p.show_cashback === 0 ? 0 : p.cashback_bp });
 const shelfSub = p => [p.category, p.subcategory].filter(x => x && /[\u0600-\u06FF]/.test(x)).join(' · ');
-// الرف بيوصل من السيرفر شحنة شحنة: أول ٢٤ منتج، و«شوف كمان» بتجيب اللي بعدهم.
-let SPM = { id: null, cb: 0, showcb: 1, sector: null, more: false, off: 0, total: 0, loading: false };
+let SPM = { id: null, cb: 0, showcb: 1, sector: null, more: false, off: 0, total: 0, page: 1, loading: false };
 let storeGridSel = '';
 const storeUrl = (id, off) => `/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}&grid=${encodeURIComponent(storeGridSel)}&limit=${SHELF_STEP}&offset=${off}`;
 const shelfCard = p => ({ ...p, merchant_id: p.merchant_id ?? SPM.id, cashback_bp: SPM.showcb ? SPM.cb : 0, service: SPM.sector === 'lab' });
-// The count under the shelf is the number of cards actually on the page and the number the shop really
-// has, so the button and the count can never disagree with what he is looking at.
+const shelfPages = () => Math.max(1, Math.ceil((SPM.total || 0) / SHELF_STEP));
+// The pager under the shelf: the numbers either side of the one he is on, the first and the last, with a
+// gap mark where the numbers jump. Every number is a button that opens that page.
+const pagerHtml = (page, pages, fn) => {
+  const nums = [];
+  const add = n => { if (n >= 1 && n <= pages && nums.indexOf(n) < 0) nums.push(n); };
+  add(1); add(page - 2); add(page - 1); add(page); add(page + 1); add(page + 2); add(pages);
+  nums.sort((a, b) => a - b);
+  let out = '';
+  nums.forEach((n, i) => {
+    if (i && n - nums[i - 1] > 1) out += `<span class="pagedots">…</span>`;
+    out += `<button class="chip pageno${n === page ? ' on' : ''}" type="button" onclick="${fn}(${n})"${n === page ? ' aria-current="page"' : ''}>${n}</button>`;
+  });
+  const prev = page > 1 ? `<button class="chip pageno" type="button" onclick="${fn}(${page - 1})" aria-label="${t('السابق','Previous')}">‹</button>` : '';
+  const next = page < pages ? `<button class="chip pageno" type="button" onclick="${fn}(${page + 1})" aria-label="${t('التالي','Next')}">›</button>` : '';
+  return `<div class="pager">${prev}${out}${next}</div>`;
+};
 window.shelfStatus = () => {
   const box = document.getElementById('shelfmore'); if (!box) return;
-  if (!SP.length) { box.innerHTML = ''; return; }
-  const shown = Math.min(SPi, SP.length);
-  const total = SPM.total || SP.length;
-  const left = SPM.more ? Math.max(0, total - shown) : Math.max(0, SP.length - shown);
-  const count = `<div class="shelfcount sub">${t('ظهر','Showing')} ${AR(shown)} ${t('من','of')} ${AR(total)}</div>`;
-  box.innerHTML = (left > 0 || SPM.more)
-    ? count + `<button class="btn" id="shelfmorebtn" type="button" onclick="shelfMoreTap()">${t('شوف كمان','See more')}</button>`
-    : count;
+  const total = SPM.total || 0;
+  if (!total) { box.innerHTML = ''; return; }
+  const pages = shelfPages();
+  const page = Math.min(Math.max(1, SPM.page), pages);
+  const shown = (SPC[page] || []).length;
+  box.innerHTML = `<div class="shelfcount sub">${t('صفحة','Page')} ${AR(page)} / ${AR(pages)} · ${AR(shown)} ${t('صنف','items')}</div>`
+    + pagerHtml(page, pages, 'shelfPage');
 };
-window.shelfFill = n => {
+window.shelfPage = async p => {
+  const pages = shelfPages();
+  p = Math.min(Math.max(1, Math.round(+p) || 1), pages);
+  let items = SPC[p];
+  if (!items) {
+    try {
+      const m = await api(storeUrl(SPM.id, (p - 1) * SHELF_STEP));
+      items = (m.products || []).map(shelfCard);
+      if (typeof m.total === 'number') SPM.total = m.total;
+      SPM.more = !!m.has_more;
+      SPC[p] = items;
+    } catch (e) { toast(e.message); return; }
+  }
+  SPM.page = p;
   const box = document.getElementById('shelf'); if (!box) return;
-  if (SPi >= SP.length) { shelfMore(); return; }
-  const chunk = SP.slice(SPi, SPi + n); SPi += chunk.length;
-  const d = document.createElement('div');
-  d.innerHTML = chunk.map(p => prodRow(p, shelfSub(p))).join('');
-  box.appendChild(d);
+  box.innerHTML = items.map(x => prodRow(x, shelfSub(x))).join('') || `<div class="card">${t('مفيش منتجات','No products yet')}</div>`;
   shelfStatus();
+  box.scrollIntoView({ block: 'start' });
 };
-window.shelfMore = async () => {
-  if (!SPM.more || SPM.loading) return;
-  SPM.loading = true;
-  try {
-    const m = await api(storeUrl(SPM.id, SPM.off));
-    const add = (m.products || []).map(shelfCard);
-    SP = SP.concat(add); SPM.off += add.length; SPM.more = !!m.has_more;
-    if (typeof m.total === 'number') SPM.total = m.total;
-    SPM.loading = false;
-    shelfFill(SHELF_STEP);
-    return;
-  } catch (e) { toast(e.message); }
-  SPM.loading = false; shelfStatus();
-};
-window.shelfMoreTap = () => {
-  const b = document.getElementById('shelfmorebtn'); if (b) { b.disabled = true; b.textContent = t('بجيب…','Loading…'); }
-  if (SPi < SP.length) { shelfFill(SHELF_STEP); return; }
-  shelfMore();
-};
-// The router calls this after every page is drawn; the shelf's count and button live here.
 window.shelfWatch = () => shelfStatus();
 // صفحة الصنف: كل حاجة نعرفها عن الصنف في مكان واحد، والقسم بيظهر بس لو فيه بيانات. مفيش عنوان فاضي.
 R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api('/p/'+mid+'/'+pid);const p=d.product,m=d.merchant;
@@ -525,8 +533,8 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
 R['/s']=async id=>{const m=await api(storeUrl(id,0));
  // a lab row is a booking, not a count: marked here so the shelf, the search results and the cart agree
  (m.products||[]).forEach(p=>{p.service=m.sector==='lab'});
- SPM = { id:+id, cb:m.cashback_bp||0, showcb:m.show_cashback?1:0, sector:m.sector, more:!!m.has_more, off:(m.products||[]).length, total:(typeof m.total==='number'?m.total:(m.products||[]).length), loading:false };
- SP = (m.products || []).map(shelfCard); SPi = Math.min(SHELF_STEP, SP.length);
+ SPM = { id:+id, cb:m.cashback_bp||0, showcb:m.show_cashback?1:0, sector:m.sector, more:!!m.has_more, off:(m.products||[]).length, total:(typeof m.total==='number'?m.total:(m.products||[]).length), page:1, loading:false };
+ SPC = { 1: (m.products || []).map(shelfCard) };
  return `<h2>${m.emoji} ${esc(m.name)} ${m.cashback_bp?`<span class="cb ${m.show_cashback?'':'none'}">${m.show_cashback?`${t('كاش باك','cashback')} ${pc(m.cashback_bp)}`:t('بدون كاش باك','no cashback')}</span>`:''}</h2>
  ${m.address?`<div class="sub storemeta">📍 ${esc(m.address)}</div>`:''}${m.note?`<div class="sub storemeta note">ℹ️ ${esc(m.note)}</div>`:''}${m.phone?`<div class="sub storemeta">📞 <a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>${m.phone2?` · <a href="tel:${esc(m.phone2)}" dir="ltr">${esc(m.phone2)}</a>`:''}</div>`:''}
  <input class="search" id="sq" value="${esc(storeQ)}" placeholder="ابحث في ${esc(m.name)}" oninput="storeSearch(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();storeSearch(this,true)}">
@@ -537,7 +545,7 @@ R['/s']=async id=>{const m=await api(storeUrl(id,0));
      </button>`).join('')}</div>` : '')}
  <div class="chips sectstrip"><button class="chip ${storeCat?'':'on'}" onclick="storeCat='';route()">${t('الكل','All')}</button>${(m.sections||[]).map(sec=>`<button class="chip ${storeCat===sec.category?'on':''}" onclick="storeCat='${esc(sec.category)}';route()">${esc(sec.label)}</button>`).join('')}</div>
 </div>
- <div id="shelf">${SP.slice(0,SHELF_STEP).map(p=>prodRow(p,shelfSub(p))).join('')||`<div class="card">${t('مفيش منتجات','No products yet')}</div>`}</div>
+ <div id="shelf">${(SPC[1]||[]).slice(0,SHELF_STEP).map(p=>prodRow(p,shelfSub(p))).join('')||`<div class="card">${t('مفيش منتجات','No products yet')}</div>`}</div>
  <div id="shelfmore"></div>`};
 // Typing in a store search filters the shelf as he types. It used to listen on "change", which on a phone only
 // fires when the keyboard closes, so a typed word looked like it did nothing at all.
@@ -563,12 +571,11 @@ window.storeSearch = (el, now) => {
       const m = await api(storeUrl(SPM.id, 0));
       if (storeQ.trim() !== q0) return;
       (m.products || []).forEach(p => { p.service = m.sector === 'lab'; });
-      SPM = { ...SPM, more: !!m.has_more, off: (m.products || []).length, total: (typeof m.total === 'number' ? m.total : (m.products || []).length) };
-      SP = (m.products || []).map(p => cardOf({ ...shelfCard(p), cashback_bp: m.show_cashback ? (m.cashback_bp || 0) : 0, merchant_name: m.name }));
-      SPi = Math.min(SHELF_STEP, SP.length);
+      SPM = { ...SPM, more: !!m.has_more, off: (m.products || []).length, total: (typeof m.total === 'number' ? m.total : (m.products || []).length), page: 1 };
+      SPC = { 1: (m.products || []).map(p => cardOf({ ...shelfCard(p), cashback_bp: m.show_cashback ? (m.cashback_bp || 0) : 0, merchant_name: m.name })) };
       const box = document.getElementById('shelf');
       if (!box) return;
-      box.innerHTML = SP.slice(0, SHELF_STEP).map(p => prodRow(p, p.merchant_name || m.name)).join('')
+      box.innerHTML = (SPC[1] || []).slice(0, SHELF_STEP).map(p => prodRow(p, p.merchant_name || m.name)).join('')
         || `<div class="card"><b>${t('مفيش نتايج','No results')}</b><div class="sub">${storeQ ? t('مفيش حاجة بالاسم ده في المحل. جرّب اسم تاني أو امسح البحث.','Nothing in this shop matches that. Try another word or clear the search.') : t('مفيش منتجات','No products yet')}</div></div>`;
       shelfStatus();
       if (now) el.focus();
