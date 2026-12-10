@@ -24,12 +24,14 @@ export function publicId() {
 async function priceCart(env, cartId) {
   const rows = await env.DB.prepare(
     `SELECT ci.product_id, ci.variant_id, ci.qty, p.name_ar, p.name_en, p.in_stock,
-            pv.size AS variant_size,
+            p.cashback_kind, p.cashback_value, pv.size AS variant_size,
             COALESCE(p.hidden,0) AS hidden, p.price_on_request, p.merchant_id,
+            cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
             COALESCE(pv.price_cents, p.price_cents) AS price_cents
        FROM cart_items ci
        JOIN products p ON p.id = ci.product_id
        LEFT JOIN product_variants pv ON pv.id = ci.variant_id
+       LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
       WHERE ci.cart_id=?`
   ).bind(cartId).all();
   const items = rows.results || [];
@@ -48,6 +50,25 @@ async function priceCart(env, cartId) {
   }
   if (!lines.length) return { error: 'السلة فاضية', code: 400 };
   return { items: lines, subtotal };
+}
+
+// Cashback on one line, in three steps and no more: the product's own setting, else its category's, else
+// the shop's rate. A setting is a percentage in basis points (300 = 3%) or a fixed amount in piasters per
+// unit. It is always on the goods, never on the delivery fee; a wallet-paid order earns none, as before.
+export function lineCashbackCents(line, merchantBp) {
+  const qty = Math.max(1, Number(line && line.qty) || 1);
+  const gross = line && line.line_total_cents != null
+    ? Number(line.line_total_cents)
+    : Math.round((Number(line && line.price_cents) || 0) * qty);
+  let kind = line && line.cashback_kind ? String(line.cashback_kind) : '';
+  let val = Number(line && line.cashback_value);
+  if (!kind) {
+    kind = line && line.cat_cashback_kind ? String(line.cat_cashback_kind) : '';
+    val = Number(line && line.cat_cashback_value);
+  }
+  if (kind === 'percent' && Number.isFinite(val) && val > 0) return Math.floor((gross * Math.min(val, 10000)) / 10000);
+  if (kind === 'amount' && Number.isFinite(val) && val > 0) return Math.min(Math.round(val) * qty, gross);
+  return Math.floor((gross * (Number(merchantBp) || 0)) / 10000);
 }
 
 export async function placeOrder(env, { userId, cartId, merchantId, address, payment, idemKey }) {
@@ -87,7 +108,12 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   let subtotal = 0, cashback = 0;
   for (const g of groups.values()) {
     const m = byId.get(g.merchant_id);
-    g.cashback = Math.floor((g.gross * (m.cashback_bp || 0)) / 10000);
+    // Lines with no setting are summed first and floored once - exactly the old arithmetic - and a line
+    // that carries its own setting is priced on its own.
+    const own1 = (l) => l.cashback_kind || l.cat_cashback_kind;
+    const plain = g.lines.filter((l) => !own1(l)).reduce((a, l) => a + l.line_total_cents, 0);
+    const own = g.lines.filter(own1).reduce((a, l) => a + lineCashbackCents(l, m.cashback_bp), 0);
+    g.cashback = Math.floor((plain * (m.cashback_bp || 0)) / 10000) + own;
     subtotal += g.gross;
     cashback += g.cashback;
   }

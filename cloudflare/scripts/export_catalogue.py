@@ -18,7 +18,8 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/catalogue.json'
 DB = os.environ.get('CATALOGUE_DB', 'cashloop')
 
 PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 'subcategory', 'unit',
-                'price_cents', 'image_url', 'emoji', 'in_stock', 'rx', 'price_on_request', 'updated_at', 'barcode']
+                'price_cents', 'image_url', 'emoji', 'in_stock', 'rx', 'price_on_request', 'updated_at', 'barcode',
+                'cashback_kind', 'cashback_value']
 
 
 def query(sql):
@@ -31,6 +32,14 @@ def query(sql):
 
 def main():
     merchants = query('SELECT * FROM merchants ORDER BY id')
+    # The category cashback rules travel beside the catalogue: the price shards are built from this
+    # export, and a line's cashback is priced from the same file as its price.
+    try:
+        rules = query('SELECT merchant_id, category, kind, value FROM cashback_rules')
+    except SystemExit:
+        rules = []
+    with open(OUT.replace('.json', '.rules.json'), 'w') as fh:
+        json.dump(rules, fh, ensure_ascii=False)
     # A hidden row is a duplicate the owner took off the shelf by name. It is not exported, so it is in
     # neither the shelf listing nor the site search - and the shelf and the search are built from this file.
     rows = query('SELECT %s FROM products WHERE COALESCE(hidden,0)=0 ORDER BY id' % ', '.join(PRODUCT_COLS))

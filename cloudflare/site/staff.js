@@ -12,7 +12,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = (c) => (c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2));
 
-  const S = { shop: null, products: [], categories: [], total: 0, q: '', offset: 0, limit: 30, loading: false, msg: null, adding: false, edits: [],
+  const S = { shop: null, products: [], categories: [], rules: [], total: 0, q: '', offset: 0, limit: 30, loading: false, msg: null, adding: false, edits: [],
     tab: 'menu', role: null, orders: [], shops: [], ofilter: 'all', oshop: 0, oid: null, odetail: null, obusy: false };
 
   async function sapi(path, opts) {
@@ -36,6 +36,10 @@
   .staff .srow .nm i{font-style:normal;color:#8a817c;font-size:12px}
   .staff .pbox{display:flex;align-items:center;gap:6px}
   .staff input.p{width:74px;padding:9px 8px;border:1px solid #d9d2cd;border-radius:10px;font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
+  .staff input.cb{width:84px;padding:9px 6px;border:1px solid #e2d3d3;background:#fdf7f7;border-radius:10px;font-size:13px;text-align:center;color:#7b0d17;font-variant-numeric:tabular-nums}
+  .staff .cbrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #f1ece9}
+  .staff .cbrow:last-child{border-bottom:0}
+  .staff .cbrow span{flex:1;min-width:0;font-size:13px;line-height:1.3}
   .staff .save{border:0;border-radius:10px;background:#7b0d17;color:#fff;padding:9px 12px;font-size:13px}
   .staff .save[disabled]{opacity:.45}
   .staff .ok{color:#1d7a3a;font-size:12px}
@@ -84,6 +88,64 @@
       </div></div>`;
   }
 
+  // The cashback as the screen shows it: a rate as "3%", a fixed amount as "5 ج", and an empty box when
+  // the product simply follows the shop's rate.
+  function cbText(p) {
+    if (p.cashback_kind === 'percent') return (Number(p.cashback_value || 0) / 100) + '%';
+    if (p.cashback_kind === 'amount') return (Number(p.cashback_value || 0) / 100) + ' ج';
+    return '';
+  }
+  function cbHint() {
+    const bp = (S.shop && S.shop.cashback_bp) || 0;
+    return bp ? 'حسب المحل ' + (bp / 100) + '%' : 'كاش باك';
+  }
+  // The shop's rate and one row per category, each with what is set on it now.
+  function cbRows() {
+    const shopBp = (S.shop && S.shop.cashback_bp) || 0;
+    const one = (cat, label, txt, hint) => `<div class="cbrow">
+        <span>${esc(label)}</span>
+        <input class="cb" value="${esc(txt)}" placeholder="${esc(hint)}">
+        <button class="save" data-cat="${esc(cat)}" onclick="staffCbSave(this)">حفظ</button>
+      </div>`;
+    const out = [one('', 'كل المحل', shopBp ? (shopBp / 100) + '%' : '', '3%')];
+    for (const c of S.categories) {
+      const cat = c.category || '';
+      if (!cat) continue;
+      const r = (S.rules || []).find((x) => x.category === cat);
+      const txt = r ? (r.kind === 'percent' ? (r.value / 100) + '%' : (r.value / 100) + ' ج') : '';
+      out.push(one(cat, `${cat} (${c.n})`, txt, 'حسب المحل'));
+    }
+    return out.join('');
+  }
+
+  window.staffCbSave = async function (btn) {
+    const cat = btn.getAttribute('data-cat') || '';
+    const inp = btn.parentNode.querySelector('input.cb');
+    const raw = (inp && inp.value || '').trim().replace(/\s+/g, '');
+    const req = { category: cat };
+    if (raw === '') { req.cashback_kind = ''; req.cashback_value = null; }
+    else {
+      const isPct = raw.includes('%');
+      const n = Number(raw.replace(/[^\d.]/g, ''));
+      if (!isFinite(n) || n < 0 || (!isPct && !/^[\d.]+\s*(ج|جنيه)?$/.test(raw))) {
+        S.msg = 'الكاش باك مش مفهوم — اكتب 3% أو 5 ج'; paint(body()); return;
+      }
+      if (isPct && n > 100) { S.msg = 'النسبة أكبر من 100%'; paint(body()); return; }
+      if (!isPct && !cat) { S.msg = 'نسبة المحل نسبة مئوية بس، اكتب زي 3%'; paint(body()); return; }
+      req.cashback_kind = isPct ? 'percent' : 'amount';
+      req.cashback_value = Math.round(n * 100);
+    }
+    btn.disabled = true; btn.textContent = '...';
+    try {
+      await sapi('/staff/cashback', { method: 'POST', body: req });
+      S.msg = null;
+      await load();
+      paint(body());
+    } catch (e) {
+      S.msg = e.message; btn.disabled = false; btn.textContent = 'حفظ'; paint(body());
+    }
+  };
+
   function rowsHtml() {
     if (!S.products.length) return `<div class="card sub">مفيش منتجات بالاسم ده.</div>`;
     return S.products.map((p) => `
@@ -91,6 +153,7 @@
         <div class="nm"><b>${esc(p.name_ar)}</b><i>${esc(p.sku || '')}${p.category ? ' · ' + esc(p.category) : ''}</i></div>
         <div class="pbox">
           <input class="p" id="pr-${p.id}" inputmode="decimal" value="${p.price_on_request ? '' : money(p.price_cents)}" placeholder="عند الطلب">
+          <input class="cb" id="cb-${p.id}" inputmode="decimal" value="${cbText(p)}" placeholder="${cbHint()}">
           <button class="save" id="sv-${p.id}" onclick="staffSave(${p.id})">حفظ</button>
         </div>
         <button class="tog ${p.in_stock ? 'on' : 'off'}" id="st-${p.id}" onclick="staffStock(${p.id})">${p.in_stock ? 'متوفر' : 'خلص'}</button>
@@ -231,6 +294,11 @@
       <button class="ghost" style="margin-bottom:16px" onclick="staffAddOpen()">+ ضيف منتج</button>
       <div id="staffadd"></div>
       <div class="card" style="margin-bottom:12px">
+        <b>كاش باك الأقسام</b>
+        <div class="muted" style="margin:6px 0">اكتب نسبة زي 3% أو مبلغ زي 5 ج للقسم كله. سيب الخانة فاضية يرجع لنسبة المحل. المنتج اللي عليه إعداد بنفسه بيفضل عليه.</div>
+        ${cbRows()}
+      </div>
+      <div class="card" style="margin-bottom:12px">
         <b>الأقسام</b>
         <div class="muted" style="margin:6px 0">${S.categories.map((c) => `${esc(c.category || 'بدون قسم')} (${c.n})`).join(' · ') || 'مفيش'}</div>
         <div class="addform">
@@ -265,6 +333,7 @@
     S.shop = j.merchant;
     S.total = j.total;
     S.categories = j.categories || [];
+    S.rules = j.rules || [];
     S.products = S.offset ? S.products.concat(j.products || []) : j.products || [];
     try { const e = await sapi('/staff/edits?limit=8'); S.edits = e.edits || []; } catch (_) { S.edits = []; }
   }
@@ -310,6 +379,25 @@
       if (!isFinite(n) || n < 0) { inp.value = ''; S.msg = 'السعر مش رقم'; paint(body()); return; }
       bodyReq.price = n;
       bodyReq.price_on_request = 0;
+    }
+    // The cashback box: "3%" is a rate, "5" or "5 ج" is five pounds off each unit, and an empty box
+    // hands the product back to the shop's own rate.
+    const cbInp = document.getElementById('cb-' + id);
+    const cbRaw = ((cbInp && cbInp.value) || '').trim().replace(/\s+/g, '');
+    if (cbRaw === '') {
+      bodyReq.cashback_kind = '';
+      bodyReq.cashback_value = null;
+    } else {
+      const isPct = cbRaw.includes('%');
+      const n = Number(cbRaw.replace(/[^\d.]/g, ''));
+      if (!isFinite(n) || n < 0 || (!isPct && !/^[\d.]+\s*(ج|جنيه)?$/.test(cbRaw))) {
+        S.msg = 'الكاش باك مش مفهوم — اكتب 3% أو 5 ج';
+        paint(body());
+        return;
+      }
+      if (isPct && n > 100) { S.msg = 'النسبة أكبر من 100%'; paint(body()); return; }
+      bodyReq.cashback_kind = isPct ? 'percent' : 'amount';
+      bodyReq.cashback_value = Math.round(n * 100);
     }
     if (btn) { btn.disabled = true; btn.textContent = '...'; }
     try {

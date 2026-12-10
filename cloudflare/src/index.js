@@ -1,4 +1,4 @@
-import { placeOrder, markDelivered, cancelOrder, deliverGuard } from './orders.js';
+import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder } from './assistant.js';
@@ -353,8 +353,11 @@ async function handle(req, env, url) {
         const ids = [...new Set(items.map(i => Number(i.product_id)).filter(Boolean))];
         const rows = await env.DB.prepare(
           `SELECT p.id, p.merchant_id, p.name_ar, p.unit, p.price_cents, p.price_on_request, p.in_stock,
+                  p.cashback_kind, p.cashback_value,
+                  cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
                   m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp
              FROM products p JOIN merchants m ON m.id = p.merchant_id
+             LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
             WHERE p.id IN (${ids.map(() => '?').join(',')}) AND COALESCE(p.hidden,0)=0`
         ).bind(...ids).all();
         const by = new Map((rows.results || []).map(r => [r.id, r]));
@@ -381,7 +384,8 @@ async function handle(req, env, url) {
           const unitPrice = (v && Number(v.product_id) === Number(p.id) && v.price_cents > 0) ? v.price_cents : p.price_cents;
           const line = unitPrice * qty;
           g.gross += line;
-          g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null,
+          g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, cashback_kind: p.cashback_kind || null, cashback_value: p.cashback_value == null ? null : Number(p.cashback_value),
+            cat_cashback_kind: p.cat_cashback_kind || null, cat_cashback_value: p.cat_cashback_value == null ? null : Number(p.cat_cashback_value),
             name: (v && v.size) ? `${p.name_ar} ${v.size}` : p.name_ar,
             price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
           groups.set(p.merchant_id, g);
@@ -389,7 +393,8 @@ async function handle(req, env, url) {
         const stores = [...groups.values()].map(g => ({
           id: g.id, name: g.name, emoji: g.emoji, sector: g.sector, pickup: g.pickup,
           lines: g.lines, gross: g.gross, cash: g.gross,
-          cashback: Math.floor((g.gross * g.cashback_bp) / 10000),
+          cashback: Math.floor((g.lines.filter((l) => !l.cashback_kind && !l.cat_cashback_kind).reduce((a, l) => a + l.line, 0) * g.cashback_bp) / 10000)
+            + g.lines.filter((l) => l.cashback_kind || l.cat_cashback_kind).reduce((a, l) => a + lineCashbackCents({ ...l, line_total_cents: l.line }, g.cashback_bp), 0),
         }));
         const subtotal = stores.reduce((a, s) => a + s.gross, 0);
         const allCollectOnly = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup === 1);

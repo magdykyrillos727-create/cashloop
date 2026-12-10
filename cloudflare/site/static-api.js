@@ -252,6 +252,14 @@ const orderOut = o => ({
 // basket never waits on the backend. The rules match the Worker's order path exactly: one delivery
 // charge for the whole basket, cashback per store at that store's own rate, nothing for a basket
 // that is all collection-only.
+// One line's cashback: the product's setting (rate in bp, or amount in piasters per unit), else the shop's rate.
+function lineCashback(l, merchantBp){
+  const qty = Math.max(1, Number(l.qty)||1);
+  const gross = Number(l.line)||0;
+  if(l.cbk === 'percent' && l.cbv > 0) return Math.floor((gross * Math.min(l.cbv,10000)) / 10000);
+  if(l.cbk === 'amount' && l.cbv > 0) return Math.min(Math.round(l.cbv) * qty, gross);
+  return Math.floor((gross * (Number(merchantBp)||0)) / 10000);
+}
 async function priceIndex(items){
   const want = new Map();
   for(const it of items){
@@ -267,6 +275,7 @@ async function priceIndex(items){
     for(const id in mp){
       const e = {merchant_id: w.mid, price: mp[id].p, name: mp[id].n, unit: mp[id].u, price_on_request: !!mp[id].r};
       if(mp[id].v) e.units = mp[id].v;
+      if(mp[id].k){ e.cbk = mp[id].k; e.cbv = mp[id].c || 0; }
       byId.set(Number(id), e);
     }
   }
@@ -287,7 +296,8 @@ async function doQuote(items, useWallet){
       const units = {};
       for (const v of (p.variants || [])) if (v.kind !== 'size' && v.price > 0) units[String(v.id)] = {p: v.price, l: v.unit_label || ''};
       byId.set(p.id, {merchant_id: p.merchant_id, price: p.price, name: p.name_ar||p.name, unit: p.unit,
-        price_on_request: !!p.price_on_request, units: Object.keys(units).length ? units : null});
+        price_on_request: !!p.price_on_request, units: Object.keys(units).length ? units : null,
+        cbk: p.cashback_kind || null, cbv: p.cashback_value == null ? null : p.cashback_value});
     }
   }
   const groups = new Map();
@@ -309,13 +319,17 @@ async function doQuote(items, useWallet){
     g.gross += line;
     g.lines.push({product_id:Number(it.product_id), variant_id: vid ? Number(vid) : null,
       name: (u && u.l) ? `${p.name} ${u.l}` : p.name,
-      price:unitPrice, qty, line, unit:(u && u.l) || p.unit, price_on_request:!!p.price_on_request});
+      price:unitPrice, qty, line, unit:(u && u.l) || p.unit, price_on_request:!!p.price_on_request,
+      cbk: p.cbk || null, cbv: p.cbv == null ? null : p.cbv});
     groups.set(p.merchant_id, g);
   }
   const stores = [...groups.values()].map(g=>{
     const m = byM.get(g.id) || {};
     return Object.assign(g, {
-      cashback: Math.floor((g.gross * (m.cashback_bp||0)) / 10000),
+      // The same rule the Worker prices an order with: a line with its own setting is priced on its
+      // own, the rest at the shop's rate, and the shop's share is floored once.
+      cashback: Math.floor((g.lines.filter(l=>!l.cbk).reduce((a,l)=>a+l.line,0) * (m.cashback_bp||0)) / 10000)
+        + g.lines.filter(l=>l.cbk).reduce((a,l)=>a+lineCashback(l, m.cashback_bp), 0),
       cash: g.gross,
     });
   });

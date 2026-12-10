@@ -10,6 +10,7 @@
 // speaks; it never pretends to be a model.
 
 import { siteIndexIds } from './siteindex.js';
+import { lineCashbackCents } from './orders.js';
 
 const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
@@ -562,9 +563,12 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     // list is a JSON array that json_each turns back into rows.
     if (ids && ids.length) w = `(${w}) AND p.id IN (SELECT value FROM json_each(?))`;
     return `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
-            p.category, p.price_on_request, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector,
+            p.category, p.price_on_request, p.merchant_id, p.cashback_kind, p.cashback_value,
+            cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
+            m.name AS merchant_name, m.sector AS merchant_sector,
             m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
        FROM products p JOIN merchants m ON m.id = p.merchant_id
+       LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
       WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${w})
       -- The scoring happens in the Worker, so the rows it scores have to include the good ones. At 60,
       -- a token like لبن was answered by whichever 60 rows SQLite happened to return - on this
@@ -921,6 +925,8 @@ function basketOf(hits) {
       variant_id: h.variant_id || null, size: h.size || null,
       price: h.price_cents, line_total: lineCents(h.price_cents, qty), image_url: h.image_url, emoji: h.emoji,
       price_on_request: h.price_on_request ? 1 : 0, fixed_from: h._fix ? h._fix.from : null,
+      cashback_kind: h.cashback_kind || null, cashback_value: h.cashback_value == null ? null : Number(h.cashback_value),
+      cat_cashback_kind: h.cat_cashback_kind || null, cat_cashback_value: h.cat_cashback_value == null ? null : Number(h.cat_cashback_value),
     };
   });
   const total = items.reduce((a, i) => a + i.line_total, 0);
@@ -932,9 +938,17 @@ function basketOf(hits) {
   };
 }
 
+// The number the assistant says out loud is the number the order credits: the product's own setting when it
+// has one, the shop's rate otherwise, on the goods only. It used to use one global rate here, so the promise
+// and the order could differ by the whole rate.
 function cashbackOf(basket) {
-  if (!basket || !basket.show_cashback || !basket.cashback_bp) return 0;
-  return Math.floor((basket.total * basket.cashback_bp) / 10000);
+  if (!basket || !basket.show_cashback) return 0;
+  let plain = 0, own = 0;
+  for (const i of (basket.items || [])) {
+    if (i.cashback_kind || i.cat_cashback_kind) own += lineCashbackCents({ ...i, line_total_cents: i.line_total }, basket.cashback_bp);
+    else plain += Number(i.line_total) || 0;
+  }
+  return Math.floor((plain * (basket.cashback_bp || 0)) / 10000) + own;
 }
 
 const SECTOR_AR = { restaurant: 'مطاعم', pharmacy: 'صيدليات', clothes: 'محلات هدوم', hyper: 'سوبر ماركت' };
@@ -1425,6 +1439,9 @@ function invoiceFromOrder(rows, order, ctx) {
     price: p.price_cents, line_total: lineCents(p.price_cents, p.qty),
     merchant: p.merchant_name, image_url: p.image_url, emoji: p.emoji,
     price_on_request: p.price_on_request ? 1 : 0, fixed_from: null,
+    cashback_kind: p.cashback_kind || null, cashback_value: p.cashback_value == null ? null : Number(p.cashback_value),
+    cat_cashback_kind: p.cat_cashback_kind || null, cat_cashback_value: p.cat_cashback_value == null ? null : Number(p.cat_cashback_value),
+    cashback_bp: p.cashback_bp == null ? null : Number(p.cashback_bp),
   }));
   const goods = items.reduce((a, i) => a + i.line_total, 0);
   const wallet = Math.max(0, Number(ctx.wallet_cents) || 0);
@@ -1432,7 +1449,17 @@ function invoiceFromOrder(rows, order, ctx) {
   const cashGoods = goods - walletUsed;
   const delivery = goods ? (ctx.pass ? 0 : ctx.delivery_fee) : 0;
   const cashToPay = cashGoods + delivery;
-  const cashback = Math.floor((cashGoods * ctx.cashback_bp) / 10000);
+  // Per line, on the goods, scaled to the share actually paid in cash - the same rule the order uses.
+  // Each line falls back to its own shop's rate, so a basket from two shops is not priced at one rate.
+  let cbAll = 0;
+  const plainByBp = new Map();
+  for (const i of items) {
+    const bp = Number(i.cashback_bp) || 0;
+    if (i.cashback_kind || i.cat_cashback_kind) cbAll += lineCashbackCents({ ...i, line_total_cents: i.line_total }, bp);
+    else plainByBp.set(bp, (plainByBp.get(bp) || 0) + (Number(i.line_total) || 0));
+  }
+  for (const [bp, sum] of plainByBp) cbAll += Math.floor((sum * bp) / 10000);
+  const cashback = goods > 0 ? Math.floor((cbAll * cashGoods) / goods) : 0;
   const shops = [...new Set(picked.map((p) => p.merchant_name).filter(Boolean))];
   const first = picked[0] || null;
   return {

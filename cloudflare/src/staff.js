@@ -16,7 +16,22 @@ const SHEET_COLUMNS = ['sku', 'barcode', 'name_ar', 'price', 'in_stock'];
 
 // What the sheet screen needs for one product, and what a change is compared against.
 const SCREEN_COLUMNS =
-  'id, merchant_id, sku, barcode, name_ar, name_en, category, subcategory, unit, price_cents, price_on_request, in_stock, rx, image_url, updated_at';
+  'id, merchant_id, sku, barcode, name_ar, name_en, category, subcategory, unit, price_cents, price_on_request, in_stock, rx, image_url, updated_at, cashback_kind, cashback_value';
+
+// Cashback on a product is the shop's own decision, so the shop's own screen sets it: a rate in basis
+// points ("percent", 300 = 3%) or a fixed amount in piasters per unit ("amount"), and nothing at all to
+// follow the shop's rate. Anything else is refused rather than written.
+function readCashback(body) {
+  if (body.cashback_kind === undefined && body.cashback_value === undefined && body.cashback === undefined) return null;
+  const kind = String((body.cashback_kind !== undefined ? body.cashback_kind : (body.cashback && body.cashback.kind)) || '').trim();
+  const raw = body.cashback_value !== undefined ? body.cashback_value : (body.cashback ? body.cashback.value : null);
+  if (!kind) return { cashback_kind: null, cashback_value: null };
+  if (kind !== 'percent' && kind !== 'amount') return { error: 'نوع الكاش باك لازم نسبة أو مبلغ' };
+  const v = asInt(raw);
+  if (v === null || v < 0) return { error: 'قيمة الكاش باك مش رقم' };
+  if (kind === 'percent' && v > 10000) return { error: 'النسبة أكبر من 100%' };
+  return { cashback_kind: kind, cashback_value: v };
+}
 
 const asInt = (v) => {
   if (v === null || v === undefined || v === '') return null;
@@ -613,6 +628,12 @@ export async function staffRoute(req, env, url, path) {
     )
       .bind(merchantId)
       .first();
+    // The category cashback rules, so the screen shows what is set instead of guessing it.
+    const rules = await env.DB.prepare(
+      'SELECT category, kind, value FROM cashback_rules WHERE merchant_id = ? ORDER BY category'
+    )
+      .bind(merchantId)
+      .all();
     return json({
       merchant: m,
       role: who.role,
@@ -621,7 +642,65 @@ export async function staffRoute(req, env, url, path) {
       offset,
       products: rows.results || [],
       categories: cats.results || [],
+      rules: rules.results || [],
     });
+  }
+
+  // Cashback set on a whole category, or on the whole shop. Precedence stays what it is: a product's own
+  // setting first, then its category's, then the shop's rate. A category is a rate or a fixed amount; the
+  // shop itself is a rate only, because a fixed amount on every line of every shelf is not a cashback.
+  // Both the shop's own code and the admin code may write this, and every write leaves a staff_edits row.
+  if (path === '/staff/cashback' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return json({ error: 'بيانات مطلوبة' }, 400);
+    const merchantId = merchantFor(who, url, body);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const cb = readCashback(body);
+    if (!cb) return json({ error: 'حدد الكاش باك' }, 400);
+    if (cb.error) return json({ error: cb.error }, 400);
+    const category = String(body.category == null ? '' : body.category).trim();
+    const actor = who.label || who.role;
+    if (!category) {
+      if (cb.cashback_kind !== 'percent') return json({ error: 'كاش باك المحل نسبة مئوية بس' }, 400);
+      const cur = await env.DB.prepare('SELECT cashback_bp FROM merchants WHERE id = ?').bind(merchantId).first();
+      if (!cur) return json({ error: 'المحل مش موجود' }, 404);
+      await env.DB.prepare('UPDATE merchants SET cashback_bp = ? WHERE id = ?')
+        .bind(cb.cashback_value, merchantId)
+        .run();
+      await env.DB.prepare(
+        'INSERT INTO staff_edits (merchant_id, product_id, action, field, old_value, new_value, actor, note) VALUES (?,?,?,?,?,?,?,?)'
+      )
+        .bind(merchantId, null, 'category', 'cashback', String(cur.cashback_bp ?? ''), String(cb.cashback_value), actor, 'كل المحل')
+        .run();
+      return json({ ok: true, shop_bp: cb.cashback_value });
+    }
+    const cur = await env.DB.prepare(
+      'SELECT kind, value FROM cashback_rules WHERE merchant_id = ? AND category = ?'
+    )
+      .bind(merchantId, category)
+      .first();
+    const before = cur ? `${cur.kind}:${cur.value}` : '';
+    if (!cb.cashback_kind) {
+      // An empty box on the screen means the category follows the shop's rate again.
+      await env.DB.prepare('DELETE FROM cashback_rules WHERE merchant_id = ? AND category = ?')
+        .bind(merchantId, category)
+        .run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO cashback_rules (merchant_id, category, kind, value, updated_at) VALUES (?,?,?,?,datetime('now'))
+         ON CONFLICT(merchant_id, category) DO UPDATE SET kind = excluded.kind, value = excluded.value, updated_at = datetime('now')`
+      )
+        .bind(merchantId, category, cb.cashback_kind, cb.cashback_value)
+        .run();
+    }
+    const after = cb.cashback_kind ? `${cb.cashback_kind}:${cb.cashback_value}` : '';
+    await env.DB.prepare(
+      'INSERT INTO staff_edits (merchant_id, product_id, action, field, old_value, new_value, actor, note) VALUES (?,?,?,?,?,?,?,?)'
+    )
+      .bind(merchantId, null, 'category', 'cashback', before, after, actor, category)
+      .run();
+    const publish = await pingPublish(env, 'cashback:' + merchantId + ':' + category);
+    return json({ ok: true, category, kind: cb.cashback_kind || null, value: cb.cashback_value, publish });
   }
 
   // One product changed on the phone. Only the fields the screen actually sends are written, and every
@@ -654,6 +733,12 @@ export async function staffRoute(req, env, url, path) {
     if (next.name_ar !== undefined && !next.name_ar) return json({ error: 'الاسم مطلوب' }, 400);
     for (const f of ['in_stock', 'rx', 'price_on_request']) {
       if (body[f] !== undefined) next[f] = Number(body[f]) ? 1 : 0;
+    }
+    const cb = readCashback(body);
+    if (cb && cb.error) return json({ error: cb.error }, 400);
+    if (cb) {
+      next.cashback_kind = cb.cashback_kind;
+      next.cashback_value = cb.cashback_value;
     }
 
     const changed = [];
