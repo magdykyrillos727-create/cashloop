@@ -123,5 +123,16 @@ const base = { id: 10918, merchant_id: 4, name_ar: 'تيشيرت رجالي قط
 }
 
 
+// 9. One kids' product carries "6" and "6 سنوات" for the same age. The chips must read 4, 6, 8, 10 and
+// run in age order, not put the bare numbers after every years label.
+{
+  const labs = ['4','6','6 سنوات','8','8 سنوات','10','12','12 سنة','14','14 سنة','16','16 سنوات'];
+  const vs = labs.map((sz, k) => ({ id: 900 + k, kind: 'unit', colour: 'بيج', unit_label: sz, size: sz, price: 44900, stock: 3 }));
+  const out = prodRow({ ...base, id: 11293, name_ar: 'جاكيت أطفال بسحاب - بيج', category: 'أطفال', variants: vs }, 'أطفال');
+  const chips = [...out.matchAll(/class="chip sz[^"]*"[^>]*>([^<]+)</g)].map((m) => m[1].split(' · ')[0].trim());
+  ok(JSON.stringify(chips) === JSON.stringify(['4 سنوات','6 سنوات','8 سنوات','10 سنوات','12 سنوات','14 سنوات','16 سنوات']),
+    'kids sizes read once each, in age order - got ' + chips.join(' / '));
+}
+
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS');
 process.exit(fail ? 1 : 0);

@@ -170,7 +170,12 @@ function sizeRank(s){
   if(r) return (SIZE_ORDER[r[1].toUpperCase()]||900)+0.5;
   return 900;
 }
-function sortSizes(list){return (list||[]).slice().sort((a,b)=>{const d=sizeRank(a.size)-sizeRank(b.size);return d||String(a.size||'').localeCompare(String(b.size||''))})}
+// The rank has to come from the label the card prints, not the raw row: one kids' product carries "6" and
+// "6 سنوات" for the same age, and ranking the raw label put the bare numbers after every years label.
+function sortSizes(list,lab){
+  const L=lab||(v=>v&&v.size);
+  return (list||[]).slice().sort((a,b)=>{const d=sizeRank(L(a))-sizeRank(L(b));return d||String(L(a)||'').localeCompare(String(L(b)||''))});
+}
 // the shoe feed carries English colour names ("black", "white") next to Arabic ones in the clothing
 // feed, so a card could show "black" beside a summary line reading أسود. One Arabic word everywhere.
 function colourAr(v){

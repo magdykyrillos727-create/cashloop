@@ -445,12 +445,12 @@ function prodRow(p,sub){
  // would take 347 options off sale that no other row offers, so every colour stays on the card; the
  // duplicate rows behind them are a catalogue question, not a display one.
  const col=SC[p.id]&&colours.includes(SC[p.id])?SC[p.id]:colours[0]; SC[p.id]=col;
- const allSizes=sortSizes(vs.filter(v=>((v.colour||v.colour_ar||'—')===col)));
+ // a kids' line sold in bare numbers (2, 4, 6) is sold in years, and the card says so
+ const yearsCtx=sizeYearsCtx(vs.map(v=>sizeLabel(v.size)||v.unit_label||''))||/أطفال|اطفال/.test(String(p.category||'')+' '+String(sub||''));
+ const allSizes=sortSizes(vs.filter(v=>((v.colour||v.colour_ar||'—')===col)),x=>sizeInSet(x.size,yearsCtx));
  // Only the sizes this product actually sells: a chip that is neither in stock nor priced is an empty
  // button, and a one-size product does not need a chip row at all.
  const sellableSizes=allSizes.filter(x=>x.stock>0||x.price>0);
- // a kids' line sold in bare numbers (2, 4, 6) is sold in years, and the card says so
- const yearsCtx=sizeYearsCtx(vs.map(v=>sizeLabel(v.size)||v.unit_label||''))||/أطفال|اطفال/.test(String(p.category||'')+' '+String(sub||''));
  const seenSz=new Set();
  // Two rows that print the same size at the same price are one chip: the supplier wrote "10" and
  // "10 سنوات" for one age, and the card was offering the customer both.
@@ -561,10 +561,10 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  const units=pageGarment?[]:allUnits;
  // Sorted, and one chip per size: the page was drawing the sizes in whatever order the rows came back,
  // which put 3XL above S on the t-shirt that started this.
- const pageYears=sizeYearsCtx(pageLabels)||/أطفال|اطفال/.test(String(p.category||'')+' '+String(p.subcategory||''));
  const seenPage=new Set();
+ const pageYears=sizeYearsCtx(pageLabels)||/أطفال|اطفال/.test(String(p.category||'')+' '+String(p.subcategory||''));
  const sizes=sortSizes((d.variants||[]).filter(v=>v.kind==='size')
-   .concat(pageGarment?allUnits.filter(v=>String(v.colour||'').trim()===pageCol):[]))
+   .concat(pageGarment?allUnits.filter(v=>String(v.colour||'').trim()===pageCol):[]),v=>sizeInSet(v.size,pageYears))
    .filter(v=>{const k=sizeInSet(v.size,pageYears)+'|'+(v.price||0);
      if(seenPage.has(k))return false; seenPage.add(k); return true;});
  const kv=[];const add=(k,v)=>{if(v&&String(v).trim())kv.push(`<div class="kv"><span>${k}</span><b>${esc(String(v))}</b></div>`)};
