@@ -114,7 +114,24 @@ function ai2RevealAt(full, spoken, f) {
   const rest = String(full || spoken || ''); const said = String(spoken || rest);
   el.textContent = f >= 1 ? rest : said.slice(0, Math.max(1, Math.round(said.length * Math.max(0, f))));
 }
+// A short spoken filler while the tools run. A silent screen for ten seconds reads as a broken line, so she
+// says she is on it once, and the real answer stops the filler the moment it is ready. Same voice, same
+// engine: a filler in a different voice would sound like two people.
+let ai2FillerAudio = null;
+function ai2StopFiller() { if (ai2FillerAudio) { try { ai2FillerAudio.pause(); } catch (e) {} ai2FillerAudio = null; } }
+async function ai2SayFiller(text) {
+  if (ai2Muted() || ai2VoiceEngine() !== 'gemini') return;
+  try {
+    const r = await api('/tts', { method: 'POST', body: { text: text || 'ثانية واحدة أشوف السعر', voice: AI2_VOICE } });
+    if (!r || !r.audio || !AI2.busy) return;
+    const bytes = Uint8Array.from(atob(r.audio), c => c.charCodeAt(0));
+    const a = new Audio(URL.createObjectURL(new Blob([bytes], { type: r.mime || 'audio/wav' })));
+    ai2FillerAudio = a;
+    a.play().catch(() => {});
+  } catch (e) {}
+}
 async function ai2Speak(text, onend) {
+  ai2StopFiller();
   if (!text || ai2Muted()) { onend && onend(); return; }
   AI2.speaking = true;
   let ended = false;
@@ -196,6 +213,8 @@ async function ai2Say(text, pick, typed, audio) {
   // say she is working the moment he sends: a 12 second wait with a frozen screen reads as broken
   const thinkingAt = AI2.log.length;
   AI2.log.push({ me: true, t: clean }, { me: false, t: 'بفكر...', thinking: true }); ai2Render();
+  // She says she is on it if the tools take longer than a moment; the answer replaces the filler when it lands.
+  const fillerAt = setTimeout(() => { if (AI2.busy) ai2SayFiller(); }, 900);
   try {
     const r = await api('/assistant/voice', { method: 'POST', body: { ...(audio ? { audio: audio.data, mime: audio.mime } : { text: clean }), cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, pending: window.__aiPending || undefined, ...(pick || {}) } });
     // The Worker's assistant answers with the shelf itself - answer, items, total, cashback - while the
@@ -203,6 +222,7 @@ async function ai2Say(text, pick, typed, audio) {
     // is mapped onto those same fields here, so the screen renders whichever one replied.
     // The assistant may answer a sentence with a question ("رجالي ولا نسائي؟"): the waiting part goes back
     // with the next thing the customer says, so a one-word answer finishes the request.
+    clearTimeout(fillerAt);
     window.__aiPending = r.pending || null;
     // A question the assistant asked comes back with its options. They are taps on this screen, the same
     // way the home ask shows them: one tap answers what she asked instead of the customer having to speak it.
@@ -258,6 +278,7 @@ async function ai2Say(text, pick, typed, audio) {
     // the assistant can open the screen its answer is about (wallet, orders, the pass)
     if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes
   } catch (e) {
+    clearTimeout(fillerAt);
     const msg = e && e.status === 401 ? 'سجّل دخول عشان نكمل، أو اكتب طلبك في الخانة تحت.'
       : (e && e.timeout ? 'الشبكة بطيئة يا فندم، قولي تاني كمان شوية.' : 'حصلت مشكلة في الشبكة، قولي تاني.');
     AI2.log = AI2.log.slice(0, thinkingAt);

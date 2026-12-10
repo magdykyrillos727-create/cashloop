@@ -139,7 +139,12 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
     check('the three searches were in the same turn', (body.tool_calls || []).slice(0, 3).every((c) => c.name === 'search_products'));
     check('the three adds came after them', (body.tool_calls || []).slice(3).every((c) => c.name === 'add_to_cart'));
     check('the confirm line is the code built one', /راجع السلة وأكد/.test(body.answer), body.answer.slice(0, 70));
-    check('no price the invoice does not have', !/\d+\s*جنيه/.test(String(body.answer).replace(/راجع السلة وأكد/, '')), body.answer.slice(0, 70));
+    // The readback names the order and the code's own total, and nothing else: every price in the sentence
+    // has to be the invoice total, so a number the invoice does not have can never be spoken.
+    const spoken = [...String(body.answer).matchAll(/(\d+(?:[.,]\d+)?)\s*جنيه/g)].map((m) => Number(m[1].replace(',', '.')));
+    const due = body.cash_to_pay != null ? body.cash_to_pay : body.total;
+    check('the readback says what the invoice asks for', spoken.length === 1 && Math.round(spoken[0] * 100) === due, `${JSON.stringify(spoken)} vs ${due}`);
+    check('and no other price is spoken', spoken.every((n) => Math.round(n * 100) === due), body.answer.slice(0, 90));
   } finally {
     globalThis.fetch = realFetch;
   }

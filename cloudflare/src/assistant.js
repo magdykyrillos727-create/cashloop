@@ -1004,6 +1004,21 @@ async function alternativesFor(env, query) {
   return null;
 }
 
+// One question at a time. A customer on a phone cannot answer two things at once, so a turn that ends up
+// carrying two questions keeps the first and states the rest as fact. This is a net under every path, not a
+// replacement for writing one question where the answer is built.
+function oneQuestion(text) {
+  const t = String(text || '');
+  const marks = [...t.matchAll(/؟/g)];
+  if (marks.length <= 1) return t;
+  const first = t.slice(0, marks[0].index + 1);
+  let rest = t.slice(marks[marks.length - 1].index + 1);
+  // The sentences between the two questions are dropped with their question marks, and what follows the last
+  // one is kept only if it says something rather than asking again.
+  rest = rest.replace(/^[\s.،]+/, '');
+  return `${first}${rest ? ' ' + rest : ''}`.trim();
+}
+
 function answerFor(basket, hits, q, missing, alt) {
   const lost = (missing || []).filter((m) => m && m.ask);
   const lostText = lost.length
@@ -1026,7 +1041,11 @@ function answerFor(basket, hits, q, missing, alt) {
   const head = `أه، ${lines} عند ${basket.merchant_name}.`;
   const more = basket.items.length > 3 ? ` وفي ${ar(basket.items.length - 3)} كمان في السلة.` : '';
   const cash = cb > 0 ? ` وهيرجعلك ${money(cb)} جنيه على المحفظة.` : '';
-  return `${head}${more}${cash}${lostText} ${CONFIRM_LINE} لو عاجبك.`;
+  // The order is read back with the total the invoice itself computed, then it waits for him. A total the
+  // sentence does not carry is a customer adding up prices in his head while the shop already knows the answer.
+  const goods = basket.items.reduce((a, i) => a + Number(i.price || 0) * Number(i.qty || 1), 0);
+  const totalLine = goods > 0 ? ` الإجمالي ${money(goods)} جنيه.` : '';
+  return `${head}${more}${cash}${lostText}${totalLine} ${CONFIRM_LINE} لو عاجبك.`;
 }
 
 // The model gets the catalogue rows as facts and is told to use nothing else. It is asked for one
@@ -1764,7 +1783,10 @@ async function voiceOrder(env, ex, caller, search) {
   const ask = held.length ? `محتاج أتأكد من: ${askLines.join('، ')}.` : '';
   const gone = missing.length ? ` مش لاقي: ${missing.join('، ')}.` : '';
   const head = lines.length ? lines.map((i) => `${i.name} ${i.qty}`).join('، ') : '';
-  const answer = lines.length ? `${head} ${CONFIRM_LINE} لو عاجبك. ${ask}${gone}`.trim() : (`${ask}${gone}`.trim() || 'مفيش الحاجة دي عندنا.');
+  // The order is read back with its items and the total the invoice itself computed, then it waits for him:
+  // nothing is placed from this sentence.
+  const totalLine = lines.length ? ` الإجمالي ${money(inv.cashToPay)} جنيه.` : '';
+  const answer = lines.length ? `${head}.${totalLine} ${CONFIRM_LINE} لو عاجبك. ${ask}${gone}`.trim() : (`${ask}${gone}`.trim() || 'مفيش الحاجة دي عندنا.');
   return {
     mode: lines.length ? 'search' : 'question', intent: 'search', answer,
     confirm_line: lines.length ? CONFIRM_LINE : null, needs_confirm: !!lines.length,
@@ -2216,7 +2238,7 @@ async function respondCore(env, q, pending, caller) {
     }
     // Every "did not hear you" offers water as a tap, because that is what the lost sound usually is, and
     // says the item can be said again. Nothing is ever added from the number.
-    return questionOf('مسمعتكش. تقصد ميه؟ ولا قوللي اسم الحاجة اللي عايزها تاني.', {
+    return questionOf('مسمعتكش. تقصد ميه؟ قول آه، أو اسم الحاجة تاني.', {
       need: 'product', options: ['ميه'], pending: { need: 'product', ask: query },
     });
   }
@@ -2350,7 +2372,7 @@ async function respondCore(env, q, pending, caller) {
     return {
       mode: lines.length ? 'search' : 'question',
       intent: 'search',
-      answer: lines.length ? `${head} ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head,
+      answer: lines.length ? `${head}. الإجمالي ${money(inv.cashToPay)} جنيه. ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head,
       confirm_line: lines.length ? CONFIRM_LINE : null,
       needs_confirm: !!lines.length,
       merchant: inv.merchant,
@@ -2473,10 +2495,12 @@ async function respond(env, q, pending, caller) {
       }));
     }
     const out = await respondInner(env, med.keep, pending, caller);
-    if (out && !out.error && out.answer) out.answer = `${out.answer} ${med.tail}`.trim();
+    if (out && !out.error && out.answer) out.answer = oneQuestion(`${out.answer} ${med.tail}`.trim());
     return withBrain(out);
   }
-  return withBrain(await respondInner(env, q, pending, caller));
+  const final = await respondInner(env, q, pending, caller);
+  if (final && !final.error && final.answer) final.answer = oneQuestion(final.answer);
+  return withBrain(final);
 }
 
 async function respondInner(env, q, pending, caller) {
