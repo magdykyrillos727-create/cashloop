@@ -1080,7 +1080,7 @@ async function geminiJson(env, model, system, user, maxTokens = 700) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return { error: 'no key' };
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 15000);
+  const timer = setTimeout(() => ctl.abort(), await modelTimeout(env));
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
@@ -1124,14 +1124,36 @@ const ORDER_SYSTEM = `مساعد طلبات Cash Loop - بني مزار. رد ب
 - ممنوع تأليف صنف. لو مش موجود قول كده في r ورشّح من الكتالوج.
 - لو مش طلب منتج (شكوى/سؤال عن التطبيق/كلام مش مفهوم) سيب i فاضية واسأل سؤال قصير واحد.`;
 
-// The models, in the order they are tried. A free-tier model answers 20 requests a day and then refuses, so
-// the next one in the list is tried instead of handing the customer an error.
+// The models, in the order they are tried, and this list is the only place the order lives: GEMINI_MODEL is
+// comma separated, first is the primary and the rest are the fallbacks in order. Nothing else in the
+// assistant names a model, so changing the order is changing one value.
+const DEFAULT_CHAIN = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
 function modelChain(env) {
   const listed = String(env.GEMINI_MODEL || '').split(',').map((x) => x.trim()).filter(Boolean);
-  // gemini-3.8-flash is out on purpose: it answered "high demand" on every call it was ever given, so its
-  // whole daily allowance went nowhere and every request that reached it paid a wasted round-trip.
-  const base = ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
-  return [...new Set([...listed, ...base])];
+  return listed.length ? [...new Set(listed)] : DEFAULT_CHAIN;
+}
+
+// Walking the list, in one place, so every path fails over the same way: a refusal, an unavailable model, a
+// spent quota or an answer slower than the limit moves to the next model, and the customer only ever sees a
+// slightly later answer, never an error. attempt returns {ok, value} or {ok:false, down}.
+async function withModelChain(env, kind, attempt) {
+  const budgetMs = await settingNumber(env, 'model_total_budget_ms', 12000);
+  const started = Date.now();
+  for (const model of modelChain(env)) {
+    if (Date.now() - started > budgetMs) break;
+    if (await modelDown(env, model)) continue;
+    if (!(await modelBudget(env, model, kind))) continue;
+    const r = await attempt(model);
+    if (r && r.ok) return r.value;
+    if (r && r.down) await markModelDown(env, model);
+  }
+  return null;
+}
+
+// How long one model call may take before it counts as a failure and the next model is tried.
+async function modelTimeout(env) {
+  const ms = await settingNumber(env, 'model_timeout_ms', 8000);
+  return Number.isFinite(ms) && ms >= 1000 ? ms : 8000;
 }
 
 // A model that answered "unavailable" or "quota spent" today is marked in settings and skipped until
@@ -1183,22 +1205,16 @@ async function orderWithModel(env, query, rows, ctx) {
     return row;
   });
   const user = JSON.stringify({ q: query, c: catalogue, pass: !!ctx.pass, wallet: ctx.wallet_cents || 0 });
-  for (const model of modelChain(env)) {
-    if (await modelDown(env, model)) continue;
-    if (!(await modelBudget(env, model, 'order'))) continue;
+  return withModelChain(env, 'order', async (model) => {
     const r = await geminiJson(env, model, ORDER_SYSTEM, user, 250);
     if (r.json) {
       await logTokens(env, model, r.usage);
       // The exact rows the model was shown travel back with the answer under the debug header, so a proof can
       // show what it saw and not just what it said.
-      return { ...normaliseOrder(r.json), model, raw: r.text, usage: r.usage || null, sent: catalogue };
+      return { ok: true, value: { ...normaliseOrder(r.json), model, raw: r.text, usage: r.usage || null, sent: catalogue } };
     }
-    if (r.error && /http (429|50[0-9])/.test(r.error)) {
-      await markModelDown(env, model); // spent or unavailable: do not pay for it again today
-      continue;
-    }
-  }
-  return null;
+    return { ok: false, down: !!(r.error && /http (429|50[0-9])/.test(r.error)) };
+  });
 }
 
 // The short keys he asked for, with the long ones still accepted so an older reply shape cannot break.
@@ -1499,44 +1515,39 @@ async function askModel(env, q, hits) {
   if (!key) return null;
   // The rows handed over are the ones the invoice is built from, never the wider search: a sentence that
   // names a product the customer cannot see under it is a price he was told and never charged.
-  // gemini-flash-latest is the alias Google points at, but on this key it answers 503 "high demand" and
-  // gemini-3.8-flash spends its budget thinking and hands back one letter. gemini-3.5-flash with thinking
-  // switched off answers in under a second with a real Egyptian sentence, which is what the app reads out.
-  const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
-  // The answer path spends the same daily allowance as the order path, so it is counted the same way.
-  if (await modelDown(env, model)) return null;
-  if (!(await modelBudget(env, model, 'answer'))) return null;
+  // The model is whichever one the list reaches: the answer path spends the same allowance as the order
+  // path and fails over the same way, so a refused model costs the customer nothing but a moment.
   const facts = hits.slice(0, 6).map((h) => `- ${h.name_ar} | ${money(h.price_cents)} جنيه | ${h.merchant_name}`).join('\n') || '(لا يوجد شيء مطابق على الرف)';
   const body = {
     contents: [{ role: 'user', parts: [{ text: `سؤال العميل: ${q}\n\nالمنتجات المتاحة على الرف:\n${facts}` }] }],
     systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. اتكلم عن المنتجات اللي في القائمة بس، وبالأسعار اللي فيها بالظبط: ممنوع تذكر أي منتج تاني أو أي سعر تاني، ولا تخترع اسم. لو القائمة فيها منتج واحد اتكلم عنه هو. ما تدّيش نصيحة طبية. لو الزبون سايب حاجة محتاجها (زي رجالي ولا نسائي، أو المقاس)، اسأله سؤال قصير بدل ما تفترض. التخمين غلط والسؤال هو الصح.' }] },
     generationConfig: { temperature: 0.4, maxOutputTokens: 220, thinkingConfig: { thinkingBudget: 0 } },
   };
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 12000);
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body),
-      signal: ctl.signal,
-    });
-    if (!res.ok) {
-      if (res.status === 429 || res.status >= 500) await markModelDown(env, model);
-      return null;
+  const timeout = await modelTimeout(env);
+  return withModelChain(env, 'answer', async (model) => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeout);
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+      });
+      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500 };
+      const data = await res.json();
+      const u = (data && data.usageMetadata) || {};
+      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
+        && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
+      if (!text) return { ok: false, down: false };
+      await logTokens(env, model, { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 });
+      return { ok: true, value: { text, model } };
+    } catch (e) {
+      return { ok: false, down: false }; // a slow or broken call is a failure to fail over from, not an error
+    } finally {
+      clearTimeout(timer);
     }
-    const data = await res.json();
-    const u = (data && data.usageMetadata) || {};
-    const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
-      && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
-    if (!text) return null;
-    await logTokens(env, model, { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 });
-    return { text, model };
-  } catch (e) {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  });
 }
 
 // The assistant asks instead of guessing. A question is an answer with nothing in the basket: it says
@@ -1592,35 +1603,34 @@ async function pharmacyHints(env) {
 async function voiceJson(env, prompt, audio, cfg, caller) {
   const key = (env && env.GEMINI_API_KEY) || (caller ? 'injected' : null);
   if (!key) return null;
-  const model = (env.GEMINI_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
-  // The two voice calls are the most expensive ones in the app and were the only ones not counted.
-  if (await modelDown(env, model)) return null;
-  if (!(await modelBudget(env, model, 'voice'))) return null;
   const parts = [{ text: prompt }];
   if (audio && audio.data) parts.push({ inlineData: { mimeType: audio.mime || 'audio/mpeg', data: audio.data } });
   const body = { contents: [{ role: 'user', parts }], generationConfig: { ...cfg, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } };
-  const doCall = caller || (async (b) => {
+  // The two voice calls are the most expensive ones in the app, so they walk the list like everything else.
+  const timeout = await modelTimeout(env);
+  const doCall = caller || ((model) => async () => {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 15000);
+    const timer = setTimeout(() => ctl.abort(), timeout);
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(b), signal: ctl.signal,
+        body: JSON.stringify(body), signal: ctl.signal,
       });
-      if (!res.ok) {
-        if (res.status === 429 || res.status >= 500) await markModelDown(env, model);
-        return null;
-      }
+      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500 };
       const data = await res.json();
       const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
         && data.candidates[0].content.parts && data.candidates[0].content.parts.map((x) => x.text || '').join('').trim();
+      if (!text) return { ok: false, down: false };
       const u = (data && data.usageMetadata) || {};
-      return { text, usage: { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0 } };
+      const usage = { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0 };
+      await logTokens(env, model, { prompt: usage.prompt, output: usage.output, total: u.totalTokenCount || (usage.prompt + usage.output) });
+      return { ok: true, value: { text, usage } };
+    } catch (e) {
+      return { ok: false, down: false };
     } finally { clearTimeout(timer); }
   });
-  const out = await doCall(body);
+  const out = caller ? await caller(body) : await withModelChain(env, 'voice', (model) => doCall(model)());
   if (!out || !out.text) return null;
-  await logTokens(env, model, { prompt: (out.usage && out.usage.prompt) || 0, output: (out.usage && out.usage.output) || 0, total: ((out.usage && out.usage.prompt) || 0) + ((out.usage && out.usage.output) || 0) });
   const raw = String(out.text).replace(/^```(?:json)?|```$/g, '').trim();
   let json = null;
   try { json = JSON.parse(raw); } catch (e) { json = null; }
@@ -1677,10 +1687,7 @@ function resolveRecs(candidates, recIds) {
 async function transcribeAudio(env, base64, mime) {
   const key = env && env.GEMINI_API_KEY;
   if (!key || !base64) return null;
-  const model = (env.STT_MODEL || 'gemini-3.5-flash').split(',')[0].trim();
-  // Transcription spends the same allowance and used to leave no trace in the counter at all.
-  if (await modelDown(env, model)) return null;
-  if (!(await modelBudget(env, model, 'stt'))) return null;
+  // Transcription spends the same allowance, leaves a trace in the counter, and walks the same list.
   const hintList = await pharmacyHints(env);
   const hintText = hintList.join('، ');
   const body = {
@@ -1690,34 +1697,35 @@ async function transcribeAudio(env, base64, mime) {
     ] }],
     generationConfig: { temperature: 0, maxOutputTokens: 120, thinkingConfig: { thinkingBudget: 0 } },
   };
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 15000);
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body),
-      signal: ctl.signal,
-    });
-    if (!res.ok) {
-      if (res.status === 429 || res.status >= 500) await markModelDown(env, model);
-      return null;
+  const timeout = await modelTimeout(env);
+  const heard = await withModelChain(env, 'stt', async (model) => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeout);
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+      });
+      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500 };
+      const data = await res.json();
+      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
+        && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
+      if (!text) return { ok: false, down: false };
+      const clean = text.replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
+      if (!clean || /^مفيش كلام\.?$/.test(clean)) return { ok: false, down: false };
+      const u = (data && data.usageMetadata) || {};
+      const usage = { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 };
+      await logTokens(env, model, usage);
+      return { ok: true, value: { text: clean, model, usage, hints: hintList.length } };
+    } catch (e) {
+      return { ok: false, down: false };
+    } finally {
+      clearTimeout(timer);
     }
-    const data = await res.json();
-    const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
-      && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
-    if (!text) return null;
-    const clean = text.replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
-    if (!clean || /^مفيش كلام\.?$/.test(clean)) return null;
-    const u = (data && data.usageMetadata) || {};
-    const usage = { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 };
-    await logTokens(env, model, usage);
-    return { text: clean, model, usage, hints: hintList.length };
-  } catch (e) {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  });
+  return heard || null;
 }
 
 // Everyday Egyptian complaints and needs, translated into the words the catalogue itself uses. This is not
