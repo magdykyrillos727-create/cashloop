@@ -2,7 +2,10 @@
 // fixture, the match decision and the invoice arithmetic are the real code.
 import { decideMatch, invoiceFromOrder } from './src/assistant.js';
 
-const ROW = (id, name, price) => ({ id, name_ar: name, name_en: '', unit: 'أقراص', price_cents: price, merchant_id: 3, merchant_name: 'صيدلية الشفاء', merchant_sector: 'pharmacy', image_url: '', emoji: '💊', price_on_request: 0, show_cashback: 0 });
+// The shop's own rate rides on the row, because that is what a real search returns (m.cashback_bp) and the
+// invoice reads the rate per line so a basket from two shops is not priced at one shop's rate. Without it the
+// line falls back to 0 bp and the cashback assertion below could never hold.
+const ROW = (id, name, price) => ({ id, name_ar: name, name_en: '', unit: 'أقراص', price_cents: price, merchant_id: 3, merchant_name: 'صيدلية الشفاء', merchant_sector: 'pharmacy', image_url: '', emoji: '💊', price_on_request: 0, show_cashback: 0, cashback_bp: 300 });
 const INC = ROW(2420, 'انكريسينك 25/30مجم 7 اقراص', 7500);
 const BAR = ROW(1154, 'بارنيتيل 10 مجم 10 قرص', 440);
 

@@ -20,20 +20,6 @@ for (const f of readdirSync(join(here, 'migrations')).filter((x) => x.endsWith('
   db.exec(readFileSync(join(here, 'migrations', f), 'utf8'));
 }
 
-// The migrations folder is behind production D1 on a few columns (products.cashback_kind and friends were
-// added to the live table and never written as a migration). The test adds them so the search SQL can run;
-// it changes nothing about the code under test.
-{
-  const have = new Set(db.prepare('PRAGMA table_info(products)').all().map((c) => c.name));
-  for (const [n, t] of [['cashback_kind', 'TEXT'], ['cashback_value', 'INTEGER'], ['hidden', 'INTEGER'], ['name_en', 'TEXT']]) {
-    if (!have.has(n)) db.exec(`ALTER TABLE products ADD COLUMN ${n} ${t}`);
-  }
-  const mh = new Set(db.prepare('PRAGMA table_info(merchants)').all().map((c) => c.name));
-  for (const [n, t] of [['show_cashback', 'INTEGER DEFAULT 1'], ['emoji', 'TEXT']]) {
-    if (!mh.has(n)) db.exec(`ALTER TABLE merchants ADD COLUMN ${n} ${t}`);
-  }
-}
-
 const stmt = (sql) => {
   let a = [];
   const st = {

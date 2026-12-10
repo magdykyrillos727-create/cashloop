@@ -92,8 +92,10 @@ check('and the cashback lands in the customer wallet', balance() === 231, `balan
 const ev = db.prepare("SELECT actor FROM order_events WHERE order_id=? AND to_status='delivered'").get(id);
 check('the order event names the staff member, not "admin"', ev && ev.actor === 'merchant-1', `actor ${ev && ev.actor}`);
 
+// A second delivery is refused on purpose (orders.js markDelivered: «الطلب متسلّم خلاص», 409, credited
+// false) so a repeated tap cannot look like it worked. What matters for money is the ledger: one credit.
 const again = await call('POST', `/api/orders/${id}/deliver`, { body: {}, headers: { authorization: 'Bearer token-admin' } });
-check('delivering twice credits once', again.status === 200 && again.body.credited === false && balance() === 231, `balance ${balance()}`);
+check('delivering twice credits once', again.status === 409 && again.body.credited === false && balance() === 231, `status ${again.status} credited ${again.body.credited} balance ${balance()}`);
 
 // A basket that spans stores: the admin may deliver it, and each shop's token may too.
 const multi = await call('POST', '/api/orders/direct', {
