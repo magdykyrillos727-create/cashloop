@@ -436,6 +436,10 @@ window.fetch = async function(u, o){
     if(path==='consult/specialties') return resp([]);
     if(path==='search') return resp(await doSearch(params.get('q')||''));
     if(path==='quote' && method==='POST'){
+      // The live API owns the prices, including the unit picked on the card: a meal sold سنجل and دابل is
+      // two prices on one card, and the basket has to charge the one on the chip. The local quote below is
+      // the answer only when the API cannot be reached, so a basket still opens with the API down.
+      try { return resp(await worker('/api/quote', method, body)); } catch(e) {}
       const items=(body&&body.items)||[];
       const q=await doQuote(items, !!(body&&body.use_wallet));
       // A basket built from an assistant reply can name products this snapshot has not got: the reply

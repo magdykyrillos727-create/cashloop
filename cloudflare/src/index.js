@@ -345,6 +345,14 @@ async function handle(req, env, url) {
             WHERE p.id IN (${ids.map(() => '?').join(',')})`
         ).bind(...ids).all();
         const by = new Map((rows.results || []).map(r => [r.id, r]));
+        // A card can sell the same dish as سنجل and as دابل, each with its own price. The quote charges the
+        // unit on the chip the customer picked, and says which unit that is, or the basket and the card
+        // disagree by the price of the difference.
+        const vids = [...new Set(items.map(i => Number(i.variant_id)).filter(Boolean))];
+        const vrows = vids.length ? ((await env.DB.prepare(
+          `SELECT id, product_id, price_cents, stock, size FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
+        ).bind(...vids).all()).results || []) : [];
+        const vby = new Map(vrows.map(v => [Number(v.id), v]));
         const groups = new Map();
         let por = 0;
         for (const it of items) {
@@ -356,9 +364,12 @@ async function handle(req, env, url) {
             id: p.merchant_id, name: p.merchant_name, emoji: p.merchant_emoji, sector: p.sector,
             pickup: p.pickup, cashback_bp: p.cashback_bp || 0, lines: [], gross: 0,
           };
-          const line = p.price_cents * qty;
+          const v = it.variant_id ? vby.get(Number(it.variant_id)) : null;
+          const unitPrice = (v && Number(v.product_id) === Number(p.id) && v.price_cents > 0) ? v.price_cents : p.price_cents;
+          const line = unitPrice * qty;
           g.gross += line;
-          g.lines.push({ product_id: p.id, name: p.name_ar, price: p.price_cents, qty, line, unit: p.unit, price_on_request: !!p.price_on_request });
+          g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, name: p.name_ar,
+            price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
           groups.set(p.merchant_id, g);
         }
         const stores = [...groups.values()].map(g => ({
@@ -411,12 +422,17 @@ async function handle(req, env, url) {
             .bind(Number(it.product_id)).first();
           if (!p) return bad('المنتج مش موجود', 404);
           if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
+          // The chosen unit's own price goes on the line, not the price of whichever unit the card lists first.
+          const v = it.variant_id ? await env.DB.prepare(
+            'SELECT id, price_cents FROM product_variants WHERE id=? AND product_id=?'
+          ).bind(Number(it.variant_id), Number(it.product_id)).first() : null;
+          const unitPrice = (v && v.price_cents > 0) ? v.price_cents : p.price_cents;
           await env.DB.prepare(
             `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
              VALUES (?,?,?,?,?)
              ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
              DO UPDATE SET qty = MIN(99, cart_items.qty + excluded.qty), updated_at = datetime('now')`
-          ).bind(cart.id, p.id, it.variant_id || null, qty, p.price_cents).run();
+          ).bind(cart.id, p.id, v ? v.id : null, qty, unitPrice).run();
         }
         const r = await placeOrder(env, {
           userId, cartId: cart.id, merchantId: null,

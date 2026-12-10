@@ -461,7 +461,8 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  const sizeChips=sizes.length>1?`<div class="chiprow"><span class="chiplabel">${t('المقاس','Size')}</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id});route(true)">${esc(sizeLabel(x.size)||'')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:'';
  const chosen=(units.find(x=>x.id===SU[p.id])||null)||(sizes.find(x=>x.id===SV[p.id])||null);
  // السطر تحت الصورة: الصورة بتبان علبة كاملة والبيع بشريط، فبنقولها على صفحة الصنف بس — مش على الكروت
- const packNote=/^\s*شريط/.test(String(p.unit||''))?`<div class="sub packnote">${t('الصورة للعلبة الكاملة — البيع بال','Photo shows the full box — sold as ')}${esc(p.unit)}</div>`:'';
+ const packUnitAr=(String(p.name_ar||p.name||'').split('|')[1]||'').trim();
+ const packNote=/^شريط/.test(packUnitAr)?`<div class="sub packnote">${t('الصورة للعلبة الكاملة — البيع بال','Photo shows the full box — sold as ')}${esc(packUnitAr)}</div>`:'';
  const k=keyOf({merchant_id:m.id,id:p.id},chosen),q=qtyOf(m.id,k);
  return `<a class="card row" href="#/s/${m.id}"><span>›</span><div class="grow"><b>${esc(m.name)}</b><div class="sub">${esc(m.sector_ar||'')}</div></div></a>
   <div class="card" style="padding:0;overflow:hidden">
