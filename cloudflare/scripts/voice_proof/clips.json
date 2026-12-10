@@ -1,0 +1,8 @@
+[
+ {"n":1,"text":"عايز تلات زجاجات مياه نستله، وكيلو أرز مصري، وربع كيلو جبنة رومي","goal":"three products in one sentence"},
+ {"n":2,"text":"شيل الأرز من السلة","goal":"remove one item"},
+ {"n":3,"text":"وريني السلة وراجع الفاتورة","goal":"view cart then invoice review"},
+ {"n":4,"text":"عايز مياه إيفيان","goal":"grocery item not on the shelf"},
+ {"n":5,"text":"عايز زيرتك عشرة مجم","goal":"medicine not on the shelf, no alternative"},
+ {"n":6,"text":"هايبر بني مزار فاتح دلوقتي والتوصيل بياخد قد إيه وأرز الضحى كيلو بكام","goal":"store and item info"}
+]
