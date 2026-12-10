@@ -876,6 +876,15 @@ async function searchProducts(env, q, limit = 6) {
     let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, ids);
     // The index is a shortcut, never a gate: if it narrowed the search to nothing, the full scan answers.
     if (!res.length && ids) res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want);
+    // A strength said without its unit is decided by the rows, and the index can narrow the search to another
+    // strength before the rows are seen: "ارموويك 50" came back as the 150 mg row that way. When no row in
+    // hand carries the number he said, the part is searched again without the index, so the strength he named
+    // is looked for instead of a different one being accepted in its place.
+    const bareWant = bareStrengthIn(parts[i]);
+    if (ids && bareWant && !res.some((r) => strengthIsTheName(r, bareWant.value))) {
+      const full = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null);
+      if (full.length) res = full;
+    }
     if (res.ambiguous) { ambiguous = ambiguous || res.ambiguous; }
     for (const r of res) {
       if (seen.has(r.id)) continue;
