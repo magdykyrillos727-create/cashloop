@@ -11,6 +11,7 @@
 
 import { siteIndexIds } from './siteindex.js';
 import { lineCashbackCents } from './orders.js';
+import { TOOL_DECLS, createCart, runToolLoop } from './tools.js';
 
 const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
@@ -1217,6 +1218,132 @@ async function orderWithModel(env, query, rows, ctx) {
   });
 }
 
+// ── Function calling over the search index and the cart ────────────────────────────────────────────────
+// The single JSON call above asks the model to pick ids out of twelve rows it was handed. That works for
+// one product and gets thin for a sentence that names three: the model never searches, so a row that fell
+// outside the twelve is invisible to it, and a shop that stocks the first item but not the third is still
+// one basket. The tool path gives it the catalogue and the cart as tools, so a sentence with three
+// products becomes three searches and three adds in one turn, and every id it can add came back from a
+// search in that same turn.
+const TOOL_SYSTEM = `انت مساعد طلبات Cash Loop - بني مزار. العميل بيقول جملة فيها صنف أو أكتر.
+- استخدم search_products مرة لكل صنف في الجملة، وكلهم في نفس الرد (نداءات متوازية، مش واحدة ورا التانية).
+- بعد ما ترجع النتائج استخدم add_to_cart لكل صنف لقيته، بـproduct_id اللي رجع من البحث بس.
+- ممنوع تكتب سعر أو رقم جنيه في كلامك: الكود بيحسب الفاتورة من الصفوف.
+- لو search_products رجعت فاضي لصنف بالاسم: قول إنه مش موجود عندنا، وممنوع تقترح بديل أو صنف تاني مكانه.
+- الكمية من كلام العميل بس. لو مش واضحة اسأل، ومتخمنش.
+- ممنوع نصيحة طبية أو اقتراح دوا.
+- لما تخلص رد بجملة أو جملتين بالمصري من غير مقدمات، وقول الأصناف اللي ضفتها.`;
+
+// One turn of the loop: the sentence, the tool declarations, and whatever the model sends back.
+async function geminiToolTurn(env, model, contents) {
+  const key = env && env.GEMINI_API_KEY;
+  if (!key) return { ok: false, reason: 'no key' };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), Math.min(await modelTimeout(env), 7000));
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: TOOL_SYSTEM }] },
+        contents,
+        tools: [{ functionDeclarations: TOOL_DECLS }],
+        toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+        generationConfig: { temperature: 0.2, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } },
+      }),
+      signal: ctl.signal,
+    });
+    if (!res.ok) return { ok: false, reason: `http ${res.status}`, down: res.status === 429 || res.status >= 500 };
+    const data = await res.json();
+    const cand = (data && data.candidates && data.candidates[0]) || null;
+    const parts = (cand && cand.content && cand.content.parts) || [];
+    const um = (data && data.usageMetadata) || null;
+    const usage = um ? { prompt: um.promptTokenCount || 0, output: um.candidatesTokenCount || 0, total: um.totalTokenCount || 0 } : null;
+    if (!parts.length) return { ok: false, reason: 'empty' };
+    return { ok: true, parts, usage, model };
+  } catch (e) {
+    return { ok: false, reason: String((e && e.message) || e).slice(0, 120) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const egp = (cents) => (Number(cents || 0) / 100).toFixed(2);
+
+// What the model may touch. A search adds its rows to what this turn can add from; add_to_cart accepts
+// nothing else, so an id the model made up is refused instead of priced. Every number handed back is
+// read from the row, and the cart holds ids and quantities only.
+function toolDispatcher(env, seedRows) {
+  const byId = new Map(seedRows.map((r) => [String(r.id), r]));
+  const allowed = new Set();
+  const cart = createCart();
+  const visible = (r) => ({
+    product_id: r.id, name: r.name_ar, price_egp: egp(r.price_cents),
+    merchant: r.merchant_name, unit: r.unit || null, in_stock: r.in_stock ? 1 : 0,
+  });
+  const view = () => {
+    const lines = cart.lines().map((l) => {
+      const r = byId.get(l.product_id) || {};
+      return { product_id: r.id, name: r.name_ar, qty: l.qty, line_total_egp: egp(Number(r.price_cents || 0) * l.qty) };
+    });
+    const total = cart.lines().reduce((s, l) => s + Number((byId.get(l.product_id) || {}).price_cents || 0) * l.qty, 0);
+    return { lines, count: lines.length, total_egp: egp(total) };
+  };
+  const dispatch = async (name, args) => {
+    if (name === 'search_products') {
+      const q = String((args && args.query) || '').trim().slice(0, 120);
+      if (!q) return { error: 'empty query' };
+      const found = await searchProducts(env, q, Math.max(1, Math.min(6, Number(args && args.limit) || 6)));
+      for (const r of found) { allowed.add(String(r.id)); if (!byId.has(String(r.id))) byId.set(String(r.id), r); }
+      return { query: q, count: found.length, results: found.map(visible) };
+    }
+    if (name === 'add_to_cart') {
+      const id = String((args && args.product_id) != null ? args.product_id : '');
+      if (!allowed.has(id)) return { error: 'product_id مش من نتيجة بحث في نفس الرد. ابحث الأول بـsearch_products.' };
+      const row = byId.get(id);
+      const line = cart.add(id, args && args.qty);
+      if (!line) return { error: 'السلة وصلت الحد' };
+      return { added: { product_id: row.id, name: row.name_ar, qty: line.qty }, cart: view() };
+    }
+    if (name === 'view_cart') return view();
+    if (name === 'remove_from_cart') return { removed: cart.remove(args && args.product_id), cart: view() };
+    return { error: `أداة مش معروفة: ${name}` };
+  };
+  return { dispatch, cart, byId };
+}
+
+// The tool turn, run before the single JSON call. Null means the tool path could not answer - no key, a
+// model that refused, a model that never called a tool, or a cart it left empty - and the caller falls
+// back to the JSON order exactly as before. A sentence with one product keeps the single call: two round
+// trips are only worth paying for when there is more than one thing to find.
+async function orderWithTools(env, query, rows) {
+  const key = env && env.GEMINI_API_KEY;
+  if (!key) return null;
+  if (asksOf(query).length < 2) return null;
+  const made = toolDispatcher(env, rows);
+  const question = `جملة العميل: ${query}\n\nابحث عن كل صنف في الجملة، وضيف اللي تلاقيه للسلة.`;
+  const run = await withModelChain(env, 'order', async (model) => {
+    const r = await runToolLoop({
+      question,
+      callModel: (contents) => geminiToolTurn(env, model, contents),
+      dispatch: made.dispatch,
+      maxRounds: 3,
+    });
+    // Calls were made and the cart is built even if the last round ran out: that is a usable order.
+    if (r.ok || (r.trace && r.trace.length)) {
+      await logTokens(env, model, r.usage);
+      return { ok: true, value: { ...r, model } };
+    }
+    return { ok: false, down: !!r.down };
+  });
+  if (!run || !made.cart.size()) return null;
+  return {
+    order: { reply: String(run.text || '').trim(), items: made.cart.lines(), recommendations: [], model: run.model, usage: run.usage || null },
+    rows: [...made.byId.values()],
+    trace: run.trace || [],
+  };
+}
+
 // The short keys he asked for, with the long ones still accepted so an older reply shape cannot break.
 function normaliseOrder(j) {
   const items = Array.isArray(j.i) ? j.i : (Array.isArray(j.items) ? j.items : []);
@@ -1444,7 +1571,9 @@ function invoiceFromOrder(rows, order, ctx) {
         });
         continue;
       }
-      saidQty = sp.qty;
+      // The spoken number, not the model's: readSpokenLine reports it as spokenQty, and `sp.qty` was
+      // undefined, so every line quietly kept the model's quantity instead of the one the customer said.
+      saidQty = sp.spokenQty;
     }
     // A confident spoken count is the quantity on the line: it is the number the customer said next to this
     // product, not one the model supplied on its own.
@@ -1942,10 +2071,12 @@ async function respondCore(env, q, pending, caller) {
   ctx.text = query;
   // No candidates from the catalogue means no model call at all: there is nothing for it to pick from, and a
   // request with an empty shelf can be answered from code for zero tokens.
-  const order = hits.length ? await orderWithModel(env, query, hits, ctx) : null;
+  const toolRun = hits.length ? await orderWithTools(env, query, hits) : null;
+  const order = toolRun ? toolRun.order : (hits.length ? await orderWithModel(env, query, hits, ctx) : null);
+  const invoiceRows = toolRun ? toolRun.rows : hits;
   const alt = null;
   if (order) {
-    const inv = invoiceFromOrder(hits, order, ctx);
+    const inv = invoiceFromOrder(invoiceRows, order, ctx);
     const lines = inv.items;
     let said = String(order.reply || '').trim();
     // Second net: the model was told not to name a price, and if it names one that is not on the invoice the
@@ -1982,6 +2113,8 @@ async function respondCore(env, q, pending, caller) {
       model_tokens: order.usage,
       model_rows: order.sent || null,
       model_json: order.raw,
+      // Which tools the model asked for and in what order, so a proof can show the dispatch itself.
+      tool_calls: toolRun ? toolRun.trace.map((t) => ({ name: t.name, args: t.args })) : null,
     };
   }
   // No model, no invented answer: keep only the rows that matched the words he actually said.
@@ -2112,4 +2245,4 @@ async function respondInner(env, q, pending, caller) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder };
+export { respond, invoiceFromOrder, searchProducts, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder };
