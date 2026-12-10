@@ -264,7 +264,11 @@ async function priceIndex(items){
     let mp = null;
     try { mp = await j(`/data/pp/${w.mid}/${w.shard}.json`); } catch(e){ mp = null; }
     if(!mp) continue;
-    for(const id in mp) byId.set(Number(id), {merchant_id: w.mid, price: mp[id].p, name: mp[id].n, unit: mp[id].u, price_on_request: !!mp[id].r});
+    for(const id in mp){
+      const e = {merchant_id: w.mid, price: mp[id].p, name: mp[id].n, unit: mp[id].u, price_on_request: !!mp[id].r};
+      if(mp[id].v) e.units = mp[id].v;
+      byId.set(Number(id), e);
+    }
   }
   return byId;
 }
@@ -280,7 +284,10 @@ async function doQuote(items, useWallet){
   const missing = items.map(i=>Number(i.product_id)).filter(id=>id && !byId.has(id));
   if (missing.length) {
     for (const p of await loadProds(missing, missing.length)) {
-      byId.set(p.id, {merchant_id: p.merchant_id, price: p.price, name: p.name_ar||p.name, unit: p.unit, price_on_request: !!p.price_on_request});
+      const units = {};
+      for (const v of (p.variants || [])) if (v.kind !== 'size' && v.price > 0) units[String(v.id)] = {p: v.price, l: v.unit_label || ''};
+      byId.set(p.id, {merchant_id: p.merchant_id, price: p.price, name: p.name_ar||p.name, unit: p.unit,
+        price_on_request: !!p.price_on_request, units: Object.keys(units).length ? units : null});
     }
   }
   const groups = new Map();
@@ -290,10 +297,16 @@ async function doQuote(items, useWallet){
     const qty = Math.max(1, Number(it.qty)||1);
     const g = groups.get(p.merchant_id) || {id:p.merchant_id, name:(byM.get(p.merchant_id)||{}).name||'',
       emoji:(byM.get(p.merchant_id)||{}).emoji||'🛒', sector:(byM.get(p.merchant_id)||{}).sector||'', lines:[], gross:0};
-    const line = p.price*qty;
+    // The chips on the card are a promise: the line is the chosen unit's own price, so the total and the
+    // cashback that is a percentage of it move with the chip.
+    const vid = it.variant_id ? String(it.variant_id) : null;
+    const u = vid && p.units ? p.units[vid] : null;
+    const unitPrice = u && u.p > 0 ? u.p : p.price;
+    const line = unitPrice*qty;
     if(p.price_on_request) por = true;
     g.gross += line;
-    g.lines.push({product_id:Number(it.product_id), name:p.name, price:p.price, qty, line, unit:p.unit, price_on_request:!!p.price_on_request});
+    g.lines.push({product_id:Number(it.product_id), variant_id: vid ? Number(vid) : null, name:p.name,
+      price:unitPrice, qty, line, unit:(u && u.l) || p.unit, price_on_request:!!p.price_on_request});
     groups.set(p.merchant_id, g);
   }
   const stores = [...groups.values()].map(g=>{
@@ -442,12 +455,11 @@ window.fetch = async function(u, o){
       if(rows.length && String(rows[0].merchant_id) === pm[1]){
         // The page draws the shop it belongs to and decides from the shop whether to advertise cashback,
         // so the answer carries the merchant too. Without it the route read an undefined shop, threw, and
-        // the page came up empty - no photo, no name, no add button. The snapshot has no variants table,
-        // so it answers with none rather than leaving the key out.
+        // the page came up empty - no photo, no name, no add button. The units the row sells come with it.
         const man = await manifestP;
         const mc = Object.assign({}, (man.merchants||[]).find(x => String(x.id) === pm[1]) || {});
         delete mc.chunks; delete mc.chunkSize; delete mc.idxChars;
-        return resp({ product: fix(rows[0]), merchant: mc, variants: [] });
+        return resp({ product: fix(rows[0]), merchant: mc, variants: rows[0].variants || [] });
       }
     }
     // Anything the static layer does not answer itself - the assistant, a product page, the savings

@@ -32,6 +32,29 @@ def query(sql):
 def main():
     merchants = query('SELECT * FROM merchants ORDER BY id')
     rows = query('SELECT %s FROM products ORDER BY id' % ', '.join(PRODUCT_COLS))
+    # One row on the shelf, one price per sellable unit. A meal sold in three sizes and a medicine sold as
+    # a strip and as a box are both stored this way, and the storefront draws the units as chips and prices
+    # the one the customer picks. The variants have to travel with the product or the shelf has no chips.
+    try:
+        vrows = query('SELECT id, product_id, kind, size, colour, colour_ar, stock, price, per_count, unit_label '
+                      'FROM product_variants ORDER BY product_id, id')
+    except SystemExit:
+        vrows = []
+    vby = {}
+    for v in vrows:
+        vby.setdefault(v['product_id'], []).append({
+            'id': v['id'],
+            'kind': v.get('kind') or '',
+            'size': v.get('size') or '',
+            'colour': v.get('colour') or v.get('colour_ar') or '',
+            'unit_label': v.get('unit_label') or v.get('size') or '',
+            'stock': v.get('stock') or 0,
+            'price': v.get('price') or 0,
+            'per_count': v.get('per_count'),
+        })
+    for p in rows:
+        if vby.get(p['id']):
+            p['variants'] = vby[p['id']]
     cat = {}
     for m in merchants:
         cat[str(m['id'])] = {'meta': m, 'products': []}
