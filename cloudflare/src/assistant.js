@@ -9,6 +9,8 @@
 // The model key is a Worker secret (GEMINI_API_KEY). With no key the assistant is a search that
 // speaks; it never pretends to be a model.
 
+import { siteIndexIds } from './siteindex.js';
+
 const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
 // A number in a sentence is a quantity, not a word to search. "عايز ٢ سكر ستيفيا" is two of them and
@@ -795,7 +797,10 @@ async function searchProducts(env, q, limit = 6) {
   const out = [];
   let ambiguous = null;
   const seen = new Set();
-  const ids = await ftsIds(env, q);
+  // The candidate ids come from the static search index the storefront ships, when it is switched on and
+  // reachable. It is the same pre-filter the FTS lookup below is: a lookup, never a decision. With the flag
+  // off, or the index missing, the D1 path answers exactly as it does today.
+  const ids = (env.AI_SEARCH_INDEX === '1' ? await siteIndexIds(env, words(q).map(bare)) : null) || await ftsIds(env, q);
   for (let i = 0; i < parts.length; i++) {
     const want = quantityOf(parts[i]);
     let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, ids);
