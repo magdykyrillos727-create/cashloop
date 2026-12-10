@@ -84,6 +84,20 @@ def main():
             continue
         p['price'] = p['price_cents']
         slot['products'].append(p)
+    # The chips the store page draws above the shelf, in the order the printed menu has them. The old app
+    # read this from a table the rebuild left behind, which is why every restaurant page in production has
+    # one «الكل» chip and the customer cannot jump to بيتزا. A section with no visible row on the shelf is
+    # dropped, so a chip never opens an empty list.
+    try:
+        secrows = query('SELECT merchant_id, category, label, position FROM store_sections '
+                        'WHERE COALESCE(hidden,0)=0 ORDER BY merchant_id, position, category')
+    except SystemExit:
+        secrows = []
+    for slot in cat.values():
+        have = {p.get('category') for p in slot['products']}
+        mine = [r for r in secrows if str(r['merchant_id']) == str(slot['meta']['id']) and r['category'] in have]
+        if mine:
+            slot['meta']['sections'] = [{'category': r['category'], 'label': r['label'] or r['category']} for r in mine]
     with open(OUT, 'w') as f:
         json.dump(cat, f, ensure_ascii=False)
     # The spellings we curate ourselves, one row per product. They are what lets a customer who types
