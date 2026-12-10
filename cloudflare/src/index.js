@@ -116,13 +116,24 @@ async function addItem(req, env, who) {
 }
 
 // PATCH /api/cart/items/:id { qty }  — qty 0 removes the line.
-async function setQty(req, env, itemId) {
+// A line is only the caller's line if the cart it sits in is the caller's cart: the id is a small
+// number anyone can count up to, so the line is looked up through its cart and the caller, and
+// anything else answers 404 exactly like a line that does not exist.
+async function setQty(req, env, itemId, who) {
   const b = await req.json().catch(() => null);
   if (!b || b.qty === undefined) return bad('qty مطلوب');
   const qty = Number(b.qty);
   if (!Number.isInteger(qty) || qty < 0 || qty > 99) return bad('qty غير صالح');
-  const item = await env.DB.prepare('SELECT cart_id FROM cart_items WHERE id=?').bind(itemId).first();
+  const item = await env.DB.prepare(
+    `SELECT ci.cart_id, c.user_id, c.device_id
+       FROM cart_items ci JOIN carts c ON c.id = ci.cart_id
+      WHERE ci.id=?`
+  ).bind(itemId).first();
   if (!item) return bad('السطر مش موجود', 404);
+  const mine = who.userId
+    ? String(item.user_id) === String(who.userId)
+    : (!!who.deviceId && !!item.device_id && String(item.device_id) === String(who.deviceId) && !item.user_id);
+  if (!mine) return bad('السطر مش موجود', 404);
   if (qty === 0) {
     await env.DB.prepare('DELETE FROM cart_items WHERE id=?').bind(itemId).run();
   } else {
@@ -326,9 +337,9 @@ async function handle(req, env, url) {
       if (m && (req.method === 'PATCH' || req.method === 'DELETE')) {
         if (req.method === 'DELETE') {
           const b = new Request(req.url, { method: 'POST', body: JSON.stringify({ qty: 0 }), headers: req.headers });
-          return await setQty(b, env, Number(m[1]));
+          return await setQty(b, env, Number(m[1]), who);
         }
-        return await setQty(req, env, Number(m[1]));
+        return await setQty(req, env, Number(m[1]), who);
       }
       // The quote the drawer shows before he confirms. It prices the basket from the shelf, adds the
       // delivery line unless a pass covers it, and says how many deliveries are left - the same
