@@ -501,6 +501,8 @@ window.fetch = async function(u, o){
       }
       const items=(body&&body.items)||[];
       const q=await doQuote(items, !!(body&&body.use_wallet));
+      // The page says so out loud: these numbers come from the catalogue in the page, not from the server.
+      q._local = true;
       // A basket built from an assistant reply can name products this snapshot has not got: the reply
       // comes from the live catalogue. Rather than quietly pricing a shorter basket, hand the whole
       // quote to the live API, which knows every row the assistant recommended.

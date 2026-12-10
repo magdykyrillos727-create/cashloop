@@ -32,7 +32,16 @@ ok(/cartRetry/.test(html), 'the drawer offers a retry');
 ok(/onclick="place\(\)"/.test(html), 'the confirm button places the order');
 ok(/let qt=null;[\s\S]*QT=qt;/.test(openCart), 'the numbers on the drawer come from the quote');
 
-// 6. The assistant keeps the microphone: this change must not have removed it from there.
+// 6. The first render says, in words, that it is an estimate, and it never offers a live confirm.
+const local = html.slice(html.indexOf('function drawerLocal('), html.indexOf('window.cartRetry='));
+ok(/تقدير/.test(local), 'the first render labels its total an estimate');
+ok(/disabled/.test(local), 'the failure state shows the confirm button switched off');
+ok(/estimate/.test(local), 'and says it in English too');
+ok(/_local/.test(html), 'the full invoice marks numbers that came from the page catalogue as an estimate');
+const api = readFileSync(new URL('./site/static-api.js', import.meta.url), 'utf8');
+ok(/q\._local\s*=\s*true/.test(api), 'a quote answered from the page catalogue says so');
+
+// 7. The assistant keeps the microphone: this change must not have removed it from there.
 const voice = readFileSync(new URL('./site/voice2.js', import.meta.url), 'utf8');
 ok(/getUserMedia|SpeechRecognition/.test(voice), 'the assistant still has the microphone');
 

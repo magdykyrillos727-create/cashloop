@@ -677,10 +677,10 @@ function drawerLocal(msg){
  const L=localLines();const allKnown=L.every(l=>l.known);const sub=L.reduce((a,l)=>a+(l.line||0),0);
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}</h2>
  <div class="card">${L.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${l.known?fmt(l.line):'…'}</span></div>`).join('')}
- <div class="tot b"><span>${t('إجمالي الأصناف','Items')}</span><span>${allKnown?fmt(sub):'…'}</span></div>
- <div class="sub" id="cartwait">${msg||t('بنجيب التوصيل والكاش باك…','Getting the delivery and the cashback…')}</div>
+ <div class="tot b"><span>${t('إجمالي الأصناف','Items')} <span class="tag">${t('تقدير','estimate')}</span></span><span>${allKnown?fmt(sub):'…'}</span></div>
+ <div class="sub" id="cartwait">${msg||t('ده تقدير من كتالوج الصفحة لحد ما نجيب السعر النهائي والتوصيل من السيرفر…','This is an estimate from the page catalogue until the server sends the final price and delivery…')}</div>
  <div id="cartretry"></div></div>
- <div style="padding:0 12px"><button class="btn ghost" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
+ <div style="padding:0 12px">${msg?`<button class="btn off" disabled>${t('تأكيد الطلب','Confirm order')}</button><div class="sub">${t('التأكيد واقف لحد ما الأسعار ترجع.','Confirm stays off until the prices come back.')}</div>`:''}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
 }
 window.cartRetry=()=>openCart();
 window.openCart=async()=>{if(!cartCount())return;
@@ -694,7 +694,7 @@ window.openCart=async()=>{if(!cartCount())return;
  catch(e){
   // No quote means no numbers to confirm against, so the drawer stays on what it already knows and says why
   // instead of sitting there as if the tap did nothing.
-  drawerLocal(t('مش قادرين نجيب الأسعار دلوقتي. جرّب تاني بعد شوية.','We cannot get the prices right now. Try again in a moment.'));
+  drawerLocal(t('مش قادرين نجيب الأسعار دلوقتي، فالتأكيد واقف. جرّب تاني بعد شوية.','We cannot get the prices right now, so confirm is off. Try again in a moment.'));
   const r=$('#cartretry'); if(r) r.innerHTML=`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`;
   return;
  }
@@ -709,7 +709,7 @@ window.openCart=async()=>{if(!cartCount())return;
  if((hasLabQ(qt)||qt.wallet_allowed===0)&&useWallet){
   useWallet=false;
   try{qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});}
-  catch(e){drawerLocal(t('مش قادرين نجيب الأسعار دلوقتي. جرّب تاني بعد شوية.','We cannot get the prices right now. Try again in a moment.'));const r=$('#cartretry');if(r)r.innerHTML=`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`;return;}
+  catch(e){drawerLocal(t('مش قادرين نجيب الأسعار دلوقتي، فالتأكيد واقف. جرّب تاني بعد شوية.','We cannot get the prices right now, so confirm is off. Try again in a moment.'));const r=$('#cartretry');if(r)r.innerHTML=`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`;return;}
  }
  LAB_NEEDED=hasLabQ(qt);
  const LAB_ONLY=labOnlyQ(qt);
@@ -749,8 +749,10 @@ window.openCart=async()=>{if(!cartCount())return;
  // The basket is read back as text and confirmed with a button. The microphone lives in the assistant and
  // nowhere else: opening the cart must not ask for it, and nothing here listens.
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}${storeCount>1?` <span class="sub">(${AR(storeCount)} ${t('متاجر','stores')})</span>`:''}</h2>
+ ${PRICE_MOVED?`<div class="card"><b class="bad">${t('الأرقام اتغيرت','The numbers changed')}</b><div class="sub">${t('الأرقام اللي تحت هي الجديدة. راجعها وبعدين اضغط تأكيد تاني.','The numbers below are the new ones. Check them, then press confirm again.')}</div></div>`:''}
  <div class="card">${itemsHtml}
- <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}</span><span>${fmt(qt.subtotal)}</span></div>
+ <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}${qt._local?` <span class="tag">${t('تقدير','estimate')}</span>`:''}</span><span>${fmt(qt.subtotal)}</span></div>
+ ${qt._local?`<div class="sub">${t('الأرقام دي من كتالوج الصفحة لأن السيرفر مش بيرد دلوقتي، فهي تقدير. التأكيد بيجيب السعر النهائي من السيرفر الأول.','These numbers come from the page catalogue because the server is not answering, so they are an estimate. Confirm asks the server for the final price first.')}</div>`:''}
  ${(LAB_ONLY||PICKUP)?'':`<div class="tot"><span>${t('التوصيل','Delivery')} ${qt.pass_active?`<span class="tag">${t('باقة: متبقي','pass: left')} ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?t('مجاني (باقة)','free (pass)'):fmt(qt.delivery_fee)}</span></div>
  ${qt.pass_active?`<div class="sub">${t('باقي في باقتك','Left on your pass')}: <b>${AR(qt.remaining_deliveries)}</b> ${t('توصيلة، والتوصيل ده واحد منهم.','deliveries, and this delivery is one of them.')}</div>`:''}`}
  ${qt.wallet_allowed===0?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
@@ -788,12 +790,18 @@ window.waInvoice=()=>{
   if(q.new_cashback) L.push(t('كاش باك بيرجعلك','Cashback')+': '+money(q.new_cashback));
   window.open('https://wa.me/?text='+encodeURIComponent(L.join('\n')),'_blank');
 };
-window.closeCart=()=>{disarmVoice();$('#drawer').innerHTML=''};
+window.closeCart=()=>{disarmVoice();PRICE_MOVED=false;$('#drawer').innerHTML=''};
 // The cart has no voice confirm. The microphone belongs to the assistant: a drawer that starts a recognizer
 // and speaks its own total is a drawer that asks for the mic on a screen that never needed it. The button
 // confirms, and the numbers it confirms are the server's quote.
 const VOICE={placing:false,armed:null};
 const basketFingerprint=()=>JSON.stringify(Object.entries(cart.i).sort());
+// What the customer was shown: the same lines, the same delivery, the same cash. A quote that differs in any
+// of them is not the basket on the screen, so the confirm has to stop and show the new numbers first.
+const quoteSig=q=>JSON.stringify({s:q.subtotal,d:q.delivery_fee,c:q.cash_to_pay,w:q.wallet_used||0,
+ l:(q.stores||[]).flatMap(st=>(st.lines||[]).map(l=>[l.product_id,l.variant_id||0,l.qty,l.line])).sort()});
+const quoteMoved=(a,b)=>!a||!b||quoteSig(a)!==quoteSig(b);
+let PRICE_MOVED=false;
 function disarmVoice(){VOICE.armed=null}
 window.setRx=(pid,input)=>{const f=input.files[0];if(!f)return;if(f.size>1500000)return toast(t('الصورة كبيرة، صورها بجودة أقل','The photo is too large, take it at a lower quality'));
  const r=new FileReader();r.onload=()=>{rxPhotos[pid]=r.result;const el=$('#rxstat');if(el)el.textContent='✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة'};r.readAsDataURL(f)};
@@ -808,9 +816,19 @@ window.place=async from=>{
  // The basket can change under him (a pass he just bought, a wallet credit, a fee the owner changed).
  // Before charging, ask the server for the current numbers and, if they moved, show them again instead of
  // charging an amount he never saw.
- if(QT){try{const items0=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
-   const fresh=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items:items0}});
-   if(fresh.cash_to_pay!==QT.cash_to_pay){await openCart();return toast(t('الأرقام اتغيرت، راجع السلة قبل التأكيد','The numbers changed, check the basket before confirming'))}}catch(e){}}
+ // The numbers on the screen must be the numbers the server will charge. One re-quote before charging: if
+ // anything in it moved, the drawer is redrawn with the new numbers and a line asking him to look again, and
+ // the order needs a second press. If the server cannot answer at all nothing is charged - an order placed on
+ // numbers nobody could confirm is exactly the mistake this check exists to stop.
+ let __fresh=null;
+ try{const items0=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
+   __fresh=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items:items0}});}
+ catch(e){return toast(t('مش قادرين نتأكد من السعر دلوقتي، فمفيش طلب. جرّب تاني.','We cannot confirm the price right now, so nothing was ordered. Try again.'));}
+ if(quoteMoved(__fresh,QT)){
+   PRICE_MOVED=true;
+   await openCart();
+   return toast(t('الأرقام اتغيرت، راجع السلة قبل التأكيد','The numbers changed, check the basket before confirming'));
+ }
  VOICE.placing=true; window.__placing=true;
  // The tap is taken the moment it lands: the button goes dead and shows it is working, and it
  // stays that way until the answer comes back. Only a real failure gives it back.
