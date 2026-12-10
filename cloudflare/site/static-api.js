@@ -349,13 +349,23 @@ async function doQuote(items, useWallet){
   const fee = (man.settings||{}).fallback_delivery_fee || 2000;
   // The delivery pass decides the delivery line before he confirms, not after: how many deliveries are
   // left is the customer's own count, read from the live API, and a pass delivery is free here too.
-  let passLeft = 0;
-  try { const ps = await worker('/api/pass'); passLeft = (ps && ps.deliveries_left) || 0; } catch(e) { passLeft = 0; }
+  // The pass and the saved balance are the two things a basket needs from the live API, and they are asked
+  // together rather than one after the other: two round trips in a row is what made a tap feel slow. While
+  // the API is known to be down they are not asked at all, and the basket prices without a pass and without
+  // a balance, which is the only honest answer when the balance cannot be read.
+  let passLeft = 0, balance = 0;
+  if(Date.now() >= QUOTE_API_DOWN_UNTIL){
+    const [ps, bal] = await Promise.all([
+      worker('/api/pass').catch(()=>null),
+      balanceNow().catch(()=>0),
+    ]);
+    passLeft = (ps && ps.deliveries_left) || 0;
+    balance = bal || 0;
+  }
   const passActive = !allCollectOnly && passLeft > 0;
   const delivery = allCollectOnly ? 0 : (passActive ? 0 : fee);
   const cashback = stores.reduce((a,s)=>a+s.cashback, 0);
   const total = subtotal + delivery;
-  const balance = await balanceNow();
   // The wallet pays a whole order or nothing: a part-payment would need a second settlement rule,
   // and a customer should never read two numbers for where the money comes from.
   const walletAllowed = balance >= total && total > 0 ? 1 : 0;
