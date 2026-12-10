@@ -35,11 +35,20 @@ def main():
     # One row on the shelf, one price per sellable unit. A meal sold in three sizes and a medicine sold as
     # a strip and as a box are both stored this way, and the storefront draws the units as chips and prices
     # the one the customer picks. The variants have to travel with the product or the shelf has no chips.
+    # This database still has the older shape of the table (price_cents, no kind/unit_label), and the wide
+    # query below fails on it. The fallback reads the columns that are really there, for the meals, whose
+    # rows are the ones that carry sellable units today; a meal size is a unit with its own price.
     try:
         vrows = query('SELECT id, product_id, kind, size, colour, colour_ar, stock, price, per_count, unit_label '
                       'FROM product_variants ORDER BY product_id, id')
     except SystemExit:
-        vrows = []
+        vrows = query('SELECT v.id, v.product_id, v.size, v.colour, v.stock, v.price_cents '
+                      'FROM product_variants v JOIN products p ON p.id = v.product_id '
+                      'WHERE p.merchant_id = 7 ORDER BY v.product_id, v.id')
+        vrows = [{'id': v['id'], 'product_id': v['product_id'], 'kind': 'unit',
+                  'size': v['size'] or '', 'colour': v['colour'] or '', 'colour_ar': '',
+                  'stock': v['stock'] or 0, 'price': v['price_cents'] or 0, 'per_count': None,
+                  'unit_label': v['size'] or ''} for v in vrows]
     vby = {}
     for v in vrows:
         vby.setdefault(v['product_id'], []).append({
