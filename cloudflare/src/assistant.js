@@ -112,6 +112,75 @@ const STOP_RAW = [...FILLER, 'عايز', 'عاوز', 'محتاج', 'ممكن', '
   'حاجة', 'حاجات', 'عندك', 'عندكم', 'فيه', 'فيها', 'ايه', 'إيه', 'كام', 'بكام', 'دلوقتي', 'النهاردة', 'انا', 'أنا', 'هات',
   'كيلو', 'كيلوجرام', 'كجم', 'جرام', 'جم', 'نص', 'نصف', 'ربع', 'تربع', 'علبة', 'علبه', 'كيس', 'اكياس', 'أكياس', 'شوال', 'برطمان'];
 
+// Letters do not have to match exactly. The owner's rule, 2026-12-11: «طبق القاعدة على الكتالوج كله في كل
+// الأقسام، الحروف مش لازم تتطابق بالظبط». People say فيليكس and the shelf says فليكس, ميرندا for ميريندا,
+// شيبسى for شيبسي. So a second, looser form is used when the exact search finds nothing:
+//   * hamza forms to ا, ى to ي, ة to ه (the same as norm, so the two never disagree);
+//   * the long vowels ي and و are dropped, which is where most spoken spellings differ;
+//   * a leading ال is dropped, because it is grammar, not part of the name;
+//   * the look-alike letters are folded together: س ش ص become س, and ض ت ط become ط.
+// This is matching on letters, never on products: it only proposes rows, and every product-level guard
+// (a strength that contradicts, a drug that is a different drug) still runs over what it proposes.
+const looseNorm = (s) => norm(s)
+  .replace(/\u0640/g, '')
+  .split(/\s+/)
+  .map((w) => (w.length > 3 && w.startsWith('ال') ? w.slice(2) : w))
+  .join(' ')
+  .replace(/[يو]/g, '')
+  .replace(/[شص]/g, 'س')
+  .replace(/[ضت]/g, 'ط');
+
+// The same folding, in SQL, so the comparison happens in the database and not over 18,000 rows in the Worker.
+const looseSql = (col) => `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(${col},'أ','ا'),'إ','ا'),'آ','ا'),'ٱ','ا'),'ى','ي'),'ة','ه'),'ي',''),'و',''),'ش','س'),'ص','س'),'ض','ط'),'ت','ط')`;
+
+// One loose pass over the shelf. It returns the best few rows, ranked: the whole name matching beats a name
+// that starts with the word, which beats a name that merely contains it; and more of the asked words
+// matching beats fewer. Nothing here decides that two products are the same thing.
+async function looseSearch(env, q, limit = 6) {
+  // Only words long enough to identify something, and never a strength or a unit: «100 مجم» is not a name,
+  // and letting مجم match turned «فيزرت 100 مجم» into another drug that also said 100 mg.
+  const UNITISH = /^(مجم|ملجم|مجم|مليلتر|مل|جم|كجم|كج|جرام|قرص|اقراص|كبسوله|امبول|شريط|علبه|زجاجه|كيس)$/;
+  const tokens = looseNorm(q).split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 4 && !isNumberWord(w) && !UNITISH.test(w))
+    .slice(0, 4);
+  if (!tokens.length) return [];
+  const where = tokens.map(() => `${looseSql('p.name_ar')} LIKE ?`).join(' OR ');
+  let rows = [];
+  try {
+    const r = await env.DB.prepare(
+      `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji,
+              p.in_stock, p.rx, p.price_on_request, p.category, p.cashback_kind, p.cashback_value,
+              p.merchant_id AS pmerchant, m.name AS merchant_name, m.sector AS merchant_sector,
+              m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
+         FROM products p JOIN merchants m ON m.id = p.merchant_id
+        WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${where})
+        LIMIT 40`
+    ).bind(...tokens.map((t) => '%' + t + '%')).all();
+    rows = (r && r.results) || [];
+  } catch (e) {
+    return [];
+  }
+  const isDrugRow = (r) => (r.merchant_sector === 'pharmacy' || r.category === 'أدوية');
+  const scored = rows.map((r) => {
+    const isDrug = isDrugRow(r);
+    const name = looseNorm(r.name_ar);
+    const strictName = norm(r.name_ar);
+    let score = 0;
+    for (const t of tokens) {
+      // A name that begins with the word is the word; a name that merely contains it is a guess. For a
+      // medicine only the first kind counts, so a near spelling can never reach a different drug.
+      if (name === t) score += 100;
+      else if (name.startsWith(t)) score += 50;
+      else if (name.includes(t) && !isDrug) score += 10;
+    }
+    // Whatever the letters do, one of the words said must still be a word in the name, spelled normally.
+    const shares = words(q).some((w) => w.length >= 3 && strictName.includes(w));
+    return { r, score: shares ? score : 0 };
+  }).filter((x) => x.score > 0);
+  scored.sort((a, b) => b.score - a.score || Number(a.r.price_cents) - Number(b.r.price_cents));
+  return scored.slice(0, limit).map((x) => ({ ...x.r, loose: true }));
+}
+
 const norm = (s) => String(s || '')
   .replace(/[\u064B-\u065F\u0640]/g, '')
   .replace(/[أإآٱ]/g, 'ا')
@@ -1004,8 +1073,18 @@ async function searchProducts(env, q, limit = 6) {
   // "ارموويك 50" and the filter never saw the 50 mg row to keep it. A row that states another strength is
   // removed, never substituted.
   const want = strengthAsk(q, capped);
-  const kept = want ? capped.filter((r) => strengthOk(want, r)) : capped;
+  let kept = want ? capped.filter((r) => strengthOk(want, r)) : capped;
   if (ambiguous) kept.ambiguous = ambiguous;
+  // Nothing exact: look again with the loose letters. The strength guard runs over these rows too, so a
+  // near-miss spelling can never hand back a different strength of the same drug.
+  if (!kept.length) {
+    const loose = await looseSearch(env, q, limit);
+    const keptLoose = want ? loose.filter((r) => strengthOk(want, r)) : loose;
+    if (keptLoose.length) {
+      if (ambiguous) keptLoose.ambiguous = ambiguous;
+      return keptLoose;
+    }
+  }
   return kept;
 }
 
@@ -3063,4 +3142,4 @@ async function respondInner(env, q, pending, caller, appCart) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { respond, invoiceFromOrder, searchProducts, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
