@@ -1,0 +1,246 @@
+// The live voice, inside the app's own assistant screen.
+//
+// Same rules as the test page: the key never reaches the browser (the Worker mints a short-lived token for the
+// owner's own session), the session speaks as Cashloop with the catalogue in front of it, and every word it
+// says about a price came from the shelf. What is different here is that it can act: adding to the real cart,
+// removing from it and reading the invoice happen through the app's own /cart endpoints, on the same D1 rows
+// the rest of the app uses.
+(function () {
+  const API = 'https://cashloop-api.cashloop.workers.dev';
+  const WSBASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
+  const MODEL = 'gemini-3.8-live';
+
+  let ws = null, inCtx = null, outCtx = null, micNode = null, micStream = null, srcNode = null, zeroGain = null;
+  let playHead = 0, playing = [], acc = [], running = false, starting = false;
+
+  const session = () => localStorage.getItem('cl_token') || localStorage.getItem('token') || '';
+  const authHeaders = () => (session() ? { authorization: 'Bearer ' + session() } : {});
+
+  function ui() { return document.getElementById('lv-state'); }
+  function setState(s) { const el = ui(); if (el) el.textContent = s; }
+  function line(who, text) {
+    const log = document.getElementById('ai2');
+    if (!log) return null;
+    const row = document.createElement('div');
+    row.className = 'v-line lv-' + who;
+    row.textContent = text;
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+    return row;
+  }
+  let botRow = null, botAt = 0;
+
+  // ── cart tools: the app's own endpoints, the app's own rows ─────────────────────────────────────
+  async function cart() {
+    const r = await fetch(API + '/cart', { headers: authHeaders() });
+    return r.ok ? r.json() : null;
+  }
+  function summarize(c) {
+    if (!c) return { ok: false };
+    const lines = (c.items || c.lines || c.cart_items || []).map((i) => ({
+      name: i.name_ar || i.name || '', qty: i.qty, price_egp: (i.unit_price_cents != null ? i.unit_price_cents : i.price_cents) / 100,
+    }));
+    const total = c.total_cents != null ? c.total_cents / 100 : (c.subtotal_cents != null ? c.subtotal_cents / 100 : null);
+    return { items: lines, total_egp: total, delivery_egp: c.delivery_fee_cents != null ? c.delivery_fee_cents / 100 : null };
+  }
+  function refreshCartUi() {
+    try { if (typeof cartBar === 'function') cartBar(); } catch (e) {}
+    try { if (location.hash.indexOf('cart') >= 0 && typeof openCart === 'function') openCart(); } catch (e) {}
+  }
+
+  async function runTool(fc) {
+    const a = fc.args || {};
+    if (fc.name === 'search_products') {
+      const r = await fetch(API + '/live/search?q=' + encodeURIComponent(a.q || ''), { headers: authHeaders() });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { error: 'search_failed', status: r.status };
+      return { items: j.items || [] };
+    }
+    if (fc.name === 'read_cart') return summarize(await cart());
+    if (fc.name === 'add_to_cart') {
+      const r = await fetch(API + '/cart/items', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ product_id: Number(a.product_id), qty: Number(a.qty || 1) }),
+      });
+      const j = await r.json().catch(() => ({}));
+      refreshCartUi();
+      if (!r.ok) return { error: 'add_failed', status: r.status, detail: String(j.error || '').slice(0, 80) };
+      return { ok: true, cart: summarize(j.cart || j) };
+    }
+    if (fc.name === 'remove_from_cart') {
+      const c = await cart();
+      const rows = (c && (c.items || c.lines || c.cart_items)) || [];
+      const line = rows.find((i) => Number(i.product_id) === Number(a.product_id));
+      if (!line) return { error: 'not_in_cart' };
+      const r = await fetch(API + '/cart/items/' + Number(line.id), { method: 'DELETE', headers: authHeaders() });
+      refreshCartUi();
+      if (!r.ok) return { error: 'remove_failed', status: r.status };
+      return { ok: true, cart: summarize(await cart()) };
+    }
+    return { error: 'unknown_tool' };
+  }
+
+  // ── session ──────────────────────────────────────────────────────────────────────────────────────
+  async function start() {
+    if (running || starting) return;
+    starting = true;
+    setState('بجهز الجلسة…');
+    let tok;
+    try {
+      const r = await fetch(API + '/live/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ model: MODEL }),
+      });
+      if (r.status === 403) { setState('الصوت الحقيقي متاح لحساب صاحب التطبيق بس'); starting = false; return; }
+      tok = await r.json();
+    } catch (e) {
+      setState('مش قادر أوصل للسيرفر'); starting = false; return;
+    }
+    if (!tok || !tok.token) { setState('الجلسة ما جاتش'); starting = false; return; }
+
+    ws = new WebSocket(WSBASE + encodeURIComponent(tok.token));
+    ws.onopen = () => { ws.send(JSON.stringify({ setup: { model: 'models/' + MODEL } })); setState('بستنى الجلسة…'); };
+    ws.onmessage = onMessage;
+    ws.onerror = () => setState('خطأ في الاتصال');
+    ws.onclose = (e) => { teardown(); setState('الجلسة اتقفلت' + (e && e.code ? ' (' + e.code + ')' : '')); };
+    running = true;
+    starting = false;
+    document.body.classList.add('lv-on');
+  }
+
+  async function onMessage(ev) {
+    let raw;
+    if (typeof ev.data === 'string') raw = ev.data;
+    else if (ev.data instanceof Blob) raw = await ev.data.text();
+    else raw = new TextDecoder().decode(new Uint8Array(ev.data));
+    let m; try { m = JSON.parse(raw); } catch { return; }
+
+    if (m.setupComplete) { setState('اتكلم عادي'); startMic(); return; }
+    if (m.toolCall) {
+      const responses = [];
+      for (const fc of (m.toolCall.functionCalls || [])) {
+        const out = await runTool(fc);
+        responses.push({ id: fc.id, name: fc.name, response: out });
+      }
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+      return;
+    }
+    if (m.serverContent) { onContent(m.serverContent); return; }
+  }
+
+  function onContent(sc) {
+    if (sc.interrupted) stopPlayback();
+    const now = Date.now();
+    if (sc.outputTranscription && sc.outputTranscription.text) {
+      if (!botRow || now - botAt > 4000) { botRow = line('bot', ''); }
+      botAt = now;
+      if (botRow) botRow.textContent += sc.outputTranscription.text;
+    }
+    for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) {
+      if (p.text) line('bot', p.text);
+      if (p.inlineData && p.inlineData.data) playPcm(p.inlineData.data, p.inlineData.mimeType);
+    }
+    if (sc.turnComplete) setState('اتكلم عادي');
+  }
+
+  // ── mic in ──────────────────────────────────────────────────────────────────────────────────────
+  const WORKLET = "class Cap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',Cap);";
+
+  async function startMic() {
+    if (micStream) return;
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      setState('المايك مش متاح');
+      return;
+    }
+    inCtx = new (window.AudioContext || window.webkitAudioContext)();
+    await inCtx.resume();
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+    await inCtx.audioWorklet.addModule(url);
+    srcNode = inCtx.createMediaStreamSource(micStream);
+    micNode = new AudioWorkletNode(inCtx, 'cap');
+    zeroGain = inCtx.createGain(); zeroGain.gain.value = 0;
+    micNode.port.onmessage = (e) => onFrames(e.data);
+    srcNode.connect(micNode); micNode.connect(zeroGain); zeroGain.connect(inCtx.destination);
+  }
+
+  function onFrames(f32) {
+    if (!inCtx || !ws || ws.readyState !== 1) return;
+    if (playing.length) {
+      let sum = 0;
+      for (let i = 0; i < f32.length; i++) sum += f32[i] * f32[i];
+      if (Math.sqrt(sum / f32.length) > 0.035) stopPlayback();   // barge-in, immediately
+    }
+    for (let i = 0; i < f32.length; i++) acc.push(f32[i]);
+    const ratio = inCtx.sampleRate / 16000;
+    const need = Math.round(1600 * ratio);
+    while (acc.length >= need) {
+      const chunk = acc.splice(0, need);
+      const out = new Int16Array(1600);
+      for (let i = 0; i < 1600; i++) {
+        let s = 0;
+        const a = Math.floor(i * ratio), b = Math.min(chunk.length, Math.floor((i + 1) * ratio));
+        for (let j = a; j < b; j++) s += chunk[j];
+        s = b > a ? s / (b - a) : 0;
+        out[i] = Math.max(-1, Math.min(1, s)) * 32767;
+      }
+      ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(out), mimeType: 'audio/pcm;rate=16000' } } }));
+    }
+  }
+
+  function b64(i16) {
+    const u8 = new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength);
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
+  // ── audio out ───────────────────────────────────────────────────────────────────────────────────
+  function playPcm(data, mime) {
+    if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (outCtx.state === 'suspended') outCtx.resume();
+    const rate = Number((/rate=(\d+)/.exec(mime || '') || [])[1] || 24000);
+    const bin = atob(data);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const i16 = new Int16Array(u8.buffer, 0, Math.floor(u8.byteLength / 2));
+    const f32 = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    const buf = outCtx.createBuffer(1, f32.length, rate);
+    buf.copyToChannel(f32, 0);
+    const src = outCtx.createBufferSource();
+    src.buffer = buf; src.connect(outCtx.destination);
+    if (playHead < outCtx.currentTime + 0.02) playHead = outCtx.currentTime + 0.08;
+    src.start(playHead);
+    playHead += buf.duration;
+    playing.push(src);
+    src.onended = () => { playing = playing.filter((s) => s !== src); };
+  }
+
+  function stopPlayback() {
+    for (const s of playing) { try { s.stop(); } catch (e) {} }
+    playing = []; playHead = 0;
+  }
+
+  function teardown() {
+    stopPlayback();
+    if (micNode) { try { micNode.port.onmessage = null; micNode.disconnect(); } catch (e) {} micNode = null; }
+    if (srcNode) { try { srcNode.disconnect(); } catch (e) {} srcNode = null; }
+    if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+    if (inCtx) { try { inCtx.close(); } catch (e) {} inCtx = null; }
+    acc = []; running = false; starting = false; botRow = null;
+    document.body.classList.remove('lv-on');
+  }
+
+  window.liveVoiceToggle = function () {
+    if (running) {
+      if (ws) { try { ws.close(1000); } catch (e) {} ws = null; }
+      teardown(); setState('اتقفل');
+      return;
+    }
+    start();
+  };
+})();
