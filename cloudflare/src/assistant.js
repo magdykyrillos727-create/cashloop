@@ -487,18 +487,21 @@ async function triExists(env, toks) {
 // The candidate ids for an ask, and whether the index that produced them answers the same question the LIKE
 // does. `exact` is what lets a search that came back empty be believed instead of re-read as a full scan.
 async function ftsIds(env, q, cap = 300) {
+  // Every form the word is searched in, not just the word: the LIKE groups below match «ميه» and its synonym
+  // «مياه», so a candidate set built from «ميه» alone would leave the water out and the index would be a gate.
   const toks = [...new Set(words(q).map((t) => foldName(bare(t))).filter((t) => t && t.length >= 2))].slice(0, 6);
   if (!toks.length) return { ids: null, exact: false };
+  const forms = [...new Set(toks.flatMap((t) => variants(t).map((v) => foldName(v))))];
   // Every word long enough for the trigram index - or a bare number, which is a strength or a quantity and is
   // always said next to a name - makes its answer the LIKE answer: an empty result is then the truth rather
   // than a reason to walk the table again.
   const covered = toks.filter((t) => t.length >= 3);
   const numbers = toks.filter((t) => t.length < 3 && /^[0-9]+$/.test(t));
   if (covered.length && covered.length + numbers.length === toks.length && (await triAvailable(env))) {
-    return { ids: await triIds(env, covered, Math.max(cap, 500)), exact: true };
+    return { ids: await triIds(env, forms, Math.max(cap, 500)), exact: true };
   }
   try {
-    const match = toks.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
+    const match = forms.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
     const r = await env.DB.prepare('SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT ?').bind(match, cap).all();
     const ids = (r.results || []).map((x) => Number(x.rowid)).filter(Boolean);
     return { ids: ids.length ? ids : null, exact: false };
