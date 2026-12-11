@@ -23,7 +23,11 @@ async function apiCall(p,o={},hdr={}){
  try{ r=await fetch('/api'+p,{...o,headers:h,body:o.body?JSON.stringify(o.body):undefined,...(o.signal?{signal:o.signal}:(ctl?{signal:ctl.signal}:{}))}); }
  catch(e){ const slow=e&&e.name==='AbortError'; throw Object.assign(new Error(slow?'الشبكة بطيئة، قولي تاني':'مش قادر أوصل للسيرفر، جرب تاني'),{status:0,timeout:slow}); }
  finally{ if(to)clearTimeout(to); }
- const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code});return j}
+ const j=await r.json().catch(()=>({}));
+ // A 5xx is not the customer's mistake and not a bad password: the database or the Worker is down, and
+ // the screen has to say that in words he can act on instead of a bare "خطأ" or a spinner that never stops.
+ if(r.status>=500)throw Object.assign(new Error(t('الخدمة مش متاحة دلوقتي، جرب تاني بعد شوية','The service is unavailable right now, try again shortly')),{status:r.status,code:j.code,down:true});
+ if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code});return j}
 async function download(p,hdr,name){const r=await fetch('/api'+p,{headers:hdr});if(!r.ok)return toast('تعذر التنزيل');const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 

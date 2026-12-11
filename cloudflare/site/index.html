@@ -1176,7 +1176,9 @@ window.consultCancel=async id=>{if(!confirm(t('إلغاء الاستشارة؟ �
 
 async function route(keep){nav();cartBar();const hh=(location.hash||'#/');document.body.classList.toggle('home',hh==='#/'||hh===''||hh==='#/voice');const [,a,b]=(location.hash||'#/').slice(1).split('/');const f=R['/'+(a||'')];
  try{SETTINGS=await api('/settings');$('#app').innerHTML=await (f?f(b):`<div class="card">${t('الصفحة غير موجودة','Page not found')}</div>`);if(window.shelfWatch)shelfWatch();if(!['/'].includes('/'+(a||''))&&(a||'')!=='staff')loadMe()}
- catch(e){if(e.status===401)location.hash='#/login';else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
+ catch(e){if(e.status===401)location.hash='#/login';
+ else if(e.down)$('#app').innerHTML=`<div class="card"><b>${esc(e.message)}</b><div class="sub">${t('البيانات مش موجودة دلوقتي، مش مشكلة في حسابك.','The data is not available right now. This is not a problem with your account.')}</div><button class="btn" onclick="route()">${t('جرب تاني','Try again')}</button></div>`;
+ else $('#app').innerHTML=`<div class="card">${esc(e.message)}</div>`}}
 const __lz=new IntersectionObserver(es=>{for(const e of es){const v=e.target;if(e.isIntersecting&&v.dataset.src){v.src=v.dataset.src;v.removeAttribute('data-src');try{v.play()}catch(_){}__lz.unobserve(v)}}},{rootMargin:'150px'});
 window.lazyChar=()=>document.querySelectorAll('video[data-src]').forEach(v=>__lz.observe(v));
 addEventListener('hashchange',()=>{route();setTimeout(lazyChar,80);setTimeout(lazyChar,700)});route();setTimeout(lazyChar,80);setTimeout(lazyChar,700);
