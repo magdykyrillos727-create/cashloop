@@ -328,6 +328,9 @@ async function handle(req, env, url) {
         in_stock: !!r.in_stock,
         rx: !!r.rx,
       }));
+      // A counter, never the words: how often the shelf answers the voice, and how often it answers nothing.
+      // That is what makes a "not found" explainable later without keeping anything the customer said.
+      await countLive(env, items.length ? 'live-search' : 'live-search-miss');
       return json({ q, count: items.length, items, loose });
     }
     if (path === '/live/token' && req.method === 'POST') {
@@ -865,4 +868,16 @@ async function liveOwner(req, env) {
   if (!who || !who.userId) return null;
   const ids = String(env.LIVE_OWNER_IDS || '').split(',').map((x) => x.trim()).filter(Boolean);
   return ids.includes(String(who.userId)) ? who : null;
+}
+
+// Counters for the live path: a number per day, no query text, no transcript, nothing about a person.
+async function countLive(env, model) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO model_usage (day, model, kind, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 'live', 1, 0, 0, 0)
+       ON CONFLICT(day, model, kind) DO UPDATE SET calls = calls + 1`
+    ).bind(new Date().toISOString().slice(0, 10), model).run();
+  } catch (e) {
+    // A counter that cannot be written must not cost the customer an answer.
+  }
 }
