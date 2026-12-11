@@ -2,7 +2,7 @@ import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './tts.js';
-import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder } from './assistant.js';
+import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, noteFullScanMiss } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 
@@ -346,7 +346,10 @@ async function handle(req, env, url) {
       let loose = false;
       if (!rows || !rows.length) {
         const stripped = String(q).replace(/[يو]/g, '');
-        if (stripped.length >= 3) {
+        // The loose pass reads every product (the REPLACE() chain cannot use an index): a repeat of a miss, or an
+        // hour already spent, answers "not available" instead.
+        const scanKey = 'live-loose|' + stripped;
+        if (stripped.length >= 3 && fullScanAllowed(env, scanKey)) {
           const like = '%' + stripped.replace(/[%_]/g, '') + '%';
           const r2 = await env.DB.prepare(
             `SELECT p.id, p.merchant_id, p.name_ar, p.price_cents, p.unit, p.price_on_request, p.in_stock, p.rx,
@@ -358,6 +361,7 @@ async function handle(req, env, url) {
           ).bind(like).all();
           rows = (r2 && r2.results) || [];
           loose = rows.length > 0;
+          if (!loose) noteFullScanMiss(scanKey);
         }
       }
       const items = (rows || []).slice(0, 6).map((r) => ({

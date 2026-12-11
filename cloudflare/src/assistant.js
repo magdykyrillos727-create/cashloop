@@ -637,7 +637,56 @@ async function ftsIds(env, q, cap = 300) {
   }
 }
 
+// ── The whole-catalogue read is the expensive one ───────────────────────────────────────────────────────
+// A search that has candidate ids reads a few hundred rows. A search with none (the word is not in the index,
+// or the medicine is not on the shelf) walks every product: ~18,000 rows read, and a sentence that is not there
+// does it two or three times over (one run on 2026-12-11 read 47,746 rows for «الفيزرت 100»). D1's free tier
+// counts rows read per day, so that walk is metered here, per isolate:
+//   - a sentence that already came back empty from a whole-catalogue read is answered "not found" for a few
+//     minutes instead of being read again (people repeat themselves, and so does the model);
+//   - the whole-catalogue reads in one hour are capped; past the cap a search answers from the index only, and
+//     an ask the index cannot find is "not found" - the safe answer for a medicine - instead of the app
+//     running out of reads for everyone.
+// Both are soft: an isolate that restarts starts clean, and nothing here ever answers with a different product.
+const SCAN = { misses: new Map(), stamps: [] };
+const SCAN_MISS_TTL_MS = 5 * 60 * 1000;
+const SCAN_HOUR_MS = 60 * 60 * 1000;
+export function __resetScanState() { SCAN.misses.clear(); SCAN.stamps.length = 0; }
+function scanKnownMiss(env, key) {
+  const ttl = env && env.SCAN_MISS_TTL_MS !== undefined ? Number(env.SCAN_MISS_TTL_MS) : SCAN_MISS_TTL_MS;
+  const at = SCAN.misses.get(key);
+  return at !== undefined && ttl > 0 && Date.now() - at < ttl;
+}
+// May this statement read the whole catalogue now? A known miss, or a spent hour, says no. A yes spends one.
+// The cap counts whole-catalogue statements (each is ~18,000 rows read), not sentences.
+export function fullScanAllowed(env, key) {
+  const now = Date.now();
+  if (scanKnownMiss(env, key)) return false;
+  const cap = env && env.FULL_SCAN_CAP_PER_HOUR !== undefined ? Number(env.FULL_SCAN_CAP_PER_HOUR) : 20;
+  while (SCAN.stamps.length && now - SCAN.stamps[0] > SCAN_HOUR_MS) SCAN.stamps.shift();
+  if (SCAN.stamps.length >= cap) return false;
+  SCAN.stamps.push(now);
+  return true;
+}
+export function noteFullScanMiss(key) {
+  if (SCAN.misses.size > 500) SCAN.misses.clear();
+  SCAN.misses.set(key, Date.now());
+}
 async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact) {
+  if (ids === undefined) {
+    const cand = await ftsIds(env, seg);
+    ids = cand.ids;
+    exact = cand.exact;
+  }
+  if (ids && ids.length) return searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact);
+  const key = ['seg', norm(seg), onlyMerchant || '', sector || '', sym && sym.terms ? sym.terms.join(',') : '', pruned ? 1 : 0, relaxed ? 1 : 0].join('|');
+  if (scanKnownMiss(env, key)) return [];
+  const res = await searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact);
+  if (!(res && res.length) && !(res && res.ambiguous)) noteFullScanMiss(key);
+  return res;
+}
+
+async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact) {
   // The candidates for this ask, worked out once per call when the caller does not hold them: a rewritten
   // ask (a typo fixed, a colour set aside) is a different ask and needs its own.
   if (ids === undefined) {
@@ -686,7 +735,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       }
       if (indexed) {
         probes.forEach((t) => { if (!verdict.get(t)) unknown.push(t); });
-      } else {
+      } else if (fullScanAllowed(env, 'probe|' + probes.join(','))) {
         const cols = probes.map((t, i) => {
           const vs = variants(t);
           return `MAX(CASE WHEN ${vs.map(() => `(${NAMEX.replace(/p\.name_ar/g, 'name_ar')} LIKE ? OR name_en LIKE ?)`).join(' OR ')} THEN 1 ELSE 0 END) AS t${i}`;
@@ -803,7 +852,13 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       LIMIT 500`;
   };
   const idArgs = ids && ids.length ? [JSON.stringify(ids)] : [];
-  let rows = await env.DB.prepare(build(' AND ')).bind(...args, ...idArgs).all();
+  // Every read of the rows goes through here. With candidate ids it is a few hundred rows; without them it is
+  // the whole catalogue, and that is the one that is metered.
+  const readRows = async (sqlText) => {
+    if (!idArgs.length && !fullScanAllowed(env, 'sql|' + sqlText.length + '|' + args.join('|'))) return { results: [] };
+    return env.DB.prepare(sqlText).bind(...args, ...idArgs).all();
+  };
+  let rows = await readRows(build(' AND '));
   // The customer said رجالي and the only row that is that product carries no gender in its name
   // ("بنطلون جينز"). Asking again or saying "not available" would both be wrong: the shop's own search
   // finds it. So the gender filter is set aside rather than the product, and the rows remember which
@@ -812,14 +867,14 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   if (audienceWhere && !(rows.results || []).length) {
     const saved = audienceWhere;
     audienceWhere = null;
-    const loose = await env.DB.prepare(build(' AND ')).bind(...args, ...idArgs).all();
+    const loose = await readRows(build(' AND '));
     audienceWhere = saved;
     if ((loose.results || []).length) {
       genderRelaxed = aud === 'men' ? 'رجالي' : aud === 'women' ? 'نسائي' : 'أطفال';
       rows = { results: loose.results.map((r) => ({ ...r, _gender: genderRelaxed })) };
     }
   }
-  if (!(rows.results || []).length && groups.length > 1) rows = await env.DB.prepare(build(' OR ')).bind(...args, ...idArgs).all();
+  if (!(rows.results || []).length && groups.length > 1) rows = await readRows(build(' OR '));
   // The molecule list is a guess about the brands a shelf carries, and this catalogue writes many
   // medicines as the complaint itself - "سيكيم للكحة", "شراب السعال". When none of the brands is there,
   // the complaint's own word answers the ask, and only from a pharmacy shelf.
@@ -843,7 +898,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       // build() still puts the candidate list in the SQL whenever there are ids, so this second query has
       // to carry the same bound value. Without it the statement had one placeholder more than values and
       // the whole reply failed - a complaint word asked about a medicine answered with an error.
-      const alt = await env.DB.prepare(build(' AND ')).bind(...args, ...idArgs).all();
+      const alt = await readRows(build(' AND '));
       rows = { results: [...(rows.results || []), ...(alt.results || [])] };
     }
   }
@@ -1111,14 +1166,17 @@ async function searchProducts(env, q, limit = 6) {
     // The index is a shortcut, never a gate: if it narrowed the search to nothing, the full scan answers.
     // That is only true of an index that can miss a word - the trigram one answers the same question the
     // LIKE does, so an empty result from it is the answer, not a reason to read the catalogue again.
-    if (!res.length && ids && !found.exact) res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null);
+    // The two whole-catalogue fallbacks below are the same call; it runs once per ask, not once per reason.
+    let fullRes = null;
+    const fullRead = async () => (fullRes = fullRes || await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null));
+    if (!res.length && ids && !found.exact) res = await fullRead();
     // A strength said without its unit is decided by the rows, and the index can narrow the search to another
     // strength before the rows are seen: "ارموويك 50" came back as the 150 mg row that way. When no row in
     // hand carries the number he said, the part is searched again without the index, so the strength he named
     // is looked for instead of a different one being accepted in its place.
     const bareWant = bareStrengthIn(parts[i]);
     if (ids && !found.exact && bareWant && !res.some((r) => strengthIsTheName(r, bareWant.value))) {
-      const full = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null);
+      const full = await fullRead();
       if (full.length) res = full;
     }
     if (res.ambiguous) { ambiguous = ambiguous || res.ambiguous; }
