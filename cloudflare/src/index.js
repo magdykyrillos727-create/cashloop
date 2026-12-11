@@ -188,22 +188,31 @@ const voiceCallerOf = (env) => env.__voiceCaller || (env.VOICE_MOCK_JSON ? async
 // instead of guessed. first() returns a row rather than a result, so it counts as the one row it asked for.
 function countingDb(env, c) {
   if (!env || !env.DB) return env;
-  const note = (r) => { const m = r && r.meta; if (m && typeof m.rows_read === 'number') c.rows += m.rows_read; return r; };
-  const wrap = (s) => ({
-    bind: (...a) => wrap(s.bind(...a)),
-    first: (...a) => { c.st++; return s.first(...a).then((r) => { if (r) c.rows += 1; return r; }); },
-    all: (...a) => { c.st++; return s.all(...a).then(note); },
-    run: (...a) => { c.st++; return s.run(...a).then(note); },
-    raw: (...a) => { c.st++; return s.raw(...a); },
+  // Which statement spent the rows, for the one request that asks (x-d1-debug). Off by default: the plain
+  // two headers are the contract, the log is for measuring a turn while the cost is being worked on.
+  const rec = (sql, rows) => { if (c.debug) (c.log || (c.log = [])).push([String(sql || '').replace(/\s+/g, ' ').slice(0, 90), rows]); };
+  const note = (r, sql) => {
+    const m = r && r.meta;
+    if (m && typeof m.rows_read === 'number') { c.rows += m.rows_read; rec(sql, m.rows_read); } else rec(sql, 0);
+    return r;
+  };
+  const wrap = (s, sql) => ({
+    bind: (...a) => wrap(s.bind(...a), sql),
+    first: (...a) => { c.st++; return s.first(...a).then((r) => { if (r) { c.rows += 1; rec(sql, 1); } else rec(sql, 0); return r; }); },
+    all: (...a) => { c.st++; return s.all(...a).then((r) => note(r, sql)); },
+    run: (...a) => { c.st++; return s.run(...a).then((r) => note(r, sql)); },
+    raw: (...a) => { c.st++; rec(sql, 0); return s.raw(...a); },
     // The statement underneath, so batch() can hand D1 the real prepared statements it expects.
     stmt: s,
+    sql,
   });
   const DB = {
-    prepare: (sql) => wrap(env.DB.prepare(sql)),
+    prepare: (sql) => wrap(env.DB.prepare(sql), sql),
     batch: (stmts) => {
       const list = (stmts || []).map((x) => (x && x.stmt) || x);
+      const sqls = (stmts || []).map((x) => (x && x.sql) || '');
       c.st += list.length;
-      return env.DB.batch(list).then((rs) => (rs || []).map(note));
+      return env.DB.batch(list).then((rs) => (rs || []).map((r, i) => note(r, sqls[i])));
     },
     exec: (sql) => { c.st++; return env.DB.exec(sql); },
     dump: () => env.DB.dump(),
@@ -215,12 +224,16 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
-    const cost = { st: 0, rows: 0 };
+    const cost = { st: 0, rows: 0, debug: req.headers.get('x-d1-debug') === '1' };
     const res = await handle(req, countingDb(env, cost), url);
     const h = cors(req);
     for (const k in h) res.headers.set(k, h[k]);
     res.headers.set('x-d1-statements', String(cost.st));
     res.headers.set('x-d1-rows', String(cost.rows));
+    if (cost.debug && cost.log) {
+      res.headers.set('x-d1-log', Buffer.from(JSON.stringify(cost.log)).toString('base64'));
+      res.headers.set('access-control-expose-headers', 'x-d1-statements, x-d1-rows, x-d1-log');
+    }
     return res;
   },
 };
