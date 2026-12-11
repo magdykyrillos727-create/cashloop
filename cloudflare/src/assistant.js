@@ -1232,15 +1232,15 @@ async function settingNumber(env, key, fallback) {
 }
 
 // What one request cost in tokens, so the price of a thousand orders can be worked out instead of guessed.
-async function logTokens(env, model, usage) {
+async function logTokens(env, model, usage, kind = 'all') {
   if (!usage || !usage.total) return;
   const day = new Date().toISOString().slice(0, 10);
   try {
     await env.DB.prepare(
-      `INSERT INTO model_usage (day, model, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 1, ?, ?, ?)
-       ON CONFLICT(day, model) DO UPDATE SET calls = calls + 1, prompt_tokens = prompt_tokens + excluded.prompt_tokens,
+      `INSERT INTO model_usage (day, model, kind, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, ?, 1, ?, ?, ?)
+       ON CONFLICT(day, model, kind) DO UPDATE SET calls = calls + 1, prompt_tokens = prompt_tokens + excluded.prompt_tokens,
          output_tokens = output_tokens + excluded.output_tokens, total_tokens = total_tokens + excluded.total_tokens`
-    ).bind(day, model, usage.prompt || 0, usage.output || 0, usage.total || 0).run();
+    ).bind(day, model, kind, usage.prompt || 0, usage.output || 0, usage.total || 0).run();
   } catch (e) {
     // The answer is already right; a counter that cannot be written is not a reason to lose it.
   }
@@ -1255,9 +1255,11 @@ async function modelBudget(env, model, kind) {
   // only the counter is kept, so the price of a thousand orders can still be read out of model_usage. Left at
   // 0 the free-tier ceiling applies, which is what a project without billing actually has.
   const paid = (await settingNumber(env, 'model_paid_tier', 0)) === 1;
-  const limit = paid ? Infinity : await settingNumber(env, `model_daily_limit_${kind}`, 20);
+  // A runaway guard, not a quota model: the provider's 429 is what says the day's quota is spent, and it is
+  // handled as a quota (see withModelChain). A number of ours must never be what silences the app.
+  const limit = paid ? Infinity : await settingNumber(env, `model_daily_limit_${kind}`, 1000);
   try {
-    const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ?').bind(day, model).first();
+    const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ? AND kind = ?').bind(day, model, kind).first();
     // Only an answer counts. A refusal spends none of Google's allowance, so counting it here only taught
     // the app to stop using a model that had answered nothing at all.
     return paid || !(row && Number(row.calls) >= limit);
@@ -1320,7 +1322,12 @@ const ORDER_SYSTEM = `مساعد طلبات Cash Loop - بني مزار. رد ب
 // comma separated, first is the primary and the rest are the fallbacks in order. Nothing else in the
 // assistant names a model, so changing the order is changing one value.
 const DEFAULT_CHAIN = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
-function modelChain(env) {
+function modelChain(env, kind) {
+  // A kind may name its own list: GEMINI_STT_MODEL for hearing, GEMINI_VOICE_MODEL for the spoken reply.
+  // Unset, every kind walks the same list, which is what a flash model that accepts audio can do.
+  const own = kind === 'stt' ? env.GEMINI_STT_MODEL : kind === 'voice' ? env.GEMINI_VOICE_MODEL : '';
+  const named = String(own || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (named.length) return [...new Set(named)];
   const listed = String(env.GEMINI_MODEL || '').split(',').map((x) => x.trim()).filter(Boolean);
   return listed.length ? [...new Set(listed)] : DEFAULT_CHAIN;
 }
@@ -1331,13 +1338,17 @@ function modelChain(env) {
 async function withModelChain(env, kind, attempt) {
   const budgetMs = await settingNumber(env, 'model_total_budget_ms', 12000);
   const started = Date.now();
-  for (const model of modelChain(env)) {
+  for (const model of modelChain(env, kind)) {
     if (Date.now() - started > budgetMs) break;
     if (await modelDown(env, model)) continue;
     if (!(await modelBudget(env, model, kind))) continue;
     const r = await attempt(model);
     if (r && r.ok) return r.value;
-    if (r && r.down) await markModelDown(env, model);
+    // A 429 is the provider saying the quota is spent: that model is out for the day. A 5xx or a timeout is a
+    // bad minute, not a bad day - it cools down for a few minutes and comes back, instead of silencing the
+    // model until midnight and taking the voice path down with it.
+    if (r && r.quota) await markModelDown(env, model);
+    else if (r && r.down) await coolDown(env, model);
   }
   return null;
 }
@@ -1354,8 +1365,20 @@ function downKey(model) { return 'model_down_' + model; }
 async function modelDown(env, model) {
   try {
     const r = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(downKey(model)).first();
-    return !!(r && String(r.value) === new Date().toISOString().slice(0, 10));
+    if (r && String(r.value) === new Date().toISOString().slice(0, 10)) return true;
+    // still cooling down from a temporary fault?
+    const cool = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind('model_cool_' + model).first();
+    return !!(cool && String(cool.value) > new Date().toISOString());
   } catch (e) { return false; }
+}
+// A temporary fault is a cooldown, not a verdict on the whole day.
+const COOL_MINUTES = 10;
+async function coolDown(env, model) {
+  try {
+    await env.DB.prepare("INSERT INTO settings (key, value, note) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind('model_cool_' + model, new Date(Date.now() + COOL_MINUTES * 60000).toISOString(),
+        'الموديل رد بخطأ مؤقت: بيتخطى دقايق ويرجع، مش لآخر اليوم').run();
+  } catch (e) { /* a mark that cannot be written must not stop an answer */ }
 }
 async function markModelDown(env, model) {
   const day = new Date().toISOString().slice(0, 10);
@@ -1400,7 +1423,7 @@ async function orderWithModel(env, query, rows, ctx) {
   return withModelChain(env, 'order', async (model) => {
     const r = await geminiJson(env, model, ORDER_SYSTEM, user, 250);
     if (r.json) {
-      await logTokens(env, model, r.usage);
+      await logTokens(env, model, r.usage, 'order');
       // The exact rows the model was shown travel back with the answer under the debug header, so a proof can
       // show what it saw and not just what it said.
       return { ok: true, value: { ...normaliseOrder(r.json), model, raw: r.text, usage: r.usage || null, sent: catalogue } };
@@ -1719,7 +1742,7 @@ async function orderWithTools(env, query, rows, ctx) {
     });
     // Calls were made and the cart is built even if the last round ran out: that is a usable order.
     if (r.ok || (r.trace && r.trace.length)) {
-      await logTokens(env, model, r.usage);
+      await logTokens(env, model, r.usage, 'order');
       return { ok: true, value: { ...r, model } };
     }
     return { ok: false, down: !!r.down };
@@ -2202,13 +2225,13 @@ async function askModel(env, q, hits) {
         body: JSON.stringify(body),
         signal: ctl.signal,
       });
-      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500 };
+      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500, quota: res.status === 429 };
       const data = await res.json();
       const u = (data && data.usageMetadata) || {};
       const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
         && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
       if (!text) return { ok: false, down: false };
-      await logTokens(env, model, { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 });
+      await logTokens(env, model, { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 }, 'answer');
       return { ok: true, value: { text, model } };
     } catch (e) {
       return { ok: false, down: false }; // a slow or broken call is a failure to fail over from, not an error
@@ -2284,14 +2307,14 @@ async function voiceJson(env, prompt, audio, cfg, caller) {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(body), signal: ctl.signal,
       });
-      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500 };
+      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500, quota: res.status === 429 };
       const data = await res.json();
       const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
         && data.candidates[0].content.parts && data.candidates[0].content.parts.map((x) => x.text || '').join('').trim();
       if (!text) return { ok: false, down: false };
       const u = (data && data.usageMetadata) || {};
       const usage = { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0 };
-      await logTokens(env, model, { prompt: usage.prompt, output: usage.output, total: u.totalTokenCount || (usage.prompt + usage.output) });
+      await logTokens(env, model, { prompt: usage.prompt, output: usage.output, total: u.totalTokenCount || (usage.prompt + usage.output) }, 'voice');
       return { ok: true, value: { text, usage } };
     } catch (e) {
       return { ok: false, down: false };
@@ -2376,7 +2399,7 @@ async function transcribeAudio(env, base64, mime) {
         body: JSON.stringify(body),
         signal: ctl.signal,
       });
-      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500 };
+      if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500, quota: res.status === 429 };
       const data = await res.json();
       const text = data && data.candidates && data.candidates[0] && data.candidates[0].content
         && data.candidates[0].content.parts && data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
@@ -2385,7 +2408,7 @@ async function transcribeAudio(env, base64, mime) {
       if (!clean || /^مفيش كلام\.?$/.test(clean)) return { ok: false, down: false };
       const u = (data && data.usageMetadata) || {};
       const usage = { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 };
-      await logTokens(env, model, usage);
+      await logTokens(env, model, usage, 'stt');
       return { ok: true, value: { text: clean, model, usage, hints: hintList.length } };
     } catch (e) {
       return { ok: false, down: false };

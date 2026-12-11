@@ -374,7 +374,10 @@ async function handle(req, env, url) {
       let r;
       if (b.audio) {
         const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, voiceCallerOf(env));
-        if (!ex) return bad('مقدرتش أسمع التسجيل', 502);
+        // The model is the optional ear, not the only one: when it is unavailable the app must say so plainly
+        // and send the customer to the phone's own recogniser or the keyboard. `code` is what the page reads;
+        // the status is 503 because the service is temporarily unable, not because the request was wrong.
+        if (!ex) return json({ error: 'الصوت مش متاح دلوقتي — اكتب طلبك وأنا أنفذه', code: 'stt_unavailable' }, 503);
         // The words the customer said go through the same assistant the text path uses, so a spoken sentence
         // reaches the tools: the search, the cart, the invoice, the alternatives and the shop's own facts. The
         // deterministic spoken flow stays as the fallback if the assistant cannot answer.

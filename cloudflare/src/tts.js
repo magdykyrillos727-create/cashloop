@@ -79,7 +79,8 @@ export function ttsDay(now = Date.now()) {
 
 export async function ttsCallsToday(env) {
   try {
-    const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ?').bind(ttsDay(), TTS_BUDGET_KEY).first();
+    const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ? AND kind = ?')
+      .bind(ttsDay(), TTS_BUDGET_KEY, 'tts').first();
     return row ? Number(row.calls) || 0 : 0;
   } catch (e) {
     return 0;
@@ -89,8 +90,8 @@ export async function ttsCallsToday(env) {
 export async function noteTtsCall(env) {
   try {
     await env.DB.prepare(
-      `INSERT INTO model_usage (day, model, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 1, 0, 0, 0)
-       ON CONFLICT(day, model) DO UPDATE SET calls = calls + 1`
+      `INSERT INTO model_usage (day, model, kind, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 'tts', 1, 0, 0, 0)
+       ON CONFLICT(day, model, kind) DO UPDATE SET calls = calls + 1`
     ).bind(ttsDay(), TTS_BUDGET_KEY).run();
   } catch (e) {
     // A counter that cannot be written must not turn a spoken answer into silence.

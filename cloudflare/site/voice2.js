@@ -279,6 +279,23 @@ async function ai2Say(text, pick, typed, audio) {
     if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes
   } catch (e) {
     clearTimeout(fillerAt);
+    // The model could not hear the recording. That is not a network problem and not the customer's fault:
+    // hand the ear back to the phone's recogniser, and if this device has none, say so and put the keyboard
+    // in front of him. The basket and the conversation are untouched.
+    if (e && e.code === 'stt_unavailable') {
+      AI2.log = AI2.log.slice(0, thinkingAt);
+      if (window.SpeechRecognition || window.webkitSpeechRecognition) {
+        AI2.log.push({ me: false, t: 'معلش، هسمعك بمايك الموبايل.' });
+        ai2Render();
+        ai2StartRecogniser(AI2.handsFree);
+        return;
+      }
+      AI2.log.push({ me: true, t: clean }, { me: false, t: VOICE_TRY_TYPE });
+      ai2Render();
+      ai2Speak(VOICE_TRY_TYPE);
+      setTimeout(() => { try { const q = document.getElementById('a2q'); if (q) { q.scrollIntoView({ block: 'center' }); q.focus(); } } catch (err) {} }, 60);
+      return;
+    }
     const msg = e && e.status === 401 ? 'سجّل دخول عشان نكمل، أو اكتب طلبك في الخانة تحت.'
       : (e && e.timeout ? 'الشبكة بطيئة يا فندم، قولي تاني كمان شوية.' : 'حصلت مشكلة في الشبكة، قولي تاني.');
     AI2.log = AI2.log.slice(0, thinkingAt);
@@ -316,6 +333,10 @@ function ai2KeepAwake() { clearTimeout(AI2.quiet); AI2.quiet = setTimeout(() => 
 // or end the moment it starts. When that happens the screen says so in plain Arabic and puts the text
 // box in front of him. A listening screen that never answers is the worst thing this page can show.
 const MIC_DOWN = 'الميك مش شغال في المتصفح ده، اكتب طلبك';
+// Safari on an iPhone is the case: the recogniser there does not do ar-EG, and the model ear is a quota.
+// Saying so and putting the keyboard in front of him beats a listening screen that answers nothing.
+const VOICE_UNAVAILABLE = 'الصوت مش متاح على الجهاز ده. اكتب طلبك تحت وأنا أنفذه.';
+const VOICE_TRY_TYPE = 'الصوت مش متاح دلوقتي. اكتب طلبك تحت وأنا أنفذه.';
 const MIC_HINT = 'ولو الميك متقفل، اسمح بيه من إعدادات المتصفح.';
 function ai2MicFail(message, hint) {
   AI2.micError = message;
@@ -329,11 +350,13 @@ function ai2MicFail(message, hint) {
   ai2Render();
   setTimeout(() => { try { const q = document.getElementById('a2q'); if (q) { q.scrollIntoView({ block: 'center' }); q.focus(); } } catch (e) {} }, 60);
 }
-// The recording is the first choice, not the phone's recogniser. A recogniser heard "يا كاشلوب عايز بخاخ فكس"
-// as "لك شروق عايز بخاخ فكس" and the sentence was already lost before the server saw it; the audio still
-// carries the words, so the audio is what gets transcribed. Everything here degrades: no recorder, a
-// refused microphone or a failed transcription all hand over to the recogniser, and the recogniser hands
-// over to the honest dead-mic line. He is never left on a listening screen that answers nothing.
+// The phone's own recogniser (ar-EG in Chrome) is the ear. Its text goes to the assistant that answers from
+// the catalogue, so a spoken order costs no model quota at all and keeps working when the day's model quota
+// is spent - which is exactly when the old flow went silent with a 502.
+//
+// The recording through the model is the optional second ear: used only when this browser has no recogniser,
+// or when the recogniser heard nothing at all. It is never the first choice, and when it is unavailable the
+// customer is told plainly to type instead of being left on a listening screen.
 function ai2Start(handsFree) {
   AI2.micError = null;
   AI2.micHint = null;
@@ -342,9 +365,15 @@ function ai2Start(handsFree) {
   AI2.handsFree = !!handsFree;
   AI2.oneshot = !handsFree;
   AI2.heard = false;
+  AI2.audioTried = false;   // one tap gets one try of the second ear, never a loop
   ai2WarmVoice();
-  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) { ai2StartRecorder(); return; }
-  ai2StartRecogniser(handsFree);
+  if (window.SpeechRecognition || window.webkitSpeechRecognition) { ai2StartRecogniser(handsFree); return; }
+  if (ai2CanRecord()) { ai2StartRecorder(); return; }
+  ai2MicFail(VOICE_UNAVAILABLE);
+}
+// The second ear costs model quota, so it is offered only where it is the only ear, or as a single retry.
+function ai2CanRecord() {
+  return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 }
 
 // Record, listen for the end of the sentence, send the audio, and answer what it says.
@@ -407,8 +436,10 @@ async function ai2Transcribe(blob) {
     await ai2Say('', null, true, { data: audio, mime: blob.type || 'audio/webm' });
   } catch (e) {
     AI2.busy = false;
-    // The transcription failed: the phone's recogniser is the next best ear, and the text box after it.
-    ai2StartRecogniser(AI2.handsFree);
+    AI2.audioTried = true;
+    // The recording could not be sent: the phone's recogniser is the next ear, the keyboard after it.
+    if (window.SpeechRecognition || window.webkitSpeechRecognition) { ai2StartRecogniser(AI2.handsFree); return; }
+    ai2MicFail(VOICE_UNAVAILABLE);
   }
 }
 
@@ -425,7 +456,7 @@ function ai2AfterNoSpeech() {
 
 function ai2StartRecogniser(handsFree) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { ai2MicFail(MIC_DOWN); return; }
+  if (!SR) { if (ai2CanRecord()) { ai2StartRecorder(); return; } ai2MicFail(VOICE_UNAVAILABLE); return; }
   ai2WarmVoice();               // a tap is the only moment iOS lets the first utterance out
   AI2.micError = null;
   AI2.micHint = null;
@@ -446,10 +477,17 @@ function ai2StartRecogniser(handsFree) {
   rec.onstart = () => { startedAt = Date.now(); orbSet('listening'); };
   rec.onerror = ev => {
     const e = (ev && ev.error) || '';
-    if (e === 'not-allowed' || e === 'service-not-allowed') ai2MicFail(MIC_DOWN, MIC_HINT);
-    else if (e === 'audio-capture') ai2MicFail(MIC_DOWN);
+    // This browser will not listen in Arabic: the recording through the model is the second ear, once.
+    if (e === 'language-not-supported' || e === 'not-allowed' || e === 'service-not-allowed') {
+      if (ai2CanRecord() && !AI2.audioTried) { AI2.audioTried = true; ai2StartRecorder(); return; }
+      ai2MicFail(VOICE_UNAVAILABLE);
+      return;
+    }
+    if (e === 'audio-capture') ai2MicFail(MIC_DOWN);
     else if (e === 'network') ai2MicFail(MIC_DOWN);
-    // "no-speech" and "aborted" are the customer being quiet or us closing it: not a broken browser
+    // Nothing was heard: try the model ear once before telling him to type.
+    else if (e === 'no-speech' && ai2CanRecord() && !AI2.audioTried) { AI2.audioTried = true; ai2StartRecorder(); }
+    // "aborted" is us closing it: not a broken browser
   };
   rec.onend = () => {
     if (!AI2.armed) return;
