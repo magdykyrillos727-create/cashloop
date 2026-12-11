@@ -67,7 +67,9 @@ const fakeFetch = async (url, init) => {
   // The app counts its own spoken answers: past the day's count the route refuses before Google does, so the
   // phone falls back to its own voice instead of every reply paying for a refusal.
   let spent = 0;
-  const full = { prepare: () => ({ bind() { return this; }, first: async () => ({ calls: 60 }), all: async () => ({ results: [] }), run: async () => { spent++; return {}; } }) };
+  // Only a write to the day's model counter is a spend. The console logs one row per request, and counting that
+  // as a model call would make this test measure the logger instead of the route.
+  const full = { prepare: (sql) => ({ bind() { return this; }, first: async () => ({ calls: 60 }), all: async () => ({ results: [] }), run: async () => { if (/model_usage/i.test(sql)) spent++; return {}; } }) };
   const env = { DB: full, GEMINI_API_KEY: 'k', TTS_ENABLED: '1', __ttsFetch: async () => { spent += 100; return { ok: true, status: 200, text: async () => '{}' }; } };
   const r = await call(env, { text: 'اختبار' });
   check("past the day's count the route refuses without calling the model", r.status === 429 && spent === 0, String(r.status) + '/' + spent);
@@ -75,7 +77,7 @@ const fakeFetch = async (url, init) => {
 {
   // A spoken answer that worked is counted, so the count only moves on the calls that actually spent quota.
   let ran = 0;
-  const counting = { prepare: () => ({ bind() { return this; }, first: async () => null, all: async () => ({ results: [] }), run: async () => { ran++; return {}; } }) };
+  const counting = { prepare: (sql) => ({ bind() { return this; }, first: async () => null, all: async () => ({ results: [] }), run: async () => { if (/model_usage/i.test(sql)) ran++; return {}; } }) };
   const env = { DB: counting, GEMINI_API_KEY: 'k', TTS_ENABLED: '1', __ttsFetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ steps: [{ content: [{ mime_type: 'audio/wav', data: 'QUJD' }] }] }) }) };
   const r = await call(env, { text: 'اختبار' });
   check('a spoken answer is counted against the day', r.status === 200 && ran === 1, String(r.status) + '/' + ran);

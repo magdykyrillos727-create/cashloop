@@ -2,7 +2,7 @@ import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './tts.js';
-import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, noteFullScanMiss } from './assistant.js';
+import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 
@@ -263,10 +263,10 @@ export default {
       const c = (dbEnv && dbEnv.__console) || {};
       const entry = { kind, path: url.pathname.replace(/^\/api/, ''), rows: cost.rows, ms: Date.now() - started,
         tools: c.tools || '', text: c.text == null ? null : c.text, userId: c.userId || null };
-      // The console logs the assistant's own traffic, which is what it reports on: a typed question, a spoken
-      // request, a live tool call. Other routes (the shelf, the staff sheet, TTS) have their own counters and
-      // their own limits, and a row for each of them would make this header a worse number, not a better one.
-      if (kind !== 'api') {
+      // Every request is logged, not only the assistant's: the owner asked to see what a search, a browse and a
+      // cart action each cost, and that answer needs one row per action. It is one row written and no read, so
+      // the log cannot become the cost it is measuring; the console's own pages are the one exception.
+      if (!url.pathname.startsWith('/api/console')) {
         const write = logRequest(env, entry);
         if (ctx && ctx.waitUntil) ctx.waitUntil(write); else await write;
       }
@@ -345,24 +345,11 @@ async function handle(req, env, url) {
       // finds nothing the answer stays "not available".
       let loose = false;
       if (!rows || !rows.length) {
-        const stripped = String(q).replace(/[يو]/g, '');
-        // The loose pass reads every product (the REPLACE() chain cannot use an index): a repeat of a miss, or an
-        // hour already spent, answers "not available" instead.
-        const scanKey = 'live-loose|' + stripped;
-        if (stripped.length >= 3 && fullScanAllowed(env, scanKey)) {
-          const like = '%' + stripped.replace(/[%_]/g, '') + '%';
-          const r2 = await env.DB.prepare(
-            `SELECT p.id, p.merchant_id, p.name_ar, p.price_cents, p.unit, p.price_on_request, p.in_stock, p.rx,
-                    m.name AS merchant_name
-               FROM products p JOIN merchants m ON m.id = p.merchant_id
-              WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0
-                AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.name_ar,'ي',''),'و',''),'أ','ا'),'إ','ا'),'ة','ه') LIKE ?
-              LIMIT 6`
-          ).bind(like).all();
-          rows = (r2 && r2.results) || [];
-          loose = rows.length > 0;
-          if (!loose) noteFullScanMiss(scanKey);
-        }
+        // The same loose pass the assistant uses: it answers from the trigram index (migration 0022) instead of
+        // the LIKE over every product this route used to run. That LIKE was the last whole-catalogue read on the
+        // live path - one ask that missed cost ~18,000 rows - and it is gone rather than merely capped.
+        rows = await looseSearch(env, q, 6);
+        loose = (rows || []).length > 0;
       }
       const items = (rows || []).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without

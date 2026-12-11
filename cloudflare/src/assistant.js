@@ -668,6 +668,41 @@ export function fullScanAllowed(env, key) {
   SCAN.stamps.push(now);
   return true;
 }
+// ── the account's own budget ─────────────────────────────────────────────────────────────────────────────
+// The map above is per isolate, and Cloudflare runs several: 20 an hour in one of them is not 20 for the
+// account. This is the account's count, in one row a day, and it is touched ONLY when a statement is about to
+// read the whole catalogue. An indexed search, a shelf page, the cart and an order never reach it, so the
+// counter costs those paths nothing at all - which is the whole condition the owner set.
+//
+// A reservation is one upsert that returns the new count: one row written, no read. If the database refuses
+// (the allowance is spent, the table is missing, the write fails), the answer is "no scan" - fail closed. A
+// missing scan costs a customer "not available" for a name that is not on the shelf; a runaway scan costs
+// everybody the day.
+export const SCAN_ROWS_PER_STATEMENT = 18000;
+export function dailyScanCap(env) {
+  const v = env && env.FULL_SCAN_CAP_PER_DAY !== undefined ? Number(env.FULL_SCAN_CAP_PER_DAY) : 60;
+  return Number.isFinite(v) && v >= 0 ? v : 60;
+}
+export async function reserveFullScan(env, key) {
+  if (!fullScanAllowed(env, key)) return false;
+  const cap = dailyScanCap(env);
+  if (cap === 0) return false;
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    // The cap is in the WHERE of the upsert, so a refused reservation does not move the count: one statement,
+    // and a day that has spent its budget stops counting instead of counting refusals.
+    const r = await env.DB.prepare(
+      `INSERT INTO scan_budget (day, scans, updated_at) VALUES (?, 1, ?)
+       ON CONFLICT(day) DO UPDATE SET scans = scans + 1, updated_at = excluded.updated_at
+       WHERE scan_budget.scans < ?
+       RETURNING scans`
+    ).bind(day, new Date().toISOString(), cap).first();
+    return !!r;
+  } catch (e) {
+    return false;
+  }
+}
+
 export function noteFullScanMiss(key) {
   if (SCAN.misses.size > 500) SCAN.misses.clear();
   SCAN.misses.set(key, Date.now());
@@ -735,7 +770,7 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       }
       if (indexed) {
         probes.forEach((t) => { if (!verdict.get(t)) unknown.push(t); });
-      } else if (fullScanAllowed(env, 'probe|' + probes.join(','))) {
+      } else if (await reserveFullScan(env, 'probe|' + probes.join(','))) {
         const cols = probes.map((t, i) => {
           const vs = variants(t);
           return `MAX(CASE WHEN ${vs.map(() => `(${NAMEX.replace(/p\.name_ar/g, 'name_ar')} LIKE ? OR name_en LIKE ?)`).join(' OR ')} THEN 1 ELSE 0 END) AS t${i}`;
@@ -855,7 +890,7 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   // Every read of the rows goes through here. With candidate ids it is a few hundred rows; without them it is
   // the whole catalogue, and that is the one that is metered.
   const readRows = async (sqlText) => {
-    if (!idArgs.length && !fullScanAllowed(env, 'sql|' + sqlText.length + '|' + args.join('|'))) return { results: [] };
+    if (!idArgs.length && !(await reserveFullScan(env, 'sql|' + sqlText.length + '|' + args.join('|')))) return { results: [] };
     return env.DB.prepare(sqlText).bind(...args, ...idArgs).all();
   };
   let rows = await readRows(build(' AND '));

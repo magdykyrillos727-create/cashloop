@@ -11,6 +11,8 @@
 
 export const RETENTION_DAYS = 7;
 export const LIMIT = 5000000;
+// The account-wide cap on whole-catalogue statements a day (env FULL_SCAN_CAP_PER_DAY, default 60).
+export const SCAN_CAP = 60;
 
 const DAY = () => new Date().toISOString().slice(0, 10);
 
@@ -71,6 +73,39 @@ export async function ready(env) {
   }
 }
 
+// What one action costs, per kind of action: the average, the worst, and how many of them walked the whole
+// catalogue. That is the number the owner asked for - "a search, a browse and a cart each take a limited,
+// sane number of reads" - and it is read from the same log, once, when the console opens.
+const ACTIONS = [
+  ['/search', 'بحث'], ['/assistant', 'مساعد'], ['/assistant/voice', 'صوت'], ['/live/search', 'لايف بحث'],
+  ['/cart', 'سلة'], ['/cart/items', 'إضافة للسلة'], ['/quote', 'فاتورة'], ['/orders', 'أوردر'],
+  ['/orders/direct', 'أوردر مباشر'], ['/settings', 'تحميل الصفحة'], ['/me', 'تحميل الحساب'],
+];
+
+export async function perAction(env) {
+  const day = DAY();
+  const r = await env.DB.prepare(
+    `SELECT path, COUNT(*) AS n, COALESCE(AVG(rows_read),0) AS avg, COALESCE(MAX(rows_read),0) AS worst,
+            COALESCE(SUM(heavy),0) AS heavy
+       FROM assistant_console WHERE day = ? GROUP BY path`
+  ).bind(day).all();
+  const by = new Map(((r && r.results) || []).map((x) => [x.path, x]));
+  return ACTIONS.filter(([p]) => by.has(p)).map(([p, label]) => {
+    const x = by.get(p);
+    return { path: p, label, n: Number(x.n), avg: Math.round(Number(x.avg)), worst: Number(x.worst), heavy: Number(x.heavy) };
+  });
+}
+
+export async function scanBudget(env) {
+  const day = DAY();
+  try {
+    const r = await env.DB.prepare('SELECT scans FROM scan_budget WHERE day = ?').bind(day).first();
+    return { used: Number((r && r.scans) || 0), cap: SCAN_CAP };
+  } catch (e) {
+    return { used: null, cap: SCAN_CAP };
+  }
+}
+
 export async function totals(env) {
   const day = DAY();
   const r = await env.DB.prepare(
@@ -89,6 +124,8 @@ export async function totals(env) {
     left: Math.max(0, LIMIT - rows),
     pct: Math.min(100, Math.round((rows / LIMIT) * 1000) / 10),
     retention_days: RETENTION_DAYS,
+    actions: await perAction(env),
+    scans: await scanBudget(env),
   };
 }
 
@@ -140,6 +177,15 @@ export function page(t) {
   <div class="bar"><i></i></div>
   <div class="sub">فاضل ${left} صف · ${t.pct}% مستهلك · ${t.requests} طلب · أتقل طلب ${t.worst_request.toLocaleString('en-US')} صف · ${t.heavy} طلب عدّى 20 ألف</div>
   <div class="sub" style="margin-top:8px">الرقم ده بيعد طلبات المساعد واللايف بس. إجمالي D1 اليوم بيزيد عليه: صفحات الرف، ورقة المحل، الصوت التوليدي، وسكربتات النشر والصيانة — دول ليهم حدودهم لوحدهم ومش محسوبين هنا.</div>
+</div>
+<div class="hdr" style="margin-top:12px">
+  <b>اللي بياخده كل نوع حركة النهاردة</b>
+  <div class="sub">متوسط القراءات لكل حركة، وأقصى حركة، وكام حركة مسحت الكتالوج كله (لازم تكون صفر)</div>
+  <table style="margin-top:8px"><thead><tr><th>الحركة</th><th>عدد</th><th>متوسط صفوف</th><th>أقصى</th><th>مسح كامل</th></tr></thead><tbody>
+  ${(t.actions || []).map((a) => `<tr class="${a.heavy ? 'heavy' : ''}"><td>${esc(a.label)}</td><td class="n">${a.n}</td><td class="n">${a.avg.toLocaleString('en-US')}</td><td class="n">${a.worst.toLocaleString('en-US')}</td><td class="n">${a.heavy || 0}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="sub">لسه مفيش حركات مسجلة النهاردة</td></tr>'}
+  </tbody></table>
+  <div class="sub" style="margin-top:8px">ميزانية المسح الكامل: ${t.scans && t.scans.used != null ? t.scans.used + ' من ' + t.scans.cap : 'لسه ماتسجلتش'} — كل مسحة كاملة بتقرأ حوالي 18,000 صف، والسقف اليومي ${t.scans ? t.scans.cap : 60} مسحة.</div>
 </div>
 <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
   <button onclick="load()">تحديث</button>
