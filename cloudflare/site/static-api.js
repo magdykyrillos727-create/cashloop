@@ -23,6 +23,16 @@ const norm = s => String(s||'').toLowerCase()
   .replace(/\u0649/g,'\u064A').replace(/\u0629/g,'\u0647')
   .replace(/\u0624/g,'\u0648').replace(/\u0626/g,'\u064A')
   .replace(/[^\w\u0621-\u064A0-9]+/g,' ').trim();
+// Letters do not have to match exactly. The owner's rule: «طبق القاعدة على الكتالوج كله في كل الأقسام».
+// The same folding the Worker uses, so the shelf and the assistant agree: a leading ال is grammar, the long
+// vowels ي و move, and the look-alike letters س ش ص and ض ت ط are folded together. It only proposes rows;
+// nothing here decides that one product is another.
+const loose = s => norm(s).split(' ')
+  .map(w=>(w.length>3 && w.indexOf('ال')===0)?w.slice(2):w).join(' ')
+  .replace(/[\u064A\u0648]/g,'')
+  .replace(/[\u0634\u0635]/g,'\u0633')
+  .replace(/[\u0636\u062A]/g,'\u0637');
+
 const resp = (body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const img = u => { if(!u) return u; return (IMG_BASE && u.startsWith('/img/')) ? IMG_BASE+u : u; };
 // Photos are served with a version tag. A phone that loaded a photo while the asset store was still answering
@@ -98,12 +108,29 @@ async function searchOnce(q, fresh){
   // The results page shows a hundred and twenty at most. When the index holds more than that, say so
   // rather than printing a total we never counted: the number under the list must be a number we have.
   const CAP = 120;
-  const prods = await loadProds(ids, CAP, fresh);
+  let prods = await loadProds(ids, CAP, fresh);
   const nq = norm(q);
   prods.sort(rankFn(nq));
+  // Nothing exact: look once more with the loose letters, then keep only rows whose own loose name carries
+  // the word. The index is a first-letter lookup, so the candidates are read from it and filtered here.
+  let wasLoose = false;
+  if (!prods.length) {
+    const lt = loose(q).split(' ').filter((t) => t.length >= 3);
+    if (lt.length) {
+      const lids = await searchIds(lt, fresh);
+      const cand = await loadProds(lids, 60, fresh);
+      const keep = cand.filter((p) => {
+        const ln = loose(p.name_ar || p.name || '');
+        return lt.some((t) => ln.indexOf(t) >= 0);
+      });
+      keep.sort(rankFn(lt[0]));
+      prods = keep.slice(0, CAP);
+      wasLoose = prods.length > 0;
+    }
+  }
   const byId = {}; man.merchants.forEach(m=>byId[m.id]=m);
   const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores,
-    found: ids.length, capped: ids.length > CAP};
+    found: ids.length, capped: ids.length > CAP, loose: wasLoose};
   // Nothing found is not the end of the sentence. If a spelling we wrote down is one letter away, offer it
   // as a question. The list is ours and each entry belongs to one product, so the offer can only ever name
   // a medicine we chose - the search itself still never guesses.
