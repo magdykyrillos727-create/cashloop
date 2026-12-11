@@ -60,6 +60,26 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
     /VOICE_TRY_TYPE/.test(src), 'VOICE_TRY_TYPE used');
 }
 
+// 2b. the ear keeps listening: a silence restarts it, a long silence closes it quietly, and only a browser
+//     that will not listen at all earns a message. The rule is read out of the page itself, not copied.
+{
+  const src = readFileSync(join(here, 'site', 'voice2.js'), 'utf8');
+  const at = src.indexOf('function ai2EarDecision');
+  const body = src.slice(at, src.indexOf('\n}', at) + 2);
+  const AI2_SILENT_LIMIT = 15000;
+  const decide = new Function('AI2_SILENT_LIMIT', `${body}; return ai2EarDecision;`)(AI2_SILENT_LIMIT);
+  const D = (o) => decide({ armed: true, heard: false, sessionMs: 3000, quickEnds: 0, sinceHeardMs: 3000, limit: AI2_SILENT_LIMIT, ...o });
+  check('a session ended by silence starts itself again', D({}) === 'restart', D({}));
+  check('and it says nothing to the customer about it', !/no-speech[\s\S]{0,120}ai2MicFail/.test(src), 'no-speech is not a failure');
+  check('a mic switched off does nothing at all', D({ armed: false }) === 'ignore', D({ armed: false }));
+  check('a long silence closes quietly instead of erroring', D({ sinceHeardMs: 16000 }) === 'quiet', D({ sinceHeardMs: 16000 }));
+  check('the long silence is 15 seconds', /AI2_SILENT_LIMIT = 15000/.test(src), '15 s');
+  check('the quiet close speaks a normal sentence', /QUIET_CLOSE/.test(src) && /ai2Speak\(QUIET_CLOSE\)/.test(src), 'spoken, not an error');
+  check('three sessions that end in a blink are the only failure', D({ sessionMs: 100, quickEnds: 3 }) === 'fail', D({ sessionMs: 100, quickEnds: 3 }));
+  check('and one blink on its own is just a restart', D({ sessionMs: 100, quickEnds: 1 }) === 'restart', D({ sessionMs: 100, quickEnds: 1 }));
+  check('speech that was heard resets the silence clock', D({ heard: true, sinceHeardMs: 20000 }) === 'restart', D({ heard: true, sinceHeardMs: 20000 }));
+}
+
 // 3. the counters are per kind: a spent text allowance is not a spent voice allowance
 {
   const cols = db.prepare("SELECT name FROM pragma_table_info('model_usage')").all().map((r) => r.name);

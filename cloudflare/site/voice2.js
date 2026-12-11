@@ -337,6 +337,33 @@ const MIC_DOWN = 'الميك مش شغال في المتصفح ده، اكتب �
 // Saying so and putting the keyboard in front of him beats a listening screen that answers nothing.
 const VOICE_UNAVAILABLE = 'الصوت مش متاح على الجهاز ده. اكتب طلبك تحت وأنا أنفذه.';
 const VOICE_TRY_TYPE = 'الصوت مش متاح دلوقتي. اكتب طلبك تحت وأنا أنفذه.';
+// A mic left open in an empty room closes itself after this long, with a plain sentence.
+const AI2_SILENT_LIMIT = 15000;
+const QUIET_CLOSE = 'قفلت المايك. اضغط المايك لما تحب تتكلم، أو اكتب طلبك تحت.';
+// What the ear does when one listening session ends. Pure, so the rule can be proved without a microphone:
+//   ignore  - the mic was switched off while it was listening
+//   fail    - this browser will not listen at all (three sessions that ended in a blink, nothing heard)
+//   quiet   - nothing heard and the mic has been open a long while: close it with a plain sentence
+//   restart - a silence ended the session; the screen is still open, so the next session starts by itself
+function ai2EarDecision({ armed, heard, sessionMs, quickEnds, sinceHeardMs, limit }) {
+  if (!armed) return 'ignore';
+  if (!heard && quickEnds >= 3) return 'fail';
+  if (!heard && sessionMs != null && sessionMs >= 250 && sinceHeardMs > (limit || AI2_SILENT_LIMIT)) return 'quiet';
+  return 'restart';
+}
+function ai2QuietClose() {
+  AI2.armed = false;
+  AI2.awake = false;
+  AI2.oneshot = false;
+  clearTimeout(AI2.relaunch);
+  try { AI2.rec && AI2.rec.stop && AI2.rec.stop(); } catch (e) {}
+  AI2.rec = null;
+  orbSet('idle');
+  AI2.log.push({ me: false, t: QUIET_CLOSE });
+  if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
+  ai2Render();
+  ai2Speak(QUIET_CLOSE);
+}
 const MIC_HINT = 'ولو الميك متقفل، اسمح بيه من إعدادات المتصفح.';
 function ai2MicFail(message, hint) {
   AI2.micError = message;
@@ -366,6 +393,7 @@ function ai2Start(handsFree) {
   AI2.oneshot = !handsFree;
   AI2.heard = false;
   AI2.audioTried = false;   // one tap gets one try of the second ear, never a loop
+  AI2.heardAt = 0;
   ai2WarmVoice();
   if (window.SpeechRecognition || window.webkitSpeechRecognition) { ai2StartRecogniser(handsFree); return; }
   if (ai2CanRecord()) { ai2StartRecorder(); return; }
@@ -468,15 +496,32 @@ function ai2StartRecogniser(handsFree) {
   AI2.heard = false;
   let startedAt = 0;
   const rec = new SR(); rec.lang = 'ar-EG'; rec.continuous = !!(handsFree); rec.interimResults = true;
+  // The recogniser in Chrome is not continuous: it ends on its own after a couple of seconds of quiet, with
+  // `no-speech`, and a customer who taps the mic and takes a breath before speaking got a closed mic. While
+  // the screen is open and the mic is on, the ear keeps listening: silence ends one session and starts the
+  // next, quietly, with nothing said about it. Only a real refusal (no permission, no Arabic, no microphone)
+  // is a message, and a long silence closes the mic with a plain sentence, not an error.
+  const startedAll = Date.now();
+  let quickEnds = 0;
+  const restart = (delay) => {
+    if (!AI2.armed) return;
+    clearTimeout(AI2.relaunch);
+    AI2.relaunch = setTimeout(() => {
+      if (!AI2.armed) return;
+      try { rec.start(); } catch (e) { AI2.relaunch = setTimeout(() => { try { if (AI2.armed) rec.start(); } catch (e2) { ai2MicFail(MIC_DOWN); } }, 500); }
+    }, delay == null ? 250 : delay);
+  };
   rec.onresult = ev => {
     ai2BargeIn();
     let fin = '';
     for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) fin += ev.results[i][0].transcript + ' ';
-    if (fin.trim()) { AI2.heard = true; ai2Say(fin); }
+    if (fin.trim()) { AI2.heard = true; AI2.heardAt = Date.now(); ai2Say(fin); }
   };
   rec.onstart = () => { startedAt = Date.now(); orbSet('listening'); };
   rec.onerror = ev => {
     const e = (ev && ev.error) || '';
+    // Silence is not an error: the session ends and the next one starts by itself.
+    if (e === 'no-speech' || e === 'aborted') return;
     // This browser will not listen in Arabic: the recording through the model is the second ear, once.
     if (e === 'language-not-supported' || e === 'not-allowed' || e === 'service-not-allowed') {
       if (ai2CanRecord() && !AI2.audioTried) { AI2.audioTried = true; ai2StartRecorder(); return; }
@@ -485,19 +530,25 @@ function ai2StartRecogniser(handsFree) {
     }
     if (e === 'audio-capture') ai2MicFail(MIC_DOWN);
     else if (e === 'network') ai2MicFail(MIC_DOWN);
-    // Nothing was heard: try the model ear once before telling him to type.
-    else if (e === 'no-speech' && ai2CanRecord() && !AI2.audioTried) { AI2.audioTried = true; ai2StartRecorder(); }
-    // "aborted" is us closing it: not a broken browser
   };
   rec.onend = () => {
     if (!AI2.armed) return;
-    // ended before it ever heard anything, and almost at once: this browser is not going to listen
-    if (!AI2.heard && startedAt && Date.now() - startedAt < 900) { ai2MicFail(MIC_DOWN); return; }
-    setTimeout(() => { try { if (AI2.armed) rec.start(); } catch (e) { ai2MicFail(MIC_DOWN); } }, 350);
+    const sessionMs = startedAt ? Date.now() - startedAt : null;
+    // A session that ends in a blink, over and over, is a browser that will not listen at all (Safari on an
+    // iPhone is the case). That is not silence, and it is the only thing here that earns a message.
+    if (sessionMs != null && sessionMs < 250 && !AI2.heard) quickEnds += 1; else quickEnds = 0;
+    const next = ai2EarDecision({
+      armed: AI2.armed, heard: AI2.heard, sessionMs, quickEnds,
+      sinceHeardMs: Date.now() - (AI2.heardAt || startedAll),
+    });
+    if (next === 'ignore') return;
+    if (next === 'fail') { ai2MicFail(VOICE_UNAVAILABLE); return; }
+    if (next === 'quiet') { ai2QuietClose(); return; }
+    restart(250);
   };
   try { rec.start(); AI2.rec = rec; orbSet('listening'); ai2Render(); } catch (e) { ai2MicFail(MIC_DOWN); }
 }
-function ai2Stop() { AI2.armed = false; AI2.awake = false; AI2.oneshot = false; try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null;
+function ai2Stop() { AI2.armed = false; AI2.awake = false; AI2.oneshot = false; clearTimeout(AI2.relaunch); try { AI2.rec && AI2.rec.stop(); } catch (e) {} AI2.rec = null;
   clearInterval(AI2.vad); clearTimeout(AI2.cap);
   try { AI2.recorder && AI2.recorder.state === 'recording' && AI2.recorder.stop(); } catch (e) {}
   AI2.recorder = null;
