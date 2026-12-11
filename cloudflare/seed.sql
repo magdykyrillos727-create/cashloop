@@ -4286,7 +4286,7 @@ INSERT OR REPLACE INTO products (id,merchant_id,sku,name_ar,name_en,category,sub
 (9775,1,'HY-4375','مولفكس عبوة جامبو 34 بامبرز بانتس XXL مقاس 7 (التغليف قد يختلف)','Molfix Jumbo Pack Of 34 XXLarge Pants Diapers - Size 7 (Packaging may vary)','ورقيات','حفاضات','عبوة',39000,'/img/paper.jpg','🛍️',1,0,0),
 (9776,1,'HY-4376','مولفكس عبوة جامبو 56 بامبرز بانتس ماكسي مقاس 4','Molfix Jumbo Pack Of 56 Maxi Pants Diapers - Size 4','ورقيات','حفاضات','عبوة',4565,'/img/paper.jpg','🛍️',1,0,0),
 (8007,1,'HY-2607','مونين - شراب الفانيليا خالي من السكر 250 مل','Monin Vanilla Sugar Free Syrup 250ml','مشروبات','عصائر','250 مل',30000,'/img/drinks.jpg','🥤',1,0,0),
-(8572,1,'HY-3172','مياه ايفيان الطبيعية 500 مل (قد تختلف التعبئة)','Evian Natural Water 500ml (packing may vary)','مشروبات','مياه','500 مل',250000,'/img/drinks.jpg','🥤',1,0,0),
+(8572,1,'HY-3172','مياه ايفيان الطبيعية 500 مل (قد تختلف التعبئة)','Evian Natural Water 500ml (packing may vary)','مشروبات','مياه','500 مل',2500,'/img/drinks.jpg','🥤',1,0,0),
 (8574,1,'HY-3174','مياه سان بينيديتو الفوارة','San Benedetto Sparkling Water','مشروبات','مياه','عبوة',7200,'/img/drinks.jpg','🥤',1,0,0),
 (8571,1,'HY-3171','مياه شرب طبيعية إيلانو - 1.5 لتر، عبوة من 6 قطع','ELANO Natural Drinking Water- 1.5 Liters Pack of 6','مشروبات','مياه','1.5 لتر',7910,'/img/drinks.jpg','🥤',1,0,0),
 (9501,1,'HY-4101','ميثيك شوكولاتة الحليب الأسطورية 80 جم 2 قطعة','Mythic Mythic Milk Chocolate 80 G 2pcs','وجبات خفيفة','شوكولاتة وحلويات','80 جم',16000,'/img/drink.jpg','🛍️',1,0,0),

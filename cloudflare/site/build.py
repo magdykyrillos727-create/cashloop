@@ -34,6 +34,22 @@ for _v in cat.values():
         _img_stats['own' if _how == 'own' else 'bound' if _how.startswith('bound:') else _how] += 1
         if _url != (_p.get('image_url') or ''):
             _p['image_url'] = _url
+# A price that cannot be true is printed on every build, next to the image counts, so it is seen before the
+# publish rather than by a customer. It is a report, not a gate: a wrong price is fixed in the data.
+try:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+    from price_sanity import flags as _price_flags
+    _all = []
+    for _v in cat.values():
+        for _p in _v['products']:
+            _all.append({'id': _p.get('id'), 'merchant_id': _p.get('merchant_id'), 'name_ar': _p.get('name_ar'),
+                         'unit': _p.get('unit'), 'price_cents': _p.get('price'), 'hidden': _p.get('hidden'),
+                         'price_on_request': _p.get('price_on_request')})
+    _bad = _price_flags(_all)
+    print('price sanity: %d prices, %d impossible-looking%s' % (len(_all), len(_bad),
+          ''.join('\n   #%s %s (%s) = %sx the median %s of %s' % (b['id'], b['price'], b['unit'], b['times'], b['median'], b['family']) for b in _bad)))
+except Exception as _e:
+    print('price sanity: skipped (%s)' % _e)
 print('images: %d from the product, %d bound by code, %d placeholder, %d none (%d rows carried an external URL, all served from the project now)'
       % (_img_stats['own'], _img_stats['bound'], _img_stats['placeholder'], _img_stats['none'], _img_stats['external']))
 # Spellings we wrote down ourselves for a product: a different transliteration, a split or joined word.
