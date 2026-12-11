@@ -21,6 +21,10 @@ SITE_ORIGIN = "https://cashloop.pages.dev"
 # It is turned on for a proof run and back off in the same run, so the public Worker never carries an open
 # route that spends the Gemini quota.
 TTS_ENABLED = "1"
+# /live/models and /live/token exist for the /live-test page and answer 404 unless this is "1".
+# The token route mints one short-lived token per session and stops at LIVE_TOKEN_CAP a day.
+LIVE_TEST = "1"
+LIVE_TOKEN_CAP = "40"
 # Production answers on Flash, not on the free tier's 20-a-day ceiling: this is the model the app asks
 # for first, and the rest of the chain in src/assistant.js is only the safety net behind it.
 GEMINI_MODEL = "gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite"

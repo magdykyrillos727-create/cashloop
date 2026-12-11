@@ -268,8 +268,58 @@ async function handle(req, env, url) {
       await logoutUser(env, tokenFrom(req));
       return json({ ok: true });
     }
-    // The assistant. Public, like the Node one: the catalogue search reads only public rows, and a
-    // customer who is not signed in can still ask what something costs.
+    // ── Live voice: a test page on the same link, with the model key never in the browser ──────────────
+    // The browser cannot hold the key, so the Worker mints a short-lived token that can start one session
+    // with one model and nothing else. These two routes exist for /live-test and are off unless
+    // LIVE_TEST is "1", the same way /tts is off unless TTS_ENABLED is.
+    if (path === '/live/models' && req.method === 'GET') {
+      if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      const key = env.GEMINI_API_KEY;
+      if (!key) return json({ error: 'no key on the Worker' }, 503);
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+        headers: { 'x-goog-api-key': key },
+      });
+      const t = await r.text();
+      let body = null;
+      try { body = JSON.parse(t); } catch (e) { body = { raw: t.slice(0, 800) }; }
+      const live = ((body && body.models) || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes('bidiGenerateContent'))
+        .map((m) => ({ name: m.name, methods: m.supportedGenerationMethods }));
+      return json({ status: r.status, live_models: live, error: body && body.error ? body.error : undefined });
+    }
+    if (path === '/live/token' && req.method === 'POST') {
+      if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      const key = env.GEMINI_API_KEY;
+      if (!key) return json({ error: 'no key on the Worker' }, 503);
+      // A test route that mints tokens is a route that spends quota, and the URL is public. A hard count
+      // per day keeps whoever finds it from eating the allowance the test needs.
+      const cap = Number(env.LIVE_TOKEN_CAP || 40);
+      if ((await liveTokensToday(env)) >= cap) return bad('تست اللايف خلص النهاردة', 429);
+      const b = await req.json().catch(() => ({}));
+      const model = String(b.model || '').trim();
+      if (!model) return bad('model مطلوب', 400);
+      if (!/^models\/[\w.\-]+$/.test(model)) return bad('model غلط', 400);
+      // One token, one session, a short life: a token that leaks cannot be reused and cannot be re-pointed
+      // at another model.
+      const now = Date.now();
+      const body = {
+        uses: 1,
+        expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
+        newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(),
+        liveConnectConstraints: { model },
+      };
+      const r = await fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(body),
+      });
+      const t = await r.text();
+      if (!r.ok) return json({ error: 'token failed', status: r.status, body: t.slice(0, 400) }, 502);
+      let out = {};
+      try { out = JSON.parse(t); } catch (e) { return json({ error: 'bad json', body: t.slice(0, 300) }, 502); }
+      await noteLiveToken(env);
+      return json({ token: out.name, expires: body.expireTime, model });
+    }
     // Gemini TTS behind a flag. A route that spends quota is not something a deploy switches on by itself:
     // with TTS_ENABLED unset it answers 404 exactly like a route that does not exist.
     if (path === '/tts' && req.method === 'POST') {
@@ -288,6 +338,8 @@ async function handle(req, env, url) {
       await noteTtsCall(env);
       return json(t);
     }
+    // The assistant. Public, like the Node one: the catalogue search reads only public rows, and a
+    // customer who is not signed in can still ask what something costs.
     if (path === '/assistant' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
@@ -676,5 +728,29 @@ async function handle(req, env, url) {
     } catch (e) {
       return json({ error: 'خطأ في السيرفر', detail: String(e && e.message || e) }, 500);
     }
+  }
+}
+
+// The live test page mints one short-lived token per session; the day's count is the guard.
+const liveDay = () => new Date().toISOString().slice(0, 10);
+
+async function liveTokensToday(env) {
+  try {
+    const row = await env.DB.prepare("SELECT calls FROM model_usage WHERE day = ? AND model = 'live-token' AND kind = 'live'")
+      .bind(liveDay()).first();
+    return row ? Number(row.calls) || 0 : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function noteLiveToken(env) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO model_usage (day, model, kind, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, 'live-token', 'live', 1, 0, 0, 0)
+       ON CONFLICT(day, model, kind) DO UPDATE SET calls = calls + 1`
+    ).bind(liveDay()).run();
+  } catch (e) {
+    // A counter that cannot be written must not block the test page.
   }
 }
