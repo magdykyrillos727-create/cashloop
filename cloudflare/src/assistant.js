@@ -427,29 +427,80 @@ function editDistance(a, b) {
 // Shelf words that name a kind of thing and are matched by shelf, not by product name.
 const CATEGORY_WORDS = new Set();
 
-// The index he approved, used as a pre-filter: ask FTS5 which rows carry these words, then let the ordinary
-// word logic score only those rows. It is a lookup, not a decision - a search that finds nothing here falls
-// back to the full scan, so a word the index misses cannot disappear from the catalogue.
-async function ftsIds(env, q, cap = 300) {
+// The index stores names folded the way norm() folds them (أ إ آ -> ا, ى -> ي, ة -> ه, ؤ -> و, ئ -> ي), so
+// every word looked up has to be folded the same way or «أرز» matches nothing at all.
+function foldName(t) {
+  let x = String(t).replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ـ/g, '');
+  // The index carries each word without its article, because a prefix match only matches from the start of a
+  // token: «الأرز» must be looked up as «ارز» or it finds nothing.
+  if (/^(وال|بال|كال|فال|لل)/.test(x) && x.length > 3) x = x.slice(3);
+  else if (/^ال/.test(x) && x.length > 3) x = x.slice(2);
+  return x;
+}
+
+// Substring search through an index instead of a walk over every product. A LIKE on the folded name answers
+// «برفان» from «شامبو برفانات» and cannot be limited to the start of a word, so the index that matches it is a
+// trigram one (migration 0011): every three letters of a name are in it, so any word of three letters or more
+// is found by lookup. Three letters is also its floor, and a database without the migration answers as it
+// always did - the LIKE path stays as the fallback, so nothing disappears from the catalogue.
+const triReady = new WeakMap();
+function triAvailable(env) {
+  let p = triReady.get(env);
+  if (!p) {
+    p = Promise.resolve().then(() => env.DB.prepare('SELECT rowid FROM products_tri LIMIT 1').first()).then(() => true).catch(() => false);
+    triReady.set(env, p);
+  }
+  return p;
+}
+function triMatchOf(toks) {
+  // The index holds the folded name, lower case and with each word's article dropped (0011), so a word is
+  // folded the same way before it is looked up: «اللوز» is the index's «لوز», and «أرز» is its «ارز».
+  const t = [...new Set((toks || []).map((x) => foldName(String(x || '')).toLowerCase()).filter((x) => x.length >= 3))];
+  return t.length ? t.map((x) => `"${x.replace(/"/g, '')}"`).join(' OR ') : null;
+}
+// The ids of every product whose name carries one of these words, or null when the index cannot say.
+async function triIds(env, toks, cap = 500) {
+  const m = triMatchOf(toks);
+  if (!m) return null;
+  if (!(await triAvailable(env))) return null;
   try {
-    // The index stores names folded the way norm() folds them (أ إ آ -> ا, ى -> ي, ة -> ه, ؤ -> و, ئ -> ي),
-    // so the words looked up have to be folded the same way or «أرز» matches nothing at all.
-    const fold = (t) => {
-      let x = String(t).replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ـ/g, '');
-      // The index carries each word without its article, because a prefix match only matches from the start
-      // of a token: «الأرز» must be looked up as «ارز» or it finds nothing.
-      if (/^(وال|بال|كال|فال|لل)/.test(x) && x.length > 3) x = x.slice(3);
-      else if (/^ال/.test(x) && x.length > 3) x = x.slice(2);
-      return x;
-    };
-    const toks = [...new Set(words(q).map((t) => fold(bare(t))).filter((t) => t && t.length >= 2))].slice(0, 6);
-    if (!toks.length) return null;
-    const match = toks.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
-    const r = await env.DB.prepare('SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT ?').bind(match, cap).all();
+    const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT ?').bind(m, cap).all();
     const ids = (r.results || []).map((x) => Number(x.rowid)).filter(Boolean);
     return ids.length ? ids : null;
   } catch (e) {
-    return null; // no index yet, or a query the tokenizer does not like: the LIKE path answers as before
+    return null;
+  }
+}
+// Does any product name carry one of these words? null means the index cannot answer.
+async function triExists(env, toks) {
+  const m = triMatchOf(toks);
+  if (!m) return null;
+  if (!(await triAvailable(env))) return null;
+  try {
+    const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 1').bind(m).first();
+    return !!r;
+  } catch (e) {
+    return null;
+  }
+}
+
+// The candidate ids for an ask, and whether the index that produced them answers the same question the LIKE
+// does. `exact` is what lets a search that came back empty be believed instead of re-read as a full scan.
+async function ftsIds(env, q, cap = 300) {
+  const toks = [...new Set(words(q).map((t) => foldName(bare(t))).filter((t) => t && t.length >= 2))].slice(0, 6);
+  if (!toks.length) return { ids: null, exact: false };
+  // Every word long enough for the trigram index: then its answer is the LIKE answer, and an empty result is
+  // the truth rather than a reason to walk the table again.
+  if (toks.every((t) => t.length >= 3) && (await triAvailable(env))) {
+    return { ids: await triIds(env, toks, Math.max(cap, 500)), exact: true };
+  }
+  try {
+    const match = toks.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
+    const r = await env.DB.prepare('SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT ?').bind(match, cap).all();
+    const ids = (r.results || []).map((x) => Number(x.rowid)).filter(Boolean);
+    return { ids: ids.length ? ids : null, exact: false };
+  } catch (e) {
+    return { ids: null, exact: false }; // no index yet, or a query the tokenizer does not like
   }
 }
 
@@ -482,14 +533,29 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     const probes = toks.filter((t) => !CATEGORY_WORDS.has(t));
     const unknown = [];
     if (probes.length) {
-      const cols = probes.map((t, i) => {
-        const vs = variants(t);
-        return `MAX(CASE WHEN ${vs.map(() => `(${NAMEX.replace(/p\.name_ar/g, 'name_ar')} LIKE ? OR name_en LIKE ?)`).join(' OR ')} THEN 1 ELSE 0 END) AS t${i}`;
-      });
-      const seen = await env.DB.prepare(`SELECT ${cols.join(', ')} FROM products`).bind(
-        ...probes.flatMap((t) => variants(t).flatMap((v) => [`%${v}%`, `%${v}%`]))
-      ).first();
-      probes.forEach((t, i) => { if (!(seen && Number(seen['t' + i]))) unknown.push(t); });
+      // The question is only "does this word sit in any product name", and the trigram index answers it by
+      // lookup. It used to be one walk over the whole catalogue - 18,000 rows read before the search began.
+      const verdict = new Map();
+      let indexed = await triAvailable(env);
+      if (indexed) {
+        for (const t of probes) {
+          const v = await triExists(env, variants(t));
+          if (v === null) { indexed = false; break; }
+          verdict.set(t, v);
+        }
+      }
+      if (indexed) {
+        probes.forEach((t) => { if (!verdict.get(t)) unknown.push(t); });
+      } else {
+        const cols = probes.map((t, i) => {
+          const vs = variants(t);
+          return `MAX(CASE WHEN ${vs.map(() => `(${NAMEX.replace(/p\.name_ar/g, 'name_ar')} LIKE ? OR name_en LIKE ?)`).join(' OR ')} THEN 1 ELSE 0 END) AS t${i}`;
+        });
+        const seen = await env.DB.prepare(`SELECT ${cols.join(', ')} FROM products`).bind(
+          ...probes.flatMap((t) => variants(t).flatMap((v) => [`%${v}%`, `%${v}%`]))
+        ).first();
+        probes.forEach((t, i) => { if (!(seen && Number(seen['t' + i]))) unknown.push(t); });
+      }
     }
     if (unknown.length && unknown.length < toks.length) {
       const drop = new Set(unknown.flatMap((t) => [t, bare(t)]));
@@ -776,10 +842,17 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
   // one word is clearly closest; when two are as close, the customer is asked which one, never guessed.
   if (!pick.length && !pruned && toks.length === 1 && !sym && !shelf && !rawAsk && toks[0].length >= 4) {
     const t = toks[0];
-    const probes = [...new Set([t.slice(0, 3), t.slice(-3), t.slice(1, 4)])];
-    const near = await env.DB.prepare(
-      `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${probes.map(() => `${NAMEX} LIKE ?`).join(' OR ')})${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT 1500`
-    ).bind(...probes.map((x) => `%${x}%`), ...(onlyMerchant ? [onlyMerchant] : [])).all();
+    const probes = [...new Set([t.slice(0, 3), t.slice(-3), t.slice(1, 4)].map((x) => foldName(x)))];
+    // Three letters is exactly what the trigram index needs, so the nearest-word search is a lookup too: the
+    // rows come back from the index instead of the whole catalogue being read to find them.
+    const triQ = triMatchOf(probes);
+    const near = (triQ && (await triAvailable(env)))
+      ? await env.DB.prepare(
+          `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND p.id IN (SELECT rowid FROM products_tri WHERE products_tri MATCH ?)${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT 1500`
+        ).bind(triQ, ...(onlyMerchant ? [onlyMerchant] : [])).all()
+      : await env.DB.prepare(
+          `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${probes.map(() => `${NAMEX} LIKE ?`).join(' OR ')})${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT 1500`
+        ).bind(...probes.map((x) => `%${x}%`), ...(onlyMerchant ? [onlyMerchant] : [])).all();
     const limitD = t.length <= 6 ? 1 : 2;
     const found = new Map();
     for (const r of near.results || []) {
@@ -870,18 +943,25 @@ async function searchProducts(env, q, limit = 6) {
   // The candidate ids come from the static search index the storefront ships, when it is switched on and
   // reachable. It is the same pre-filter the FTS lookup below is: a lookup, never a decision. With the flag
   // off, or the index missing, the D1 path answers exactly as it does today.
-  const ids = (env.AI_SEARCH_INDEX === '1' ? await siteIndexIds(env, words(q).map(bare)) : null) || await ftsIds(env, q);
+  const siteIds = env.AI_SEARCH_INDEX === '1' ? await siteIndexIds(env, words(q).map(bare)) : null;
   for (let i = 0; i < parts.length; i++) {
+    // The candidate ids belong to the ask they came from: one sentence's words must not narrow another
+    // sentence's shelf. «وحاجة ساقعة للعيال» is answered by the drinks shelf, and the milk and the eggs it
+    // was said with are in no drink's name.
+    const found = siteIds ? { ids: siteIds, exact: false } : await ftsIds(env, parts[i]);
+    const ids = found.ids;
     const want = quantityOf(parts[i]);
     let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, ids);
     // The index is a shortcut, never a gate: if it narrowed the search to nothing, the full scan answers.
-    if (!res.length && ids) res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want);
+    // That is only true of an index that can miss a word - the trigram one answers the same question the
+    // LIKE does, so an empty result from it is the answer, not a reason to read the catalogue again.
+    if (!res.length && ids && !found.exact) res = await searchSegment(env, parts[i], limit, sectorFor(parts[i]), null, want);
     // A strength said without its unit is decided by the rows, and the index can narrow the search to another
     // strength before the rows are seen: "ارموويك 50" came back as the 150 mg row that way. When no row in
     // hand carries the number he said, the part is searched again without the index, so the strength he named
     // is looked for instead of a different one being accepted in its place.
     const bareWant = bareStrengthIn(parts[i]);
-    if (ids && bareWant && !res.some((r) => strengthIsTheName(r, bareWant.value))) {
+    if (ids && !found.exact && bareWant && !res.some((r) => strengthIsTheName(r, bareWant.value))) {
       const full = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null);
       if (full.length) res = full;
     }
@@ -1097,10 +1177,28 @@ function pricesAreReal(text, basket) {
 // ---------------------------------------------------------------------------------------------------------
 
 // A number in the admin settings is the number the app uses: changing it there changes it here at once.
+// The settings table is small and a turn asks for six of its numbers, so it is read once per request instead
+// of once per key: six statements became one, and the answer is the same number the admin screen holds.
+const settingsCache = new WeakMap();
+function allSettings(env) {
+  let p = settingsCache.get(env);
+  if (!p) {
+    p = Promise.resolve()
+      .then(() => env.DB.prepare('SELECT key, value FROM settings').all())
+      .then((r) => {
+        const m = new Map();
+        for (const row of (r && r.results) || []) m.set(row.key, row.value);
+        return m;
+      })
+      .catch(() => new Map());
+    settingsCache.set(env, p);
+  }
+  return p;
+}
 async function settingNumber(env, key, fallback) {
   try {
-    const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first();
-    const n = row ? Number(row.value) : NaN;
+    const v = (await allSettings(env)).get(key);
+    const n = v == null ? NaN : Number(v);
     return Number.isFinite(n) ? n : fallback;
   } catch (e) {
     return fallback;
