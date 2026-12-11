@@ -34,7 +34,7 @@ PACK_RE = re.compile(r'\(?\s*pack\s*(?:of)?\s*(\d+)\s*\)?', re.I)
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 'subcategory', 'unit',
-                'price_cents', 'image_url', 'emoji', 'in_stock', 'rx', 'price_on_request']
+                'price_cents', 'image_url', 'emoji', 'in_stock', 'rx', 'price_on_request', 'hidden']
 VARIANT_COLS = ['id', 'product_id', 'kind', 'size', 'colour', 'colour_ar', 'unit_label', 'price', 'price_cents',
                 'stock']
 
@@ -55,7 +55,9 @@ def d1(sql):
 def load_d1():
     prods = {p['id']: p for p in d1('SELECT %s FROM products WHERE merchant_id=%d ORDER BY id'
                                     % (', '.join(PRODUCT_COLS), MERCHANT))}
-    vs = d1('SELECT %s FROM product_variants ORDER BY product_id, id' % ', '.join('v.' + c for c in VARIANT_COLS)
+    # the table needs its alias: the columns are selected as v.<name>, and without it SQLite reads
+    # "v.kind" as a missing column instead of a qualified one.
+    vs = d1('SELECT %s FROM product_variants v ORDER BY v.product_id, v.id' % ', '.join('v.' + c for c in VARIANT_COLS)
             .replace('v.id', 'id').replace('v.product_id', 'product_id'))
     for v in vs:
         if v.get('price') is None:
@@ -71,6 +73,17 @@ def load_d1():
     for p in prods.values():
         p['variants'] = by.get(p['id'], [])
     return prods
+
+
+def built_max_id():
+    """The highest product id anywhere in the built catalogue, so a new row never lands on an id another
+    store already uses. The clothes store's own ids stop far below the restaurants' and the hypermarket's."""
+    hi = 0
+    for f in glob.glob(os.path.join(BASE, 'site/out/data/m/*/*.json')):
+        for p in json.load(open(f, encoding='utf-8')):
+            if int(p['id']) > hi:
+                hi = int(p['id'])
+    return hi
 
 
 def load_built():
@@ -123,6 +136,9 @@ def rename_for(name, old, new):
 
 # ---------------------------------------------------------------- the plan
 
+ID_FLOOR = 0
+
+
 def build_plan(prods):
     """Plan against the section as it will be after the split, not as it is now: a colour that gets its own
     row is a product like any other, and two rows can only be called copies once each holds one colour."""
@@ -136,7 +152,9 @@ def build_plan(prods):
 
     # 2. the colour matrix: one product per colour, and a colour that exists only inside a matrix gets its
     #    own row so it stays on sale. The variants are moved, never copied, so stock and price do not change.
-    next_id = max(prods) + 1
+    # a new row's id has to be free in the whole products table, not just in this store: the clothes ids
+    # stop in the 11 000s and the restaurants and the hypermarket already own 11 700 upwards.
+    next_id = max(max(prods), ID_FLOOR) + 1
     virtual = []
     for pid, p in sorted(live.items()):
         if pid in plan['hide_demo']:
@@ -352,11 +370,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--apply', action='store_true')
+    ap.add_argument('--check', action='store_true', help='read D1 and say what would still change, write nothing')
     a = ap.parse_args()
-    global PRODS
+    global PRODS, ID_FLOOR
     PRODS = load_built() if a.dry_run else load_d1()
+    ID_FLOOR = built_max_id() if a.dry_run else (d1('SELECT MAX(id) AS m FROM products')[0]['m'] or 0)
     plan = build_plan(PRODS)
     before, _ = print_plan(PRODS, plan)
+    if a.check:
+        left = sum(len(plan[k]) for k in ('hide_demo', 'split', 'pack_drop', 'dup_hide'))
+        print('  check: %d rows would still change (nothing written)' % left)
+        return
     if a.dry_run:
         with open('/tmp/cleanup_clothing_plan.json', 'w', encoding='utf-8') as fh:
             json.dump(plan, fh, ensure_ascii=False, indent=1)
