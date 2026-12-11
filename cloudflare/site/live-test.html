@@ -111,7 +111,8 @@
       addRow('tool', 'خطأ', JSON.stringify(tok).slice(0, 300));
       micBtn.disabled = false; return;
     }
-    addRow('tool', 'جلسة', 'توكن جديد، صالح لحد ' + (tok.expires || '') );
+    const till = tok.expires ? new Date(tok.expires).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '';
+    addRow('tool', 'جلسة', 'توكن جديد، صالح لحد ' + till);
     ws = new WebSocket(WSBASE + encodeURIComponent(tok.token));
     ws.onopen = () => { ws.send(JSON.stringify({ setup: { model: 'models/' + model } })); setStatus('بستنى الجلسة…'); };
     ws.onmessage = onMessage;
