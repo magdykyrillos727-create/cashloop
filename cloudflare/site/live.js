@@ -30,22 +30,47 @@
   }
   let botRow = null, botAt = 0;
 
-  // ── cart tools: the app's own endpoints, the app's own rows ─────────────────────────────────────
-  async function cart() {
-    const r = await fetch(API + '/cart', { headers: authHeaders() });
-    return r.ok ? r.json() : null;
-  }
-  function summarize(c) {
-    if (!c) return { ok: false };
-    const lines = (c.items || c.lines || c.cart_items || []).map((i) => ({
-      name: i.name_ar || i.name || '', qty: i.qty, price_egp: (i.unit_price_cents != null ? i.unit_price_cents : i.price_cents) / 100,
-    }));
-    const total = c.total_cents != null ? c.total_cents / 100 : (c.subtotal_cents != null ? c.subtotal_cents / 100 : null);
-    return { items: lines, total_egp: total, delivery_egp: c.delivery_fee_cents != null ? c.delivery_fee_cents / 100 : null };
-  }
+  // ── cart tools ───────────────────────────────────────────────────────────────────────────────────
+  // The storefront keeps the basket in this browser (localStorage.cart = {m, i:{"merchant:product": qty}}),
+  // and the order is placed from those lines. So the voice edits that same basket: a line it adds is a line
+  // the cart bar shows. Names and prices never come from here: read_cart asks the Worker's /quote, which
+  // prices the lines from the shelf.
+  const lastHits = new Map();   // product_id -> merchant_id, from the search the model just ran
+  const localCart = () => (typeof cart === 'object' && cart && cart.i) ? cart : null;
   function refreshCartUi() {
+    try { if (typeof saveCart === 'function') saveCart(); } catch (e) {}
     try { if (typeof cartBar === 'function') cartBar(); } catch (e) {}
-    try { if (location.hash.indexOf('cart') >= 0 && typeof openCart === 'function') openCart(); } catch (e) {}
+    try { if (location.hash.indexOf('cart') >= 0 && typeof cartRedraw === 'function') cartRedraw(); } catch (e) {}
+  }
+  function cartLines() {
+    const c = localCart();
+    if (!c) return [];
+    return Object.entries(c.i).map(([k, qty]) => {
+      const [m, pid, vid] = String(k).split(':');
+      return { merchant_id: +m, product_id: +pid, variant_id: vid ? +vid : null, qty: Number(qty) || 1, key: k };
+    });
+  }
+  async function readCart() {
+    const lines = cartLines();
+    if (!lines.length) return { items: [], total_egp: 0, empty: true };
+    const r = await fetch(API + '/quote', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ items: lines.map((l) => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty })) }),
+    });
+    const q = await r.json().catch(() => ({}));
+    if (!r.ok) return { error: 'quote_failed', status: r.status };
+    const items = [];
+    for (const st of (q.stores || [])) for (const l of (st.lines || [])) {
+      items.push({ name: l.name, qty: l.qty, price_egp: l.price / 100, line_egp: l.line / 100, shop: st.name, price_on_request: !!l.price_on_request });
+    }
+    return {
+      items,
+      subtotal_egp: (q.subtotal || 0) / 100,
+      delivery_egp: (q.delivery_fee || 0) / 100,
+      total_egp: ((q.subtotal || 0) + (q.delivery_fee || 0)) / 100,
+      has_price_on_request: !!q.has_price_on_request,
+    };
   }
 
   async function runTool(fc) {
@@ -54,32 +79,37 @@
       const r = await fetch(API + '/live/search?q=' + encodeURIComponent(a.q || ''), { headers: authHeaders() });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return { error: 'search_failed', status: r.status };
-      return { items: j.items || [] };
+      for (const it of (j.items || [])) if (it.merchant_id != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
+      // The merchant id stays on this side: the model only needs the product id to talk about a row.
+      return { items: (j.items || []).map(({ merchant_id, ...rest }) => rest) };
     }
-    if (fc.name === 'read_cart') return summarize(await cart());
+    if (fc.name === 'read_cart') return await readCart();
     if (fc.name === 'add_to_cart') {
-      const r = await fetch(API + '/cart/items', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ product_id: Number(a.product_id), qty: Number(a.qty || 1) }),
-      });
-      const j = await r.json().catch(() => ({}));
+      const pid = Number(a.product_id);
+      const mid = lastHits.get(pid);
+      if (!pid || !mid) return { error: 'search_first' };   // an id the search never returned is not added
+      const c = localCart();
+      if (!c) return { error: 'cart_unavailable' };
+      const qty = Math.max(1, Math.min(99, Math.round(Number(a.qty) || 1)));
+      const k = mid + ':' + pid;
+      c.i[k] = Math.min(99, (Number(c.i[k]) || 0) + qty);
+      if (!c.m) c.m = mid;
       refreshCartUi();
-      if (!r.ok) return { error: 'add_failed', status: r.status, detail: String(j.error || '').slice(0, 80) };
-      return { ok: true, cart: summarize(j.cart || j) };
+      return { ok: true, added: qty, cart: await readCart() };
     }
     if (fc.name === 'remove_from_cart') {
-      const c = await cart();
-      const rows = (c && (c.items || c.lines || c.cart_items)) || [];
-      const line = rows.find((i) => Number(i.product_id) === Number(a.product_id));
-      if (!line) return { error: 'not_in_cart' };
-      const r = await fetch(API + '/cart/items/' + Number(line.id), { method: 'DELETE', headers: authHeaders() });
+      const c = localCart();
+      const pid = Number(a.product_id);
+      const keys = c ? Object.keys(c.i).filter((k) => Number(String(k).split(':')[1]) === pid) : [];
+      if (!keys.length) return { error: 'not_in_cart' };
+      for (const k of keys) delete c.i[k];
+      if (!Object.keys(c.i).length) { c.m = null; }
       refreshCartUi();
-      if (!r.ok) return { error: 'remove_failed', status: r.status };
-      return { ok: true, cart: summarize(await cart()) };
+      return { ok: true, cart: await readCart() };
     }
     return { error: 'unknown_tool' };
   }
+  window.liveRunTool = runTool;
 
   // ── session ──────────────────────────────────────────────────────────────────────────────────────
   async function start(mic) {

@@ -326,7 +326,7 @@ async function handle(req, env, url) {
         if (stripped.length >= 3) {
           const like = '%' + stripped.replace(/[%_]/g, '') + '%';
           const r2 = await env.DB.prepare(
-            `SELECT p.id, p.name_ar, p.price_cents, p.unit, p.price_on_request, p.in_stock, p.rx,
+            `SELECT p.id, p.merchant_id, p.name_ar, p.price_cents, p.unit, p.price_on_request, p.in_stock, p.rx,
                     m.name AS merchant_name
                FROM products p JOIN merchants m ON m.id = p.merchant_id
               WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0
@@ -341,6 +341,7 @@ async function handle(req, env, url) {
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
         product_id: r.id,
+        merchant_id: r.merchant_id,
         name: r.name_ar,
         price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
         unit: r.unit || '',
@@ -850,6 +851,7 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 
 const LIVE_TOOLS = [{
   name: 'search_products',
+  behavior: 'BLOCKING',
   description: 'يدور على منتج في كتالوج كاش لوب ويرجّع الأسماء والأسعار الحقيقية. استخدمها قبل أي كلام عن منتج أو سعر.',
   parameters: {
     type: 'OBJECT',
@@ -858,6 +860,7 @@ const LIVE_TOOLS = [{
   },
 }, {
   name: 'add_to_cart',
+  behavior: 'BLOCKING',
   description: 'يضيف منتج للسلة الحقيقية بتاعة التطبيق. لازم تكون جبت product_id من search_products الأول.',
   parameters: {
     type: 'OBJECT',
@@ -869,6 +872,7 @@ const LIVE_TOOLS = [{
   },
 }, {
   name: 'remove_from_cart',
+  behavior: 'BLOCKING',
   description: 'يشيل منتج من السلة الحقيقية.',
   parameters: {
     type: 'OBJECT',
@@ -877,6 +881,7 @@ const LIVE_TOOLS = [{
   },
 }, {
   name: 'read_cart',
+  behavior: 'BLOCKING',
   description: 'يقرا السلة الحالية: الأصناف والكميات والسعر والتوصيل والإجمالي.',
   parameters: { type: 'OBJECT', properties: {} },
 }];
