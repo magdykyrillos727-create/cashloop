@@ -63,6 +63,10 @@ def resolve(p, index, bindings=None, exists=None):
     if cur and not cur.startswith(PLACEHOLDER_PREFIX):
         if exists is None or exists(cur):
             return cur, 'own'
+    # A row put back on the placeholder was put there on purpose: a generated photo showed the wrong
+    # product. A binding must not quietly undo that decision and put the same wrong photo back.
+    if cur and cur.startswith(PLACEHOLDER_PREFIX):
+        return cur, 'placeholder'
     for k in keys_for(p):
         if k in bindings:
             return bindings[k], 'bound:' + k
