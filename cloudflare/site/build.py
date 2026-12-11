@@ -60,6 +60,9 @@ if os.path.exists(_mfg_path):
                 if _r.get('manufacturer'): _p['manufacturer']=_r['manufacturer']
                 if _r.get('manufacturer_dataset'): _p['manufacturer_dataset']=_r['manufacturer_dataset']
 
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','scripts'))
+from clean_units import clean as clean_unit, is_dirty as is_dirty_unit  # noqa: E402
+
 os.makedirs(site+'/data',exist_ok=True)
 
 def norm(s):
@@ -81,6 +84,15 @@ for mid,v in cat.items():
         rows=[]
         for p in prods[i:i+CH]:
             r={k:p[k] for k in KEEP if p.get(k) not in (None,'')}
+            # A unit line is an Arabic unit and a count, never the shelf's own note: the supplier sheet
+            # puts the whole listing, prices included, in that column. Cleaned here as well as in the
+            # database, so a future import cannot put the shelf note back on the page.
+            if r.get('unit'):
+                _u=clean_unit(r['unit'])
+                if is_dirty_unit(_u):
+                    raise SystemExit('dirty unit line for %s: %r' % (p.get('sku'), _u))
+                if _u: r['unit']=_u
+                else: r.pop('unit',None)
             if not r.get('image_url') and p.get('image_fallback'): r['image_fallback']=p['image_fallback']
             # A photo made by an image model travels with the row and says so, so it can always be told
             # apart from a photograph of the real pack.
