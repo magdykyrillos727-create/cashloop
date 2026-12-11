@@ -82,7 +82,7 @@
   }
 
   // ── session ──────────────────────────────────────────────────────────────────────────────────────
-  async function start() {
+  async function start(mic) {
     if (running || starting) return;
     starting = true;
     setState('بجهز الجلسة…');
@@ -93,7 +93,8 @@
         headers: { 'content-type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ model: MODEL }),
       });
-      if (r.status === 403) { setState('الصوت الحقيقي متاح لحساب صاحب التطبيق بس'); starting = false; return; }
+      if (r.status === 403) { setState('الصوت الحقيقي متاح لحساب صاحب التطبيق بس. سجّل دخول بحساب صاحب التطبيق'); starting = false; return; }
+      if (r.status === 429) { setState('خلص عدد جلسات الصوت المسموح النهاردة، جرّب بكره'); starting = false; return; }
       tok = await r.json();
     } catch (e) {
       setState('مش قادر أوصل للسيرفر'); starting = false; return;
@@ -104,7 +105,14 @@
     ws.onopen = () => { ws.send(JSON.stringify({ setup: { model: 'models/' + MODEL } })); setState('بستنى الجلسة…'); };
     ws.onmessage = onMessage;
     ws.onerror = () => setState('خطأ في الاتصال');
-    ws.onclose = (e) => { teardown(); setState('الجلسة اتقفلت' + (e && e.code ? ' (' + e.code + ')' : '')); };
+    ws.onclose = (e) => {
+      const code = e && e.code;
+      teardown();
+      if (code === 1011) setState('السيرفر قفل الجلسة (كوتا أو شبكة) - جرّب تاني بعد شوية');
+      else if (code === 1008) setState('الجلسة اتقفلت: التوكن انتهى أو مرفوض - اضغط المايك تاني');
+      else if (code === 1007) setState('الجلسة اتقفلت: إعداد غير مدعوم - اضغط المايك تاني');
+      else setState('الجلسة اتقفلت' + (code ? ' (' + code + ')' : ''));
+    };
     running = true;
     starting = false;
     document.body.classList.add('lv-on');
@@ -117,7 +125,7 @@
     else raw = new TextDecoder().decode(new Uint8Array(ev.data));
     let m; try { m = JSON.parse(raw); } catch { return; }
 
-    if (m.setupComplete) { setState('اتكلم عادي'); startMic(); return; }
+    if (m.setupComplete) { setState('اتكلم عادي'); startMic(primedMic); return; }
     if (m.toolCall) {
       const responses = [];
       for (const fc of (m.toolCall.functionCalls || [])) {
@@ -148,16 +156,17 @@
   // ── mic in ──────────────────────────────────────────────────────────────────────────────────────
   const WORKLET = "class Cap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',Cap);";
 
-  async function startMic() {
+  async function startMic(mic) {
     if (micStream) return;
     try {
-      micStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      micStream = await (mic || primeAudio());
+      if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (inCtx.state === 'suspended') await inCtx.resume();
     } catch (e) {
-      setState('المايك مش متاح');
+      const n = (e && e.name) || '';
+      setState(n === 'NotAllowedError' ? 'المتصفح رفض المايك. افتح الإذن من إعدادات المتصفح' : 'المايك مش متاح');
       return;
     }
-    inCtx = new (window.AudioContext || window.webkitAudioContext)();
-    await inCtx.resume();
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
     await inCtx.audioWorklet.addModule(url);
     srcNode = inCtx.createMediaStreamSource(micStream);
@@ -235,13 +244,42 @@
     document.body.classList.remove('lv-on');
   }
 
+  // iOS Safari (and Chrome on Android) only allow the microphone and an AudioContext to start inside the
+  // tap that asked for them. A prompt opened from a WebSocket message is not a tap, and the mic is refused
+  // with no visible reason. So the tap itself opens both, and the session picks them up when it is ready.
+  let micPromise = null, primedMic = null;
+  function primeAudio() {
+    try {
+      if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (outCtx.state === 'suspended') outCtx.resume();
+      if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (inCtx.state === 'suspended') inCtx.resume();
+    } catch (e) {}
+    if (!micPromise) {
+      micPromise = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
+        ? navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+        : Promise.reject(new Error('no getUserMedia'));
+      micPromise.catch(() => {});
+    }
+    return micPromise;
+  }
+
   window.liveVoiceToggle = function () {
     if (running) {
       if (ws) { try { ws.close(1000); } catch (e) {} ws = null; }
       teardown(); setState('اتقفل');
       return;
     }
-    start();
+    setState('بجهز المايك…');
+    const mic = primeAudio();
+    primedMic = mic;
+    mic.then(() => setState('المايك جاهز، بجهز الجلسة…')).catch((e) => {
+      const n = (e && e.name) || '';
+      if (n === 'NotAllowedError' || n === 'SecurityError') setState('المتصفح رفض المايك. افتح إذن المايك للتطبيق من إعدادات المتصفح وجرّب تاني');
+      else if (n === 'NotFoundError') setState('مفيش مايك في الجهاز');
+      else setState('المايك مش متاح (' + (n || 'خطأ') + ')');
+    });
+    start(mic);
   };
 })();
 
