@@ -2272,7 +2272,23 @@ const HINT_COUNT = 60;
 // row), so the spread is by brand family: one name per family before any family gets a second, families ordered by
 // how deep the shop stocks them. No assistant lookup log exists to rank real demand, so this is the catalogue's
 // own shape; when order lines exist the order count is already the tiebreak inside a family.
+// The list is the same for hours at a time, and building it reads the whole pharmacy shelf: 18,000 rows
+// on every voice request, which was the single biggest D1 read in the app (1.77M rows in one morning).
+// So the built list is kept in settings and rebuilt only when it is stale. Same names, same order.
+const HINTS_CACHE_KEY = 'pharmacy_hints_v1';
+const HINTS_TTL_MS = 6 * 3600 * 1000;
+
 async function pharmacyHints(env) {
+  try {
+    const cached = await env.DB.prepare('SELECT value, note FROM settings WHERE key = ?').bind(HINTS_CACHE_KEY).first();
+    const at = cached && cached.note ? Date.parse(cached.note) : 0;
+    if (cached && cached.value && Date.now() - at < HINTS_TTL_MS) {
+      const list = JSON.parse(cached.value);
+      if (Array.isArray(list) && list.length) return list;
+    }
+  } catch (e) {
+    // A cache that cannot be read is not a reason to lose the hints.
+  }
   try {
     const r = await env.DB.prepare(
       `SELECT p.name_ar AS name_ar FROM products p
@@ -2286,7 +2302,18 @@ async function pharmacyHints(env) {
            GROUP BY substr(q.name_ar, 1, instr(q.name_ar || ' ', ' ') - 1)
            ORDER BY COUNT(*) DESC LIMIT ?)
         ORDER BY p.name_ar`).bind(HINT_COUNT).all();
-    return ((r && r.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
+    const names = ((r && r.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
+    if (names.length) {
+      try {
+        await env.DB.prepare(
+          `INSERT INTO settings (key, value, note) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, note = excluded.note`
+        ).bind(HINTS_CACHE_KEY, JSON.stringify(names), new Date().toISOString()).run();
+      } catch (e) {
+        // Not caching only costs the next request the same read it used to cost every request.
+      }
+    }
+    return names;
   } catch (e) { return []; }
 }
 // The two model calls of the voice flow. Both take an injectable caller so the whole path can be proved with a
