@@ -3,7 +3,8 @@
 دليل تشغيل المشروع من الصفر: الموارد، المتغيرات، البناء، الاختبار، النشر، الداتابيز، الكتالوج والصور، وقواعد الفلوس.
 مكتوب عشان أي حد (أو شركة مراجعة) يقدر يشغّل ويصون المشروع من غير ما يسأل صاحبه.
 
-آخر تحديث: 2026-12-10 — الكوميت اللي الدليل ده مطابق له: `67fe6a6c`.
+آخر تحديث: 2026-12-11 — الدليل ده مطابق لوسم التسليم `handover-2026-12-11`، وهو نفس الكوميت اللي الأرشيف
+في الـRelease متثبت عليه (الكوميت بالظبط: `git rev-parse handover-2026-12-11`).
 
 ---
 
@@ -19,6 +20,8 @@
 | الريبو | GitHub — `magdykyrillos727-create/cashloop` | الفرع `main` هو المصدر |
 
 الواجهة بتتكلم مع الـWorker على `SITE_ORIGIN`، والـWorker بيسمح بالـCORS لأصل الواجهة بس.
+
+الحسابات والصلاحيات ومين مالك كل مورد ومين مالك كل مفتاح، وإزاي تضيف مبرمج جديد: `handover/ACCESS.md`.
 
 ---
 
@@ -49,7 +52,7 @@
 
 | الاسم | بيستخدمه | إيه اللي يحصل من غيره |
 |---|---|---|
-| `GEMINI_API_KEY` | `assistant.js` و`tts.js` | المساعد مش هيرد، و`/tts` مقفول |
+| `GEMINI_API_KEY` | `assistant.js` و`tts.js` | المساعد بيرد من البحث بتاعه بس (مش موديل، مش بيكلم)، و`/tts` مقفول |
 | `PROBE_KEY` | مسار `/_probe` في `index.js` | مسار التشخيص بيرجع 404 |
 | `GITHUB_DISPATCH_TOKEN` | `staff.js` (تشغيل workflow من اللوحة) | زر التشغيل في لوحة الموظفين مش هيشتغل |
 | `CLOUDFLARE_API_TOKEN` | النشر فقط (بيتقرأ من ملف، مش من الريبو) | مش هتقدر تنشر |
@@ -73,9 +76,13 @@ npm install                # better-sqlite3 وqrcode-reader للاختبارات
 node run_tests.mjs         # كل الاختبارات المحلية
 ```
 
-- `run_tests.mjs` بيلقط كل `test_*.mjs` ويستثني `test_tts.mjs` (محتاج مفتاح موديل، بيتشغّل لوحده).
-- الاختبارات بتشغّل `worker.fetch` الحقيقي على `better-sqlite3` + ملفات `migrations/` — يعني بتختبر الكود الفعلي مش نسخة منه.
-- أي تعديل في `site/index.html` بيتأثر على اختبارات الواجهة اللي بتقرأ الملف نفسه (`test_cart_price.mjs`، `test_cart_shell.mjs`، `test_shelf_render.mjs`).
+- `run_tests.mjs` بيلقط كل `test_*.mjs` — **16 ملف** — وبيمشّيهم كلهم في عملية واحدة، والأمر بيرجع فشل لو
+  واحد فيهم فشل. مفيش ملف بيتخطى، ومفيش واحد فيهم محتاج مفتاح ولا نت ولا حساب Cloudflare: كلهم بيبنوا
+  داتابيز SQLite مؤقتة من `migrations/` وبيشغّلوا `worker.fetch` الحقيقي على `better-sqlite3`.
+- `test_photos.mjs` فيه فحص بيقرا الكتالوج المبني في `site/out`. لو مش عامل بناء (زي الحزمة اللي بتتسلّم،
+  لأنها بتشحن المصدر مش ناتج البناء) الفحص ده بيقول إنه محتاج بناء وبيتخطى نفسه بدل ما يفشل. عشان يشتغل
+  كامل: `python3 site/build.py && ./site/assemble.sh` قبله.
+- أي تعديل في `site/index.html` بيتأثر على اختبارات الواجهة اللي بتقرا الملف نفسه (`test_cart_price.mjs`، `test_cart_shell.mjs`، `test_shelf_render.mjs`).
 
 ### 4.1 جدول الاختبارات
 
@@ -83,6 +90,7 @@ node run_tests.mjs         # كل الاختبارات المحلية
 |---|---|
 | `test_assistant.mjs` | المساعد: الكتالوج بيرد والموديل بيتكلم بس |
 | `test_auth.mjs` | الحسابات والجلسات |
+| `test_cart_estimate.mjs` | تقدير السلة: «تقدير» على الإجمالي، التأكيد مقفول، «جرّب تاني»، ومفيش أوردر |
 | `test_cart_price.mjs` | تأكيد الطلب: مطابق، سعر اتحرك، سيرفر واقع، estimate مقفول |
 | `test_cart_shell.mjs` | درج السلة: مفيش مايك، بيفتح على الضغطة |
 | `test_deliver_auth.mjs` | مين مسموح له يعلّم الطلب «اتسلّم» |
@@ -93,7 +101,8 @@ node run_tests.mjs         # كل الاختبارات المحلية
 | `test_shelf_render.mjs` | كارت الرف: ملابس/لون واحد/شريط وعلبة/منتج عادي |
 | `test_site_auth.mjs` | ربط تسجيل الدخول في الواجهة |
 | `test_tools.mjs` | أدوات المساعد (41 فحص) |
-| `test_tts.mjs` | مسار `/tts` من غير موديل ومفتاح (بيتشغّل لوحده) |
+| `test_tts.mjs` | مسار `/tts` من غير موديل ومفتاح (18 فحص، أوفلاين زي باقي السويت) |
+| `test_unit_lines.mjs` | سطر «الوحدة»: وحدة عربية وعدد، ومفيش «;» ولا «/» ولا عشري إلا مع وحدة قياس |
 | `test_units.mjs` | الوحدات: «20 قرص» مش كمية، والاسم زي ما هو |
 
 ---
@@ -118,13 +127,17 @@ CLOUDFLARE_TOKEN_FILE=/path/to/token bash ops/deploy.sh <target>
 
 شروط مسبقة: الشغل مدفوع على `main` (السكربت بيرفض غير كده)، والاختبارات خضراء، والتوكن موجود.
 
+فيه كمان نشر من GitHub نفسه: `.github/workflows/tests.yml` بيشغّل السويت على كل push وpull request،
+و`.github/workflows/publish.yml` بيبني الكتالوج وينشر على Pages لما لوحة الموظفين تطلبها. الـsecrets
+اللي محتاجينها والتفاصيل في `handover/ACCESS.md` قسم 3.
+
 `ops/parity.sh` بيقارن كل ملف متخدم على الحي بالنسخة اللي في الريبو، وكمان كوميت الـWorker. لو طلع `PARITY FAILED` بعد نشر ناجح، ده غالبًا سباق كاش في CDN: استنى 20 ثانية وأعد نفس الأمر — بيرجع `PARITY OK` من غير أي تغيير.
 
 ---
 
 ## 6. الداتابيز
 
-- الـschema بالكامل في `cloudflare/migrations/0001..0019` — دي المصدر، مش أي ملف تاني.
+- الـschema بالكامل في `cloudflare/migrations/0001..0020` (20 ملف) — دي المصدر، مش أي ملف تاني.
 - `cloudflare/seed.sql` فيه البيانات الأساسية (متاجر، إعدادات، منتجات بداية).
 - الجداول الأساسية: `merchants`، `products`، `product_variants`، `product_aliases`، `store_sections`، `carts`، `cart_items`، `orders`، `order_items`، `order_events`، `users`، `addresses`، `wallet_entries`، `delivery_passes`، `cashback_rules`، `settings`، `model_usage`، `staff_tokens`، `staff_edits`، `login_attempts`، `import_runs`، `import_rows`، `import_skus`، وكمان جداول البحث `products_fts`.
 

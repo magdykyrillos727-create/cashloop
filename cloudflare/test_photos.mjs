@@ -2,7 +2,7 @@
 // not a shipped photo, so the build replaces it with the product's own file or the sector placeholder, and
 // the build check fails when any external reference survives.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +61,12 @@ const run2 = (extra) => {
 ok(run2([]) !== 0 && run2(['--allow-external-refs']) !== 0, 'a missing photo file fails the check in every mode');
 rmSync(out2, { recursive: true, force: true });
 
-// 5. The catalogue the site is built from carries no external photo today.
+// 5. The catalogue the site is built from carries no external photo today. This one needs a build, and the
+// delivery package ships the source without site/out on purpose - so without a build it says what it needs
+// and steps aside instead of failing. A suite that is red on a fresh package teaches people to ignore red.
+if (!existsSync(join(here, 'site', 'out', 'data', 'm'))) {
+  console.log('skip the built catalogue has no external photo reference - no build in site/out (run: python3 site/build.py && ./site/assemble.sh)');
+} else {
 const live = py(`
 import json, os
 ext = 0
@@ -76,6 +81,7 @@ for mid in os.listdir(base):
 print(ext)
 `);
 ok(live === '0', 'the built catalogue has no external photo reference (found ' + live + ')');
+}
 
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS');
 process.exit(fail ? 1 : 0);

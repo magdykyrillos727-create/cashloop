@@ -1,6 +1,6 @@
 # خريطة الحزمة — إيه اللي فين
 
-اقرأ بالترتيب ده: `RUNBOOK.md` (التشغيل) ← `handover/SCHEMA.md` (الداتابيز) ← `handover/ASSISTANT.md` (المساعد) ← `handover/TESTS.md` (الاختبارات وتغطيتها).
+اقرأ بالترتيب ده: `RUNBOOK.md` (التشغيل) ← `handover/ACCESS.md` (الحسابات والصلاحيات) ← `handover/SCHEMA.md` (الداتابيز) ← `handover/ASSISTANT.md` (المساعد) ← `handover/TESTS.md` (الاختبارات وتغطيتها).
 
 ## الكود
 
@@ -24,7 +24,7 @@
 
 | المسار | إيه ده |
 |---|---|
-| `cloudflare/migrations/0001..0019_*.sql` | الـschema — المصدر الوحيد |
+| `cloudflare/migrations/0001..0020_*.sql` | الـschema — المصدر الوحيد |
 | `cloudflare/seed.sql` | بيانات أساسية (متاجر، إعدادات، بداية منتجات) |
 | `cloudflare/data/*.sql` | تغييرات مسمّاة على الداتا (زي أقسام مطعم) |
 | `cloudflare/site/data/` | shards الكتالوج اللي الواجهة بتقراها (مجلد لكل متجر) |
@@ -46,4 +46,4 @@
 
 ## الاختبارات
 
-`cloudflare/run_tests.mjs` + `cloudflare/test_*.mjs` (14 ملف) — التفاصيل في `handover/TESTS.md`.
+`cloudflare/run_tests.mjs` + `cloudflare/test_*.mjs` (16 ملف) — التفاصيل في `handover/TESTS.md`.

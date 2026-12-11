@@ -10,9 +10,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-// Files that need a live Cloudflare account or the network are named here and stay out of the offline run;
-// everything else runs every time.
-const OFFLINE_SKIP = new Set(['test_tts.mjs']);
+// Every test file runs, every time. Nothing in the suite needs a Cloudflare account, a key or the network:
+// they all build their own throwaway SQLite database from migrations/. If a future test does need a live
+// service, name it here and say why - a silently skipped test is a test nobody runs.
+const OFFLINE_SKIP = new Set();
 const files = readdirSync(here).filter((f) => /^test_.*\.mjs$/.test(f) && !OFFLINE_SKIP.has(f)).sort();
 
 const rows = [];
