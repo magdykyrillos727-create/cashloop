@@ -295,7 +295,28 @@ async function handle(req, env, url) {
       if (!(await liveOwner(req, env))) return bad('مش مسموح', 403);
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 200);
       if (!q) return bad('السؤال ناقص', 400);
-      const rows = await searchProducts(env, q, 6);
+      let rows = await searchProducts(env, q, 6);
+      // How people say a name and how the shelf spells it are not always the same word: he said «فيليكس» and
+      // the row is «فليكس». The long vowels are what move, so when the shelf answers nothing the same ask is
+      // tried once more with ي and و taken out of both sides. A second look, never a substitute: if this also
+      // finds nothing the answer stays "not available".
+      let loose = false;
+      if (!rows || !rows.length) {
+        const stripped = String(q).replace(/[يو]/g, '');
+        if (stripped.length >= 3) {
+          const like = '%' + stripped.replace(/[%_]/g, '') + '%';
+          const r2 = await env.DB.prepare(
+            `SELECT p.id, p.name_ar, p.price_cents, p.unit, p.price_on_request, p.in_stock, p.rx,
+                    m.name AS merchant_name
+               FROM products p JOIN merchants m ON m.id = p.merchant_id
+              WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0
+                AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.name_ar,'ي',''),'و',''),'أ','ا'),'إ','ا'),'ة','ه') LIKE ?
+              LIMIT 6`
+          ).bind(like).all();
+          rows = (r2 && r2.results) || [];
+          loose = rows.length > 0;
+        }
+      }
       const items = (rows || []).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
@@ -307,7 +328,7 @@ async function handle(req, env, url) {
         in_stock: !!r.in_stock,
         rx: !!r.rx,
       }));
-      return json({ q, count: items.length, items });
+      return json({ q, count: items.length, items, loose });
     }
     if (path === '/live/token' && req.method === 'POST') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
