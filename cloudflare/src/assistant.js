@@ -144,21 +144,41 @@ async function looseSearch(env, q, limit = 6) {
     .filter((w) => w.length >= 4 && !isNumberWord(w) && !UNITISH.test(w))
     .slice(0, 4);
   if (!tokens.length) return [];
-  const where = tokens.map(() => `${looseSql('p.name_ar')} LIKE ?`).join(' OR ');
-  let rows = [];
-  try {
-    const r = await env.DB.prepare(
-      `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji,
+  const COLS = `p.id, p.merchant_id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji,
               p.in_stock, p.rx, p.price_on_request, p.category, p.cashback_kind, p.cashback_value,
               p.merchant_id AS pmerchant, m.name AS merchant_name, m.sector AS merchant_sector,
-              m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji
-         FROM products p JOIN merchants m ON m.id = p.merchant_id
-        WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${where})
-        LIMIT 40`
-    ).bind(...tokens.map((t) => '%' + t + '%')).all();
-    rows = (r && r.results) || [];
-  } catch (e) {
-    return [];
+              m.cashback_bp, m.show_cashback, m.emoji AS merchant_emoji`;
+  let rows = [];
+  if (await looseTriAvailable(env)) {
+    // The words as the shelf folds them, matched through the trigram index, then the rows themselves.
+    try {
+      const match = tokens.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ');
+      const hit = await env.DB.prepare('SELECT rowid FROM products_loose_tri WHERE products_loose_tri MATCH ? LIMIT 120')
+        .bind(match).all();
+      const ids = (hit && hit.results || []).map((x) => Number(x.rowid)).filter(Boolean);
+      if (ids.length) {
+        const ph = ids.map(() => '?').join(',');
+        const r = await env.DB.prepare(
+          `SELECT ${COLS} FROM products p JOIN merchants m ON m.id = p.merchant_id
+            WHERE p.id IN (${ph}) AND p.in_stock = 1 AND COALESCE(p.hidden,0)=0 LIMIT 40`
+        ).bind(...ids).all();
+        rows = (r && r.results) || [];
+      }
+    } catch (e) {
+      rows = [];
+    }
+  } else {
+    const where = tokens.map(() => `${looseSql('p.name_ar')} LIKE ?`).join(' OR ');
+    try {
+      const r = await env.DB.prepare(
+        `SELECT ${COLS} FROM products p JOIN merchants m ON m.id = p.merchant_id
+          WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${where})
+          LIMIT 40`
+      ).bind(...tokens.map((t) => '%' + t + '%')).all();
+      rows = (r && r.results) || [];
+    } catch (e) {
+      return [];
+    }
   }
   const isDrugRow = (r) => (r.merchant_sector === 'pharmacy' || r.category === 'أدوية');
   const scored = rows.map((r) => {
@@ -555,6 +575,17 @@ async function triExists(env, toks) {
 
 // The candidate ids for an ask, and whether the index that produced them answers the same question the LIKE
 // does. `exact` is what lets a search that came back empty be believed instead of re-read as a full scan.
+// The loose index is the same folding as looseNorm, built once by migration 0022. When it is there the loose
+// pass is a lookup; when it is not, the LIKE below is still the answer, just an expensive one.
+function looseTriAvailable(env) {
+  if (env.__looseTri !== undefined) return env.__looseTri;
+  env.__looseTri = Promise.resolve()
+    .then(() => env.DB.prepare('SELECT rowid FROM products_loose_tri LIMIT 1').first())
+    .then(() => true)
+    .catch(() => false);
+  return env.__looseTri;
+}
+
 async function ftsIds(env, q, cap = 300) {
   // Every form the word is searched in, not just the word: the LIKE groups below match «ميه» and its synonym
   // «مياه», so a candidate set built from «ميه» alone would leave the water out and the index would be a gate.

@@ -225,11 +225,31 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
     const cost = { st: 0, rows: 0, debug: req.headers.get('x-d1-debug') === '1' };
-    const res = await handle(req, countingDb(env, cost), url);
+    let res;
+    try {
+      res = await handle(req, countingDb(env, cost), url);
+    } catch (e) {
+      // The free row allowance is the one failure the app cannot fix by asking again in a second: D1 refuses
+      // every statement until midnight UTC, so the answer is a 503 the screen can read, not a stack trace
+      // that looks like a broken login. Everything else is still a real bug and is rethrown.
+      const msg = String((e && e.message) || e);
+      if (/exceeded D1's free tier/i.test(msg)) {
+        res = new Response(JSON.stringify({
+          error: 'الخدمة مش متاحة دلوقتي، جرب تاني بعد شوية',
+          code: 'SERVICE_UNAVAILABLE',
+          retry_after_utc: new Date(Date.now() + 86400000).toISOString().slice(0, 10) + 'T00:00:00Z',
+        }), { status: 503, headers: { 'content-type': 'application/json' } });
+      } else {
+        throw e;
+      }
+    }
     const h = cors(req);
     for (const k in h) res.headers.set(k, h[k]);
     res.headers.set('x-d1-statements', String(cost.st));
     res.headers.set('x-d1-rows', String(cost.rows));
+    // One ask that reads 50,000 rows is a sixth of the day's allowance. The header makes it visible on the
+    // request that spent it instead of in tomorrow's analytics.
+    if (cost.rows > 20000) res.headers.set('x-d1-heavy', '1');
     if (cost.debug && cost.log) {
       res.headers.set('x-d1-log', Buffer.from(JSON.stringify(cost.log)).toString('base64'));
       res.headers.set('access-control-expose-headers', 'x-d1-statements, x-d1-rows, x-d1-log');
