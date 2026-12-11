@@ -302,12 +302,18 @@ async function handle(req, env, url) {
       // One token, one session, a short life: a token that leaks cannot be reused and cannot be re-pointed
       // at another model.
       const now = Date.now();
+      // The REST field is bidiGenerateContentSetup (the SDK calls it liveConnectConstraints). With no
+      // fieldMask the whole session setup comes from here, so the browser cannot re-point the token at
+      // another model or ask for something this route did not allow.
       const body = {
         uses: 1,
         expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
         newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(),
-        // v1beta, not v1alpha: the v1alpha auth_tokens endpoint rejects this field outright.
-        liveConnectConstraints: { model, config: { responseModalities: ['AUDIO'], sessionResumption: {} } },
+        bidiGenerateContentSetup: {
+          model: model.startsWith('models/') ? model : 'models/' + model,
+          generationConfig: { responseModalities: ['AUDIO'] },
+          sessionResumption: {},
+        },
       };
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
         method: 'POST',
