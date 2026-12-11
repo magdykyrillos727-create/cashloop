@@ -2465,6 +2465,60 @@ function formAnswer(q, pending) {
   return null;
 }
 
+// ── Sentences that are an act, not a product ─────────────────────────────────────────────────────────
+// «شيل الرز» added شيلدال to the basket, because شيل was searched as a product word and a row that begins
+// with those letters answered it. Removing, showing the basket and asking about the shop are all code: they
+// work with no model at all, which is the state the app is in whenever the day's quota is spent.
+// Arabic letters are not word characters to \b, so the boundary is written out: «شيل» is a verb, «شيلدال»
+// is a product name, and only the space after the verb tells them apart.
+const REMOVE_START = /^(شيل|امسح|احذف|الغي|ازال|نشيل|طلع)(?=\s|$)/;
+const SHOW_WORDS = /(وريني|اوريني|أوريني|اعرض|عرض|شوف|فتح|فاتورتي|سلتي|السله فيها|ايه في السله|اشوف)/;
+function cartActOf(query) {
+  const said = norm(String(query || '')).replace(/\s+/g, ' ').trim();
+  if (!said) return null;
+  if (REMOVE_START.test(said)) {
+    // The thing to remove: the sentence minus the verb and minus "من السلة".
+    let what = said.replace(REMOVE_START, ' ').replace(/من (السله|العربيه|الطلب)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!what) return { kind: 'ask_what' };
+    return { kind: 'remove', what };
+  }
+  if (/^(السله|الفاتوره|سلتي|فاتورتي|العربيه)$/.test(said)) return { kind: 'show' };
+  if (/(السله|الفاتوره)/.test(said) && SHOW_WORDS.test(said)) return { kind: 'show' };
+  return null;
+}
+// What the shop itself can answer: the delivery fee, the pass, whether it is open, the cashback, and how
+// the customer pays. Hours and a phone number are not in this database, and saying so is the honest answer -
+// a product row is never an answer to a question about the shop.
+// The words a question about the shop is made of. A sentence is only a shop question when it holds nothing
+// but these: «عايز لبن والتوصيل بكام» is still an order for milk, and it is answered as one.
+const SHOP_GENERIC = new Set(['بكام', 'كام', 'ايه', 'إيه', 'من', 'في', 'عندكم', 'عندك', 'لو', 'سمحت', 'يا', 'فندم',
+  'دلوقتي', 'المحل', 'المتجر', 'بتاعكم', 'هو', 'هي', 'ال', 'و', 'ولا', 'ازاي', 'إزاي', 'اكون', 'أكون', 'اقدر', 'أقدر',
+  'ممكن', 'قوللي', 'قولي', 'عايز', 'اعرف', 'أعرف', 'سعر', 'السعر', 'سعرها', 'سعره', 'التكلفه', 'التكلفة', 'قد', 'ايه؟']);
+// The more specific question is asked first: «باقة التوصيل بكام» names the pass, and only the pass is priced.
+const SHOP_ASK = [
+  { key: 'pass', words: ['الباقه', 'الباقة', 'باقه', 'باقة', 'اشتراك', 'توصيله', 'توصيلة'] },
+  { key: 'hours', words: ['مواعيد', 'بتفتح', 'بتقفل', 'فاتح', 'مفتوح', 'بتقفلوا', 'بتفتحوا', 'شغالين', 'العمل', 'ساعات', 'امتى', 'إمتى', 'وقت'] },
+  { key: 'delivery_fee', words: ['التوصيل', 'الشحن', 'الدليفري', 'التوصيله', 'التوصيلة', 'مجاني', 'ببلاش', 'فلوس', 'رسوم'] },
+  { key: 'pay', words: ['الدفع', 'بدفع', 'كاش', 'فيزا', 'محفظه', 'محفظة', 'فودافون', 'انستاباي', 'انستا', 'استلام'] },
+  { key: 'cashback', words: ['الكاش', 'كاش', 'باك', 'بترجعولي', 'الاسترجاع', 'استرجاع'] },
+  { key: 'pickup', words: ['استلام', 'اخد', 'آخد', 'بنفسي', 'المحل'] },
+];
+const SHOP_WORDS = new Set(SHOP_ASK.flatMap((a) => a.words));
+function shopAskOf(query) {
+  const toks = norm(String(query || '')).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (!toks.length) return null;
+  for (const a of SHOP_ASK) {
+    const hit = toks.some((t) => a.words.includes(t) || a.words.includes(bare(t)));
+    if (!hit) continue;
+    // Every word of the sentence has to be a shop word or grammar; a product word means it is an order.
+    // Any shop word counts, not only this key's: «باقة التوصيل بكام» names the pass and the delivery.
+    const leftover = toks.filter((t) => !SHOP_GENERIC.has(t) && !SHOP_GENERIC.has(bare(t))
+      && !SHOP_WORDS.has(t) && !SHOP_WORDS.has(bare(t)));
+    if (!leftover.length) return a.key;
+  }
+  return null;
+}
+
 async function respondCore(env, q, pending, caller, appCart) {
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
@@ -2491,6 +2545,82 @@ async function respondCore(env, q, pending, caller, appCart) {
   if (saysConfirm) {
     return { mode: 'confirm', intent: 'confirm', answer: `مفيش أوردر بيتعمل من الشات. ${CONFIRM_LINE} في السلة.`,
       confirm_line: CONFIRM_LINE, needs_confirm: false, items: [], total: 0, cashback: 0, results: [] };
+  }
+
+  // The basket the app is showing, priced from the catalogue rows themselves.
+  const cartItems = (appCart && Array.isArray(appCart.items) ? appCart.items : [])
+    .map((i) => ({ product_id: String(i.product_id), variant_id: i.variant_id || null, qty: Math.max(0.05, Number(i.qty) || 1) }))
+    .filter((i) => i.product_id);
+  const cartAnswer = async (items, answer, intent) => {
+    const octx = await orderContext(env, caller);
+    if (!items.length) {
+      return { mode: 'cart', intent, answer, needs_confirm: false, merchant: null, items: [], total: 0,
+        cashback: 0, show_cashback: 1, missing: [], results: [], cart: null };
+    }
+    const rows = await cartRowsFor(env, items);
+    const inv = invoiceFromOrder(rows, { items }, octx);
+    const lines = inv.items || [];
+    const mid = (lines[0] && lines[0].merchant_id) || (rows[0] && rows[0].merchant_id) || null;
+    const mname = (lines[0] && lines[0].merchant_name) || (rows[0] && rows[0].merchant_name) || '';
+    return { mode: 'cart', intent, answer, needs_confirm: lines.length > 0, merchant: mid ? { id: mid, name: mname } : null,
+      items: lines, total: inv.cashToPay || 0, goods: inv.goods || 0, delivery: inv.delivery || 0,
+      cashback: inv.cashback || 0, show_cashback: inv.show_cashback == null ? 1 : inv.show_cashback, missing: [],
+      results: lines,
+      cart: lines.length ? { merchant_id: mid, items: lines.map((i) => ({ merchant_id: i.merchant_id || mid, product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) } : null };
+  };
+  const act = cartActOf(query);
+  if (act && act.kind === 'ask_what') {
+    return questionOf('تشيل إيه من السلة؟', { need: 'remove', pending: { need: 'remove', ask: '' } });
+  }
+  if (act && act.kind === 'show') {
+    if (!cartItems.length) return cartAnswer([], 'السلة فاضية. قوللي عايز إيه وأنا أضيفه.', 'show_cart');
+    const rows = await cartRowsFor(env, cartItems);
+    const names = rows.slice(0, 3).map((r) => r.name_ar).join(' و');
+    const more = rows.length > 3 ? ` وكمان ${ar(rows.length - 3)}` : '';
+    return cartAnswer(cartItems, `دي سلتك: ${names}${more}.`, 'show_cart');
+  }
+  if (act && act.kind === 'remove') {
+    if (!cartItems.length) return cartAnswer([], 'السلة فاضية أصلاً، مفيش حاجة أشيلها.', 'remove_from_cart');
+    const rows = await cartRowsFor(env, cartItems);
+    const want = nameWordsOf(act.what).map((w) => bare(w).replace(/^ال/, ''));
+    const hit = rows.find((r) => {
+      const hay = norm(`${r.name_ar || ''} ${r.name_en || ''}`).split(/[^\p{L}\p{N}]+/u).map((x) => bare(x).replace(/^ال/, '')).join(' ');
+      return (want.length && want.every((w) => hay.includes(w))) || sharesName(act.what, r);
+    });
+    if (!hit) return cartAnswer(cartItems, `مفيش ${act.what} في السلة.`, 'remove_from_cart');
+    const rest = cartItems.filter((i) => String(i.product_id) !== String(hit.id));
+    return cartAnswer(rest, `شلت ${hit.name_ar} من السلة.`, 'remove_from_cart');
+  }
+  // A question about the shop is answered with the shop's own numbers, never with a product row.
+  const shopKey = shopAskOf(query);
+  if (shopKey) {
+    const octx = await orderContext(env, caller);
+    const fee = Math.round((octx.delivery_fee || 0) / 100);
+    const openRows = await env.DB.prepare('SELECT name, open FROM merchants ORDER BY id LIMIT 50').all().catch(() => ({ results: [] }));
+    const shops = (openRows.results || []);
+    const openOnes = shops.filter((s) => Number(s.open) === 1).map((s) => s.name);
+    const closedOnes = shops.filter((s) => Number(s.open) !== 1).map((s) => s.name);
+    let answer = '';
+    if (shopKey === 'delivery_fee') {
+      answer = fee ? `التوصيل ${ar(fee)} جنيه على الطلب.` : 'التوصيل مجاني دلوقتي.';
+    } else if (shopKey === 'pass') {
+      const price = Math.round((await settingNumber(env, 'pass_price_cents', 3000)) / 100);
+      const rides = await settingNumber(env, 'pass_deliveries', 15);
+      answer = `باقة التوصيل ${ar(price)} جنيه مقابل ${ar(rides)} توصيلة، وبتتفعل من الأدمن بعد ما التحويل يوصل.`;
+    } else if (shopKey === 'hours') {
+      // Not in the database, and inventing opening hours is worse than saying they are not written down.
+      answer = openOnes.length
+        ? `المحلات اللي بتستقبل طلبات دلوقتي: ${openOnes.slice(0, 3).join(' و')}.${closedOnes.length ? ` ومقفول دلوقتي: ${closedOnes.slice(0, 3).join(' و')}.` : ''} مواعيد الفتح والقفل مش مسجلة عندنا.`
+        : 'مواعيد الفتح والقفل مش مسجلة عندنا، وكل المحلات مقفولة دلوقتي.';
+    } else if (shopKey === 'pay') {
+      answer = 'الدفع كاش عند الاستلام، وممكن كمان من المحفظة لو فيها رصيد.';
+    } else if (shopKey === 'cashback') {
+      answer = `الكاش باك ${ar(3)}٪ على المدفوع كاش، وبيتحسب على كل طلب.`;
+    } else if (shopKey === 'pickup') {
+      answer = 'الاستلام من المحل متاح في المحلات اللي مفعّلة الاستلام، وهتلاقيه مكتوب على صفحة المحل.';
+    }
+    return { mode: 'shop', intent: shopKey, answer, needs_confirm: false, merchant: null, items: [], total: 0,
+      cashback: 0, show_cashback: 1, missing: [], results: [] };
   }
 
   // Too short to be a request. A lone number, a lone unit word, or nothing in the sentence that could
