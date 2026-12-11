@@ -6,6 +6,30 @@ _cat = os.environ.get('CATALOGUE_JSON') or '/tmp/catalogue.json'
 if not os.environ.get('CATALOGUE_JSON'):
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'export_catalogue.py'), _cat], check=True)
 cat = json.load(open(_cat))
+# A catalogue that is not the one that is live must not be built into a storefront quietly. The counts in
+# site/catalogue-expect.json are the live ones; a seed.sql older than the database produces a shorter catalogue
+# (15,523 products against 18,067 on the shelf), and without this check that shorter catalogue would publish as
+# if nothing were wrong. It stopped the handover package from carrying a stale snapshot, and it stops a deploy.
+_EXPECT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'catalogue-expect.json')
+if os.path.exists(_EXPECT_FILE):
+    _exp = json.load(open(_EXPECT_FILE))
+    _shelf = sum(len(v['products']) for v in cat.values())
+    _mine = {str(k): len(v['products']) for k, v in cat.items()}
+    _want = {str(k): v for k, v in (_exp.get('per_store_on_shelf') or {}).items()}
+    if '--write-expect' in sys.argv:
+        _exp['on_shelf'] = _shelf
+        _exp['merchants'] = len(cat)
+        _exp['per_store_on_shelf'] = _mine
+        json.dump(_exp, open(_EXPECT_FILE, 'w'), ensure_ascii=False, indent=2)
+        print('catalogue-expect.json rewritten from %s: %d on the shelf' % (_cat, _shelf))
+    elif _shelf != _exp.get('on_shelf') or _mine != _want:
+        _off = sorted(set(_mine) | set(_want))
+        _detail = ', '.join('store %s: %d here / %s expected' % (k, _mine.get(k, 0), _want.get(k, '-')) for k in _off)
+        sys.exit('STOP: the catalogue in %s is not the one that is live.\n'
+                 '  on the shelf: %d here, %s expected\n  %s\n'
+                 'Regenerate seed.sql from the live database (scripts/export_catalogue.py), or, if the catalogue '
+                 'changed on purpose, rewrite site/catalogue-expect.json with: python3 site/build.py --write-expect'
+                 % (_cat, _shelf, _exp.get('on_shelf'), _detail))
 # A photo belongs to a product by its stable code, never by its position in a sheet: the file named after
 # its barcode, else its sku, else its row id. A product's own image_url wins when that file exists, so a
 # photo that was set on the product is never overruled by the tree - and a photo that only exists as a

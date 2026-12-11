@@ -1,0 +1,16 @@
+{
+  "note": "The catalogue that is live, as counts. build.py refuses to build a catalogue that does not match this, so a stale seed.sql cannot be published quietly. When the catalogue changes on purpose, rewrite this file with: python3 site/build.py --write-expect",
+  "products": 18077,
+  "on_shelf": 18067,
+  "variants": 7543,
+  "merchants": 6,
+  "store_sections": 23,
+  "per_store_on_shelf": {
+    "1": 5121,
+    "3": 11537,
+    "4": 830,
+    "7": 87,
+    "8": 140,
+    "9": 352
+  }
+}
