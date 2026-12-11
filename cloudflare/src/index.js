@@ -4,6 +4,7 @@ import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUse
 import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './tts.js';
 import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
+import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -221,13 +222,15 @@ function countingDb(env, c) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
+    const started = Date.now();
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
     const cost = { st: 0, rows: 0, debug: req.headers.get('x-d1-debug') === '1' };
-    let res;
+    let res, dbEnv = env;
     try {
-      res = await handle(req, countingDb(env, cost), url);
+      dbEnv = countingDb(env, cost);
+      res = await handle(req, dbEnv, url);
     } catch (e) {
       // The free row allowance is the one failure the app cannot fix by asking again in a second: D1 refuses
       // every statement until midnight UTC, so the answer is a 503 the screen can read, not a stack trace
@@ -250,6 +253,26 @@ export default {
     // One ask that reads 50,000 rows is a sixth of the day's allowance. The header makes it visible on the
     // request that spent it instead of in tomorrow's analytics.
     if (cost.rows > 20000) res.headers.set('x-d1-heavy', '1');
+    // One row per request in the console, written after the answer: what it read, how long it took, and which
+    // tools it used. The sentence is kept only when the owner typed it; a spoken request keeps the tool names
+    // and the counts, never the words. waitUntil keeps the write off the response path.
+    try {
+      const kind = url.pathname === '/api/assistant' ? 'assistant'
+        : url.pathname.startsWith('/api/live/') ? 'live'
+        : url.pathname === '/api/assistant/voice' ? 'voice' : 'api';
+      const c = (dbEnv && dbEnv.__console) || {};
+      const entry = { kind, path: url.pathname.replace(/^\/api/, ''), rows: cost.rows, ms: Date.now() - started,
+        tools: c.tools || '', text: c.text == null ? null : c.text, userId: c.userId || null };
+      // The console logs the assistant's own traffic, which is what it reports on: a typed question, a spoken
+      // request, a live tool call. Other routes (the shelf, the staff sheet, TTS) have their own counters and
+      // their own limits, and a row for each of them would make this header a worse number, not a better one.
+      if (kind !== 'api') {
+        const write = logRequest(env, entry);
+        if (ctx && ctx.waitUntil) ctx.waitUntil(write); else await write;
+      }
+    } catch (e) {
+      // the console never costs a caller an answer
+    }
     if (cost.debug && cost.log) {
       res.headers.set('x-d1-log', Buffer.from(JSON.stringify(cost.log)).toString('base64'));
       res.headers.set('access-control-expose-headers', 'x-d1-statements, x-d1-rows, x-d1-log');
@@ -352,7 +375,29 @@ async function handle(req, env, url) {
       // A counter, never the words: how often the shelf answers the voice, and how often it answers nothing.
       // That is what makes a "not found" explainable later without keeping anything the customer said.
       await countLive(env, items.length ? 'live-search' : 'live-search-miss');
+      const who = await consoleOwner(req, env);
+      env.__console = { tools: 'search_products:' + items.length, userId: who && who.userId, text: null };
       return json({ q, count: items.length, items, loose });
+    }
+    // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
+    // One load reads the log once. There is no polling and no timer: a console that watched the database
+    // would spend the allowance it exists to protect.
+    if (path === '/console' && req.method === 'GET') {
+      if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
+      if (!(await consoleReady(env))) {
+        return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">'
+          + '<body style="font:16px system-ui;padding:24px">الكونسول محتاج ميجريشن 0023 على الداتابيز. '
+          + 'لسه مااتطبّقش، فمفيش جدول يتسجل فيه.</body></html>',
+          { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+      await prune(env);
+      const t = await totals(env);
+      return new Response(consolePage(t), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    }
+    if (path === '/console/rows' && req.method === 'GET') {
+      if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
+      const t = await totals(env);
+      return json({ totals: t, rows: await consoleRows(env, Number(url.searchParams.get('limit') || 200)) });
     }
     if (path === '/live/token' && req.method === 'POST') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
@@ -427,6 +472,8 @@ async function handle(req, env, url) {
       if (!b) return bad('البيانات ناقصة', 400);
       const caller2 = await identity(req, env);
       const r = await assistantRespond(env, b.q || b.text, b.pending, { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId }, b.cart);
+      if (r && !r.error) env.__console = { tools: toolsFrom(r), userId: caller2 && caller2.userId,
+        text: isOwner(env, caller2) ? String(b.q || b.text || '') : null };
       return r.error ? bad(r.error, r.code || 400) : json(r);
     }
     // The recording, not the phone's guess at it. A recogniser turns "يا كاشلوب" into "لك شروق" and the
@@ -521,6 +568,9 @@ async function handle(req, env, url) {
       } else {
         r = await assistantRespond(env, b.text || b.q, b.pending, who2, b.cart);
       }
+      // A spoken request leaves its tools and their counts in the console and nothing else: not the words the
+      // customer said, not the recording, not the rows it matched.
+      if (r && !r.error) env.__console = { tools: toolsFrom(r), userId: who2.userId, text: null };
       if (r.error) return bad(r.error, r.code || 400);
       // A temporary window into what the model read, so the read can be seen on a live request instead of
       // guessed at from the answer. Only when the caller asks for it.
@@ -893,6 +943,19 @@ async function liveOwner(req, env) {
   if (!who || !who.userId) return null;
   const ids = String(env.LIVE_OWNER_IDS || '').split(',').map((x) => x.trim()).filter(Boolean);
   return ids.includes(String(who.userId)) ? who : null;
+}
+
+// The console shows the owner his own assistant traffic, so it takes the same list as the live routes and
+// nothing else: a session that is not on it is shown nothing, not even an empty page.
+function isOwner(env, who) {
+  if (!who || !who.userId) return false;
+  const ids = String(env.LIVE_OWNER_IDS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return ids.includes(String(who.userId));
+}
+
+async function consoleOwner(req, env) {
+  const who = await identity(req, env);
+  return isOwner(env, who) ? who : null;
 }
 
 // Counters for the live path: a number per day, no query text, no transcript, nothing about a person.
