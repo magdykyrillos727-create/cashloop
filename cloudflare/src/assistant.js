@@ -489,10 +489,13 @@ async function triExists(env, toks) {
 async function ftsIds(env, q, cap = 300) {
   const toks = [...new Set(words(q).map((t) => foldName(bare(t))).filter((t) => t && t.length >= 2))].slice(0, 6);
   if (!toks.length) return { ids: null, exact: false };
-  // Every word long enough for the trigram index: then its answer is the LIKE answer, and an empty result is
-  // the truth rather than a reason to walk the table again.
-  if (toks.every((t) => t.length >= 3) && (await triAvailable(env))) {
-    return { ids: await triIds(env, toks, Math.max(cap, 500)), exact: true };
+  // Every word long enough for the trigram index - or a bare number, which is a strength or a quantity and is
+  // always said next to a name - makes its answer the LIKE answer: an empty result is then the truth rather
+  // than a reason to walk the table again.
+  const covered = toks.filter((t) => t.length >= 3);
+  const numbers = toks.filter((t) => t.length < 3 && /^[0-9]+$/.test(t));
+  if (covered.length && covered.length + numbers.length === toks.length && (await triAvailable(env))) {
+    return { ids: await triIds(env, covered, Math.max(cap, 500)), exact: true };
   }
   try {
     const match = toks.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
@@ -504,7 +507,14 @@ async function ftsIds(env, q, cap = 300) {
   }
 }
 
-async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids) {
+async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact) {
+  // The candidates for this ask, worked out once per call when the caller does not hold them: a rewritten
+  // ask (a typo fixed, a colour set aside) is a different ask and needs its own.
+  if (ids === undefined) {
+    const cand = await ftsIds(env, seg);
+    ids = cand.ids;
+    exact = cand.exact;
+  }
   const shelf = shelfOf(seg);
   // The shelf's own words carry no product meaning once the shelf is chosen: "ساقعة" and "للعيال" must
   // not then be searched as product names, or the shelf filter and the word filter cancel each other out.
@@ -562,7 +572,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       const kept = norm(seg).split(/[^\p{L}\p{N}]+/u).filter((w) => w && !drop.has(w) && !drop.has(bare(w))).join(' ');
       // The words that were set aside are remembered when they narrow a product (a colour, a size), so
       // the answer can say which one it picked instead of pretending the ask was answered exactly.
-      const again = await searchSegment(env, kept, limit, onlyMerchant, sector, sym, want, true, relaxed);
+      const again = await searchSegment(env, kept, limit, onlyMerchant, sector, sym, want, true, relaxed, undefined);
       if (again.ambiguous) return again;
       const narrowed = unknown.filter((t) => isModifier(t));
       if (again.length && narrowed.length) return again.map((r) => ({ ...r, _relaxed: r._relaxed || narrowed }));
@@ -876,7 +886,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       if (words.length > 1 && words[0][1].n >= words[1][1].n * 4) words = [words[0]];
       words = words.map(([w]) => w);
       if (words.length === 1) {
-        const again = await searchSegment(env, withStrength(words[0], seg), limit, onlyMerchant, sector, sym, want, true, relaxed);
+        const again = await searchSegment(env, withStrength(words[0], seg), limit, onlyMerchant, sector, sym, want, true, relaxed, undefined);
         return Object.assign(again.map((r) => ({ ...r, _fix: { from: t, to: words[0] } })), {});
       }
       if (words.length > 1) return Object.assign([], { ambiguous: words.slice(0, 2) });
@@ -892,7 +902,7 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       // The gender is not a modifier here: it picks which shelf row answers, so it goes back into the ask.
       const aud = audienceOf(qn);
       const audWord = aud === 'men' ? ' رجالي' : aud === 'women' ? ' نسائي' : aud === 'kids' ? ' اطفال' : '';
-      const again = await searchSegment(env, withStrength(kept.join(' ') + audWord, seg), limit, onlyMerchant, sector, sym, want, pruned, true);
+      const again = await searchSegment(env, withStrength(kept.join(' ') + audWord, seg), limit, onlyMerchant, sector, sym, want, pruned, true, undefined);
       if (again.ambiguous) return again;
       if (again.length) {
         const dropped = toks.filter((t) => !kept.includes(t));
@@ -951,11 +961,11 @@ async function searchProducts(env, q, limit = 6) {
     const found = siteIds ? { ids: siteIds, exact: false } : await ftsIds(env, parts[i]);
     const ids = found.ids;
     const want = quantityOf(parts[i]);
-    let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, ids);
+    let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, ids, found.exact);
     // The index is a shortcut, never a gate: if it narrowed the search to nothing, the full scan answers.
     // That is only true of an index that can miss a word - the trigram one answers the same question the
     // LIKE does, so an empty result from it is the answer, not a reason to read the catalogue again.
-    if (!res.length && ids && !found.exact) res = await searchSegment(env, parts[i], limit, sectorFor(parts[i]), null, want);
+    if (!res.length && ids && !found.exact) res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null);
     // A strength said without its unit is decided by the rows, and the index can narrow the search to another
     // strength before the rows are seen: "ارموويك 50" came back as the 150 mg row that way. When no row in
     // hand carries the number he said, the part is searched again without the index, so the strength he named
