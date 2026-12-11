@@ -244,3 +244,17 @@
     start();
   };
 })();
+
+// The button sits beside the recogniser's mic and says what the session is doing.
+(function () {
+  const css = `.v-mic-live{background:#1f6feb;color:#fff;border:none;border-radius:50%;width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;margin-inline-start:8px}
+.lv-on .v-mic-live{background:#e53935;animation:lvpulse 1.6s infinite}
+@keyframes lvpulse{0%{box-shadow:0 0 0 0 rgba(229,57,53,.45)}70%{box-shadow:0 0 0 16px rgba(229,57,53,0)}100%{box-shadow:0 0 0 0 rgba(229,57,53,0)}}
+.lv-state{font-size:12px;color:#8a94a6;margin-top:6px;text-align:center}
+.v-line{margin:6px 0;padding:8px 10px;border-radius:10px;font-size:14px;line-height:1.5}
+.lv-bot{background:#f2f4f8;color:#14181f}
+.lv-user{background:#1f6feb;color:#fff;align-self:flex-end}`;
+  const st = document.createElement('style');
+  st.textContent = css;
+  document.head.appendChild(st);
+})();

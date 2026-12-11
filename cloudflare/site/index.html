@@ -17,6 +17,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <script src="/char.js?v=20261210c"></script>
 <script src="/box.js?v=20261210c"></script>
 <script src="/voice2.js?v=20261208c"></script>
+<script src="/live.js?v=20261211a"></script>
 <script src="/staff.js?v=20261209a"></script>
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
@@ -165,6 +166,8 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
  <div id="ai2" class="v-log"></div>
  <div class="v-compose">
   <button class="v-mic" type="button" onclick="ai2Toggle&&ai2Toggle()" aria-label="${t('اتكلم','Talk')}">${sv('mic')}</button>
+  <button class="v-mic-live" type="button" onclick="window.liveVoiceToggle&&window.liveVoiceToggle()" aria-label="${t('اتكلم مباشر','Talk live')}">${sv('mic')}</button>
+  <div id="lv-state" class="lv-state"></div>
   <input class="v-input" id="a2q" placeholder="${t('اضغط واتكلم، أو اكتب','Tap and talk, or type')}" onkeydown="if(event.key==='Enter')ai2Say(takeAndClear(this),null,true)">
  </div>
 
