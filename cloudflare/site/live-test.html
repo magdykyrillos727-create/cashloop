@@ -84,7 +84,7 @@
     return row;
   }
   // The transcriptions arrive in pieces as the words are spoken; one bubble per turn, not one per piece.
-  let botRow = null, userRow = null;
+  let botRow = null, userRow = null, botAt = 0, userAt = 0;
   function appendTo(row, text) {
     const t = row.querySelector('.what');
     t.textContent += text;
@@ -162,20 +162,25 @@
   }
 
   function onServerContent(sc) {
-    if (sc.interrupted) { stopPlayback(); botRow = null; }
+    if (sc.interrupted) { stopPlayback(); }
+    // A turn boundary can land between two pieces of the same sentence, so the grouping is by time, not
+    // by turnComplete: a piece that follows its neighbour within a few seconds belongs to the same bubble.
+    const now = Date.now();
     if (sc.inputTranscription && sc.inputTranscription.text) {
-      if (!userRow) userRow = addRow('user', 'انت', '');
+      if (!userRow || now - userAt > 4000) { userRow = addRow('user', 'انت', ''); }
+      userAt = now;
       appendTo(userRow, sc.inputTranscription.text);
     }
     if (sc.outputTranscription && sc.outputTranscription.text) {
-      if (!botRow) botRow = addRow('bot', 'كاش لوب', '');
+      if (!botRow || now - botAt > 4000) { botRow = addRow('bot', 'كاش لوب', ''); }
+      botAt = now;
       appendTo(botRow, sc.outputTranscription.text);
     }
     for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) {
       if (p.text) addRow('bot', 'كاش لوب', p.text);
       if (p.inlineData && p.inlineData.data) playPcm(p.inlineData.data, p.inlineData.mimeType);
     }
-    if (sc.turnComplete) { turns++; stats(); setStatus('اتكلم عادي'); botRow = null; userRow = null; }
+    if (sc.turnComplete) { turns++; stats(); setStatus('اتكلم عادي'); }
   }
 
   // ── audio in: mic → 16k PCM16 → realtimeInput ───────────────────────────────────────────────────
@@ -289,7 +294,7 @@
     if (!text) return;
     if (!ws || ws.readyState !== 1) { setStatus('ابدأ المايك الأول'); return; }
     addRow('user', 'انت', text);
-    botRow = null; userRow = null;
+    botRow = null; userRow = null; botAt = 0; userAt = 0;
     ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }));
     sayEl.value = '';
   };
