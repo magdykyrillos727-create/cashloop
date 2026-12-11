@@ -48,12 +48,23 @@ check_file() { # path-in-repo  url  [strip]
   [ -f "$f" ] || { bad "$f is missing from the repo"; return; }
   local live repo
   if [ "$strip" = "strip" ]; then
-    live=$(curl -s --max-time 20 "$url" | sed -E "$UNSTAMP" | md5sum | cut -d' ' -f1)
     repo=$(sed -E "$UNSTAMP" "$f" | md5sum | cut -d' ' -f1)
+    live=$(curl -s --max-time 20 "$url" | sed -E "$UNSTAMP" | md5sum | cut -d' ' -f1)
   else
-    live=$(curl -s --max-time 20 "$url" | md5sum | cut -d' ' -f1)
     repo=$(md5sum "$f" | cut -d' ' -f1)
+    live=$(curl -s --max-time 20 "$url" | md5sum | cut -d' ' -f1)
   fi
+  # Pages takes a few seconds to serve a file that was just published, and a file added in this deploy
+  # has no older copy to fall back on: ask again before calling a fresh publish a disagreement.
+  local _n=0
+  while [ "$live" != "$repo" ] && [ "$_n" -lt 4 ]; do
+    sleep 3; _n=$((_n + 1))
+    if [ "$strip" = "strip" ]; then
+      live=$(curl -s --max-time 20 "$url" | sed -E "$UNSTAMP" | md5sum | cut -d' ' -f1)
+    else
+      live=$(curl -s --max-time 20 "$url" | md5sum | cut -d' ' -f1)
+    fi
+  done
   if [ "$live" = "$repo" ]; then
     say "  same  $url"
   else
