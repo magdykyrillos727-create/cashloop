@@ -4,3 +4,5 @@ data/cashloop.db-wal
 data/catalogue-changes/last-report.json
 cloudflare/site/out/
 cloudflare/.wrangler/
+__pycache__/
+*.pyc
