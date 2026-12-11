@@ -573,6 +573,10 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     if (unknown.length && unknown.length < toks.length) {
       const drop = new Set(unknown.flatMap((t) => [t, bare(t)]));
       const kept = norm(seg).split(/[^\p{L}\p{N}]+/u).filter((w) => w && !drop.has(w) && !drop.has(bare(w))).join(' ');
+      // What is left has to still name a product. «فيزرت 100 مجم» had its only product word set aside as
+      // "unknown" and was re-searched as «100 مجم», which is a dose and not a name - and it answered with a
+      // different medicine that happened to be 100 mg. Nothing is returned rather than another drug.
+      if (!nameWordsOf(kept).length) return [];
       // The words that were set aside are remembered when they narrow a product (a colour, a size), so
       // the answer can say which one it picked instead of pretending the ask was answered exactly.
       const again = await searchSegment(env, kept, limit, onlyMerchant, sector, sym, want, true, relaxed, undefined);
@@ -913,7 +917,16 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       }
     }
   }
-  return pick.slice(0, limit).map((x) => (shelf ? { ...x.r, shelf: 1, _score: x.score } : { ...x.r, _score: x.score }));
+  // Last gate, over every path above: unless the ask names a shelf, a complaint or a raw ingredient (which are
+  // answered by their own words), a row has to share a name word with the ask. «فيزرت 100 مجم» and «سيلوميباتال
+  // 100 مجم» share nothing but the dose, and the dose is not a name.
+  // The gate is for the ask that carries a dose: that is the shape where a row could answer on its strength
+  // alone. An ask with no number in it is already matched by its words (a row that shares none of them never
+  // scored), and a shelf, a complaint or a raw ingredient is answered by its own words.
+  const hasDose = !!(strengthIn(seg) || bareStrengthIn(seg) || packIn(seg) != null);
+  const namedAsk = hasDose && !sym && !shelf && !rawAsk && !staples.length && !askedVariety.length;
+  const shared = namedAsk ? pick.filter((x) => sharesName(seg, x.r)) : pick;
+  return shared.slice(0, limit).map((x) => (shelf ? { ...x.r, shelf: 1, _score: x.score } : { ...x.r, _score: x.score }));
 }
 
 // A sentence can ask for several things and only one of them may name a shelf. "لبن وبيض وجبنة رومي،
@@ -1900,6 +1913,29 @@ function readSpokenLine(row, text) {
 // call or a database: a whole number from 1 to 20 and a name close enough, or it goes to review with a reason and
 // the closest row. Nothing here ever becomes a basket line on a guess.
 const FORM_WORDS = new Set(['كريم','جل','سبراي','مرهم','شراب','نقط','اقراص','قرص','كبسول','كبسولات','فوار','لبوس','حقن','امبول','مج','مجم','جم','مل','ملي','جرام']);
+// The words that say how big a pack is or what shape it comes in. None of them names a medicine: two
+// different drugs share "100 مجم" every day of the week. They are stripped before two names are compared, so
+// a dose can never be the thing that makes one product answer for another.
+const NOT_NAME = new Set([...FORM_WORDS, 'مليجرام', 'ميكروجرام', 'وحده', 'وحدة', 'شريط', 'شرايط', 'علبه', 'علبة',
+  'كرتونه', 'كرتونة', 'فيال', 'امبولات', 'أمبول', 'أمبولات', 'اكياس', 'أكياس', 'بخاخ', 'قطره', 'قطرة', 'جرعه',
+  'جرعة', 'نقطه', 'نقطة', 'تحاميل', 'باكيت', 'برطمان', 'زجاجه', 'زجاجة']);
+// The name words of a sentence: what is left after the numbers and the pack words go. An ask with no name word
+// names no product - it names a shelf or a complaint - and is answered exactly as it was before.
+function nameWordsOf(text) {
+  return normPhon(String(text || '')).split(' ').filter((t) => t && t.length >= 2 && !NOT_NAME.has(t) && !/[0-9٠-٩]/.test(t));
+}
+// Does the row's own name share a word with what was said? A brand heard slightly differently still shares
+// letters; a different drug with the same dose shares none. This is the rule the owner set after «فيزرت 100
+// مجم» answered «سيلوميباتال 100 مجم»: a dose alone is never a match, and at a pharmacy a wrong drug is worse
+// than "not available".
+function sharesName(ask, row) {
+  const said = nameWordsOf(ask);
+  if (!said.length) return true;
+  const words = normPhon(`${row.name_ar || ''} ${row.name_en || ''}`).split(' ').filter(Boolean);
+  // Every spelling of the word counts: «ميه» and «مياه» are the same water, and the token scorer already
+  // knows those pairs, so the gate uses the same list instead of a stricter rule of its own.
+  return said.some((w) => [w, ...variants(w)].some((v) => v && words.some((h) => h.includes(v) || (h.length >= 3 && v.includes(h)) || dice(v, h) >= 0.7)));
+}
 const coreOf = (spoken) => normPhon(spoken).split(' ').filter((t) => t && !FORM_WORDS.has(t) && !/[0-9٠-٩]/.test(t));
 function decideMatch(spoken, qty, rows) {
   const name = normPhon(spoken).split(' ').filter(Boolean).slice(0, 2).join(' ');
@@ -1934,6 +1970,25 @@ function decideMatch(spoken, qty, rows) {
   const fullOk = !best || extra.length === 0 || sp.size >= normPhon(String(best.name_ar || '')).split(' ').filter(Boolean).length;
   if (nameOk && !fullOk) return { status: 'review', reason: 'longer_name', closest, spoken_name: spoken, spoken_qty: qty, row: best };
   if (!nameOk) return { status: 'review', reason: best ? 'name' : 'not_available', closest, spoken_name: spoken, spoken_qty: qty, row: null };
+  // The strength he said is part of which pack he means: «فيزرت 100» is not the 50 mg pack, and «ارموويك 50»
+  // is not the 150. A row that states a strength the sentence contradicts is held for review, never confirmed.
+  // A number that counts the box's contents (20 قرص) is the pack, not the strength, and is not read as one.
+  const rowStrength = best ? strengthOf(normPhon(String(best.name_ar || ''))) : null;
+  if (rowStrength) {
+    const saidText = normPhon(spoken);
+    const rowText = normPhon(String(best.name_ar || ''));
+    // "20 قرص" counts the box's contents and is the pack, not the strength.
+    const PACK_AFTER = /^\s*(كبسول|كبسوله|كبسولة|كبسولات|قرص|اقراص|أقراص|امبول|امبولات|أمبول|فيال|لبوس|اكياس|أكياس|فوار)/;
+    const nums = [...saidText.matchAll(/(\d+)\s*(\S*)/g)].map((m) => ({ n: Number(m[1]), next: m[2] || '' }));
+    const clash = nums.some((x) => x.n >= 10 && !PACK_AFTER.test(x.next)
+      && x.n !== Number(rowStrength.value)
+      && !new RegExp(`(^|\\s)${x.n}(\\s|$)`).test(rowText));
+    if (clash) return { status: 'review', reason: 'strength', closest, spoken_name: spoken, spoken_qty: qty, row: best };
+  }
+  // And the row has to share a name word with what was said. A dose is not a name.
+  if (best && !sharesName(spoken, best)) {
+    return { status: 'review', reason: 'name', closest, spoken_name: spoken, spoken_qty: qty, row: null };
+  }
   if (!qtyOk) return { status: 'review', reason: qty == null || qty === '' ? 'qty_missing' : 'qty_unclear', closest, spoken_name: spoken, spoken_qty: qty, row: best };
   return { status: 'confirmed', reason: null, closest, spoken_name: spoken, spoken_qty: q, row: best, qty: q };
 }
