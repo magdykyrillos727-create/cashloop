@@ -62,6 +62,7 @@ if os.path.exists(_mfg_path):
 
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','scripts'))
 from clean_units import clean as clean_unit, is_dirty as is_dirty_unit  # noqa: E402
+LATIN_ONLY = '\u0623\u0633\u0645\u0627\u0621 \u0644\u0627\u062a\u064a\u0646\u064a\u0629 \u0641\u0642\u0637'
 
 os.makedirs(site+'/data',exist_ok=True)
 
@@ -87,6 +88,10 @@ for mid,v in cat.items():
             # A unit line is an Arabic unit and a count, never the shelf's own note: the supplier sheet
             # puts the whole listing, prices included, in that column. Cleaned here as well as in the
             # database, so a future import cannot put the shelf note back on the page.
+            # «أسماء لاتينية فقط» is what the supplier sheet says about a row that has no Arabic name yet.
+            # Once the name is Arabic the label is a lie, so it is dropped here as well as in the database.
+            if r.get('category') == LATIN_ONLY and re.search(r'[\u0621-\u064A]', r.get('name_ar') or ''):
+                r.pop('category', None)
             if r.get('unit'):
                 _u=clean_unit(r['unit'])
                 if is_dirty_unit(_u):

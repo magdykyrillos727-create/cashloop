@@ -37,6 +37,11 @@ COUNT_NOUN = {
     'pcs': 'قطعة', 'piece': 'قطعة', 'pieces': 'قطعة', 'lozenge': 'قرص', 'lozenges': 'قرص',
     'puff': 'بخة', 'puffs': 'بخة', 'dose': 'جرعة', 'doses': 'جرعة', 'test': 'اختبار',
 }
+# A decimal is only allowed on this line when it is a size glued to one of these: the owner's rule is that
+# "2.5 كجم" and "1.5 لتر" may stay, because the number is the pack size and the word after it says so. Any
+# other decimal is what a price looks like and stays forbidden.
+MEASURE = ('كجم', 'كيلو', 'كيلوجرام', 'جم', 'جرام', 'لتر', 'مل', 'ملي', 'مجم', 'مليجرام', 'ملجم')
+
 # Arabic units that may stand alone, with or without a size in front of them.
 AR_UNIT = ('كجم', 'كيلو', 'كيلوجرام', 'جم', 'جرام', 'لتر', 'مل', 'ملي', 'قطعة', 'عبوة', 'علبة',
            'شريط', 'كيس', 'أكياس', 'زجاجة', 'برطمان', 'أنبوب', 'كرتونة', 'فيال', 'أمبولة', 'قرص',
@@ -92,6 +97,9 @@ def clean(raw):
     m = re.match(r'^(\d+\.\d+)\s*(.+)$', s)
     if m:
         tail = m.group(2).strip()
+        # A size: the number is the pack, the word after it is a measure - keep the whole line.
+        if tail in MEASURE:
+            return s
         if tail in AR_UNIT or arabic_only(tail):
             return tail
         return ''
@@ -129,9 +137,17 @@ def clean(raw):
 
 
 def is_dirty(line):
-    """True when a unit line still carries what the rule forbids."""
+    """True when a unit line still carries what the rule forbids.
+
+    A decimal is allowed only as a size glued to a measure («2.5 كجم»), never on its own: anywhere else on
+    this line a decimal is what a price looks like.
+    """
     s = str(line or '')
-    return bool(re.search(r'[;]', s) or re.search(r'/', s) or re.search(r'\d\.\d', s))
+    if re.search(r'[;]', s) or re.search(r'/', s):
+        return True
+    if re.search(r'\d\.\d', s):
+        return not re.fullmatch(r'\d+\.\d+\s*(%s)' % '|'.join(MEASURE), s.strip())
+    return False
 
 
 # What the page must never show again, and what it should show instead. These are the shapes the supplier
@@ -144,8 +160,12 @@ CASES = [
     ('1 Ampoule/ 2 ml', 'أمبولة · 2 مل'),
     ('1 Jar/ 14 Capsules', 'برطمان · 14 كبسولة'),
     ('1 Pack/ 2 Strip/ 10 Tablet ; 589.00 1 Box/ 3 Blister/ 14 Tablet ; 1174.00', 'علبة · 2 شريط'),
-    ('2.5 كجم', 'كجم'),
-    ('1.5 لتر', 'لتر'),
+    ('2.5 كجم', '2.5 كجم'),
+    ('1.5 لتر', '1.5 لتر'),
+    ('4.54 كجم', '4.54 كجم'),
+    ('0.5 لتر', '0.5 لتر'),
+    ('2.5 عبوة', 'عبوة'),
+    ('12.50', ''),
     ('250 جم', '250 جم'),
     ('1 كجم', '1 كجم'),
     ('30 قرص', '30 قرص'),

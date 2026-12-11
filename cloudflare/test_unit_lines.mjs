@@ -24,7 +24,11 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
 }
 
 // 2. the rule, as one predicate both sides agree on
-const dirty = (line) => /[;]/.test(line) || /\//.test(line) || /\d\.\d/.test(line);
+// A decimal is allowed only as a size glued to a measure - «2.5 كجم», «1.5 لتر» - because there the number is
+// the pack. Anywhere else on this line a decimal is what a price looks like.
+const MEASURE = 'كجم|كيلو|كيلوجرام|جم|جرام|لتر|مل|ملي|مجم|مليجرام|ملجم';
+const dirty = (line) => /[;]/.test(line) || /\//.test(line)
+  || (/\d\.\d/.test(line) && !new RegExp(`^\\d+\\.\\d+\\s*(${MEASURE})$`).test(String(line).trim()));
 
 // 3. every unit line in the built shelf, when the build is on disk. Skipped (not failed) without a build:
 //    the package the owner receives ships the source, not the assembled site.
@@ -69,6 +73,28 @@ if (!roots.length) {
   }
   check('no unit line is left in English', english.length === 0,
     english.length ? `${english.length}, first: ${english[0].slice(0, 80)}` : 'all Arabic');
+
+  // «أسماء لاتينية فقط» came off the supplier sheet and means "this row has no Arabic name yet". Once the
+  // name is Arabic the label is a lie the customer can read on the page, so it must not survive.
+  const LATIN_ONLY = 'أسماء لاتينية فقط';
+  let labelled = [];
+  for (const root of roots) {
+    for (const m of readdirSync(root)) {
+      const dir = join(root, m);
+      if (!statSync(dir).isDirectory()) continue;
+      for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+        let list;
+        try { list = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { continue; }
+        if (!Array.isArray(list)) continue;
+        for (const p of list) {
+          if (!p || p.category !== LATIN_ONLY) continue;
+          if (/[\u0621-\u064A]/.test(p.name_ar || '')) labelled.push(`${p.sku || p.id}: ${p.name_ar}`);
+        }
+      }
+    }
+  }
+  check('no product says latin-names-only while showing an Arabic name', labelled.length === 0,
+    labelled.length ? `${labelled.length}, first: ${labelled[0].slice(0, 80)}` : 'none');
 }
 
 console.log(out.join('\n'));
