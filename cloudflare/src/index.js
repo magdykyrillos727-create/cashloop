@@ -298,7 +298,7 @@ async function handle(req, env, url) {
       const b = await req.json().catch(() => ({}));
       const model = String(b.model || '').trim();
       if (!model) return bad('model مطلوب', 400);
-      if (!/^models\/[\w.\-]+$/.test(model)) return bad('model غلط', 400);
+      if (!/^(models\/)?[\w.\-]+$/.test(model)) return bad('model غلط', 400);
       // One token, one session, a short life: a token that leaks cannot be reused and cannot be re-pointed
       // at another model.
       const now = Date.now();
@@ -306,9 +306,10 @@ async function handle(req, env, url) {
         uses: 1,
         expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
         newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(),
-        liveConnectConstraints: { model },
+        // v1beta, not v1alpha: the v1alpha auth_tokens endpoint rejects this field outright.
+        liveConnectConstraints: { model, config: { responseModalities: ['AUDIO'], sessionResumption: {} } },
       };
-      const r = await fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(body),
