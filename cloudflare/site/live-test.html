@@ -81,6 +81,14 @@
     row.appendChild(w); row.appendChild(t);
     logEl.appendChild(row);
     logEl.scrollTop = logEl.scrollHeight;
+    return row;
+  }
+  // The transcriptions arrive in pieces as the words are spoken; one bubble per turn, not one per piece.
+  let botRow = null, userRow = null;
+  function appendTo(row, text) {
+    const t = row.querySelector('.what');
+    t.textContent += text;
+    logEl.scrollTop = logEl.scrollHeight;
   }
   const setStatus = (s) => { statusEl.textContent = s; };
   const stats = () => { statsEl.textContent = 'الموديل ' + model + ' · أدوار ' + turns + ' · أدوات ' + toolCalls + ' · صوت ' + (audioMs / 1000).toFixed(1) + ' ث'; };
@@ -154,14 +162,20 @@
   }
 
   function onServerContent(sc) {
-    if (sc.interrupted) { stopPlayback(); }
-    if (sc.inputTranscription && sc.inputTranscription.text) addRow('user', 'انت', sc.inputTranscription.text);
-    if (sc.outputTranscription && sc.outputTranscription.text) addRow('bot', 'كاش لوب', sc.outputTranscription.text);
+    if (sc.interrupted) { stopPlayback(); botRow = null; }
+    if (sc.inputTranscription && sc.inputTranscription.text) {
+      if (!userRow) userRow = addRow('user', 'انت', '');
+      appendTo(userRow, sc.inputTranscription.text);
+    }
+    if (sc.outputTranscription && sc.outputTranscription.text) {
+      if (!botRow) botRow = addRow('bot', 'كاش لوب', '');
+      appendTo(botRow, sc.outputTranscription.text);
+    }
     for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) {
       if (p.text) addRow('bot', 'كاش لوب', p.text);
       if (p.inlineData && p.inlineData.data) playPcm(p.inlineData.data, p.inlineData.mimeType);
     }
-    if (sc.turnComplete) { turns++; stats(); setStatus('اتكلم عادي'); }
+    if (sc.turnComplete) { turns++; stats(); setStatus('اتكلم عادي'); botRow = null; userRow = null; }
   }
 
   // ── audio in: mic → 16k PCM16 → realtimeInput ───────────────────────────────────────────────────
@@ -275,6 +289,7 @@
     if (!text) return;
     if (!ws || ws.readyState !== 1) { setStatus('ابدأ المايك الأول'); return; }
     addRow('user', 'انت', text);
+    botRow = null; userRow = null;
     ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }));
     sayEl.value = '';
   };
