@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node run_tests.mjs"
+    "test": "node run_tests.mjs",
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "better-sqlite3": "^13.2.0"
   }
 }
