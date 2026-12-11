@@ -260,7 +260,12 @@ async function ai2Say(text, pick, typed, audio) {
       saveCart(); if (typeof cartBar === 'function') cartBar();
     }
     AI2.name = r.assistant_name || AI2.name;
-    ai2SetCart(r.cart); AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null; AI2.consult = r.consult || null;
+    // An emptied basket comes back as mode "cart" with no cart in it (the last line removed, or "فضي السلة").
+    // ai2SetCart ignores a null cart on purpose - an answer with no cart is not a change - so the empty basket is
+    // applied here. Without this the assistant said "شلت اللبن" and the app kept showing it, and the customer
+    // confirmed an order that still held what he had just removed by voice.
+    if (!r.cart && r.mode === 'cart') { cart = { m: null, i: {} }; saveCart(); if (typeof cartBar === 'function') cartBar(); } else ai2SetCart(r.cart);
+    AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null; AI2.consult = r.consult || null;
     // every product the assistant names comes back as a card, from the database row it was found in
     AI2.sug = (r.suggestions || r.results || []).slice(0, 12);
     // only the cards he has not seen yet animate in: re-rendering the panel must not replay the row

@@ -63,6 +63,18 @@ function quantityOf(q) {
   // is still something a customer asks for, so it stays a quantity.
   n = n.replace(/(\d+(?:[.,]\d+)?)\s*(كبسولات|كبسوله|كبسولة|كبسول|اقراص|أقراص|قرص|امبولات|أمبولات|امبول|أمبول|فيال|تحاميل|لبوس|نقط|اكياس|أكياس|فوار)(?![\u0621-\u064A])/g,
     (m, num) => (Number(String(num).replace(',', '.')) >= 10 ? ' ' : m));
+  // The dual: «طبقين» is two trays, «علبتين» two boxes, «كيلوين» two kilos. It is the commonest way an Egyptian says
+  // two, and it carries no number word, so it used to be read as one of them.
+  n = n.replace(/(^|\s)(كيلوين|كجمين)(?=\s|$)/g, ' اتنين كيلو ')
+    .replace(/(^|\s)(طبقين|علبتين|كيسين|لترين|كرتونتين|كارتونتين|زجاجتين|ازازتين|قطعتين|حبتين|شريطين|باكتين|عبوتين|كوبايتين|رغيفين|برطمانين|دستتين)(?=\s|$)/g, ' اتنين ');
+  // «كيلو ونص» is a kilo and a half and «اتنين كيلو وربع» two and a quarter: the fraction after the و is added to the
+  // weight, not read as a half of one.
+  let plusFrac = 0;
+  const mixed = n.match(/(^|\s)(كيلو|كيلوجرام|كيلوغرام|كجم)\s*و\s*(نص|نصف|ربع|تلت)(?=\s|$)/);
+  if (mixed) {
+    plusFrac = mixed[3] === 'ربع' ? 0.25 : mixed[3] === 'تلت' ? 0.33 : 0.5;
+    n = n.replace(mixed[0], ` ${mixed[2]} `);
+  }
   const digits = n.match(/(?:^|\s)(\d+(?:[.,]\d+)?)(?=\s|$|[^\d])/);
   // A number with a counting unit next to it - "٢٠ علبة", "3 أكياس" - is how many.
   const countingUnit = /(^|\s)(علبه|علبة|كيس|اكياس|قطعه|قطعة|عدد|شوال|برطمان|كوب|كوبايه)(\s|$)/.test(n);
@@ -71,14 +83,18 @@ function quantityOf(q) {
   // shirts. In a shop that sells by the piece a bare number is how many, which is what a customer says.
   if (count != null && !countingUnit && CLOTHES_WORD_RE.test(norm(q))) count = null;
   if (count === null) {
+    // «تمن» is eight, and it is also what an Egyptian calls the price: «كام تمن البيض». In a sentence that asks how
+    // much, it is the price, or a question about a tray of eggs became an invoice for eight of them.
+    const asksPrice = /(^|\s)(كام|بكام|بكم|ايه|سعر|ثمن)(\s|$)/.test(n);
     for (const [w, v] of Object.entries(NUM_WORDS)) {
+      if (w === 'تمن' && asksPrice) continue;
       if (new RegExp(`(^|\\s)${w}(\\s|$)`).test(n)) { count = v; break; }
     }
   }
   const frac = /(^|\s)(نص|نصف)(\s|$)/.test(n) ? 0.5 : /(^|\s)(ربع)(\s|$)/.test(n) ? 0.25 : /(^|\s)تلت(\s|$)/.test(n) ? 0.33 : null;
   const unit = Object.keys(UNIT_GRAMS).find((u) => new RegExp(`(^|\\s)${u}(\\s|$)`).test(n));
   if (unit && grams === null) {
-    const mult = frac != null ? frac : (count != null ? count : 1);
+    const mult = (frac != null ? frac : (count != null ? count : 1)) + plusFrac;
     grams = Math.round(mult * UNIT_GRAMS[unit]);
     count = null;
   } else if (grams !== null) {
@@ -110,7 +126,10 @@ function gramsInName(name) {
 const FILLER = ['النهارده', 'النهاردة', 'بسرعه', 'بسرعة', 'سريع', 'بص', 'بصي', 'موجود', 'موجوده', 'موجودة', 'متاح', 'متوفر', 'اشتري', 'اشتر', 'اشتريلي', 'عايزه', 'محتاجه', 'دلوقتي', 'حالا', 'الان', 'اول', 'ضروري', 'جدا', 'كمان', 'برضو', 'ايوه', 'اه', 'لا', 'معايا', 'عندي', 'عند', 'هل', 'فيه', 'يعني', 'بتاع', 'بتاعة', 'تاني', 'ده', 'دي', 'دا', 'كاشلوب', 'كاش', 'لوب', 'كلوب', 'كشلوب', 'قشوب', 'كلشوب', 'قلوب', 'فضلك', 'ياريت', 'يارب', 'بالله', 'عليك', 'حضرتك', 'تقدر', 'تقدرو', 'ممكن', 'لو', 'سمحت', 'من', 'اوي', 'بقى', 'بس', 'طيب', 'يلا', 'تجيب', 'تجيبلي', 'جيبلي', 'هاتلي', 'ابعتلي', 'تبعتلي', 'اطلبلي', 'عاوزه', 'نفسي', 'بدي', 'اريد', 'ابغى', 'ابغي', 'مرحبا', 'اهلا', 'صباح', 'مساء', 'الخير', 'السلام', 'عليكم', 'شكرا', 'ده', 'دي'];
 const STOP_RAW = [...FILLER, 'عايز', 'عاوز', 'محتاج', 'ممكن', 'لو', 'سمحت', 'من', 'في', 'على', 'عن', 'و', 'مع', 'يا', 'فندم',
   'حاجة', 'حاجات', 'عندك', 'عندكم', 'فيه', 'فيها', 'ايه', 'إيه', 'كام', 'بكام', 'دلوقتي', 'النهاردة', 'انا', 'أنا', 'هات',
-  'كيلو', 'كيلوجرام', 'كجم', 'جرام', 'جم', 'نص', 'نصف', 'ربع', 'تربع', 'علبة', 'علبه', 'كيس', 'اكياس', 'أكياس', 'شوال', 'برطمان'];
+  'كيلو', 'كيلوجرام', 'كجم', 'جرام', 'جم', 'نص', 'نصف', 'ربع', 'تربع', 'علبة', 'علبه', 'كيس', 'اكياس', 'أكياس', 'شوال', 'برطمان',
+  // Asking for a price or a suggestion is how the customer talks, never what he is buying. «ثمن اللبن» is the
+  // price of milk, and «رشحلي» is a request: left in, each was searched as a product and answered «مفيش».
+  'ثمن', 'سعر', 'اسعار', 'بكم', 'رشحلي', 'رشحيلي', 'رشح', 'ارشحلي', 'اقترح', 'اقترحلي', 'اقترحي', 'انصحني', 'نصحني', 'عرفني', 'قولي', 'قوللي'];
 
 // Letters do not have to match exactly. The owner's rule, 2026-12-11: «طبق القاعدة على الكتالوج كله في كل
 // الأقسام، الحروف مش لازم تتطابق بالظبط». People say فيليكس and the shelf says فليكس, ميرندا for ميريندا,
@@ -215,7 +234,15 @@ const STOP = new Set(STOP_RAW.flatMap((w) => [w, norm(w)]));
 // survives as a product word and the shelf filter finds nothing.
 const bare = (w) => (w.length > 3 && w[0] === 'و' ? w.slice(1) : w);
 const askVerb = (w) => w.length >= 5 && /^[تانين].*لي$/.test(w);
-const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS));
+// The article is grammar, not part of a name: «الارز» is the shelf's «أرز». A product name is matched by LIKE
+// from the inside, so a token that kept its ال demanded a name that does not exist and the ask came back
+// «مفيش». It is dropped only when three letters or more remain, so «البن» (coffee) and «الفا» stay as said.
+const dropArticle = (w) => {
+  if (/^(وال|بال|كال|فال)/.test(w) && w.length >= 6) return w.slice(3);
+  if (w.startsWith('ال') && w.length >= 5) return w.slice(2);
+  return w;
+};
+const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS)).map(dropArticle);
 // A microphone that loses the rest of the sentence leaves a fragment, and a fragment is not a request.
 // "32" alone reached the matcher as a product (a 32 mg medicine) and as a quantity (32 of them), and
 // built an invoice of 3,840 جنيه out of one lost syllable. A number, a unit word or the word مقاس on its
@@ -226,7 +253,7 @@ const isNumberWord = (w) => /^\p{Nd}+(?:[.,]\p{Nd}+)?$/u.test(w) || UNIT_WORDS.h
 // The content words that could name a product. A bare number or a unit word cannot name one.
 const productWords = (s) => words(s).filter((w) => !isNumberWord(w));
 const spokenTokens = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const REQUEST_VERB = /^(عايز|عاوز|عايزه|عاوزه|محتاج|محتاجه|هات|هاتلي|جيب|جيبلي|تجيب|تجيبلي|ابعتلي|تبعتلي|اطلب|اريد|بدي|ابغي|نفسي)$/;
+const REQUEST_VERB = /^(عايز|عاوز|عايزه|عاوزه|محتاج|محتاجه|هات|هاتلي|جيب|جيبلي|تجيب|تجيبلي|ابعتلي|تبعتلي|اطلب|اريد|بدي|ابغي|نفسي|رشحلي|رشحيلي|رشح|ارشحلي|اقترح|اقترحلي|انصحني|نصحني)$/;
 // Money is piasters and a weight is a thousandth of a unit: a quarter kilo is 0.25, a third is 0.333.
 // The product is done on integers and rounded once, at the line, so a weight the customer typed can never
 // lose or gain a piaster to binary-float noise (1010 × 0.35 is 354, not 353). A count multiplies exactly,
@@ -1042,6 +1069,9 @@ function asksOf(q) {
     // Split at every "and" that is its own word, including one attached to a number: "وخمسه انكريسينك" and
     // "و3 دورابيوتيك" are two more things to buy, and splitting only at the first left three items as two
     // asks - the second ask then had two products ANDed and could only ever match one of them.
+    // A recogniser often writes the conjunction as its own word - "لبن و بيض" - and then it is not attached to
+    // anything the next split can see. Alone between spaces it is always "and", never part of a name.
+    .flatMap((x) => x.split(/\s+و\s+/u))
     .flatMap((x) => x.split(/(?<=\s)و(?=[\p{L}\p{Nd}])/u))
     .map((x) => x.trim())
     .filter(Boolean);
@@ -2564,14 +2594,14 @@ const INTENTS = [
   { key: 'headache', re: /صداع|صدع|وجع\s*(راس|دماغ)|شقيقه/,
     words: ['مسكن', 'صداع', 'باراسيتامول', 'ايبوبروفين', 'كتافلام'],
     narrow: { q: 'حبوب ولا شراب؟', options: ['حبوب', 'شراب'], forms: { 'حبوب': ['اقراص', 'حبوب', 'كبسول'], 'شراب': ['شراب', 'سائل', 'نقط'] } } },
-  { key: 'cold', re: /برد|زكام|رشح|كحه|كحة|سخوني|سخونه|حراره|انفلونزا/,
+  { key: 'cold', re: /برد|زكام|(^|\s)رشح(\s|$)|كحه|كحة|سخوني|سخونه|حراره|انفلونزا/,
     words: ['خافض', 'حرارة', 'برد', 'شراب', 'سيتال', 'فيتامين'],
     narrow: { q: 'حبوب ولا شراب؟', options: ['حبوب', 'شراب'], forms: { 'حبوب': ['اقراص', 'حبوب', 'كبسول'], 'شراب': ['شراب', 'سائل', 'نقط'] } } },
   { key: 'stomach', re: /مغص|وجع\s*(بطن|معدة)|اسهال|امساك|قولون|حموضه/,
     words: ['مغص', 'قولون', 'اسهال', 'املاح', 'معدة'] },
   { key: 'diapers', re: /حفاض|بامبرز|بيبي/,
     words: ['حفاضات', 'بامبرز', 'بيبي'] },
-  { key: 'water', re: /\bميه\b|مياه|ماء/,
+  { key: 'water', re: /(^|\s)ميه(\s|$)|مياه|ماء/,
     words: ['مياه', 'ميه', 'معدنيه'] },
   { key: 'bread', re: /عيش|خبز/,
     words: ['عيش', 'خبز', 'توست'] },
@@ -2610,9 +2640,16 @@ function formAnswer(q, pending) {
 // is a product name, and only the space after the verb tells them apart.
 const REMOVE_START = /^(شيل|امسح|احذف|الغي|ازال|نشيل|طلع)(?=\s|$)/;
 const SHOW_WORDS = /(وريني|اوريني|أوريني|اعرض|عرض|شوف|فتح|فاتورتي|سلتي|السله فيها|ايه في السله|اشوف)/;
+// «امسح كل حاجة» and «فضي السلة» empty the basket. They used to be read as «remove a product called كل حاجة».
+const CLEAR_ALL = /^(?:(?:امسح|شيل|احذف|الغي|ازال|نشيل|فضي|فضّي|فرغ|نضف)\s+)?(?:كل\s*(?:حاجه|الاصناف|المنتجات|اللي\s*في\s*(?:السله|العربيه))|الكل|كله|السله(?:\s*كلها)?|العربيه|الطلب(?:\s*كله)?|الفاتوره)$|^(?:فضي|فضّي|فرغ|نضف)\s+(?:السله|العربيه|الطلب)$/;
+const TOTAL_WORDS = /(كام|بكام|بكم|اجمالي|الاجمالي|مجموع|المجموع|حساب|الحساب|فيها|محتويات)/;
 function cartActOf(query) {
   const said = norm(String(query || '')).replace(/\s+/g, ' ').trim();
   if (!said) return null;
+  if (REMOVE_START.test(said) || /^(فضي|فضّي|فرغ|نضف)(?=\s|$)/.test(said)) {
+    const rest0 = said.replace(REMOVE_START, ' ').replace(/^(فضي|فضّي|فرغ|نضف)(?=\s|$)/, ' ').replace(/\s+/g, ' ').trim();
+    if (CLEAR_ALL.test(said) || CLEAR_ALL.test(rest0)) return { kind: 'clear' };
+  }
   if (REMOVE_START.test(said)) {
     // The thing to remove: the sentence minus the verb and minus "من السلة".
     let what = said.replace(REMOVE_START, ' ').replace(/من (السله|العربيه|الطلب)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2620,7 +2657,8 @@ function cartActOf(query) {
     return { kind: 'remove', what };
   }
   if (/^(السله|الفاتوره|سلتي|فاتورتي|العربيه)$/.test(said)) return { kind: 'show' };
-  if (/(السله|الفاتوره)/.test(said) && SHOW_WORDS.test(said)) return { kind: 'show' };
+  // «الفاتورة كام» and «اجمالي السلة» ask what the basket comes to: the basket is shown with its total.
+  if (/(السله|الفاتوره|فاتورتي|سلتي)/.test(said) && (SHOW_WORDS.test(said) || TOTAL_WORDS.test(said))) return { kind: 'show' };
   return null;
 }
 // What the shop itself can answer: the delivery fee, the pass, whether it is open, the cashback, and how
@@ -2676,9 +2714,17 @@ async function respondCore(env, q, pending, caller, appCart) {
   // "أكدلي الطلب" and "تمام أكد" are the same act as "أكد": the words around it are politeness, and
   // searching them answered a confirmation with a product.
   const qn0 = norm(query).replace(/\s+/g, ' ').trim();
+  // A confirmation is a sentence made of nothing but confirming: the verb, politeness, and the thing being
+  // confirmed. It is read word by word. The old test looked for the letters "اكد" anywhere in a short sentence,
+  // so "هل انت متأكد" and "عايز اتأكد من السعر" were taken for an order confirmation and the question was never
+  // answered. The regex word boundary does not see Arabic letters, so the old verb test could never match.
+  const CONFIRM_VERB = new Set(['اكد', 'اكدلي', 'اكدها', 'اكده', 'اكدوا', 'تاكيد', 'تاكيدها', 'تاكيده', 'تم', 'اطلب', 'اطلبها', 'اطلبه', 'ابعت', 'ابعتها', 'ابعته', 'confirm', 'ok', 'okay']);
+  const CONFIRM_POLITE = new Set(['تمام', 'يلا', 'خلاص', 'ايوه', 'ايوا', 'اه', 'ماشي', 'دلوقتي', 'كده', 'الطلب', 'الاوردر', 'الفاتوره', 'السله', 'ده', 'دا', 'دي', 'يا', 'باشا', 'ياباشا', 'فندم', 'يافندم', 'حضرتك', 'كاشلوب', 'لو', 'سمحت', 'فضلك', 'ممكن', 'ياريت', 'طيب', 'بقي', 'بقى', 'الان', 'حالا', 'كله', 'كلها', 'من', 'و', 'ثم']);
+  const confirmToks = qn0.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const saysConfirm = CONFIRM_WORDS.includes(query) || CONFIRM_WORDS.includes(qn0)
-    || /^(اكد|أكد|تاكيد|تأكيد|اكدلي|أكدلي|تم|اطلب|ابعت|confirm|ok)\b/.test(qn0)
-    || (/(اكد|أكد|تاكيد|تأكيد)/.test(qn0) && qn0.split(' ').length <= 4);
+    || (confirmToks.length > 0 && confirmToks.length <= 6
+      && confirmToks.some((t) => CONFIRM_VERB.has(t))
+      && confirmToks.every((t) => CONFIRM_VERB.has(t) || CONFIRM_POLITE.has(t) || CONFIRM_POLITE.has(bare(t))));
   if (saysConfirm) {
     return { mode: 'confirm', intent: 'confirm', answer: `مفيش أوردر بيتعمل من الشات. ${CONFIRM_LINE} في السلة.`,
       confirm_line: CONFIRM_LINE, needs_confirm: false, items: [], total: 0, cashback: 0, results: [] };
@@ -2699,6 +2745,7 @@ async function respondCore(env, q, pending, caller, appCart) {
     const lines = inv.items || [];
     const mid = (lines[0] && lines[0].merchant_id) || (rows[0] && rows[0].merchant_id) || null;
     const mname = (lines[0] && lines[0].merchant_name) || (rows[0] && rows[0].merchant_name) || '';
+    if (typeof answer === 'function') answer = answer(inv);
     return { mode: 'cart', intent, answer, needs_confirm: lines.length > 0, merchant: mid ? { id: mid, name: mname } : null,
       items: lines, total: inv.cashToPay || 0, goods: inv.goods || 0, delivery: inv.delivery || 0,
       cashback: inv.cashback || 0, show_cashback: inv.show_cashback == null ? 1 : inv.show_cashback, missing: [],
@@ -2709,12 +2756,16 @@ async function respondCore(env, q, pending, caller, appCart) {
   if (act && act.kind === 'ask_what') {
     return questionOf('تشيل إيه من السلة؟', { need: 'remove', pending: { need: 'remove', ask: '' } });
   }
+  if (act && act.kind === 'clear') {
+    return cartAnswer([], cartItems.length ? 'فضيت السلة.' : 'السلة فاضية أصلاً.', 'clear_cart');
+  }
   if (act && act.kind === 'show') {
     if (!cartItems.length) return cartAnswer([], 'السلة فاضية. قوللي عايز إيه وأنا أضيفه.', 'show_cart');
     const rows = await cartRowsFor(env, cartItems);
     const names = rows.slice(0, 3).map((r) => r.name_ar).join(' و');
     const more = rows.length > 3 ? ` وكمان ${ar(rows.length - 3)}` : '';
-    return cartAnswer(cartItems, `دي سلتك: ${names}${more}.`, 'show_cart');
+    // The total is the catalogue's own number, priced the same way the invoice is: asking «الفاتورة كام» gets it.
+    return cartAnswer(cartItems, (inv) => `دي سلتك: ${names}${more}. الإجمالي ${ar(Math.round((inv.cashToPay || 0) / 100))} جنيه بالتوصيل.`, 'show_cart');
   }
   if (act && act.kind === 'remove') {
     if (!cartItems.length) return cartAnswer([], 'السلة فاضية أصلاً، مفيش حاجة أشيلها.', 'remove_from_cart');
@@ -2725,6 +2776,15 @@ async function respondCore(env, q, pending, caller, appCart) {
       return (want.length && want.every((w) => hay.includes(w))) || sharesName(act.what, r);
     });
     if (!hit) return cartAnswer(cartItems, `مفيش ${act.what} في السلة.`, 'remove_from_cart');
+    // «شيل واحد لبن» from two milks takes one off; it does not drop the line. Only a count smaller than what is in the
+    // basket is read as «some of it» - no count, or all of it, removes the line as before.
+    const cur = cartItems.find((i) => String(i.product_id) === String(hit.id));
+    const takeN = quantityOf(act.what).count;
+    if (cur && takeN && Number.isInteger(takeN) && takeN < Number(cur.qty)) {
+      const left = Number(cur.qty) - takeN;
+      const rest2 = cartItems.map((i) => (String(i.product_id) === String(hit.id) ? { ...i, qty: left } : i));
+      return cartAnswer(rest2, `شلت ${ar(takeN)} من ${hit.name_ar}، وفاضل ${ar(left)}.`, 'remove_from_cart');
+    }
     const rest = cartItems.filter((i) => String(i.product_id) !== String(hit.id));
     return cartAnswer(rest, `شلت ${hit.name_ar} من السلة.`, 'remove_from_cart');
   }

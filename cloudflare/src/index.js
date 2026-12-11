@@ -425,7 +425,7 @@ async function handle(req, env, url) {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
       const caller2 = await identity(req, env);
-      const r = await assistantRespond(env, b.q || b.text, b.pending, { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId });
+      const r = await assistantRespond(env, b.q || b.text, b.pending, { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId }, b.cart);
       return r.error ? bad(r.error, r.code || 400) : json(r);
     }
     // The recording, not the phone's guess at it. A recogniser turns "يا كاشلوب" into "لك شروق" and the
