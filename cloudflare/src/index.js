@@ -295,6 +295,9 @@ async function handle(req, env, url) {
       if (!q) return bad('السؤال ناقص', 400);
       const rows = await searchProducts(env, q, 6);
       const items = (rows || []).slice(0, 6).map((r) => ({
+        // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
+        // the page having to guess which row it meant.
+        product_id: r.id,
         name: r.name_ar,
         price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
         unit: r.unit || '',
@@ -792,6 +795,8 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
 - ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
+- لو العميل قال ضيف أو شيل، نفّذها بأداة add_to_cart أو remove_from_cart بعد ما تعرف رقم المنتج من search_products. لو أكتر من منتج ممكن يقصده، اسأله واحد قصير قبل ما تضيف.
+- لو سأل عن السلة أو الفاتورة، استخدم read_cart وقول الأرقام اللي رجعت بس، متحسبش من دماغك.
 - لو الكلام مش واضح، اسأل سؤال قصير واحد بدل ما تخمّن.`;
 
 const LIVE_TOOLS = [{
@@ -802,4 +807,27 @@ const LIVE_TOOLS = [{
     properties: { q: { type: 'STRING', description: 'اسم المنتج أو الجملة اللي العميل قالها' } },
     required: ['q'],
   },
+}, {
+  name: 'add_to_cart',
+  description: 'يضيف منتج للسلة الحقيقية بتاعة التطبيق. لازم تكون جبت product_id من search_products الأول.',
+  parameters: {
+    type: 'OBJECT',
+    properties: {
+      product_id: { type: 'INTEGER', description: 'رقم المنتج اللي رجع من search_products' },
+      qty: { type: 'INTEGER', description: 'الكمية، الافتراضي 1' },
+    },
+    required: ['product_id'],
+  },
+}, {
+  name: 'remove_from_cart',
+  description: 'يشيل منتج من السلة الحقيقية.',
+  parameters: {
+    type: 'OBJECT',
+    properties: { product_id: { type: 'INTEGER', description: 'رقم المنتج' } },
+    required: ['product_id'],
+  },
+}, {
+  name: 'read_cart',
+  description: 'يقرا السلة الحالية: الأصناف والكميات والسعر والتوصيل والإجمالي.',
+  parameters: { type: 'OBJECT', properties: {} },
 }];
