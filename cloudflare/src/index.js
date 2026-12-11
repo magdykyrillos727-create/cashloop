@@ -274,6 +274,7 @@ async function handle(req, env, url) {
     // LIVE_TEST is "1", the same way /tts is off unless TTS_ENABLED is.
     if (path === '/live/models' && req.method === 'GET') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      if (!(await liveOwner(req, env))) return bad('مش مسموح', 403);
       const key = env.GEMINI_API_KEY;
       if (!key) return json({ error: 'no key on the Worker' }, 503);
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
@@ -291,6 +292,7 @@ async function handle(req, env, url) {
     // assistant searches, and the page never sees a price it could have made up.
     if (path === '/live/search' && req.method === 'GET') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      if (!(await liveOwner(req, env))) return bad('مش مسموح', 403);
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 200);
       if (!q) return bad('السؤال ناقص', 400);
       const rows = await searchProducts(env, q, 6);
@@ -309,6 +311,9 @@ async function handle(req, env, url) {
     }
     if (path === '/live/token' && req.method === 'POST') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      // Not an unlisted path: a token that can spend his Gemini quota and his D1 reads is minted for the
+      // owner's own session only. A stranger who finds the URL gets nothing.
+      if (!(await liveOwner(req, env))) return bad('مش مسموح', 403);
       const key = env.GEMINI_API_KEY;
       if (!key) return json({ error: 'no key on the Worker' }, 503);
       // A test route that mints tokens is a route that spends quota, and the URL is public. A hard count
@@ -831,3 +836,12 @@ const LIVE_TOOLS = [{
   description: 'يقرا السلة الحالية: الأصناف والكميات والسعر والتوصيل والإجمالي.',
   parameters: { type: 'OBJECT', properties: {} },
 }];
+
+// Who may start a live session: the owner's own signed-in account, by id. Everyone else - signed in or
+// not - is refused, so the route is not a public tap into his quota.
+async function liveOwner(req, env) {
+  const who = await identity(req, env);
+  if (!who || !who.userId) return null;
+  const ids = String(env.LIVE_OWNER_IDS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return ids.includes(String(who.userId)) ? who : null;
+}

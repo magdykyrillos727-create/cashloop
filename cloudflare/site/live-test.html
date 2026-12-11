@@ -99,9 +99,21 @@
     model = modelSel.value;
     micBtn.disabled = true;
     setStatus('بجهز الجلسة…');
+    // The token route is the owner's only: it is minted for his own signed-in account and nobody else,
+    // so the page sends the session the app already keeps on this domain.
+    const session = localStorage.getItem('cl_token') || localStorage.getItem('token') || '';
     let tok;
     try {
-      const r = await fetch(API + '/live/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) });
+      const r = await fetch(API + '/live/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(session ? { authorization: 'Bearer ' + session } : {}) },
+        body: JSON.stringify({ model }),
+      });
+      if (r.status === 403) {
+        setStatus('الصفحة دي لحساب صاحب التطبيق بس. سجّل دخول في التطبيق الأول، وبعدها ارجع هنا.');
+        addRow('tool', 'صلاحية', 'الجلسة الحالية مش جلسة صاحب التطبيق');
+        micBtn.disabled = false; return;
+      }
       tok = await r.json();
     } catch (e) {
       setStatus('مش قادر أوصل للسيرفر'); micBtn.disabled = false; return;
@@ -149,7 +161,7 @@
       addRow('tool', 'أداة', 'بيدور على: ' + q);
       let items = [];
       try {
-        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(q));
+        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(q), { headers: session ? { authorization: 'Bearer ' + session } : {} });
         const j = await r.json();
         items = j.items || [];
       } catch (e) { items = []; }
