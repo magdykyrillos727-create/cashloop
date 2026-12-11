@@ -287,6 +287,23 @@ async function handle(req, env, url) {
         .map((m) => ({ name: m.name, methods: m.supportedGenerationMethods }));
       return json({ status: r.status, live_models: live, error: body && body.error ? body.error : undefined });
     }
+    // The live page's only window on the catalogue: the model asks, the Worker searches the same rows the
+    // assistant searches, and the page never sees a price it could have made up.
+    if (path === '/live/search' && req.method === 'GET') {
+      if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 200);
+      if (!q) return bad('السؤال ناقص', 400);
+      const rows = await searchProducts(env, q, 6);
+      const items = (rows || []).slice(0, 6).map((r) => ({
+        name: r.name_ar,
+        price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
+        unit: r.unit || '',
+        shop: r.merchant_name || '',
+        in_stock: !!r.in_stock,
+        rx: !!r.rx,
+      }));
+      return json({ q, count: items.length, items });
+    }
     if (path === '/live/token' && req.method === 'POST') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
       const key = env.GEMINI_API_KEY;
@@ -313,6 +330,11 @@ async function handle(req, env, url) {
           model: model.startsWith('models/') ? model : 'models/' + model,
           generationConfig: { responseModalities: ['AUDIO'] },
           sessionResumption: {},
+          // The rules live here, not in the page: a token that leaked would still be talking as Cashloop.
+          systemInstruction: { parts: [{ text: LIVE_SYSTEM }] },
+          tools: [{ functionDeclarations: LIVE_TOOLS }],
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
         },
       };
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
@@ -761,3 +783,23 @@ async function noteLiveToken(env) {
     // A counter that cannot be written must not block the test page.
   }
 }
+
+// The live test speaks with the same rules as the app's assistant: a price only from the shelf, no
+// invented name, and "not available" instead of a substitute.
+const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني مزار. بتتكلم مصري، جملة أو جملتين قصيرين، من غير مقدمات.
+قواعد ثابتة:
+- أي اسم منتج أو سعر لازم ييجي من نتيجة أداة search_products. ممنوع تخترع اسم أو سعر، وممنوع تقرّب سعر.
+- لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
+- ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
+- التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
+- لو الكلام مش واضح، اسأل سؤال قصير واحد بدل ما تخمّن.`;
+
+const LIVE_TOOLS = [{
+  name: 'search_products',
+  description: 'يدور على منتج في كتالوج كاش لوب ويرجّع الأسماء والأسعار الحقيقية. استخدمها قبل أي كلام عن منتج أو سعر.',
+  parameters: {
+    type: 'OBJECT',
+    properties: { q: { type: 'STRING', description: 'اسم المنتج أو الجملة اللي العميل قالها' } },
+    required: ['q'],
+  },
+}];
