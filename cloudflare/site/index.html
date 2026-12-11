@@ -21,6 +21,10 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
 let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=false,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
+// The rows this page has already drawn, with their prices and their units. A basket that cannot reach the
+// server has to show the numbers the customer is looking at, and the row he is looking at may have come
+// from a product page or a shelf card rather than from the store list the cart used to search.
+const PC={},PCV={};
 // Cancelling is offered exactly while the order's own state allows it: before the shop starts preparing.
 // The button is not behind a flag, it is behind the ladder - the same rule the server enforces.
 let QT=null;                       // the quote the basket is showing, so a confirm can tell it changed
@@ -500,7 +504,7 @@ const shelfSub = p => [p.category, p.subcategory].filter(x => x && /[\u0600-\u06
 let SPM = { id: null, cb: 0, showcb: 1, sector: null, more: false, off: 0, total: 0, page: 1, loading: false };
 let storeGridSel = '';
 const storeUrl = (id, off) => `/merchants/${id}?q=${encodeURIComponent(storeQ)}&category=${encodeURIComponent(storeCat)}&grid=${encodeURIComponent(storeGridSel)}&limit=${SHELF_STEP}&offset=${off}`;
-const shelfCard = p => ({ ...p, merchant_id: p.merchant_id ?? SPM.id, cashback_bp: SPM.showcb ? SPM.cb : 0, service: SPM.sector === 'lab' });
+const shelfCard = p => { const row = { ...p, merchant_id: p.merchant_id ?? SPM.id, cashback_bp: SPM.showcb ? SPM.cb : 0, service: SPM.sector === 'lab' }; PC[row.id] = row; return row; };
 const shelfPages = () => Math.max(1, Math.ceil((SPM.total || 0) / SHELF_STEP));
 // The pager under the shelf: the numbers either side of the one he is on, the first and the last, with a
 // gap mark where the numbers jump. Every number is a button that opens that page.
@@ -550,6 +554,8 @@ window.shelfPage = async p => {
 window.shelfWatch = () => shelfStatus();
 // صفحة الصنف: كل حاجة نعرفها عن الصنف في مكان واحد، والقسم بيظهر بس لو فيه بيانات. مفيش عنوان فاضي.
 R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api('/p/'+mid+'/'+pid);const p=d.product,m=d.merchant;
+ // This page is drawing the row and its units, so the cart can price a line for it even with the API down.
+ if(p&&p.id){PC[p.id]=p;PCV[p.id]=d.variants||[];}
  const allUnits=(d.variants||[]).filter(v=>v.kind&&v.kind!=='size');
  const pageCols=coloursOf(allUnits);
  const pageLabels=allUnits.map(v=>normSize(String(v.unit_label||v.size||'').trim()));
@@ -715,7 +721,12 @@ const labBlock=()=>`<div class="card labbook"><b>${t('يوم السحب في ا�
  <div class="chiprow">${LAB_SLOTS.map(([h,l])=>`<button class="chip ${labSlot&&labSlot.hour===h?'on':''}" onclick="pickLabHour('${h}')">${esc(l)}</button>`).join('')}</div>
  ${labSlot&&labSlot.day&&labSlot.hour?'':`<div class="sub bad">${t('اختار اليوم والميعاد قبل التأكيد','Pick a day and a window before confirming')}</div>`}</div>`;
 // What the page already knows about a cart line, from the catalogue the home screen loaded. No network call.
-function localLine(k,qty){const p=parseKey(k);const m=MS.find(x=>x.id==(p.merchant_id||cart.m));const pr=m&&(m.products||[]).find(x=>x.id==p.product_id);const price=pr?(pr.price||0):0;
+function localLine(k,qty){const p=parseKey(k);const m=MS.find(x=>x.id==(p.merchant_id||cart.m));
+ // The store list the cart used to search is not the only place this page has seen the row: a basket
+ // opened from a product page or a shelf card knows the price it is showing, so it says that number.
+ const pr=(m&&(m.products||[]).find(x=>x.id==p.product_id))||PC[p.product_id]||null;
+ const uv=(pr&&p.variant_id&&PCV[p.product_id])?(PCV[p.product_id].find(v=>v.id==p.variant_id)||null):null;
+ const price=uv&&uv.price>0?uv.price:(pr?(pr.price||0):0);
  return {...p,qty:Number(qty)||1,known:!!pr,name:(pr&&(pr.name_ar||pr.name))||t('صنف','Item'),price:pr?price:null,line:pr?price*(Number(qty)||1):null,unit:(pr&&pr.unit)||''};}
 function localLines(){return Object.entries(cart.i).map(([k,q])=>localLine(k,q));}
 // The invoice as the page can already draw it: the lines and the goods total. The delivery, the wallet and
@@ -725,7 +736,7 @@ function drawerLocal(msg){
  const L=localLines();const allKnown=L.every(l=>l.known);const sub=L.reduce((a,l)=>a+(l.line||0),0);
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}</h2>
  <div class="card">${L.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${l.known?fmt(l.line):'…'}</span></div>`).join('')}
- <div class="tot b"><span>${t('إجمالي الأصناف','Items')}<span id="esttag"></span></span><span>${allKnown?fmt(sub):'…'}</span></div>
+ <div class="tot b"><span>${t('إجمالي الأصناف','Items')}${msg?` <span class="tag">${t('تقدير','estimate')}</span>`:''}<span id="esttag"></span></span><span>${allKnown?fmt(sub):'…'}</span></div>
  <div class="sub" id="cartwait">${msg||t('بنجيب التوصيل والكاش باك…','Getting the delivery and the cashback…')}</div>
  <div id="cartretry"></div></div>
  <div style="padding:0 12px">${msg?`<button class="btn off" disabled style="opacity:.45">${t('تأكيد الطلب','Confirm order')}</button><div class="sub">${t('التأكيد واقف لحد ما الأسعار ترجع.','Confirm stays off until the prices come back.')}</div>`:''}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
