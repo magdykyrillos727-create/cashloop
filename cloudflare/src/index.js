@@ -182,13 +182,45 @@ async function adopt(req, env, who) {
 // A preview Worker version can be given a canned model answer (VOICE_MOCK_JSON) so the whole client path can be
 // run without a model request. Production has no such variable, so the real model is always used there.
 const voiceCallerOf = (env) => env.__voiceCaller || (env.VOICE_MOCK_JSON ? async () => ({ text: env.VOICE_MOCK_JSON, usage: { prompt: 0, output: 0 } }) : undefined);
+// What one request costs the database, in the units D1 bills: statements run and rows read. The free
+// allowance is rows per day and the number was invisible - a turn could read the whole catalogue three
+// times and nobody could tell. The count rides back on the response so a conversation can be measured
+// instead of guessed. first() returns a row rather than a result, so it counts as the one row it asked for.
+function countingDb(env, c) {
+  if (!env || !env.DB) return env;
+  const note = (r) => { const m = r && r.meta; if (m && typeof m.rows_read === 'number') c.rows += m.rows_read; return r; };
+  const wrap = (s) => ({
+    bind: (...a) => wrap(s.bind(...a)),
+    first: (...a) => { c.st++; return s.first(...a).then((r) => { if (r) c.rows += 1; return r; }); },
+    all: (...a) => { c.st++; return s.all(...a).then(note); },
+    run: (...a) => { c.st++; return s.run(...a).then(note); },
+    raw: (...a) => { c.st++; return s.raw(...a); },
+    // The statement underneath, so batch() can hand D1 the real prepared statements it expects.
+    stmt: s,
+  });
+  const DB = {
+    prepare: (sql) => wrap(env.DB.prepare(sql)),
+    batch: (stmts) => {
+      const list = (stmts || []).map((x) => (x && x.stmt) || x);
+      c.st += list.length;
+      return env.DB.batch(list).then((rs) => (rs || []).map(note));
+    },
+    exec: (sql) => { c.st++; return env.DB.exec(sql); },
+    dump: () => env.DB.dump(),
+  };
+  return { ...env, DB };
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
-    const res = await handle(req, env, url);
+    const cost = { st: 0, rows: 0 };
+    const res = await handle(req, countingDb(env, cost), url);
     const h = cors(req);
     for (const k in h) res.headers.set(k, h[k]);
+    res.headers.set('x-d1-statements', String(cost.st));
+    res.headers.set('x-d1-rows', String(cost.rows));
     return res;
   },
 };
