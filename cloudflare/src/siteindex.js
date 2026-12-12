@@ -76,3 +76,20 @@ export async function siteIndexIds(env, toks, cap = 300) {
   }
   return ids.length ? ids : null;
 }
+
+// Is this word a whole key in the index, not a prefix of one? The feminine cut has to land on a word the shelf
+// really writes: «بخاخ» is a key, «حلق» is one only if the catalogue writes حلق as a word of its own.
+// true / false when the index answers, null when it cannot be reached - the caller then asks D1 instead.
+export async function wordInIndex(env, word) {
+  const w = foldToken(word);
+  if (!w || w.length < 3) return false;
+  const man = await getJson(env, '/data/manifest.json');
+  if (!man || !Array.isArray(man.merchants)) return null;
+  const ch = w.codePointAt(0).toString(16);
+  for (const m of man.merchants) {
+    if (m.hidden) continue;
+    const bucket = await getJson(env, `/data/idx/${m.id}/${ch}.json`);
+    if (bucket && Object.prototype.hasOwnProperty.call(bucket, w)) return true;
+  }
+  return false;
+}
