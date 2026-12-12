@@ -266,6 +266,9 @@ async function ai2Say(text, pick, typed, audio) {
     // confirmed an order that still held what he had just removed by voice.
     if (!r.cart && r.mode === 'cart') { cart = { m: null, i: {} }; saveCart(); if (typeof cartBar === 'function') cartBar(); } else ai2SetCart(r.cart);
     AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null; AI2.consult = r.consult || null;
+    // The order the assistant prepared: a read-back with a token, not an order. It stays on screen until the
+    // customer taps confirm or goes back, and any change to the basket on the server expires it.
+    AI2.intent = r.intent || null; AI2.intentNote = null;
     // every product the assistant names comes back as a card, from the database row it was found in
     AI2.sug = (r.suggestions || r.results || []).slice(0, 12);
     // only the cards he has not seen yet animate in: re-rendering the panel must not replay the row
@@ -699,6 +702,35 @@ function ai2Render() {
 // Capture helper: drives the same renderer with a sample invoice, so the animation can be filmed
 // without a microphone. The real flow fills AI2.lastInvoice from /assistant/voice and renders identically.
 window.ai2Demo = inv => { AI2.lastInvoice = inv; ai2Render(); };
+// The confirm the customer actually taps. It posts the prepared order's token - never a spoken word - and the
+// reason stays on screen when the server stops it: the price moved, the shelf ran out, the token expired.
+window.ai2ConfirmIntent = async (btn) => {
+  const it = AI2.intent; if (!it || !it.id) return;
+  const label = btn && btn.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = t('بأكد…','Confirming…'); }
+  try {
+    const r = await api('/orders/confirm', { method: 'POST', body: { intent_id: it.id } });
+    AI2.intent = null; AI2.intentNote = null;
+    cart = { m: null, i: {} }; saveCart(); if (typeof cartBar === 'function') cartBar();
+    AI2.log.push({ me: false, t: `${t('تم الطلب','Order placed')} ✅ ${r.public_id || ''}` });
+    if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
+    ai2Render();
+    if (typeof ai2Speak === 'function') ai2Speak(t('تم الطلب، رقم ','Order placed, number ') + (r.public_id || ''));
+  } catch (e) {
+    const why = String((e && e.message) || '').trim() || t('مش عارف أأكد دلوقتي','Could not confirm right now');
+    AI2.intentNote = why;
+    // A stopped confirm is dead on the server too: it has to be read back and confirmed again.
+    if (e && ['price_changed', 'stock', 'gone', 'expired', 'cancelled', 'not_yours'].includes(e.rule)) AI2.intent = null;
+    if (btn) { btn.disabled = false; btn.textContent = label || t('أكد الطلب','Confirm the order'); }
+    ai2Render();
+  }
+};
+// Going back or closing: the token dies with the screen, so a later stray tap cannot place an order nobody sees.
+window.ai2DropIntent = async () => {
+  const it = AI2.intent;
+  AI2.intent = null; AI2.intentNote = null; ai2Render();
+  if (it && it.id) { try { await api('/orders/intent/cancel', { method: 'POST', body: { intent_id: it.id } }); } catch (e) {} }
+};
 // the invoice summary opens and closes the full rows; the choice survives renders
 window.ai2InvToggle = () => { AI2.invOpen = !AI2.invOpen; ai2Render(); };
 // The mic buttons on the voice screen call this. A tap starts listening; a tap while listening cancels it.

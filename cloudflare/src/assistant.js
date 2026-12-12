@@ -3458,6 +3458,15 @@ async function respondCore(env, q, pending, caller, appCart) {
       model_json: order.raw,
       // Which tools the model asked for and in what order, so a proof can show the dispatch itself.
       tool_calls: toolRun ? toolRun.trace.map((t) => ({ name: t.name, args: t.args })) : null,
+      // The order the assistant prepared and did not place. The screen shows this read-back and posts the token
+      // to /api/orders/confirm; nothing else can place it, and nothing here has been ordered yet.
+      intent: (() => {
+        const t = toolRun && (toolRun.trace || []).find((x) => x.name === 'place_order' && x.result && x.result.intent_id);
+        return t ? {
+          id: t.result.intent_id, items: t.result.items || [],
+          goods_egp: t.result.goods_egp, delivery_egp: t.result.delivery_egp, total_egp: t.result.total_egp,
+        } : null;
+      })(),
     };
   }
   // No model, no invented answer: keep only the rows that matched the words he actually said.

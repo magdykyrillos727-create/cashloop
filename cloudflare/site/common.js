@@ -27,7 +27,9 @@ async function apiCall(p,o={},hdr={}){
  // A 5xx is not the customer's mistake and not a bad password: the database or the Worker is down, and
  // the screen has to say that in words he can act on instead of a bare "خطأ" or a spinner that never stops.
  if(r.status>=500)throw Object.assign(new Error(t('الخدمة مش متاحة دلوقتي، جرب تاني بعد شوية','The service is unavailable right now, try again shortly')),{status:r.status,code:j.code,down:true});
- if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code});return j}
+ // The reason travels with the error: a confirm that stopped because the price moved has to say that on the
+// screen, not a bare "خطأ" the customer cannot act on.
+if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code,rule:j.rule,lines:j.lines});return j}
 async function download(p,hdr,name){const r=await fetch('/api'+p,{headers:hdr});if(!r.ok)return toast('تعذر التنزيل');const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 

@@ -202,8 +202,30 @@ window.ai2Render=async function(){
        <button class="btn sm" type="button" onclick="revAdd(${h.product_id},${h.merchant_id||0})">${t('أضيفها','Add it')}</button>
        <button class="btn sm alt" type="button" onclick="revDrop(${h.product_id})">${t('استغنى','Skip')}</button></div>
    </div>`).join('')}</div>`:'';
- if(host) host.innerHTML=heldBlock;
- const n=cartCount(); if(!n) return;
+ // The order the assistant prepared, above the basket: the exact pack, how many, who sells it, the delivery and
+ // the total, and one button that places it. The basket card below is still the basket; this card is the order
+ // as it will be charged, and the note says out loud that nothing is ordered until the tap.
+ const it=AI2.intent;
+ const intentBlock=it?`<div class="v-cartcard v-intent" id="v-intent">
+   <div class="v-c-head"><span class="v-c-title">${t('راجع طلبك','Check your order')}</span><span class="v-c-n">${AR((it.items||[]).length)} ${t('منتجات','items')}</span></div>
+   ${(it.items||[]).map(i=>`<div class="v-row">
+     <span class="v-total">${esc(i.line_total_egp)}</span>
+     <span class="v-qty">${AR(i.qty)}×</span>
+     <span class="v-name">${esc(i.name)}<small>${esc(i.pack||i.unit||'')}${i.merchant?' · '+esc(i.merchant):''}</small></span></div>`).join('')}
+   <div class="v-totals">
+     <div><span>${t('المنتجات','Products')}</span><b>${esc(it.goods_egp)}</b></div>
+     <div><span>${t('التوصيل','Delivery')}</span><b>${esc(it.delivery_egp)}</b></div>
+     <div class="v-grand"><span>${t('الإجمالي','Total')}</span><b>${esc(it.total_egp)}</b></div>
+   </div>
+   <div class="sub">${t('مفيش أوردر متسجل لحد ما تدوس تأكيد.','Nothing is ordered until you tap confirm.')}</div>
+   ${AI2.intentNote?`<div class="sub" style="color:#b3261e;font-weight:700">${esc(AI2.intentNote)}</div>`:''}
+   <div class="v-confirm"><button class="v-go" type="button" onclick="ai2ConfirmIntent(this)">${t('أكد الطلب','Confirm the order')} ${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'}</button>
+   <button class="btn sm alt" type="button" onclick="ai2DropIntent()">${t('رجوع','Back')}</button></div></div>`:'';
+ if(host) host.innerHTML=heldBlock+intentBlock;
+ // While an order is prepared, the read-back IS the basket on screen: showing the editable basket under it as
+ // well would put two versions of the same order in front of him, and a tap on the wrong one would change the
+ // basket and quietly kill the confirmation. Back drops the order and brings the basket back.
+ const n=cartCount(); if(!n || AI2.intent) return;
  const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
  let qt=null; try{ qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}}); }catch(e){ return; }
  if(!qt||!qt.stores||!qt.stores.length) return;
@@ -218,7 +240,7 @@ window.ai2Render=async function(){
    <span class="v-name">${esc(splitName(l.name).ar||l.name)}<small>${(String(l.unit||'').split('·')[0].trim()?esc(String(l.unit).split('·')[0].trim())+' · ':'')}${fmt(l.price)} ${t('للوحدة','each')}</small></span>
    <span class="v-thumb"><img src="${esc(l._img||fbFor(l._mid))}" alt="" loading="lazy" onerror="imgFail(this,${+l._mid||0})"></span></div>`).join('');
  const total=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
- host.innerHTML=heldBlock+`<div class="v-cartcard">
+ host.innerHTML=heldBlock+intentBlock+`<div class="v-cartcard">
    <div class="v-c-head"><span class="v-c-title">${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'} ${t('السلة المقترحة','Suggested cart')}</span><span class="v-c-n">${AR(lines.length)} ${t('منتجات','items')}</span></div>
    ${rows}</div>
    <div class="v-totals">
