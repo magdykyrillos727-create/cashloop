@@ -13,6 +13,8 @@ import { siteIndexIds } from './siteindex.js';
 import { lineCashbackCents } from './orders.js';
 import { TOOL_DECLS, createCart, runToolLoop } from './tools.js';
 
+import { memo } from './cache.js';
+
 const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
 // A number in a sentence is a quantity, not a word to search. "عايز ٢ سكر ستيفيا" is two of them and
@@ -1443,21 +1445,19 @@ function pricesAreReal(text, basket) {
 // A number in the admin settings is the number the app uses: changing it there changes it here at once.
 // The settings table is small and a turn asks for six of its numbers, so it is read once per request instead
 // of once per key: six statements became one, and the answer is the same number the admin screen holds.
-const settingsCache = new WeakMap();
+// The settings row, kept for a minute: it is read on every assistant request and changes when the owner edits the
+// admin screen. The TTL means a change lands on its own within the minute, and POST /api/admin/cache/flush lands
+// it immediately. Nothing that can be charged is kept here.
+const SETTINGS_TTL_MS = 60 * 1000;
 function allSettings(env) {
-  let p = settingsCache.get(env);
-  if (!p) {
-    p = Promise.resolve()
-      .then(() => env.DB.prepare('SELECT key, value FROM settings').all())
-      .then((r) => {
-        const m = new Map();
-        for (const row of (r && r.results) || []) m.set(row.key, row.value);
-        return m;
-      })
-      .catch(() => new Map());
-    settingsCache.set(env, p);
-  }
-  return p;
+  return memo(env, 'settings:all', SETTINGS_TTL_MS, () => Promise.resolve()
+    .then(() => env.DB.prepare('SELECT key, value FROM settings').all())
+    .then((r) => {
+      const m = new Map();
+      for (const row of (r && r.results) || []) m.set(row.key, row.value);
+      return m;
+    })
+    .catch(() => new Map()));
 }
 async function settingNumber(env, key, fallback) {
   try {

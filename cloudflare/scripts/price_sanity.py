@@ -10,12 +10,14 @@ times its own kind.
     python3 scripts/price_sanity.py --strict        # exit 1 when anything is flagged
 """
 import argparse
+from _prodguard import require_prod
 import json
 import os
 import re
 import statistics
 import subprocess
 import sys
+
 
 DRINK_WORDS = ('مياه', 'ميه', 'مياة', 'عصير', 'مشروب', 'كولا', 'بيبسي', 'شويبس', 'فانتا', 'سبرايت', 'سفن',
                'لبن', 'حليب', 'شاي', 'قهوه', 'قهوة', 'نسكافيه', 'ريد بُل', 'ريدفول')
@@ -121,4 +123,5 @@ def main():
 
 
 if __name__ == '__main__':
+    require_prod(sys.argv, 'price_sanity.py')
     sys.exit(main())

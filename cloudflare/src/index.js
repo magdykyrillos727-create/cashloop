@@ -5,6 +5,7 @@ import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './
 import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
+import { flush as cacheFlush } from './cache.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -384,6 +385,14 @@ async function handle(req, env, url) {
     // One load reads the log once. There is no polling and no timer: a console that watched the database
     // would spend the allowance it exists to protect.
     if (path === '/console' && req.method === 'GET') {
+      // The owner changed a setting and does not want to wait out the minute: this forgets the settings cache on
+      // every isolate at once, by moving a stamp they check. Nothing chargeable is cached, so nothing chargeable
+      // can go stale here either.
+      if (path === '/admin/cache/flush' && req.method === 'POST') {
+        if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
+        const stamp = await cacheFlush(env);
+        return json({ ok: true, flushed_at: stamp });
+      }
       if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
       if (!(await consoleReady(env))) {
         return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">'

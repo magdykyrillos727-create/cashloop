@@ -8,6 +8,8 @@ The token is printed once and never stored: the database keeps the sha256, so a 
 database does not hand anyone a login. Revoke by setting revoked_at.
 """
 import argparse, hashlib, secrets, subprocess, sys
+import sys
+from _prodguard import require_prod
 
 WRANGLER = ['npx', '-y', 'wrangler@3.114.0']
 
@@ -40,4 +42,5 @@ def main():
 
 
 if __name__ == '__main__':
+    require_prod(sys.argv, 'make_staff_token.py')
     main()

@@ -14,10 +14,12 @@ column names. Only catalogue tables: no users, carts, orders, wallet entries, st
 Settings are copied except the derived caches and the runtime counters, which are rebuilt on their own.
 """
 import json, os, subprocess, sys
+from _prodguard import require_prod, strip_flags
 
 DB = 'cashloop'
 WRANGLER = ['npx', '-y', 'wrangler@3.114.0']
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'seed.sql')
+ARGS = strip_flags(sys.argv)
+OUT = ARGS[1] if len(ARGS) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'seed.sql')
 PAGE = 500
 
 # Order matters: merchants and products before the rows that point at them.
@@ -90,4 +92,5 @@ def main():
 
 
 if __name__ == '__main__':
+    require_prod(sys.argv, 'make_seed_live.py')
     main()
