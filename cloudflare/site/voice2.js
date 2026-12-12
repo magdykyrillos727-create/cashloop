@@ -567,7 +567,8 @@ function ai2Stop() { AI2.armed = false; AI2.awake = false; AI2.oneshot = false; 
 function v2Line(l) {
   const por = !!l.price_on_request;
   const price = por ? t('السعر عند الطلب', 'Price on request') : fmt(l.line);
-  const cb = (!por && l.cb > 0) ? `<span class="v2cb">${fmt(l.cb)} ${t('كاش باك', 'cashback')}</span>` : '';
+  const cbc = por ? 0 : (l.cb > 0 ? l.cb : cashbackChip(l, l.line));
+  const cb = cbc > 0 ? `<span class="v2cb">${fmt(cbc)} ${t('كاش باك', 'cashback')}</span>` : '';
   // The deploy carries no /img/grocery.jpg, and Pages answers a missing file with the app shell and a
   // 200, so that fallback painted a broken photo box on every line. The placeholder that ships is used.
   const photo = esc(l.image_url || fbFor(l.merchant_id || l.merchant));
@@ -604,7 +605,7 @@ window.ai2Pick = (i, btn) => {
 function v2Answer(u) {
   const rows = (u.items || []).map(i => `<div class="cl-item">
     <span class="cl-iname">${esc(i.name)}${i.qty ? `<i class="cl-iqty">${esc(i.qty)}</i>` : ''}</span>
-    <span class="cl-iside">${i.price ? `<b>${esc(i.price)}</b>` : ''}${i.cb ? `<span class="cl-icb">${esc(i.cb)}</span>` : ''}</span></div>`).join('');
+    <span class="cl-iside">${i.price ? `<b>${esc(i.price)}</b>` : ''}${(i.cb || cashbackChip(i, i.price_cents) > 0) ? `<span class="cl-icb">${esc(i.cb || fmt(cashbackChip(i, i.price_cents)))}</span>` : ''}</span></div>`).join('');
   return `${u.lead ? `<div class="cl-lead">${esc(u.lead)}</div>` : ''}
     ${rows ? `<div class="cl-items">${rows}</div>` : ''}
     ${u.note ? `<div class="cl-note">${esc(u.note)}</div>` : ''}
@@ -625,6 +626,15 @@ function cbRateOf(p) {
   if (p.show_cashback != null && p.cashback_bp != null) return p;
   return (MERCHANT_RATES && MERCHANT_RATES[Number(p.merchant_id)]) || null;
 }
+// His rule: the pharmacy (الشفاء) is the one sector that does not show cashback next to the item. Everywhere else
+// the chip is drawn, on the invoice line card, on an answer row and on the suggestion card. The rate always comes
+// from the shop, because the shelf rows carry no cashback field at all; the sector decides whether it is shown.
+function cashbackChip(p, price) {
+  const m = cbRateOf(p);
+  if (!m || !m.show_cashback || !m.cashback_bp) return 0;
+  if (String(m.sector || p.sector || '') === 'pharmacy') return 0;
+  return Math.floor((Number(price) || 0) * Number(m.cashback_bp) / 10000);
+}
 function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
@@ -633,8 +643,7 @@ function ai2Render() {
    <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. اضغط المايك وقول طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
    ${AI2.opts && AI2.opts.length ? `<div class="row" style="gap:8px;margin:8px 0 2px">${AI2.opts.map(o => `<button class="btn sm" onclick="ai2Say('${esc(o)}',null,true)">${esc(o)}</button>`).join('')}</div>` : ''}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
-     const rate = cbRateOf(p);
-     const cb = rate && rate.show_cashback && rate.cashback_bp ? Math.floor(p.price * rate.cashback_bp / 10000) : 0;
+     const cb = cashbackChip(p, p.price);
      const img = p.image_url || p.image_fallback || '';
      // a card that is new to him rises in, one after the other; a card already on screen just is there
      const fresh = (AI2.newIds || []).includes(p.product_id);

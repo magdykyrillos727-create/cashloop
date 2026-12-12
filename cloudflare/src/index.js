@@ -651,10 +651,11 @@ async function handle(req, env, url) {
           `SELECT p.id, p.merchant_id, p.name_ar, p.unit, p.price_cents, p.price_on_request, p.in_stock,
                   p.cashback_kind, p.cashback_value,
                   cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
+                  COALESCE(p.hidden,0) AS hidden,
                   m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp
              FROM products p JOIN merchants m ON m.id = p.merchant_id
              LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
-            WHERE p.id IN (${ids.map(() => '?').join(',')}) AND COALESCE(p.hidden,0)=0`
+            WHERE p.id IN (${ids.map(() => '?').join(',')})`
         ).bind(...ids).all();
         const by = new Map((rows.results || []).map(r => [r.id, r]));
         // A card can sell the same dish as سنجل and as دابل, each with its own price. The quote charges the
@@ -667,9 +668,15 @@ async function handle(req, env, url) {
         const vby = new Map(vrows.map(v => [Number(v.id), v]));
         const groups = new Map();
         let por = 0;
+        // A line the quote cannot price is named in the answer, never dropped: a smaller total with no word about
+        // it is how a customer pays for a basket he did not build. The order path refuses the same lines outright,
+        // so the quote tells that truth before he gets that far.
+        const missing = [];
         for (const it of items) {
           const p = by.get(Number(it.product_id));
-          if (!p) continue;
+          if (!p) { missing.push({ product_id: Number(it.product_id), reason: 'not_found' }); continue; }
+          if (p.hidden) { missing.push({ product_id: p.id, name: p.name_ar, reason: 'hidden' }); continue; }
+          if (!p.in_stock) { missing.push({ product_id: p.id, name: p.name_ar, reason: 'out_of_stock' }); continue; }
           const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
           if (p.price_on_request) por = 1;
           const g = groups.get(p.merchant_id) || {
@@ -711,6 +718,7 @@ async function handle(req, env, url) {
           cash_to_pay: total - walletUsed,
           new_cashback: walletUsed > 0 ? Math.floor(cashback * (total - walletUsed) / total) : cashback, delivery_saving: passActive ? DELIVERY_FEE : 0,
           has_price_on_request: !!por,
+          missing,
         });
       }
       if (path === '/orders' && req.method === 'POST') {
