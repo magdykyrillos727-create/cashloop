@@ -392,15 +392,23 @@ async function handle(req, env, url) {
     }
     if (path === '/live/token' && req.method === 'POST') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
-      // Not an unlisted path: a token that can spend his Gemini quota and his D1 reads is minted for the
-      // owner's own session only. A stranger who finds the URL gets nothing.
-      if (!(await liveOwner(req, env))) return bad('مش مسموح', 403);
+      // Any signed-in customer may open a live session, not only the owner's account. Authentication is still the
+      // gate - an anonymous request gets nothing - and the two counters below keep one person, or one busy day,
+      // from spending the whole allowance.
+      const who = await identity(req, env);
+      if (!who || !who.userId) return bad('لازم تسجّل دخول الأول', 401);
       const key = env.GEMINI_API_KEY;
       if (!key) return json({ error: 'no key on the Worker' }, 503);
       // A test route that mints tokens is a route that spends quota, and the URL is public. A hard count
       // per day keeps whoever finds it from eating the allowance the test needs.
       const cap = Number(env.LIVE_TOKEN_CAP || 40);
       if ((await liveTokensToday(env)) >= cap) return bad('تست اللايف خلص النهاردة', 429);
+      // A per-user ceiling on top of the daily total: one phone cannot take the whole day's sessions, so opening
+      // the route to every customer does not hand any single account the allowance.
+      const userCap = Number(env.LIVE_USER_CAP || 5);
+      if ((await liveTokensFor(env, who.userId)) >= userCap) {
+        return bad('وصلت لحد جلسات الصوت المسموح لك النهاردة، جرّب تاني بكره', 429);
+      }
       const b = await req.json().catch(() => ({}));
       const model = String(b.model || '').trim();
       if (!model) return bad('model مطلوب', 400);
@@ -435,7 +443,7 @@ async function handle(req, env, url) {
       if (!r.ok) return json({ error: 'token failed', status: r.status, body: t.slice(0, 400) }, 502);
       let out = {};
       try { out = JSON.parse(t); } catch (e) { return json({ error: 'bad json', body: t.slice(0, 300) }, 502); }
-      await noteLiveToken(env);
+      await noteLiveToken(env, who.userId);
       return json({ token: out.name, expires: body.expireTime, model });
     }
     // Gemini TTS behind a flag. A route that spends quota is not something a deploy switches on by itself:
@@ -867,7 +875,7 @@ async function liveTokensToday(env) {
   }
 }
 
-async function noteLiveToken(env) {
+async function noteLiveToken(env, userId) {
   try {
     await env.DB.prepare(
       `INSERT INTO model_usage (day, model, kind, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, 'live-token', 'live', 1, 0, 0, 0)
@@ -876,6 +884,27 @@ async function noteLiveToken(env) {
   } catch (e) {
     // A counter that cannot be written must not block the test page.
   }
+  // The per-user counter, in the same settings table the model cool-down uses: one row per customer per day, no
+  // migration, and it is read only when a token is minted.
+  if (!userId) return;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO settings (key, value) VALUES (?, '1')
+       ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)`
+    ).bind(liveUserKey(userId)).run();
+  } catch (e) { /* the daily total still stands */ }
+}
+
+// How many live sessions this customer has opened today.
+async function liveTokensFor(env, userId) {
+  try {
+    const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(liveUserKey(userId)).first();
+    return row ? Number(row.value) || 0 : 0;
+  } catch (e) { return 0; }
+}
+
+function liveUserKey(userId) {
+  return 'live_sessions_' + String(userId).slice(0, 40) + '_' + liveDay();
 }
 
 // The live test speaks with the same rules as the app's assistant: a price only from the shelf, no

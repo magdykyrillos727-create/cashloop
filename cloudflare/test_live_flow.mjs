@@ -1,0 +1,73 @@
+import vm from 'node:vm'; import fs from 'node:fs'; import assert from 'node:assert/strict';
+const SRC = fs.readFileSync('site/live.js', 'utf8');
+function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, worklet = true, fetchThrows = false, mic = 'ok' } = {}) {
+  const log = [], rows = []; const wsList = [];
+  const stateEl = { textContent: '' };
+  const fakeTrack = { stop() {} };
+  class WS { constructor(u) { this.url = u; this.readyState = 0; this.sent = []; wsList.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 0); }
+    send(x) { this.sent.push(x); } close(c) { this.readyState = 3; this.onclose && this.onclose({ code: c || 1000 }); } }
+  class Ctx { constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = {}; if (worklet) this.audioWorklet = { addModule: async () => {} }; }
+    resume() {} close() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+    createScriptProcessor() { const n = { connect() {}, disconnect() {} }; ctx.sp = n; return n; } }
+  const ctx = { sp: null };
+  const g = { console: { error() {}, log() {}, warn() {} }, setTimeout, clearTimeout, URL: { createObjectURL: () => 'blob:x' }, Blob, TextDecoder, btoa, atob, Uint8Array, Int16Array, Float32Array,
+    localStorage: { getItem: (k) => (k === 'cl_token' ? 't' : null) }, location: { hash: '' },
+    fetch: async () => { if (fetchThrows) throw new Error('net'); return { ok: tokenStatus === 200, status: tokenStatus, json: async () => tokenBody }; },
+    document: { getElementById: (id) => (id === 'lv-state' ? stateEl : id === 'ai2' ? { appendChild: (r) => rows.push(r), scrollTop: 0, scrollHeight: 0 } : null),
+      createElement: () => ({ style: {}, set textContent(v) { this._t = v; }, get textContent() { return this._t; } }), head: { appendChild() {} }, body: { classList: { add() {}, remove() {} } } },
+    navigator: { mediaDevices: { getUserMedia: async () => { if (mic === 'denied') { const e = new Error('x'); e.name = 'NotAllowedError'; throw e; } return { getTracks: () => [fakeTrack] }; } } },
+    WebSocket: WS, AudioContext: Ctx };
+  if (worklet) g.AudioWorkletNode = class { constructor() { this.port = {}; ctx.node = this; } connect() {} disconnect() {} };
+  g.window = g; vm.createContext(g); vm.runInContext('let cart={m:null,i:{}};', g); vm.runInContext(SRC, g);
+  return { g, stateEl, rows, wsList, ctx };
+}
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+const rowText = (rows) => rows.map((r) => r.textContent).join(' | ');
+
+// 1. owner-only gate is shown in the conversation, not just under the button
+let t = make({ tokenStatus: 403 }); t.g.liveVoiceToggle(); await tick();
+assert.match(t.stateEl.textContent, /صاحب التطبيق/); assert.match(rowText(t.rows), /⚠/);
+
+// 2. network down
+t = make({ fetchThrows: true }); t.g.liveVoiceToggle(); await tick();
+assert.match(t.stateEl.textContent, /مش قادر أوصل/);
+
+// 3. token not issued: the status is in the message, and the next tap is not blocked (starting reset)
+t = make({ tokenStatus: 502, tokenBody: { error: 'token failed' } }); t.g.liveVoiceToggle(); await tick();
+assert.match(t.stateEl.textContent, /502/);
+t.g.liveVoiceToggle(); await tick(); assert.match(t.stateEl.textContent, /502/);          // it tried again
+
+// 4. happy path with worklet: setup sent, setupComplete -> mic node, frames reach the socket
+t = make(); t.g.liveVoiceToggle(); await tick();
+let ws = t.wsList[0];
+assert.match(JSON.parse(ws.sent[0]).setup.model, /^models\/gemini/);
+ws.onmessage({ data: JSON.stringify({ setupComplete: {} }) }); await tick(50);
+assert.equal(t.stateEl.textContent, 'اتكلم عادي');
+assert.ok(t.ctx.node, 'worklet node created');
+t.ctx.node.port.onmessage({ data: new Float32Array(48000 * 0.2).fill(0.1) });                // 200 ms of mic
+assert.ok(ws.sent.some((x) => String(x).includes('realtimeInput')), 'audio frames are sent');
+
+// 5. no AudioWorklet (older phone): the script processor carries the same audio
+t = make({ worklet: false }); t.g.liveVoiceToggle(); await tick();
+ws = t.wsList[0]; ws.onmessage({ data: JSON.stringify({ setupComplete: {} }) }); await tick(50);
+assert.ok(t.ctx.sp && typeof t.ctx.sp.onaudioprocess === 'function', 'script processor fallback is wired');
+t.ctx.sp.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(48000 * 0.2).fill(0.1) } });
+assert.ok(ws.sent.some((x) => String(x).includes('realtimeInput')), 'fallback sends audio too');
+
+// 6. mic refused: said in the conversation
+t = make({ mic: 'denied' }); t.g.liveVoiceToggle(); await tick(50);
+assert.match(t.stateEl.textContent, /رفض المايك/); assert.match(rowText(t.rows), /⚠/);
+
+// 7. socket closes before the session starts (1006): says why it is likely, and a tap starts again
+t = make(); t.g.liveVoiceToggle(); await tick();
+t.wsList[0].onclose({ code: 1006, reason: '' }); await tick();
+assert.match(t.stateEl.textContent, /1006/); assert.match(rowText(t.rows), /⚠/);
+t.g.liveVoiceToggle(); await tick(); assert.equal(t.wsList.length, 2, 'a second tap opens a new session');
+
+// 8. mic opens but no audio arrives: it is said after 4 seconds
+t = make(); t.g.liveVoiceToggle(); await tick();
+t.wsList[0].onmessage({ data: JSON.stringify({ setupComplete: {} }) }); await tick(4300);
+assert.match(rowText(t.rows), /مفيش صوت داخل/);
+t.g.liveVoiceToggle(); await tick();
+console.log('LIVE FLOW OK');
+process.exit(0);

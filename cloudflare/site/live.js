@@ -18,6 +18,14 @@
 
   function ui() { return document.getElementById('lv-state'); }
   function setState(s) { const el = ui(); if (el) el.textContent = s; }
+  // A failure is shown where the customer is looking - a yellow row in the conversation - and not only in the small
+  // grey line under the button, which a thumb covers. Every failure path ends here, so none is silent.
+  function problem(msg, err) {
+    setState(msg);
+    const row = line('bot', '⚠ ' + msg);
+    if (row) row.style.cssText = 'background:#fff3cd;color:#664d03';
+    try { console.error('[live]', msg, err || ''); } catch (e) {}
+  }
   function line(who, text) {
     const log = document.getElementById('ai2');
     if (!log) return null;
@@ -112,40 +120,65 @@
   window.liveRunTool = runTool;
 
   // ── session ──────────────────────────────────────────────────────────────────────────────────────
+  let setupTimer = null, gotSetup = false, framesSeen = 0, frameTimer = null;
+  function releasePrimed() {
+    const p = micPromise; micPromise = null; primedMic = null;
+    if (p) p.then((st) => { try { st.getTracks().forEach((t) => t.stop()); } catch (e) {} }).catch(() => {});
+  }
+  let micFailed = false;
+  function abort(msg, err) {
+    problem(msg, err); releasePrimed();
+    if (ws) { const w = ws; ws = null; try { w.onclose = null; w.close(); } catch (e) {} }
+    teardown();
+  }
+
   async function start(mic) {
     if (running || starting) return;
     starting = true;
-    setState('بجهز الجلسة…');
-    let tok;
+    gotSetup = false; framesSeen = 0;
     try {
-      const r = await fetch(API + '/live/token', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ model: MODEL }),
-      });
-      if (r.status === 403) { setState('الصوت الحقيقي متاح لحساب صاحب التطبيق بس. سجّل دخول بحساب صاحب التطبيق'); starting = false; return; }
-      if (r.status === 429) { setState('خلص عدد جلسات الصوت المسموح النهاردة، جرّب بكره'); starting = false; return; }
-      tok = await r.json();
-    } catch (e) {
-      setState('مش قادر أوصل للسيرفر'); starting = false; return;
-    }
-    if (!tok || !tok.token) { setState('الجلسة ما جاتش'); starting = false; return; }
+      setState('بجهز الجلسة…');
+      let r;
+      try {
+        r = await fetch(API + '/live/token', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ model: MODEL }),
+        });
+      } catch (e) { return abort('مش قادر أوصل للسيرفر. اتأكد من النت', e); }
+      if (r.status === 401) return abort('لازم تسجّل دخول الأول');
+      if (r.status === 403) return abort('الصوت الحقيقي متاح لحساب صاحب التطبيق بس. سجّل دخول بحساب صاحب التطبيق');
+      if (r.status === 429) return abort('خلص عدد جلسات الصوت المسموح النهاردة، جرّب بكره');
+      let tok = null;
+      try { tok = await r.json(); } catch (e) {}
+      if (!r.ok || !tok || !tok.token) return abort('الجلسة ما جاتش (' + r.status + ')' + (tok && tok.error ? ': ' + tok.error : ''));
 
-    ws = new WebSocket(WSBASE + encodeURIComponent(tok.token));
-    ws.onopen = () => { ws.send(JSON.stringify({ setup: { model: 'models/' + MODEL } })); setState('بستنى الجلسة…'); };
-    ws.onmessage = onMessage;
-    ws.onerror = () => setState('خطأ في الاتصال');
-    ws.onclose = (e) => {
-      const code = e && e.code;
-      teardown();
-      if (code === 1011) setState('السيرفر قفل الجلسة (كوتا أو شبكة) - جرّب تاني بعد شوية');
-      else if (code === 1008) setState('الجلسة اتقفلت: التوكن انتهى أو مرفوض - اضغط المايك تاني');
-      else if (code === 1007) setState('الجلسة اتقفلت: إعداد غير مدعوم - اضغط المايك تاني');
-      else setState('الجلسة اتقفلت' + (code ? ' (' + code + ')' : ''));
-    };
-    running = true;
-    starting = false;
-    document.body.classList.add('lv-on');
+      if (micFailed) return;            // the mic was refused while the token was coming: no session is opened for it
+      setState('بفتح الاتصال…');
+      ws = new WebSocket(WSBASE + encodeURIComponent(tok.token));
+      ws.onopen = () => { ws.send(JSON.stringify({ setup: { model: 'models/' + MODEL } })); setState('بستنى الجلسة…'); };
+      ws.onmessage = (ev) => { onMessage(ev).catch((e) => problem('خطأ في معالجة رد السيرفر: ' + ((e && e.message) || e), e)); };
+      ws.onerror = () => setState('خطأ في الاتصال');
+      ws.onclose = (e) => {
+        const code = e && e.code, why = e && e.reason ? ' - ' + e.reason : '';
+        const wasUp = gotSetup;
+        teardown();
+        releasePrimed();
+        if (code === 1011) problem('السيرفر قفل الجلسة (كوتا أو شبكة) - جرّب تاني بعد شوية' + why);
+        else if (code === 1008) problem('الجلسة اتقفلت: التوكن انتهى أو مرفوض - اضغط المايك تاني' + why);
+        else if (code === 1007) problem('الجلسة اتقفلت: إعداد غير مدعوم - اضغط المايك تاني' + why);
+        else if (code === 1006 && !wasUp) problem('الاتصال بالسيرفر ما اتفتحش (1006). غالباً التوكن مرفوض أو الشبكة بتمنع الاتصال' + why);
+        else setState('الجلسة اتقفلت' + (code ? ' (' + code + ')' : '') + why);
+      };
+      running = true;
+      document.body.classList.add('lv-on');
+      clearTimeout(setupTimer);
+      setupTimer = setTimeout(() => { if (running && !gotSetup) abort('السيرفر مردش على بدء الجلسة خلال 10 ثواني'); }, 10000);
+    } catch (e) {
+      abort('خطأ غير متوقع: ' + ((e && e.message) || e), e);
+    } finally {
+      starting = false;
+    }
   }
 
   async function onMessage(ev) {
@@ -155,11 +188,13 @@
     else raw = new TextDecoder().decode(new Uint8Array(ev.data));
     let m; try { m = JSON.parse(raw); } catch { return; }
 
-    if (m.setupComplete) { setState('اتكلم عادي'); startMic(primedMic); return; }
+    if (m.setupComplete) { gotSetup = true; clearTimeout(setupTimer); setState('اتكلم عادي'); await startMic(primedMic); return; }
+    if (m.goAway) { setState('الجلسة هتتقفل بعد شوية، اضغط المايك تاني لو وقفت'); return; }
     if (m.toolCall) {
       const responses = [];
       for (const fc of (m.toolCall.functionCalls || [])) {
-        const out = await runTool(fc);
+        let out;
+        try { out = await runTool(fc); } catch (e) { out = { error: 'tool_failed' }; try { console.error('[live] tool', fc.name, e); } catch (_) {} }
         responses.push({ id: fc.id, name: fc.name, response: out });
       }
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
@@ -194,19 +229,33 @@
       if (inCtx.state === 'suspended') await inCtx.resume();
     } catch (e) {
       const n = (e && e.name) || '';
-      setState(n === 'NotAllowedError' ? 'المتصفح رفض المايك. افتح الإذن من إعدادات المتصفح' : 'المايك مش متاح');
-      return;
+      return abort(n === 'NotAllowedError' ? 'المتصفح رفض المايك. افتح الإذن من إعدادات المتصفح' : 'المايك مش متاح', e);
     }
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
-    await inCtx.audioWorklet.addModule(url);
-    srcNode = inCtx.createMediaStreamSource(micStream);
-    micNode = new AudioWorkletNode(inCtx, 'cap');
-    zeroGain = inCtx.createGain(); zeroGain.gain.value = 0;
-    micNode.port.onmessage = (e) => onFrames(e.data);
-    srcNode.connect(micNode); micNode.connect(zeroGain); zeroGain.connect(inCtx.destination);
+    try {
+      srcNode = inCtx.createMediaStreamSource(micStream);
+      if (inCtx.audioWorklet && typeof AudioWorkletNode === 'function') {
+        const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+        await inCtx.audioWorklet.addModule(url);
+        micNode = new AudioWorkletNode(inCtx, 'cap');
+        micNode.port.onmessage = (e) => onFrames(e.data);
+      } else {
+        // Older phones have no AudioWorklet; the script processor is the same capture, just older.
+        micNode = inCtx.createScriptProcessor(4096, 1, 1);
+        micNode.onaudioprocess = (e) => onFrames(new Float32Array(e.inputBuffer.getChannelData(0)));
+      }
+      zeroGain = inCtx.createGain(); zeroGain.gain.value = 0;
+      srcNode.connect(micNode); micNode.connect(zeroGain); zeroGain.connect(inCtx.destination);
+    } catch (e) {
+      return abort('مش قادر أشغّل التقاط الصوت: ' + ((e && e.message) || e), e);
+    }
+    clearTimeout(frameTimer);
+    frameTimer = setTimeout(() => {
+      if (running && framesSeen === 0) problem('المايك فتح بس مفيش صوت داخل. اتأكد إن مفيش تطبيق تاني ماسك المايك، وإن الصوت مش مكتوم');
+    }, 4000);
   }
 
   function onFrames(f32) {
+    framesSeen++;
     if (!inCtx || !ws || ws.readyState !== 1) return;
     if (playing.length) {
       let sum = 0;
@@ -270,6 +319,7 @@
     if (srcNode) { try { srcNode.disconnect(); } catch (e) {} srcNode = null; }
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
     if (inCtx) { try { inCtx.close(); } catch (e) {} inCtx = null; }
+    clearTimeout(setupTimer); clearTimeout(frameTimer);
     acc = []; running = false; starting = false; botRow = null;
     document.body.classList.remove('lv-on');
   }
@@ -301,13 +351,15 @@
       return;
     }
     setState('بجهز المايك…');
+    micFailed = false;
     const mic = primeAudio();
     primedMic = mic;
     mic.then(() => setState('المايك جاهز، بجهز الجلسة…')).catch((e) => {
       const n = (e && e.name) || '';
-      if (n === 'NotAllowedError' || n === 'SecurityError') setState('المتصفح رفض المايك. افتح إذن المايك للتطبيق من إعدادات المتصفح وجرّب تاني');
-      else if (n === 'NotFoundError') setState('مفيش مايك في الجهاز');
-      else setState('المايك مش متاح (' + (n || 'خطأ') + ')');
+      micFailed = true;
+      if (n === 'NotAllowedError' || n === 'SecurityError') abort('المتصفح رفض المايك. افتح إذن المايك للتطبيق من إعدادات المتصفح وجرّب تاني', e);
+      else if (n === 'NotFoundError') abort('مفيش مايك في الجهاز', e);
+      else abort('المايك مش متاح (' + (n || 'خطأ') + ')', e);
     });
     start(mic);
   };
@@ -318,7 +370,7 @@
   const css = `.v-mic-live{background:#1f6feb;color:#fff;border:none;border-radius:50%;width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;margin-inline-start:8px}
 .lv-on .v-mic-live{background:#e53935;animation:lvpulse 1.6s infinite}
 @keyframes lvpulse{0%{box-shadow:0 0 0 0 rgba(229,57,53,.45)}70%{box-shadow:0 0 0 16px rgba(229,57,53,0)}100%{box-shadow:0 0 0 0 rgba(229,57,53,0)}}
-.lv-state{font-size:12px;color:#8a94a6;margin-top:6px;text-align:center}
+.lv-state{font-size:13px;color:#5b6577;margin-top:6px;text-align:center;min-height:18px}
 .v-line{margin:6px 0;padding:8px 10px;border-radius:10px;font-size:14px;line-height:1.5}
 .lv-bot{background:#f2f4f8;color:#14181f}
 .lv-user{background:#1f6feb;color:#fff;align-self:flex-end}`;
