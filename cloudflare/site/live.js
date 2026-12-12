@@ -36,14 +36,7 @@
     log.scrollTop = log.scrollHeight;
     return row;
   }
-  const unplacedReply = 'الطلب لسه مش متسجل. راجع الفاتورة واضغط تأكيد من السلة.';
-  // Buffer the whole turn: with streaming playback a later transcript could arrive too late to stop it.
-  const emptyReply = () => ({ transcript: '', text: '', audio: [], bytes: 0, overflow: false });
-  let pendingReply = emptyReply();
-  function claimsOrder(text) {
-    const s = String(text || '').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]+/gu, ' ');
-    return /(?:تم|اتم) (?:تاكيد|تسجيل|ارسال|استلام|دفع|تنفيذ|وضع) (?:الطلب|طلبك|الاوردر|اوردر|الاوردر بتاعك)|(?:الطلب|طلبك|الاوردر|اوردر|طلبكم) (?:اتسجل|اتأكد|اتاكد|اتدفع|اتعمل|اتحط|اترسل|متأكد|متاكد|مؤكد|في الطريق|في السكه|هيوصلك)|(?:اكدتلك|سجلتلك) (?:الطلب|طلبك|الاوردر)|order (?:has been |is )?(?:placed|confirmed|paid|on (?:its|the) way)/iu.test(s);
-  }
+  let pendingReply = '';
 
   // ── cart tools ───────────────────────────────────────────────────────────────────────────────────
   // The storefront keeps the basket in this browser (localStorage.cart = {m, i:{"merchant:product": qty}}),
@@ -280,7 +273,7 @@
     if (showInvoice) {
       offered = null; offeredThisTurn = false;
       liveState.invoice = true; liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
-      stopPlayback(); pendingReply = emptyReply(); discardModelTurn = true; renderLive();
+      stopPlayback(); pendingReply = ''; discardModelTurn = true; renderLive();
     }
     try {
       if (!q && items.length) {
@@ -469,6 +462,7 @@
       if (micFailed) return;            // the mic was refused while the token was coming: no session is opened for it
       setState('بفتح الاتصال…');
       ws = new WebSocket(WSBASE + encodeURIComponent(tok.token));
+      ws.binaryType = 'arraybuffer';
       ws.onopen = () => { ws.send(JSON.stringify({ setup: { model: 'models/' + MODEL } })); setState('بستنى الجلسة…'); };
       ws.onmessage = (ev) => { onMessage(ev).catch((e) => problem('خطأ في معالجة رد السيرفر: ' + ((e && e.message) || e), e)); };
       ws.onerror = () => setState('خطأ في الاتصال');
@@ -527,13 +521,14 @@
     refreshCartUi(); window.basketQuote.warm(checkoutCart(), false); renderLive();
   }
   const showWords = /^(?:وريني|افتح|اعرض) (?:السله|الفاتوره)$/u;
+  const offerAnswer = /^(?:ايوه|اه|نعم|ضيف|ضيفه|ايوه ضيفه|ايوه ضيف|لا|لا شكرا)$/u;
   const confirmWords = /^(?:اكد|اكد الطلب|اكد الاوردر|اكد السله|تمام اكد|تمام اكد الطلب)$/u;
   const normalizeVoice = (s) => String(s || '').trim().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[.!؟،?]/g, '').replace(/\s+/g, ' ');
   function onContent(sc) {
     heard += String(sc.inputTranscription?.text || '');
-    if (sc.interrupted) { stopPlayback(); pendingReply = emptyReply(); heard = ''; return; }
+    if (sc.interrupted) { stopPlayback(); pendingReply = ''; heard = ''; return; }
     if (checkout || liveState.invoice || discardModelTurn || showWords.test(normalizeVoice(heard))) {
-      stopPlayback(); pendingReply = emptyReply();
+      stopPlayback(); pendingReply = '';
       if (!sc.turnComplete) return;
       const answer = heard, state = checkout, phrase = normalizeVoice(answer); heard = ''; discardModelTurn = false;
       if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
@@ -548,41 +543,34 @@
     }
     if (sc.turnComplete) {
       const phrase = normalizeVoice(heard); heard = '';
-      if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = emptyReply(); speakLocal(reply); return; }
+      if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = ''; speakLocal(reply); return; }
       if (offeredThisTurn) {
-        offeredThisTurn = false; pendingReply = emptyReply();
+        offeredThisTurn = false; pendingReply = '';
         if (offered) speakLocal('أضيفه؟', undefined, false);
         else if (lastHits.size > 1) speakLocal('أنهي واحد تقصد؟', undefined, false);
         return;
       }
-      if (offered && /^(?:ايوه|اه|نعم|ضيف|ضيفه|ايوه ضيفه|ايوه ضيف|لا|لا شكرا)$/u.test(phrase)) {
-        const pid = offered; offered = null; pendingReply = emptyReply(); renderLive();
+      if (offered && offerAnswer.test(phrase)) {
+        const pid = offered; offered = null; pendingReply = ''; renderLive();
         if (!/^لا/u.test(phrase)) void acceptOffer(pid);
         return;
       }
       if (phrase) offered = null;
     }
-    const turn = pendingReply;
-    turn.transcript += String(sc.outputTranscription?.text || '');
+    // PCM is independent of output transcription and turnComplete. Only app-owned turns
+    // (offers, cashback replies, and the invoice) suppress provider audio.
+    if (cashReply || offeredThisTurn || (offered && offerAnswer.test(normalizeVoice(heard)))) return;
+    pendingReply += String(sc.outputTranscription?.text || '');
     for (const p of sc.modelTurn?.parts || []) {
-      if (p.text) turn.text += p.text;
-      const audio = p.inlineData;
-      if (audio?.data && !turn.overflow) {
-        turn.bytes += audio.data.length;
-        if (turn.bytes > 2_000_000) { turn.overflow = true; turn.audio = []; }
-        else turn.audio.push(audio);
+      if (!sc.outputTranscription?.text && p.text) pendingReply += p.text;
+      if (p.inlineData?.data && /^audio\/pcm(?:;|$)/i.test(p.inlineData.mimeType || '')) {
+        try { playPcm(p.inlineData.data, p.inlineData.mimeType); }
+        catch (e) { console.warn('[live] PCM chunk skipped', e); }
       }
     }
     if (!sc.turnComplete) return;
-    pendingReply = emptyReply();
-    const text = turn.transcript || turn.text;
-    if (claimsOrder(turn.transcript) || claimsOrder(turn.text) || (turn.audio.length && !turn.transcript.trim()) || turn.overflow) {
-      line('bot', unplacedReply);
-      if (typeof ai2Speak === 'function') ai2Speak(unplacedReply);
-    } else {
-      if (text) line('bot', text);
-      for (const p of turn.audio) playPcm(p.data, p.mimeType);
-    }
+    if (pendingReply.trim()) line('bot', pendingReply);
+    pendingReply = '';
     setState('اتكلم عادي');
   }
 
@@ -625,11 +613,8 @@
   function onFrames(f32) {
     framesSeen++;
     if (!inCtx || !ws || ws.readyState !== 1 || (checkout && checkout.committing)) { acc = []; return; }
-    if (playing.length) {
-      let sum = 0;
-      for (let i = 0; i < f32.length; i++) sum += f32[i] * f32[i];
-      if (Math.sqrt(sum / f32.length) > 0.035) stopPlayback();   // barge-in, immediately
-    }
+    // Do not cut the speakers based on the raw microphone level. Speaker echo/noise can
+    // cross it in one frame. The provider's interrupted event handles conversational barge-in.
     for (let i = 0; i < f32.length; i++) acc.push(f32[i]);
     const ratio = inCtx.sampleRate / 16000;
     const need = Math.round(1600 * ratio);
@@ -657,9 +642,10 @@
   // ── audio out ───────────────────────────────────────────────────────────────────────────────────
   function playPcm(data, mime) {
     if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (outCtx.state === 'suspended') outCtx.resume();
+    if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void outCtx.resume()?.catch(() => {});
     const rate = Number((/rate=(\d+)/.exec(mime || '') || [])[1] || 24000);
     const bin = atob(data);
+    if (bin.length < 2 || bin.length % 2 || rate < 8000 || rate > 96000) return;
     const u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     const i16 = new Int16Array(u8.buffer, 0, Math.floor(u8.byteLength / 2));
@@ -669,7 +655,7 @@
     buf.copyToChannel(f32, 0);
     const src = outCtx.createBufferSource();
     src.buffer = buf; src.connect(outCtx.destination);
-    if (playHead < outCtx.currentTime + 0.02) playHead = outCtx.currentTime + 0.08;
+    if (playHead <= outCtx.currentTime) playHead = outCtx.currentTime + 0.10;
     src.start(playHead);
     playHead += buf.duration;
     playing.push(src);
@@ -688,7 +674,7 @@
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
     if (inCtx) { try { inCtx.close(); } catch (e) {} inCtx = null; }
     clearTimeout(setupTimer); clearTimeout(frameTimer);
-    acc = []; running = false; starting = false; pendingReply = emptyReply(); heard = ''; offered = null; offeredThisTurn = false; if (!checkout?.committing) checkout = null;
+    acc = []; running = false; starting = false; pendingReply = ''; heard = ''; offered = null; offeredThisTurn = false; if (!checkout?.committing) checkout = null;
     document.body.classList.remove('lv-on');
   }
 
@@ -699,7 +685,7 @@
   function primeAudio() {
     try {
       if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (outCtx.state === 'suspended') outCtx.resume();
+      if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void outCtx.resume()?.catch(() => {});
       if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (inCtx.state === 'suspended') inCtx.resume();
     } catch (e) {}

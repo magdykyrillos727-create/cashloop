@@ -1,13 +1,13 @@
 import vm from 'node:vm'; import fs from 'node:fs'; import assert from 'node:assert/strict';
 const SRC = fs.readFileSync('site/live.js', 'utf8');
 function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, worklet = true, fetchThrows = false, mic = 'ok' } = {}) {
-  const log = [], rows = []; let pcm = 0; const wsList = [];
+  const log = [], rows = []; let pcm = 0, stopped = 0; const wsList = [];
   const stateEl = { textContent: '' };
   const fakeTrack = { stop() {} };
   class WS { constructor(u) { this.url = u; this.readyState = 0; this.sent = []; wsList.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 0); }
     send(x) { this.sent.push(x); } close(c) { this.readyState = 3; this.onclose && this.onclose({ code: c || 1000 }); } }
-  class Ctx { constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = {}; if (worklet) this.audioWorklet = { addModule: async () => {} }; }
-    createBuffer() { pcm++; throw Error("playback reached"); } resume() {} close() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+  class Ctx { constructor() { this.sampleRate = 48000; this.currentTime = 0; this.state = 'running'; this.destination = {}; if (worklet) this.audioWorklet = { addModule: async () => {} }; }
+    createBuffer(ch,n,rate) { pcm++; return { duration:n/rate, copyToChannel(){} }; } createBufferSource(){return {connect(){},start(){},stop(){stopped++}};} resume() {} close() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
     createScriptProcessor() { const n = { connect() {}, disconnect() {} }; ctx.sp = n; return n; } }
   const ctx = { sp: null };
   const g = { console: { error() {}, log() {}, warn() {} }, setTimeout, clearTimeout, URL: { createObjectURL: () => 'blob:x' }, Blob, TextDecoder, btoa, atob, Uint8Array, Int16Array, Float32Array,
@@ -19,7 +19,7 @@ function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, workl
     WebSocket: WS, AudioContext: Ctx, ai2Speak: (s) => log.push(s) };
   if (worklet) g.AudioWorkletNode = class { constructor() { this.port = {}; ctx.node = this; } connect() {} disconnect() {} };
   g.window = g; vm.createContext(g); vm.runInContext('let cart={m:null,i:{}};', g); vm.runInContext(SRC, g);
-  return { g, stateEl, rows, wsList, ctx, log, pcm: () => pcm };
+  return { g, stateEl, rows, wsList, ctx, log, pcm: () => pcm, stopped: () => stopped };
 }
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const rowText = (rows) => rows.map((r) => r.textContent).join(' | ');
@@ -69,21 +69,18 @@ t = make(); t.g.liveVoiceToggle(); await tick();
 t.wsList[0].onmessage({ data: JSON.stringify({ setupComplete: {} }) }); await tick(4300);
 assert.match(rowText(t.rows), /مفيش صوت داخل/);
 t.g.liveVoiceToggle(); await tick();
-// 9. A confirmation split between frames must never be played as it streams.
+// 9. PCM starts before transcription and turnComplete. Only provider interruption stops it.
 t = make(); t.g.liveVoiceToggle(); await tick();
-ws = t.wsList[0];
+ws = t.wsList[0]; ws.onmessage({data:JSON.stringify({setupComplete:{}})}); await tick();
 const server = (content) => ws.onmessage({ data: JSON.stringify({ serverContent: content }) });
-server({ modelTurn: { parts: [{ inlineData: { data: 'AAAA', mimeType: 'audio/pcm' } }] }, outputTranscription: { text: 'تمام، تم تأ' } });
-await tick();
-assert.equal(t.pcm(), 0);
-server({ outputTranscription: { text: 'كيد طلبك وهيوصلك قريب' }, turnComplete: true });
-await tick();
-assert.equal(t.pcm(), 0);
-assert.doesNotMatch(rowText(t.rows), /تم تأكيد/);
-assert.match(t.log.join(' '), /الطلب لسه مش متسجل/);
+const audio = { modelTurn: { parts: [{ inlineData: { data: 'AAAAAA==', mimeType: 'audio/pcm;rate=24000' } }] } };
+server(audio); await tick(); assert.equal(t.pcm(), 1);
+server({ ...audio, turnComplete: true }); await tick(); assert.equal(t.pcm(), 2); assert.equal(t.stopped(), 0);
+t.ctx.node.port.onmessage({ data: new Float32Array(128).fill(0.1) });
+assert.equal(t.stopped(), 0, 'one loud microphone frame cannot cancel any output');
+server({ interrupted:true }); await tick(); assert.equal(t.stopped(), 2);
 server({ outputTranscription: { text: 'قوللي اسم المنتج' }, turnComplete: true });
-await tick();
-assert.match(rowText(t.rows), /قوللي اسم المنتج/);
+await tick(); assert.match(rowText(t.rows), /قوللي اسم المنتج/);
 t.g.liveVoiceToggle(); await tick();
 console.log('LIVE FLOW OK');
 process.exit(0);
