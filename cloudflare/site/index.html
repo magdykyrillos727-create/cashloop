@@ -1097,8 +1097,8 @@ R['/login']=async()=>`<h2>${t('تسجيل الدخول','Log in')}</h2><div clas
  <div class="sub" style="margin-top:10px"><a href="#" onclick="location.hash='#/forgot';return false">${t('نسيت كلمة السر؟','Forgot your password?')}</a></div>
  <div class="sub" style="margin-top:8px">${t('التسجيل مفتوح لأي حد — اعمل حساب جديد برقمك وباسوردك واطلب على طول.','Signing up is open to anyone — a new account with your number and a password, then order straight away.')}</div></div>`;
 R['/forgot']=async()=>`<h2>${t('نسيت كلمة السر','Forgot your password')}</h2><div class="card">
- <div class="sub">${t('كلّمنا وهنساعدك: الإدارة بتعمل لك باسورد جديد وتبعتهولك على رقم الموبايل اللي معانا. مفيش رسايل تحقق تلقائية دلوقتي، فالباسورد بيوصلك من الإدارة.','Tell us and we will help: the admin sets a new password for your account and sends it to the mobile number on file. There are no automatic texts yet, so the password comes from the admin.')}</div>
- <div class="sub" style="margin-top:8px">${t('بعد ما يوصلك، سجّل دخول بيه من صفحة الدخول.','Once it arrives, sign in with it from the sign-in page.')}</div>
+ <div class="sub">${t('مفيش إعادة تعيين أوتوماتيك في التطبيق دلوقتي: مفيش SMS ولا إيميل. كلّم الإدارة، وهي تعمل لك باسورد جديد وتديهولك بنفسها على الخاص.','There is no automatic reset in the app today: no SMS and no email. Ask the admin, and they set a new password and hand it to you privately.')}</div>
+ <div class="sub" style="margin-top:8px">${t('بعد ما تستلم الباسورد، سجّل دخول بالرقم والباسورد من صفحة الدخول.','Once you have it, sign in with the number and the password from the sign-in page.')}</div>
  <button class="btn" style="margin-top:10px" onclick="location.hash='#/login'">${t('رجوع للدخول','Back to sign in')}</button></div>`;
 R['/register']=async()=>`<h2>${t('حساب جديد','New account')}</h2><div class="card authcard">
  <input id="rn" placeholder="${t('اسمك','Your name')}">
