@@ -2,7 +2,7 @@ import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './tts.js';
-import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch } from './assistant.js';
+import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 import { flush as cacheFlush } from './cache.js';
@@ -472,7 +472,10 @@ async function handle(req, env, url) {
       // reported as «مش موجود عندنا» for everything he said.
       const caller = await identity(req, env);
       if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
-      const q = String(url.searchParams.get('q') || '').trim().slice(0, 200);
+      const rawQuery = String(url.searchParams.get('q') || '').trim().slice(0, 200);
+      const q = rawQuery
+        .replace(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+/u, '')
+        .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, '');
       if (!q) return bad('السؤال ناقص', 400);
       let rows = await searchProducts(env, q, 6);
       // How people say a name and how the shelf spells it are not always the same word: he said «فيليكس» and
@@ -487,7 +490,8 @@ async function handle(req, env, url) {
         rows = await looseSearch(env, q, 6);
         loose = (rows || []).length > 0;
       }
-      const items = (rows || []).slice(0, 6).map((r) => ({
+      const displayTerms = rawQuery !== q ? words(q) : [];
+      const items = (rows || []).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
         product_id: r.id,
@@ -1120,7 +1124,7 @@ function liveUserKey(userId) {
 // invented name, and "not available" instead of a substitute.
 const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني مزار. بتتكلم مصري، جملة أو جملتين قصيرين، من غير مقدمات.
 قواعد ثابتة:
-- أي اسم منتج أو سعر لازم ييجي من نتيجة أداة search_products. ممنوع تخترع اسم أو سعر، وممنوع تقرّب سعر.
+- لأي طلب منتج أو صورته نادِ search_products باسم المنتج فقط، من غير «فين» أو «وريني شكلها». أي اسم أو سعر لازم ييجي من نتيجة الأداة. لا تخترع أو تقرّب سعر.
 - لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
 - ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
@@ -1136,7 +1140,7 @@ const LIVE_TOOLS = [{
   description: 'يدور على منتج في كتالوج كاش لوب ويرجّع الأسماء والأسعار الحقيقية. استخدمها قبل أي كلام عن منتج أو سعر.',
   parameters: {
     type: 'OBJECT',
-    properties: { q: { type: 'STRING', description: 'اسم المنتج أو الجملة اللي العميل قالها' } },
+    properties: { q: { type: 'STRING', description: 'اسم المنتج كما قاله العميل، مع أي نوع أو حجم أو قوة مطلوبة، من غير جملة الطلب' } },
     required: ['q'],
   },
 }, {

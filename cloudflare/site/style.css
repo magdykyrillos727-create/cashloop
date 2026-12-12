@@ -769,3 +769,15 @@ body:has(.lv-basket-dock:not(:empty)) nav.tabs{display:none}
 .lv-line-controls button.lv-line-remove{color:#741632;background:#faedf1}
 .lv-line-controls button:focus-visible{outline:2px solid #c44069;outline-offset:2px}
 .lv-line-controls button:disabled{opacity:.45;cursor:default}
+
+.lv-result-history{display:grid;gap:14px}
+.lv-result-history[hidden],.lv-result-history > .lv-confirm-hint:empty{display:none}
+.lv-result-history > .lv-confirm-hint,.lv-empty-result{margin:0;padding:9px 12px;background:#f5e7eb;border-radius:10px;color:#57313e}
+.lv-search{scroll-margin-top:12px}
+.lv-search-compact .lv-card{grid-template-columns:66px minmax(0,1fr);gap:10px;padding:8px 10px}
+.lv-search-compact .lv-photo,.lv-search-compact .lv-photo.lv-no-photo{height:62px}
+.lv-search-compact .lv-photo .lv-placeholder{inset:0}
+.lv-search-compact .lv-name{font-size:15px}
+.lv-search-compact .lv-price{font-size:17px}
+.lv-search-compact .lv-card-detail{gap:2px}
+@media (prefers-reduced-motion:no-preference){.lv-enter{animation-duration:300ms}}

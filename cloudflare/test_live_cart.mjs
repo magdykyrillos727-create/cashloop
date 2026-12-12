@@ -33,8 +33,14 @@ function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
   };
   const spoken = []; sandbox.ai2SpeakDevice = (text, done) => { spoken.push(text); done?.(); return true; };
   sandbox.addr = 'عنوان الاختبار';
-  const el = () => ({ setAttribute(key,value){this[key]=value;}, getAttribute(key) { return this[key] || null; }, children: [], replaceChildren(){ this.children=[]; }, textContent: '', innerHTML: '', className: '', style: {setProperty(){}}, scrollTop: 0, scrollHeight: 0,
-    appendChild(n) { if(n) this.children.push(n); }, append() {}, remove() {}, classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null });
+  const el = () => ({ parentNode:null, setAttribute(key,value){this[key]=value;}, getAttribute(key) { return this[key] || null; }, children: [], replaceChildren(){ this.children=[]; }, textContent: '', innerHTML: '', className: '', style: {setProperty(){}}, scrollTop: 0, scrollHeight: 0,
+    appendChild(n) { if(n) { this.children.push(n); n.parentNode=this; } },
+    insertBefore(n,b){this.children.splice(this.children.indexOf(b),0,n);n.parentNode=this;}, append() {},
+    remove() { if(this.parentNode) this.parentNode.children=this.parentNode.children.filter(n=>n!==this); },
+    scrollIntoView(){}, getBoundingClientRect(){return {top:0};},
+    classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null,
+    querySelectorAll(sel){return this.children.filter(n=>n.className.split(/\s+/).includes(sel.slice(1)));} });
+  sandbox.innerHeight=844;
   const host = el(), chat = el();
   sandbox.document = {
     getElementById: (id) => id === 'lv-structured' ? host : id === 'ai2' ? chat : null,
@@ -109,7 +115,7 @@ check('named removal updates the cart', Object.keys(p.cart.i).length === 0 && p.
 const q = makePage({ quoteFails: true }); q.cart.i['3:5'] = 1;
 const bad = await q.liveRunTool({ name: 'read_cart' });
 check('a failed quote is not guessed', bad.error === 'quote_failed' && bad.status === 503);
-const textOf = n => [n.textContent, ...n.children.map(textOf)].flat().join(' ');
+const textOf = n => n.hidden ? '' : [n.textContent, ...n.children.map(textOf)].flat().join(' ');
 for (const ordered of [true,false]) {
  const k = makePage({ordered}); k.cart.i['3:5'] = 1;
  const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
@@ -169,6 +175,8 @@ for (const ordered of [true,false]) {
  const now=new Date().toISOString();
  db.prepare("INSERT INTO users(id,phone,name,created_at,active,token,token_issued_at) VALUES('local-voice-buyer','01000009921','fixture',?,1,'local-live-token',?)").run(now,now);
  db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback) VALUES(3,'صيدلية الشفاء','pharmacy','صيدلية',500,1)").run();
+ db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback) VALUES(1,'هايبر بني مزار','hyper','هايبر',300,1)").run();
+ db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock,unit) VALUES(8,1,'cheese-test','جبنة رومي',9500,1,'ربع كيلو')").run();
  db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock,image_url,category) VALUES(16811,3,'flix-test','فليكس بخاخ أنفي',7600,1,'https://external.invalid/flix.png','أدوية')").run();
  const observed = [];
  const k = makePage({liveFetch: async (url, opts) => {
@@ -199,6 +207,16 @@ for (const ordered of [true,false]) {
  check('fresh yes creates one local order and speaks that exact readback', rowCount()===1 && o?.total_cents===9600 && item?.product_id===16811 && item.qty===1 && k.__spoken.at(-1)?.includes(o.public_id));
  simulated(k,'أيوه'); await wait();
  check('repeated yes outside the finished invoice does not place again', rowCount()===1);
+ const cardsBefore = k.__host.children.find(n=>n.className==='lv-result-history').children[0];
+ simulated(k,'وريني السلة'); await wait();
+ simulated(k,'صوت عابر'); await wait();
+ check('a sound does not leave the open invoice', /الفاتورة/.test(textOf(k.__host)));
+ simulated(k,'فين الجبنة الرومي وريني شكلها'); await wait();
+ const history = k.__host.children.find(n=>n.className==='lv-result-history');
+ check('exact spoken cheese request while invoice is open returns row 8, not a substitute', observed.some(r=>r.url.includes('/live/search') && r.body.q==='الجبنة الرومي' && r.body.items.length===1 && r.body.items[0].product_id===8));
+ check('second search adds cheese below the same existing card nodes', history.children[0]===cardsBefore && /فليكس/.test(textOf(history.children[0])) && /جبنة رومي/.test(textOf(history.children[1])) && !/الفاتورة/.test(textOf(k.__host)));
+ await k.liveRunTool({name:'search_products',args:{q:'فين منتج غير موجودفوريفيكسا وريني شكلها'}});
+ check('a miss adds an unavailable state without removing earlier results', history.children[0]===cardsBefore && /مش موجود عندنا/.test(textOf(history)));
  db.close();
 }
 console.log(out.join('\n'));

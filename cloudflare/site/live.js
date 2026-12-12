@@ -60,6 +60,8 @@
   }
   const liveState = { hits: [], quote: null, quoteKey: null, invoice: false, error: '' };
   let discardModelTurn = false;
+  const resultBatches = [];
+  let resultHost = null, renderedBatches = 0, hint = null, invoiceNode = null, searchSeq = 0, displaySearchStarted = false;
   const basketCards = new Map();
   let checkout = null, heard = '', quoteSeq = 0, offered = null, offeredThisTurn = false, cashReply = null;
   const pounds = (c) => (Number(c || 0) / 100).toFixed(2) + ' ج';
@@ -184,8 +186,12 @@
     if (!host) return;
     renderBasketBar();
     const focusKey = document.activeElement?.getAttribute('data-lv-line');
-    host.replaceChildren();
-    const card = (into, p, index) => {
+    if (resultHost?.parentNode !== host) {
+      resultHost = el('div', '', 'lv-result-history', host);
+      renderedBatches = 0; invoiceNode = null;
+      hint = el('p', '', 'lv-confirm-hint', resultHost);
+    }
+    const card = (into, p, index, animate) => {
       const tile = el('article', '', `lv-card${animate ? ' lv-enter' : ''}`, into);
       if (animate) tile.style.setProperty('--lv-delay', `${Math.min(index, 4) * 30}ms`);
       const fallback = Number(p.merchant_id) === 3 ? '/img/fb-pharmacy.svg' : '/img/fb-hyper.svg';
@@ -212,15 +218,23 @@
       el('bdi', price == null || p.price_on_request ? 'السعر عند الطلب' : pounds(price), 'lv-price', detail);
       if (p.cashback?.show_chip && p.cashback.cents > 0) el('small', `كاش باك ${pounds(p.cashback.cents)}`, 'lv-cashback lv-cashback-chip', detail);
     };
-    if (liveState.hits.length && !liveState.invoice) {
-      const cards = el('section', '', 'lv-search', host);
-      el('strong', 'نتايج البحث', 'lv-section-label', cards);
-      liveState.hits.forEach((p, i) => card(cards, p, i));
-      if (offered) el('p', 'أضيفه؟', 'lv-confirm-hint', cards);
-      else if (lastHits.size > 1) el('p', 'أنهي واحد تقصد؟ قول اسمه الأول.', 'lv-confirm-hint', cards);
+    while (renderedBatches < resultBatches.length) {
+      const batch = resultBatches[renderedBatches++];
+      const cards = el('section', '', 'lv-search');
+      for (const prior of resultHost.querySelectorAll('.lv-search')) prior.classList.add('lv-search-compact');
+      resultHost.insertBefore(cards, hint);
+      el('strong', batch.query, 'lv-section-label', cards);
+      if (batch.items.length) batch.items.forEach((p,i) => card(cards,p,i,animate));
+      else { const missing = el('article', '', 'lv-card lv-empty-result', cards); el('strong', batch.error || 'مش موجود عندنا.', '', missing); }
+      if (animate && !liveState.invoice && cards.getBoundingClientRect().top > innerHeight - 210) {
+        cards.scrollIntoView({block:'start',behavior:'instant'});
+      }
     }
+    hint.textContent = offered ? 'أضيفه؟' : lastHits.size > 1 ? 'أنهي واحد تقصد؟ قول اسمه الأول.' : '';
+    resultHost.hidden = liveState.invoice || !resultBatches.length;
+    invoiceNode?.remove(); invoiceNode = null;
     if (!liveState.invoice) return;
-    const section = el('section', '', 'lv-card-list lv-invoice', host);
+    const section = invoiceNode = el('section', '', 'lv-card-list lv-invoice', host);
     el('h2', 'الفاتورة', 'lv-invoice-title', section);
     const cartItems = cartLines();
     const q = liveState.quoteKey === window.basketQuote.key(checkoutCart(), false) ? liveState.quote : null;
@@ -271,7 +285,7 @@
     const same = () => seq === quoteSeq && key === Q.key(checkoutCart(), false);
     let q = force ? null : Q.peek(items, false);
     if (showInvoice) {
-      offered = null; offeredThisTurn = false;
+      ++searchSeq; offered = null; offeredThisTurn = false;
       liveState.invoice = true; liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
       stopPlayback(); pendingReply = ''; discardModelTurn = true; renderLive();
     }
@@ -369,20 +383,33 @@
     if (state.refresh) void readCart(true, true);
   }
 
-  async function runTool(fc) {
+  async function runTool(fc, localDisplay = false) {
     const a = fc.args || {};
     if (fc.name === 'search_products') {
-      if (checkout || liveState.invoice || (offered && /^(?:ايوه|اه|نعم|ضيف|ضيفه|لا|لأ)$/u.test(normalizeVoice(heard)))) return { status: 'waiting_for_customer_answer' };
-      const r = await fetch(API + '/live/search?q=' + encodeURIComponent(a.q || ''), { headers: authHeaders() });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) { liveState.hits = []; offered = null; lastHits.clear(); renderLive(); return { error: 'search_failed', status: r.status }; }
-      liveState.hits = j.items || []; lastHits.clear();
-      for (const it of liveState.hits) if (it.merchant_id != null && !it.approximate && it.in_stock && it.price_egp != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
+      const explicit = productDisplayRequest(heard);
+      if (checkout || (liveState.invoice && !explicit) || (offered && offerAnswer.test(normalizeVoice(heard)))) return { status: 'waiting_for_customer_answer' };
+      const query = String(explicit || (localDisplay ? productDisplayRequest(a.q) : a.q) || '').trim().slice(0,200);
+      const requestQuery = String(explicit ? heard : a.q || '').trim().slice(0,200);
+      if (!query) return { items: [] };
+      if (explicit) displaySearchStarted = true;
+      if (liveState.invoice) closeInvoice();
+      const seq = ++searchSeq;
+      offered = null; offeredThisTurn = false; lastHits.clear(); renderLive();
+      let result;
+      try {
+        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery), { headers: authHeaders() });
+        const j = await r.json().catch(() => ({}));
+        result = r.ok ? {items:(j.items || []).filter(it => !it.approximate)} : {items:[],error:'search_failed',status:r.status};
+      } catch (_) { result = {items:[],error:'search_failed'}; }
+      if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
+      liveState.hits = result.items; lastHits.clear();
+      for (const it of liveState.hits) if (it.merchant_id != null && it.in_stock && it.price_egp != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
+      resultBatches.push({query,items:liveState.hits,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
       offered = lastHits.size === 1 ? [...lastHits.keys()][0] : null;
-      offeredThisTurn = true;
+      offeredThisTurn = !localDisplay;
       renderLive(true);
-      // The merchant id stays on this side: the model only needs the product id to talk about a row.
-      return { items: (j.items || []).map(({ merchant_id, ...rest }) => rest) };
+      if (localDisplay && offered) speakLocal('أضيفه؟', undefined, false);
+      return { ...result, items: result.items.map(({ merchant_id, ...rest }) => rest) };
     }
     if (fc.name === 'read_cart') return await readCart();
     if (fc.name === 'read_cashback') {
@@ -524,25 +551,36 @@
   const offerAnswer = /^(?:ايوه|اه|نعم|ضيف|ضيفه|ايوه ضيفه|ايوه ضيف|لا|لا شكرا)$/u;
   const confirmWords = /^(?:اكد|اكد الطلب|اكد الاوردر|اكد السله|تمام اكد|تمام اكد الطلب)$/u;
   const normalizeVoice = (s) => String(s || '').trim().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[.!؟،?]/g, '').replace(/\s+/g, ' ');
+  function productDisplayRequest(phrase) {
+    const raw = String(phrase || '').trim().replace(/[.!؟،?]+$/u,'');
+    if (showWords.test(normalizeVoice(raw))) return '';
+    const m = raw.match(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+(.+)$/u);
+    const target = m?.[1].replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))$/u,'').trim();
+    return target && !/^(?:شكل(?:ها|ه)|صورت(?:ها|ه)|السله|الفاتوره|الطلب|الاوردر|طلبي|اوردر[يي])$/u.test(normalizeVoice(target)) ? target : '';
+  }
   function onContent(sc) {
     heard += String(sc.inputTranscription?.text || '');
-    if (sc.interrupted) { stopPlayback(); pendingReply = ''; heard = ''; return; }
+    if (sc.interrupted) { stopPlayback(); pendingReply = ''; heard = ''; displaySearchStarted = false; return; }
     if (checkout || liveState.invoice || discardModelTurn || showWords.test(normalizeVoice(heard))) {
       stopPlayback(); pendingReply = '';
       if (!sc.turnComplete) return;
-      const answer = heard, state = checkout, phrase = normalizeVoice(answer); heard = ''; discardModelTurn = false;
+      const answer = heard, state = checkout, phrase = normalizeVoice(answer); heard = ''; discardModelTurn = false; displaySearchStarted = false;
       if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
       else if (!state && liveState.invoice && liveState.error && /^(?:جرب تاني|حاول تاني)$/u.test(phrase)) { void readCart(true, true); }
       else if (!state && showWords.test(phrase)) { offered = null; window.speechSynthesis?.cancel(); stopPlayback(); void readCart(true); }
       else if (!state && liveState.invoice && confirmWords.test(phrase)) {
         void beginCheckout(answer).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } });
+      } else if (!state && liveState.invoice && productDisplayRequest(answer)) {
+        closeInvoice(); void runTool({name:'search_products',args:{q:answer}}, true);
       } else if (!state && liveState.invoice && /^(?:اقفل|قفل) (?:السله|الفاتوره)$/u.test(phrase)) {
         closeInvoice();
       }
       return;
     }
     if (sc.turnComplete) {
-      const phrase = normalizeVoice(heard); heard = '';
+      const raw = heard, phrase = normalizeVoice(raw), display = productDisplayRequest(raw), searched = displaySearchStarted;
+      heard = ''; displaySearchStarted = false;
+      if (display && !searched && !offeredThisTurn) { pendingReply = ''; void runTool({name:'search_products',args:{q:raw}}, true); return; }
       if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = ''; speakLocal(reply); return; }
       if (offeredThisTurn) {
         offeredThisTurn = false; pendingReply = '';
@@ -559,7 +597,7 @@
     }
     // PCM is independent of output transcription and turnComplete. Only app-owned turns
     // (offers, cashback replies, and the invoice) suppress provider audio.
-    if (cashReply || offeredThisTurn || (offered && offerAnswer.test(normalizeVoice(heard)))) return;
+    if (cashReply || offeredThisTurn || productDisplayRequest(heard) || (offered && offerAnswer.test(normalizeVoice(heard)))) return;
     pendingReply += String(sc.outputTranscription?.text || '');
     for (const p of sc.modelTurn?.parts || []) {
       if (!sc.outputTranscription?.text && p.text) pendingReply += p.text;
