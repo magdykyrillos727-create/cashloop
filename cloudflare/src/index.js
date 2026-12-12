@@ -367,13 +367,16 @@ async function handle(req, env, url) {
         shop: r.merchant_name || '',
         in_stock: !!r.in_stock,
         rx: !!r.rx,
+        // The word he said is not on the shelf and this row is the same word with the feminine ending cut off.
+        // The model may talk about it, but it may not add it without asking him first.
+        approximate: r._approx ? { from: r._approx.from, to: r._approx.to } : null,
       }));
       // A counter, never the words: how often the shelf answers the voice, and how often it answers nothing.
       // That is what makes a "not found" explainable later without keeping anything the customer said.
       await countLive(env, items.length ? 'live-search' : 'live-search-miss');
       const who = await consoleOwner(req, env);
       env.__console = { tools: 'search_products:' + items.length, userId: who && who.userId, text: null };
-      return json({ q, count: items.length, items, loose });
+      return json({ q, count: items.length, items, loose, approximate: items.some((x) => x.approximate) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database
@@ -922,7 +925,8 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
 - لو العميل قال ضيف أو شيل، نفّذها بأداة add_to_cart أو remove_from_cart بعد ما تعرف رقم المنتج من search_products. لو أكتر من منتج ممكن يقصده، اسأله واحد قصير قبل ما تضيف.
 - لو سأل عن السلة أو الفاتورة، استخدم read_cart وقول الأرقام اللي رجعت بس، متحسبش من دماغك.
-- لو الكلام مش واضح، اسأل سؤال قصير واحد بدل ما تخمّن.`;
+- لو الكلام مش واضح، اسأل سؤال قصير واحد بدل ما تخمّن.
+- لو نتيجة search_products فيها approximate: يبقى الاسم اللي قاله مش موجود حرفيًا، والنتيجة دي أقرب حاجة بنفس الكلمة. قول له إنك ملقتش اللي قاله واسأله يأكد، وممنوع تضيفها للسلة قبل ما يقول أيوه.`;
 
 const LIVE_TOOLS = [{
   name: 'search_products',

@@ -9,7 +9,7 @@
 // The model key is a Worker secret (GEMINI_API_KEY). With no key the assistant is a search that
 // speaks; it never pretends to be a model.
 
-import { siteIndexIds } from './siteindex.js';
+import { siteIndexIds, wordInIndex } from './siteindex.js';
 import { lineCashbackCents } from './orders.js';
 import { TOOL_DECLS, createCart, runToolLoop } from './tools.js';
 
@@ -592,6 +592,27 @@ async function triIds(env, toks, cap = 500) {
   }
 }
 // Does any product name carry one of these words? null means the index cannot answer.
+// A word the shelf writes as a whole word of its own: the static index answers it exactly when it is in reach,
+// and when it is not (tests, or a deployment without the index) the catalogue itself does, as a whole word and
+// never as a prefix - «حلق» is not a word of «حلقة» unless some row writes حلق on its own.
+async function wordInCatalogue(env, word) {
+  const idx = await wordInIndex(env, word);
+  if (idx !== null) return idx;
+  try {
+    if (!(await triAvailable(env))) return false;
+    const m = triMatchOf([word]);
+    if (!m) return false;
+    const hit = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 20').bind(m).all();
+    const ids = ((hit && hit.results) || []).map((x) => Number(x.rowid)).filter(Boolean);
+    if (!ids.length) return false;
+    const ph = ids.map(() => '?').join(',');
+    const rows = await env.DB.prepare(`SELECT name_ar FROM products WHERE id IN (${ph})`).bind(...ids).all();
+    return ((rows && rows.results) || []).some((x) => norm(x.name_ar).split(/[^\p{L}\p{N}]+/u).includes(word));
+  } catch (e) {
+    return false;
+  }
+}
+
 async function triExists(env, toks) {
   const m = triMatchOf(toks);
   if (!m) return null;
@@ -1056,6 +1077,9 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       // a few of its words. This is what stops a full name answering with a different product.
       const phrase = toks.join(' ');
       if (phrase.length > 8 && hay.includes(phrase)) score += 8;
+      // Where he said it is from is a ranking signal, never a deletion: a row from another shelf is ranked
+      // lower, not removed. The hard cases are already filtered before this point.
+      if (sector && r.merchant_sector && r.merchant_sector !== sector) score -= 6;
       const matched = toks.filter((t) => variants(t).some((v) => hay.includes(v))).length;
       // 360 catalogue rows carry a price of one piastre, which is an import default and not a price.
       // They must never win a tie-break on price until the data is repaired.
@@ -1075,6 +1099,31 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   // A named product with no real match is answered with nothing - "not available" beats a look-alike.
   // A shelf is different: it is a kind of thing, so its closest rows are a fair answer.
   const pick = strong.length ? strong : ((shelf || (sector === 'clothes' && !toks.length)) ? scored : []);
+  // «بخاخة» is «بخاخ» with the feminine ending on it, and the shelf writes the masculine. The letter is cut here
+  // and only here: after the ordinary search has come back with nothing, never in the first look, so «شوك» never
+  // competes with «شوكة» in the same round. Pharmacy is closed to this step and so is any ask that names a dose -
+  // a medicine is answered by its exact name or with «مش لاقي». What comes back carries _approx, so it is offered
+  // as a question and never added to a cart on its own.
+  if (!pick.length && !pruned && !sym && sector !== 'pharmacy' && !bareStrengthIn(qn) && !STRENGTH_RE.test(qn)) {
+    // A one-word ask whose word the shelf really writes is answered by that word, and is not turned into the
+    // masculine before the loose pass has had its look: «لحمة» is on the shelf as لحمة. The cut is for a word
+    // the shelf does not write at all («شوكة»), or for a sentence whose other words already rule the shelf's
+    // rows out («بخاخة فليكس»).
+    const single = toks.length === 1;
+    if (!single || !(await wordInCatalogue(env, toks[0]))) {
+      for (const t of toks) {
+        const cut = /[ةه]$/.test(t) && t.length >= 4 ? t.slice(0, -1) : null;
+        if (!cut || cut.length < 3 || !(await wordInCatalogue(env, cut))) continue;
+        const asked = String(seg).split(/([^\p{L}\p{N}]+)/u).map((w) => (norm(w) === t ? cut : w)).join('');
+        const again = await searchSegment(env, asked, Math.max(limit * 6, 24), onlyMerchant, sector, sym, want, true, relaxed, undefined);
+        // Only rows that carry the cut word as a word of their own: «شوك» must never be answered by شوكولاتة.
+        const near = again.filter((r) => norm(r.name_ar).split(/[^\p{L}\p{N}]+/u).includes(cut));
+        // The word as he said it, not as the normaliser writes it: the question has to read «ملقتش شوكة».
+        const said = String(seg).split(/[^\p{L}\p{N}]+/u).find((w) => norm(w) === t) || t;
+        if (near.length) return Object.assign(near.slice(0, limit).map((r) => ({ ...r, _approx: { from: said, to: cut, norm: t } })), {});
+      }
+    }
+  }
   // One product word that matches nothing may be a slip of the tongue or the keyboard: "جبنه رومى" is
   // spoken and typed a dozen ways. The nearest real word in a product name answers it only when exactly
   // one word is clearly closest; when two are as close, the customer is asked which one, never guessed.
@@ -3195,8 +3244,19 @@ async function respondCore(env, q, pending, caller, appCart) {
     };
   }
   // No model, no invented answer: keep only the rows that matched the words he actually said.
-  const sure = hits.filter((h) => !h._fix);
-  if (basket && basket._hits && basket._hits.some((h) => h._fix)) basket = basketOf(sure);
+  const sure = hits.filter((h) => !h._fix && !h._approx);
+  if (basket && basket._hits && basket._hits.some((h) => h._fix || h._approx)) basket = basketOf(sure);
+  // A row that came from a cut letter is not an answer, it is a question: «ملقتش شوكة، عندي شوك، تقصده؟».
+  // Nothing from it reaches the cart, and the screen is handed the words, not a line to price.
+  const approxHit = (hits || []).find((h) => h._approx);
+  if (approxHit && (!basket || !(basket.items || []).length)) {
+    const ap = approxHit._approx;
+    return questionOf(`ملقتش ${ap.from}، عندي ${ap.to}، تقصده؟`, {
+      need: 'product',
+      options: [`أيوه ${ap.to}`, 'لا شكراً'],
+      pending: { need: 'product', ask: ap.to, approx: { from: ap.from, to: ap.to, product_id: approxHit.id } },
+    });
+  }
   // The cart the screen holds is on this invoice too. A code-built answer that totals only the sentence he
   // just said reads one number while the confirm button charges another, and that is the whole defect.
   if (basket && ctx.cartLines && ctx.cartLines.length) {
@@ -3279,7 +3339,12 @@ async function respondCore(env, q, pending, caller, appCart) {
   const facts = basket
     ? basket.items.map((i) => ({ name_ar: i.name, price_cents: i.price, merchant_name: basket.merchant_name }))
     : hits;
-  const model = await askModel(env, query, facts);
+  // The model is spent only where a choice has to be explained: the search came back with more than one
+  // distinct row, or the reply itself is a question. One clear product is answered in code, so the free quota
+  // is not spent on every word he says.
+  const distinct = new Set((hits || []).map((h) => String(h.name_ar || ''))).size;
+  const needsWords = base.mode === 'question' || (base.items || []).length > 1 || distinct > 1;
+  const model = needsWords ? await askModel(env, query, facts) : null;
   if (model && pricesAreReal(model.text, basket)) {
     return { ...base, mode: 'model', answer: base.total ? `${model.text} ${CONFIRM_LINE} لو عاجبك.` : model.text, note: `model:${model.model}` };
   }
