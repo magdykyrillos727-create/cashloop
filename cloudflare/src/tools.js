@@ -80,6 +80,35 @@ export const TOOL_DECLS = [
       required: [],
     },
   },
+  {
+    name: 'query_products',
+    description: 'فلترة على الرف نفسه: قسم، مدى سعر بالجنيه، محل، وكلمة من الاسم أو البراند. استخدمها لما العميل يسأل عن حاجة في قسم أو تحت سعر، مش لما يقول اسم صنف بالظبط (ده search_products). كل اللي بترجعه أصناف حقيقية بسعرها.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'كلمة من اسم الصنف أو البراند، لو العميل قالها' },
+        category: { type: 'STRING', description: 'اسم القسم زي ما هو على الرف: مشروبات، ألبان، أدوية، عناية' },
+        merchant: { type: 'STRING', description: 'اسم المحل، لو العميل حدده' },
+        min_price_egp: { type: 'NUMBER', description: 'أقل سعر بالجنيه، لو العميل قاله' },
+        max_price_egp: { type: 'NUMBER', description: 'أقصى سعر بالجنيه، لو العميل قاله' },
+        limit: { type: 'INTEGER', description: 'أقصى عدد نتائج، من 1 لـ12' },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'recommendation',
+    description: 'ترشيح من الرف نفسه لما العميل يقول إيه الأرخص أو إيه الأحسن سعرًا أو إيه الأكثر طلبًا. الأساس واحد من التلاتة بالظبط. ممنوع ترشح دوا بدل دوا: الدوا بيترشح بنفس اسمه بس (علبة أو تركيز تاني).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'الصنف أو القسم اللي بيرشح فيه' },
+        basis: { type: 'STRING', description: 'cheapest أو best_value أو most_ordered' },
+        limit: { type: 'INTEGER', description: 'عدد الترشيحات، من 1 لـ6' },
+      },
+      required: ['query', 'basis'],
+    },
+  },
 ];
 
 const MAX_LINES = 12;

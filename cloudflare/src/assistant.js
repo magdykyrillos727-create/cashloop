@@ -1825,6 +1825,22 @@ async function saveCart(env, caller, lines, merchantId) {
   }
 }
 
+// Whether the (category, price_cents) index exists, asked once per environment and remembered: a shelf filter
+// should not pay a full-table read for a range an index can answer, and a database that predates the index
+// still answers, it just pays for it and books it against the daily budget.
+const FILTER_INDEX = new WeakMap();
+async function filterIndexed(env) {
+  const known = FILTER_INDEX.get(env);
+  if (known !== undefined) return known;
+  let yes = false;
+  try {
+    const r = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_products_category_price'").first();
+    yes = !!r;
+  } catch (e) { yes = false; }
+  if (env && typeof env === 'object') FILTER_INDEX.set(env, yes);
+  return yes;
+}
+
 function toolDispatcher(env, seedRows, ctx) {
   const byId = new Map(seedRows.map((r) => [String(r.id), r]));
   const allowed = new Set();
@@ -1941,6 +1957,125 @@ function toolDispatcher(env, seedRows, ctx) {
       if (!out.item && !out.store) return { error: 'مفيش معلومة عن الصنف أو المحل ده' };
       return out;
     }
+    // Filtering the shelf itself rather than a name: "إيه اللي عندكم في المشروبات تحت 50 جنيه". A word goes
+    // through the same search a spoken name does, so the read stays inside the index; a filter with no word is
+    // a broad read of the table, and it pays from the same daily scan budget as the other whole-catalogue
+    // reads instead of running every time somebody asks what is cheap.
+    if (name === 'query_products') {
+      const word = String((args && args.query) || '').trim().slice(0, 80);
+      const cat = String((args && args.category) || '').trim().slice(0, 40);
+      const store = String((args && args.merchant) || '').trim().slice(0, 60);
+      const lim = Math.max(1, Math.min(12, Number(args && args.limit) || 8));
+      const money = (v) => (v != null && Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) : null);
+      const min = money(args && args.min_price_egp);
+      const max = money(args && args.max_price_egp);
+      if (!word && !cat && min == null && max == null) {
+        return { error: 'محتاج قسم أو مدى سعر أو كلمة من اسم الصنف. مش هفتح الكتالوج كله من غير سؤال.' };
+      }
+      let pool = [];
+      if (word) {
+        pool = await searchProducts(env, word, 12);
+      } else {
+        // A category with a price range is answered from the (category, price_cents) index, so it costs the rows
+        // it returns and nothing more. A price on its own, or a database where that index has not been created
+        // yet, still reads the table, and that read pays from the daily budget like every other broad one.
+        if ((!cat || !(await filterIndexed(env))) && !(await reserveFullScan(env, `filter:${cat}:${min}:${max}`))) {
+          return { error: 'مش هقدر أدور في الكتالوج كله دلوقتي. حدد اسم صنف أو براند وأنا أدور عليه.' };
+        }
+        const where = ['p.in_stock = 1', 'COALESCE(p.hidden,0) = 0'];
+        const binds = [];
+        if (cat) { where.push('p.category = ?'); binds.push(cat); }
+        if (min != null) { where.push('p.price_cents >= ?'); binds.push(min); }
+        if (max != null) { where.push('p.price_cents <= ?'); binds.push(max); }
+        try {
+          const r = await env.DB.prepare(
+            `SELECT p.id, p.name_ar, p.price_cents, p.unit, p.category, p.merchant_id, p.in_stock,
+                    m.name AS merchant_name, m.sector AS merchant_sector
+               FROM products p LEFT JOIN merchants m ON m.id = p.merchant_id
+              WHERE ${where.join(' AND ')} ORDER BY p.price_cents ASC LIMIT ?`
+          ).bind(...binds, lim * 3).all();
+          pool = r.results || [];
+        } catch (e) { return { error: 'القراءة فشلت، جرّب تاني' }; }
+      }
+      const inRange = pool.filter((r) => (min == null || Number(r.price_cents) >= min)
+        && (max == null || Number(r.price_cents) <= max)
+        && (!cat || norm(String(r.category || '')) === norm(cat))
+        && (!store || String(r.merchant_name || '').includes(store)));
+      const list = inRange.slice().sort((a, b) => Number(a.price_cents) - Number(b.price_cents)).slice(0, lim);
+      for (const r of list) { allowed.add(String(r.id)); if (!byId.has(String(r.id))) byId.set(String(r.id), r); }
+      return {
+        count: list.length,
+        filters: { category: cat || null, min_egp: min == null ? null : egp(min), max_egp: max == null ? null : egp(max), store: store || null },
+        items: list.map(visible),
+      };
+    }
+    // A recommendation is never a new product: the pool is what the same search already found, so the answer
+    // cannot leave the catalogue. A medicine is only ever weighed against itself - another pack or strength of
+    // the same name - and the filter lives here, in the tool, so a model that likes a cheaper neighbour cannot
+    // reach it. "Most ordered" reads order history for the pool's ids only, and says so when there is none.
+    if (name === 'recommendation') {
+      const q = String((args && args.query) || '').trim().slice(0, 80);
+      const basis = String((args && args.basis) || '').trim().toLowerCase();
+      const lim = Math.max(1, Math.min(6, Number(args && args.limit) || 3));
+      if (!q) return { error: 'محتاج أعرف بيرشح في إيه' };
+      if (!['cheapest', 'best_value', 'most_ordered'].includes(basis)) {
+        return { error: 'الأساس لازم cheapest أو best_value أو most_ordered' };
+      }
+      let pool = await searchProducts(env, q, 12);
+      if (pool.some((r) => isMedical(r))) pool = pool.filter((r) => sharesName(q, r));
+      if (!pool.length) return { count: 0, basis, items: [], note: 'مفيش حاجة بالاسم ده على الرف' };
+      const cheapest = () => pool.slice().sort((a, b) => Number(a.price_cents) - Number(b.price_cents));
+      let list = [];
+      let note = '';
+      let ordered = new Map();
+      if (basis === 'cheapest') {
+        list = cheapest();
+      } else if (basis === 'best_value') {
+        // Price per 100 g or 100 ml, from the size written on the pack. A row with no size cannot be compared
+        // on value, so it stays out instead of winning on a number nobody can check.
+        const per = (r) => {
+          const g = gramsInName(String(r.name_ar || '')) || gramsInName(String(r.unit || ''));
+          if (!g || !Number(r.price_cents)) return null;
+          return Math.round((Number(r.price_cents) * 100) / g);
+        };
+        const sized = pool.map((r) => ({ r, per: per(r) })).filter((x) => x.per != null);
+        if (sized.length < 2) {
+          note = 'مفيش مقاس مكتوب على أكتر من صنف، فالترشيح بالسعر';
+          list = cheapest();
+        } else {
+          list = sized.sort((a, b) => a.per - b.per).map((x) => ({ ...x.r, __per: x.per }));
+        }
+      } else {
+        const ids = pool.map((r) => Number(r.id)).filter(Boolean).slice(0, 40);
+        try {
+          const r = await env.DB.prepare(
+            `SELECT product_id, SUM(qty) AS n FROM order_items
+              WHERE product_id IN (${ids.map(() => '?').join(',')})
+              GROUP BY product_id ORDER BY n DESC LIMIT ?`
+          ).bind(...ids, lim).all();
+          ordered = new Map((r.results || []).map((x) => [String(x.product_id), Number(x.n)]));
+        } catch (e) { ordered = new Map(); }
+        if (!ordered.size) {
+          note = 'مفيش طلبات سابقة على الأصناف دي، فالترشيح بالسعر';
+          list = cheapest();
+        } else {
+          list = pool.filter((r) => ordered.has(String(r.id)))
+            .sort((a, b) => (ordered.get(String(b.id)) || 0) - (ordered.get(String(a.id)) || 0));
+        }
+      }
+      const out = list.slice(0, lim);
+      for (const r of out) { allowed.add(String(r.id)); if (!byId.has(String(r.id))) byId.set(String(r.id), r); }
+      const why = { cheapest: 'أرخص سعر', best_value: 'أوفر سعر لكل 100 جم/مل', most_ordered: 'الأكثر طلبًا' }[basis];
+      return {
+        basis, why, count: out.length,
+        ...(note ? { note } : {}),
+        items: out.map((r) => ({
+          ...visible(r),
+          ...(r.__per ? { price_per_100_egp: egp(r.__per) } : {}),
+          ...(ordered.has(String(r.id)) ? { ordered_qty: ordered.get(String(r.id)) } : {}),
+        })),
+      };
+    }
     return { error: `أداة مش معروفة: ${name}` };
   };
   return { dispatch, cart, byId };
@@ -1954,9 +2089,13 @@ function toolDispatcher(env, seedRows, ctx) {
 // cart, the invoice, delivery or a price, and any sentence the shelf could not answer - that last one is how a
 // missing item gets real alternatives instead of a bare «مفيش».
 const CART_OR_INFO = /(السلة|السله|سلة|سله|شيل|أشيل|اشيل|امسح|احذف|ضيف|ضيفه|حط|الفاتورة|فاتوره|فاتورة|راجع|مراجعة|الاجمالي|الإجمالي|اجمالي|إجمالي|بديل|بدائل|فاتح|مقفول|قافل|التوصيل|يوصل|بكام|كام|العلبة|علبه|الوزن|حجم|متاح)/;
+// A recommendation is its own kind of question: "إيه أرخص زيت" is one ask the shelf can answer by name, so the
+// tool path has to open for it even though nothing in the sentence asks about the cart.
+const RECO_WORDS = /(أرخص|ارخص|الأرخص|الارخص|أوفر|اوفر|الأوفر|الاوفر|أفضل سعر|افضل سعر|أكثر طلب|اكثر طلب|الأكثر مبيع|الاكثر مبيع|ترشح|رشحلي|اقترح|قسم|تحت \d)/;
 function wantsTools(query, rows) {
   if (asksOf(query).length >= 2) return true;
   if (CART_OR_INFO.test(String(query || ''))) return true;
+  if (RECO_WORDS.test(String(query || ''))) return true;
   if (!rows || !rows.length) return true;
   return false;
 }
