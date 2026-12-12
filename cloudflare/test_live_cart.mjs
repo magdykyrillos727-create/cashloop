@@ -6,10 +6,12 @@
 // drives the tools exactly as the page does and checks the basket, the persistence and where prices come from.
 //
 //   node cloudflare/test_live_cart.mjs
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import Database from 'better-sqlite3';
+import worker from './src/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = [];
@@ -17,20 +19,20 @@ let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
 
 // ── a page, small enough to hold ────────────────────────────────────────────────────────────────────────
-function makePage({ quoteFails = false, ordered = true } = {}) {
+function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
   const store = new Map();
   const calls = [];
   const sandbox = {};
   sandbox.window = sandbox;
   sandbox.console = console;
   sandbox.localStorage = {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    getItem: (k) => k === 'cl_token' && liveFetch ? 'local-live-token' : store.get(k) || null,
     setItem: (k, v) => store.set(k, String(v)),
     removeItem: (k) => store.delete(k),
   };
   const spoken = []; sandbox.ai2SpeakDevice = (text, done) => { spoken.push(text); done?.(); return true; };
   sandbox.addr = 'عنوان الاختبار';
-  const el = () => ({ children: [], replaceChildren(){ this.children=[]; }, textContent: '', innerHTML: '', className: '', style: {}, scrollTop: 0, scrollHeight: 0,
+  const el = () => ({ getAttribute(key) { return this[key] || null; }, children: [], replaceChildren(){ this.children=[]; }, textContent: '', innerHTML: '', className: '', style: {}, scrollTop: 0, scrollHeight: 0,
     appendChild(n) { if(n) this.children.push(n); }, append() {}, remove() {}, classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null });
   const host = el(), chat = el();
   sandbox.document = {
@@ -51,6 +53,7 @@ function makePage({ quoteFails = false, ordered = true } = {}) {
   sandbox.__host = host; sandbox.__chat = chat; sandbox.__spoken = spoken;
   sandbox.fetch = async (url, opts = {}) => {
     calls.push({ url, opts });
+    if (liveFetch) return liveFetch(url, opts);
     if (String(url).includes('/live/search')) {
       return { ok: true, status: 200, json: async () => ({ items: [
         { product_id: 5, merchant_id: 3, name: 'لبن جهينة 1 لتر', price_egp: 34, unit: 'علبة', shop: 'صيدلية الشفاء', in_stock: true },
@@ -122,6 +125,43 @@ for (const ordered of [true,false]) {
  check('only a fresh yes submits the frozen cart once', count('/orders/confirm') === 1);
  if (ordered) check('only verified row number is spoken', k.__spoken.join(' ').includes('CL-LOCAL42') && !Object.keys(k.cart.i).length);
  else check('refusal does not speak success and keeps cart', !k.__spoken.length && k.cart.i['3:5'] === 1 && /السعر اتغير/.test(textOf(k.__chat)));
+}
+// One uninterrupted customer flow using the real Worker and database, with a simulated socket/phone.
+{
+ const db = new Database(':memory:');
+ for (const f of readdirSync(join(here, 'migrations')).filter(f=>f.endsWith('.sql')).sort()) db.exec(readFileSync(join(here,'migrations',f),'utf8'));
+ const DB = { prepare(sql) { const stmt=db.prepare(sql); let args=[]; return { bind(...a){args=a;return this;}, async first(){return stmt.get(...args)??null;}, async all(){return {results:stmt.all(...args)};}, exec(){return {success:true,meta:stmt.run(...args)};}, async run(){return this.exec();} }; }, async batch(list){return db.transaction(()=>list.map(s=>s.exec()))();} };
+ const now=new Date().toISOString();
+ db.prepare("INSERT INTO users(id,phone,name,created_at,active,token,token_issued_at) VALUES('local-voice-buyer','01000009921','fixture',?,1,'local-live-token',?)").run(now,now);
+ db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback) VALUES(3,'صيدلية الشفاء','pharmacy','صيدلية',500,1)").run();
+ db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock,image_url,category) VALUES(16811,3,'flix-test','فليكس بخاخ أنفي',7600,1,'https://external.invalid/flix.png','أدوية')").run();
+ const observed = [];
+ const k = makePage({liveFetch: async (url, opts) => {
+   if (url === '/api/p/3/16811') return Response.json({product:{id:16811,merchant_id:3,image_url:'/img/products/ext/16811.webp?v=2'}});
+   const res = await worker.fetch(new Request(url,opts),{DB, LIVE_TEST:'1'});
+   observed.push({url,status:res.status,body:await res.clone().json()});
+   return res;
+ }});
+ const rowCount = () => db.prepare('SELECT COUNT(*) n FROM orders').get().n;
+ const collectImages = n => [n.src,...n.children.flatMap(collectImages)].filter(Boolean);
+ await k.liveRunTool({name:'search_products',args:{q:'فليكس'}});
+ simulated(k,'فليكس'); await wait();
+ check('16811 resolves the exact storefront image; external original and pharmacy chip never appear', collectImages(k.__host).includes('/img/products/ext/16811.webp?v=2') && !collectImages(k.__host).some(src=>src.startsWith('https://')) && !textOf(k.__host).includes('كاش باك'));
+ check('one surfaced card asks before changing the empty basket', k.__spoken.at(-1)==='أضيفه؟' && Object.keys(k.cart.i).length===0 && rowCount()===0);
+ simulated(k,'ضيف'); await wait();
+ check('customer add keeps basket collapsed and creates no order', k.cart.i['3:16811']===1 && !/الفاتورة/.test(textOf(k.__host)) && rowCount()===0);
+ const speechBefore=k.__spoken.length;
+ simulated(k,'وريني السلة'); await wait();
+ check('opens silently on request with exact real quote', k.__spoken.length===speechBefore && /الفاتورة/.test(textOf(k.__host)) && /96.00/.test(textOf(k.__host)) && /3.80/.test(textOf(k.__host)));
+ simulated(k,'أكد الطلب'); await wait();
+ check('confirm request creates only the frozen intent and asks at end of invoice', rowCount()===0 && /أيوه أكد الطلب/.test(textOf(k.__host)));
+ simulated(k,'أيوه'); await wait();
+ const o=db.prepare('SELECT id, public_id, total_cents FROM orders').get();
+ const item=db.prepare('SELECT product_id,qty FROM order_items WHERE order_id=?').get(o?.id||0);
+ check('fresh yes creates one local order and speaks that exact readback', rowCount()===1 && o?.total_cents===9600 && item?.product_id===16811 && item.qty===1 && k.__spoken.at(-1)?.includes(o.public_id));
+ simulated(k,'أيوه'); await wait();
+ check('repeated yes outside the finished invoice does not place again', rowCount()===1);
+ db.close();
 }
 console.log(out.join('\n'));
 process.exit(failed ? 1 : 0);

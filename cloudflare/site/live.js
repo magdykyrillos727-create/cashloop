@@ -75,6 +75,24 @@
     line('bot', text);
     if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, done || (() => {}))) done?.(false);
   };
+  const imageLookups = new Map();
+  const localProductImage = (path) => typeof path === 'string' && /^\/img\/products\/[\w./-]+(?:\?v=\d+)?$/u.test(path) && !path.split('?')[0].split('/').includes('..');
+  function storefrontImage(merchantId, productId) {
+    if (!Number.isSafeInteger(merchantId) || merchantId < 1 || !Number.isSafeInteger(productId) || productId < 1) return Promise.resolve(null);
+    const key = `${merchantId}:${productId}`;
+    if (!imageLookups.has(key)) {
+      // The storefront intercepts /api/p and looks up the exact product in its built catalogue.
+      const request = fetch(`/api/p/${merchantId}/${productId}`).then(async r => {
+        if (!r.ok) return null;
+        const p = (await r.json()).product;
+        return Number(p?.id) === productId && Number(p?.merchant_id) === merchantId && localProductImage(p.image_url) ? p.image_url : null;
+      }).catch(() => null);
+      if (imageLookups.size >= 100) imageLookups.clear();
+      imageLookups.set(key, request);
+      request.then(url => { if (!url && imageLookups.get(key) === request) imageLookups.delete(key); });
+    }
+    return imageLookups.get(key);
+  }
   function renderLive() {
     const host = document.getElementById('lv-structured');
     if (!host) return;
@@ -90,9 +108,19 @@
       const fallback = Number(p.merchant_id) === 3 ? '/img/fb-pharmacy.svg' : '/img/fb-hyper.svg';
       const img = el('img', '', 'lv-product-img', tile);
       img.alt = ''; img.loading = 'lazy';
-      const src = String(p.image_url || '');
-      img.src = /^\/img\//.test(src) ? src : fallback;
-      img.onerror = () => { img.onerror = null; img.src = fallback; };
+      const lookup = () => storefrontImage(Number(p.merchant_id), Number(p.product_id)).then(src => {
+        if (src && img.getAttribute('src') !== src) {
+          img.onerror = () => { img.onerror = null; img.src = fallback; };
+          img.src = src;
+        }
+      });
+      if (localProductImage(p.image_url)) {
+        img.onerror = () => { img.onerror = null; lookup(); img.src = fallback; };
+        img.src = p.image_url;
+      } else {
+        img.src = fallback;
+        lookup();
+      }
       const detail = el('div', '', 'lv-card-detail', tile);
       el('strong', p.name, '', detail);
       const price = isLine ? p.price : p.price_egp == null ? null : p.price_egp * 100;
