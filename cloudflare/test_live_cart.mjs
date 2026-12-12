@@ -33,7 +33,7 @@ function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
   };
   const spoken = []; sandbox.ai2SpeakDevice = (text, done) => { spoken.push(text); done?.(); return true; };
   sandbox.addr = 'عنوان الاختبار';
-  const el = () => ({ getAttribute(key) { return this[key] || null; }, children: [], replaceChildren(){ this.children=[]; }, textContent: '', innerHTML: '', className: '', style: {}, scrollTop: 0, scrollHeight: 0,
+  const el = () => ({ setAttribute(key,value){this[key]=value;}, getAttribute(key) { return this[key] || null; }, children: [], replaceChildren(){ this.children=[]; }, textContent: '', innerHTML: '', className: '', style: {setProperty(){}}, scrollTop: 0, scrollHeight: 0,
     appendChild(n) { if(n) this.children.push(n); }, append() {}, remove() {}, classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null });
   const host = el(), chat = el();
   sandbox.document = {
@@ -127,6 +127,22 @@ for (const ordered of [true,false]) {
  check('only a fresh yes submits the frozen cart once', count('/orders/confirm') === 1);
  if (ordered) check('only verified row number is spoken', k.__spoken.join(' ').includes('CL-LOCAL42') && !Object.keys(k.cart.i).length);
  else check('refusal does not speak success and keeps cart', !k.__spoken.length && k.cart.i['3:5'] === 1 && /السعر اتغير/.test(textOf(k.__chat)));
+}
+// Drawer controls edit the exact shared row and disarm its old frozen intent.
+{
+ const k = makePage(); k.cart.i['3:5']=1;
+ simulated(k,'وريني السلة'); await wait();
+ const find = (node, label) => node['aria-label']?.startsWith(label) ? node : node.children.map(child=>find(child,label)).find(Boolean);
+ simulated(k,'أكد الطلب'); await wait();
+ find(k.__host,'زوّد الكمية').onclick();
+ check('invoice plus edits the same saved cart, drops the prepared prompt and hides the old total', k.cart.i['3:5']===2 && JSON.parse(k.__store.get('cart')).i['3:5']===2 && !/أيوه أكد|54.00/.test(textOf(k.__host)));
+ simulated(k,'أيوه'); await wait();
+ check('affirming after an edit cannot place the old frozen intent', !k.__calls.some(c=>c.url.endsWith('/orders/confirm')));
+ find(k.__host,'قلّل الكمية').onclick();
+ await new Promise(r=>setTimeout(r,180));
+ check('minus updates the same line and the matching server total is shown again', k.cart.i['3:5']===1 && /54.00/.test(textOf(k.__host)));
+ find(k.__host,'احذف الصنف').onclick();
+ check('delete clears the shared cart without leaving a total or checkout prompt', !Object.keys(k.cart.i).length && k.cart.m===null && !/54.00|قول أكد/.test(textOf(k.__host)));
 }
 // A stalled quote cannot stall the visible invoice or unlock checkout. A retry replaces the quiet error.
 {

@@ -299,7 +299,7 @@ export default {
 async function quoteCart(env, who, items, useWallet) {
   const ids = [...new Set(items.map(i => Number(i.product_id)).filter(Boolean))];
   const rows = await env.DB.prepare(
-    `SELECT p.id, p.merchant_id, p.name_ar, p.unit, p.image_url, p.price_cents, p.price_on_request, p.in_stock,
+    `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.unit, p.image_url, p.price_cents, p.price_on_request, p.in_stock,
             p.cashback_kind, p.cashback_value,
             cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
             COALESCE(p.hidden,0) AS hidden,
@@ -344,7 +344,7 @@ async function quoteCart(env, who, items, useWallet) {
     g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, cashback_kind: p.cashback_kind || null, cashback_value: p.cashback_value == null ? null : Number(p.cashback_value),
       cat_cashback_kind: p.cat_cashback_kind || null, cat_cashback_value: p.cat_cashback_value == null ? null : Number(p.cat_cashback_value),
       name: (v && v.size) ? `${p.name_ar} ${v.size}` : p.name_ar,
-      image_url: p.image_url, cashback: p.price_on_request ? null : cashbackInfo(p, line, qty, true), price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
+      name_en: p.name_en || '', image_url: p.image_url, cashback: p.price_on_request ? null : cashbackInfo(p, line, qty, true), price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
     groups.set(p.merchant_id, g);
   }
   const stores = [...groups.values()].map(g => ({
@@ -493,6 +493,7 @@ async function handle(req, env, url) {
         product_id: r.id,
         merchant_id: r.merchant_id,
         name: r.name_ar,
+        name_en: r.name_en || '',
         price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
         unit: r.unit || '',
         shop: r.merchant_name || '',

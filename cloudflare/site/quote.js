@@ -3,9 +3,10 @@
   const maxAge = 30_000, debounce = 150, timeout = 5_000;
   const identity = () => [localStorage.getItem('cl_token') || localStorage.getItem('token') || '', window.__DEVICE || ''];
   const keyFor = (items, wallet) => JSON.stringify([identity(), !!wallet, items.map(l => [l.merchant_id, l.product_id, l.variant_id || 0, Number(l.qty)].join(':')).sort()]);
-  const entries = new Map();
+  const entries = new Map(), listeners = new Set();
+  const notify = () => { for (const fn of listeners) fn(); };
   let current = null, timer = null;
-  const invalidate = () => { clearTimeout(timer); entries.clear(); current = null; };
+  const invalidate = () => { clearTimeout(timer); entries.clear(); current = null; notify(); };
   function select(items, wallet) {
     const key = keyFor(items, wallet);
     if (current?.key === key) return current;
@@ -15,7 +16,7 @@
     return current;
   }
   const fresh = e => e?.quote && Date.now() - e.at < maxAge ? e.quote : null;
-  function store(e, quote) { e.quote = quote; e.at = Date.now(); return quote; }
+  function store(e, quote) { e.quote = quote; e.at = Date.now(); notify(); return quote; }
   function fetchQuote(e) {
     if (e.pending) return e.pending;
     const [token, device] = identity();
@@ -32,7 +33,7 @@
         }
         if (entries.get(e.key) === e && keyFor(e.items, e.wallet) === e.key) store(e, q);
         return q;
-      } catch (error) { e.quote = null; throw error; }
+      } catch (error) { e.quote = null; notify(); throw error; }
       finally { clearTimeout(guard); e.pending = null; }
     })();
     return e.pending;
@@ -40,6 +41,8 @@
   window.basketQuote = {
     key: keyFor,
     invalidate,
+    onUpdate(fn) { listeners.add(fn); },
+    remaining(items, wallet) { const e=entries.get(keyFor(items,wallet)); return fresh(e) ? Math.max(1,maxAge-(Date.now()-e.at)) : 0; },
     peek(items, wallet) { const key = keyFor(items, wallet); return fresh(entries.get(key)); },
     get(items, wallet, force = false) {
       clearTimeout(timer);
