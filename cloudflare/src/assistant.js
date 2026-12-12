@@ -1074,11 +1074,6 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   // One product word that matches nothing may be a slip of the tongue or the keyboard: "جبنه رومى" is
   // spoken and typed a dozen ways. The nearest real word in a product name answers it only when exactly
   // one word is clearly closest; when two are as close, the customer is asked which one, never guessed.
-  // The nearest-word probe answers one question: is exactly one word clearly closest, or are there several?
-  // It used to read up to 1,500 names to answer it, which was 1,247 of the 1,374 rows «فيليكس» cost. 120 is
-  // far more than the question needs - it counts the distinct nearest words, and a shelf with more than a
-  // handful of them is answered with "which one did you mean" either way. Measured on the live catalogue:
-  // «فيليكس» 1,374 rows -> 247, the same six products back.
   if (!pick.length && !pruned && toks.length === 1 && !sym && !shelf && !rawAsk && toks[0].length >= 4) {
     const t = toks[0];
     const probes = [...new Set([t.slice(0, 3), t.slice(-3), t.slice(1, 4)].map((x) => foldName(x)))];
@@ -1087,10 +1082,10 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
     const triQ = triMatchOf(probes);
     const near = (triQ && (await triAvailable(env)))
       ? await env.DB.prepare(
-          `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND p.id IN (SELECT rowid FROM products_tri WHERE products_tri MATCH ?)${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT ${NEAR_LIMIT}`
+          `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND p.id IN (SELECT rowid FROM products_tri WHERE products_tri MATCH ?)${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT 1500`
         ).bind(triQ, ...(onlyMerchant ? [onlyMerchant] : [])).all()
       : await env.DB.prepare(
-          `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${probes.map(() => `${NAMEX} LIKE ?`).join(' OR ')})${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT ${NEAR_LIMIT}`
+          `SELECT p.name_ar FROM products p WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0 AND (${probes.map(() => `${NAMEX} LIKE ?`).join(' OR ')})${onlyMerchant ? ' AND p.merchant_id = ?' : ''} LIMIT 1500`
         ).bind(...probes.map((x) => `%${x}%`), ...(onlyMerchant ? [onlyMerchant] : [])).all();
     const limitD = t.length <= 6 ? 1 : 2;
     const found = new Map();
@@ -2736,7 +2731,6 @@ function formAnswer(q, pending) {
 // work with no model at all, which is the state the app is in whenever the day's quota is spent.
 // Arabic letters are not word characters to \b, so the boundary is written out: «شيل» is a verb, «شيلدال»
 // is a product name, and only the space after the verb tells them apart.
-const NEAR_LIMIT = 120;   // names the nearest-word probe may read; see the note at its use
 const REMOVE_START = /^(شيل|امسح|احذف|الغي|ازال|نشيل|طلع)(?=\s|$)/;
 const SHOW_WORDS = /(وريني|اوريني|أوريني|اعرض|عرض|شوف|فتح|فاتورتي|سلتي|السله فيها|ايه في السله|اشوف)/;
 // «امسح كل حاجة» and «فضي السلة» empty the basket. They used to be read as «remove a product called كل حاجة».
