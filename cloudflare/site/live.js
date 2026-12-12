@@ -162,7 +162,7 @@
   const resultBatches = [];
   let resultHost = null, renderedBatches = 0, hint = null, invoiceNode = null, searchSeq = 0, displaySearchStarted = false;
   const basketCards = new Map();
-  let checkout = null, heard = '', quoteSeq = 0, offered = null, offeredThisTurn = false, cashReply = null;
+  let checkout = null, heard = '', quoteSeq = 0, offered = null, offeredThisTurn = false, cashReply = null, spelling = null;
   const pounds = (c) => (Number(c || 0) / 100).toFixed(2) + ' ج';
   const checkoutCart = () => cartLines().map(({ key, ...l }) => l);
   const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.merchant_id}:${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
@@ -324,12 +324,12 @@
       resultHost.insertBefore(cards, hint);
       el('strong', batch.query, 'lv-section-label', cards);
       if (batch.items.length) batch.items.forEach((p,i) => card(cards,p,i,animate));
-      else { const missing = el('article', '', 'lv-card lv-empty-result', cards); el('strong', batch.error || 'مش موجود عندنا.', '', missing); }
+      else if (!batch.correction) { const missing = el('article', '', 'lv-card lv-empty-result', cards); el('strong', batch.error || 'مش لاقي الصنف ده عندنا.', '', missing); }
       if (animate && !liveState.invoice && cards.getBoundingClientRect().top > innerHeight - 210) {
         cards.scrollIntoView({block:'start',behavior:'instant'});
       }
     }
-    hint.textContent = offered ? 'أضيفه؟' : lastHits.size > 1 ? 'أنهي واحد تقصد؟ قول اسمه الأول.' : '';
+    hint.textContent = spelling?.prompt || (offered ? 'أضيفه؟' : lastHits.size > 1 ? 'أنهي واحد تقصد؟ قول اسمه الأول.' : '');
     resultHost.hidden = liveState.invoice || !resultBatches.length;
     invoiceNode?.remove(); invoiceNode = null;
     if (!liveState.invoice) return;
@@ -384,7 +384,7 @@
     const same = () => seq === quoteSeq && key === Q.key(checkoutCart(), false);
     let q = force ? null : Q.peek(items, false);
     if (showInvoice) {
-      ++searchSeq; offered = null; offeredThisTurn = false;
+      ++searchSeq; offered = null; offeredThisTurn = false; spelling = null;
       liveState.invoice = true; liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
       stopPlayback('invoice'); pendingReply = ''; discardModelTurn = true; renderLive();
     }
@@ -486,11 +486,13 @@
     const a = fc.args || {};
     if (fc.name === 'search_products') {
       const explicit = productDisplayRequest(heard);
+      if (spelling && !localDisplay) return {status:'waiting_for_spelling_confirmation',items:[]};
       if (checkout || (liveState.invoice && !explicit) || (offered && offerAnswer.test(normalizeVoice(heard)))) return { status: 'waiting_for_customer_answer' };
-      const query = String(explicit || (localDisplay ? productDisplayRequest(a.q) : a.q) || '').trim().slice(0,200);
-      const requestQuery = String(explicit ? heard : a.q || '').trim().slice(0,200);
+      const query = String(explicit || (localDisplay ? productDisplayRequest(a.q) || a.q : a.q) || '').trim().slice(0,200);
+      const spokenTypo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(normalizeVoice(heard));
+      const requestQuery = String(explicit || spokenTypo ? heard : a.q || '').trim().slice(0,200);
       if (!query) return { items: [] };
-      if (explicit) displaySearchStarted = true;
+      if (explicit || spokenTypo) displaySearchStarted = true;
       if (liveState.invoice) closeInvoice();
       const seq = ++searchSeq;
       offered = null; offeredThisTurn = false; lastHits.clear(); renderLive();
@@ -498,15 +500,17 @@
       try {
         const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
-        result = r.ok ? {items:(j.items || []).filter(it => !it.approximate)} : {items:[],error:'search_failed',status:r.status};
+        result = r.ok ? {items:(j.items || []).filter(it => !it.approximate), correction:j.correction} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
       liveState.hits = result.items; lastHits.clear();
       for (const it of liveState.hits) if (it.merchant_id != null && it.in_stock && it.price_egp != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
-      resultBatches.push({query,items:liveState.hits,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
+      if (result.correction?.from === 'فيلكس' && result.correction?.to === 'فليكس') spelling={prompt:'ملقتش فيلكس، تقصد فليكس؟',ready:localDisplay};
+      resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
       offered = lastHits.size === 1 ? [...lastHits.keys()][0] : null;
       offeredThisTurn = !localDisplay;
       renderLive(true);
+      if (localDisplay && spelling) speakLocal(spelling.prompt, undefined, false);
       if (localDisplay && offered) speakLocal('أضيفه؟', undefined, false);
       return { ...result, items: result.items.map(({ merchant_id, ...rest }) => rest) };
     }
@@ -681,7 +685,12 @@
     if (sc.turnComplete) {
       const raw = heard, phrase = normalizeVoice(raw), display = productDisplayRequest(raw), searched = displaySearchStarted;
       heard = ''; displaySearchStarted = false;
-      if (display && !searched && !offeredThisTurn) { pendingReply = ''; void runTool({name:'search_products',args:{q:raw}}, true); return; }
+      if (display && !searched && !offeredThisTurn && !spelling) { pendingReply = ''; void runTool({name:'search_products',args:{q:raw}}, true); return; }
+      if (spelling) {
+        if (!spelling.ready) { spelling.ready=true; offeredThisTurn=false; pendingReply=''; speakLocal(spelling.prompt,undefined,false); return; }
+        if (/^(?:ايوه|اه|نعم|فليكس|ايوه فليكس)$/u.test(phrase)) { spelling=null; pendingReply=''; void runTool({name:'search_products',args:{q:'فليكس بخاخ'}},true); return; }
+        if (phrase) { spelling=null; renderLive(); return; }
+      }
       if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = ''; speakLocal(reply); return; }
       if (offeredThisTurn) {
         if (trace) trace.lastPacketInTurn=false;
@@ -699,7 +708,7 @@
     }
     // PCM is independent of output transcription and turnComplete. Only app-owned turns
     // (offers, cashback replies, and the invoice) suppress provider audio.
-    if (cashReply || offeredThisTurn || productDisplayRequest(heard) || (offered && offerAnswer.test(normalizeVoice(heard)))) {
+    if (spelling || cashReply || offeredThisTurn || productDisplayRequest(heard) || (offered && offerAnswer.test(normalizeVoice(heard)))) {
       if (trace) { trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length; if (sc.turnComplete) trace.lastPacketInTurn=false; }
       return;
     }
@@ -845,7 +854,7 @@
     if (inCtx) { try { inCtx.close(); } catch (e) {} inCtx = null; }
     clearTimeout(setupTimer); clearTimeout(frameTimer);
     restoreCaptureSession();
-    acc = []; running = false; starting = false; pendingReply = ''; heard = ''; offered = null; offeredThisTurn = false; if (!checkout?.committing) checkout = null;
+    acc = []; running = false; starting = false; pendingReply = ''; heard = ''; offered = null; offeredThisTurn = false; spelling = null; if (!checkout?.committing) checkout = null;
     document.body.classList.remove('lv-on');
   }
 

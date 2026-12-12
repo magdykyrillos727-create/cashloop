@@ -59,11 +59,23 @@ check('a signed-in customer is no longer refused', customer.status === 200, `htt
 check('and the search comes back with the row he meant', (customer.body.items || []).some((i) => /فليكس بخاخ أنفي/.test(i.name)), `${customer.body.count} rows: ${(customer.body.items || []).map((i) => i.name).slice(0, 2).join(' / ')}`);
 check('with the product id the cart tools take', (customer.body.items || []).every((i) => Number.isInteger(i.product_id)), '');
 
-// The word he said is not on the shelf and the same word without its feminine ending is: the tool says so, so
-// the model can ask him before anything reaches the cart.
-const cut = await ask('tok-customer', 'بخاخة');
-check('a cut word comes back marked approximate', cut.status === 200 && cut.body.approximate === true, `http ${cut.status} approximate ${cut.body.approximate}`);
-check('and the row says which word became which', (cut.body.items || []).some((i) => i.approximate && i.approximate.to === 'بخاخ'), JSON.stringify((cut.body.items || [])[0] || {}).slice(0, 100));
+// A generic form by itself cannot offer a drug, even when its feminine normalization matches.
+for (const q of ['بخاخة','بخاخ']) {
+ const r=await ask('tok-customer',q);
+ check(`generic ${q} cannot select a medicine`, r.status===200 && r.body.count===0);
+}
+for (const q of ['فليكس','فليكس بخاخ','بخاخ فليكس','flix']) {
+ const r=await ask('tok-customer',q);
+ check(`exact ${q} returns Flix only`, r.status===200 && r.body.items.length===1 && r.body.items[0].product_id===15544);
+}
+for (const q of ['فيلكس','فيلكس بخاخ','بخاخ فيلكس']) {
+ const r=await ask('tok-customer',q);
+ check(`typo ${q} requires confirmation and reveals no item`, r.status===200 && r.body.items.length===0 && r.body.correction?.to==='فليكس');
+}
+for (const q of ['فليكسونيز','بخاخ فليكسونيز','flixotide','فيلكس 100']) {
+ const r=await ask('tok-customer',q);
+ check(`${q} cannot substitute Flix or offer a correction`, r.status===200 && r.body.items.length===0 && !r.body.correction);
+}
 
 const other = await ask('tok-customer', 'حاجة مش موجودة خالص');
 check('a real miss still answers nothing, not a substitute', other.status === 200 && (other.body.count || 0) === 0, `count ${other.body.count}`);

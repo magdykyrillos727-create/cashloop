@@ -216,7 +216,15 @@ for (const ordered of [true,false]) {
  check('exact spoken cheese request while invoice is open returns row 8, not a substitute', observed.some(r=>r.url.includes('/live/search') && r.body.q==='الجبنة الرومي' && r.body.items.length===1 && r.body.items[0].product_id===8));
  check('second search adds cheese below the same existing card nodes', history.children[0]===cardsBefore && /فليكس/.test(textOf(history.children[0])) && /جبنة رومي/.test(textOf(history.children[1])) && !/الفاتورة/.test(textOf(k.__host)));
  await k.liveRunTool({name:'search_products',args:{q:'فين منتج غير موجودفوريفيكسا وريني شكلها'}});
- check('a miss adds an unavailable state without removing earlier results', history.children[0]===cardsBefore && /مش موجود عندنا/.test(textOf(history)));
+ check('a miss adds an unavailable state without removing earlier results', history.children[0]===cardsBefore && /مش لاقي الصنف/.test(textOf(history)));
+ await k.liveRunTool({name:'search_products',args:{q:'فيلكس بخاخ'}});
+ const callsBeforeAnswer=observed.filter(r=>r.url.includes('/live/search')).length;
+ check('spelling correction shows a question and does not return a product or add', /تقصد فليكس/.test(textOf(k.__host)) && Object.keys(k.cart.i).length===0 && observed.at(-1).body.items.length===0);
+ check('model cannot re-search to bypass the pending confirmation', (await k.liveRunTool({name:'search_products',args:{q:'فليكس'}})).status==='waiting_for_spelling_confirmation');
+ simulated(k,'فيلكس بخاخ'); await wait();
+ check('only a new yes resolves the spelling', observed.filter(r=>r.url.includes('/live/search')).length===callsBeforeAnswer);
+ simulated(k,'أيوه'); await wait();
+ check('yes performs exact re-lookup, without adding or ordering', observed.at(-1).body.items.every(p=>p.product_id===16811) && observed.at(-1).body.items.length===1 && Object.keys(k.cart.i).length===0 && rowCount()===1);
  db.close();
 }
 console.log(out.join('\n'));

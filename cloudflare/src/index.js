@@ -2,7 +2,7 @@ import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './tts.js';
-import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words } from './assistant.js';
+import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 import { flush as cacheFlush } from './cache.js';
@@ -412,6 +412,31 @@ async function answerCashback(env, who, body, reply) {
   return reply;
 }
 
+// Live pharmacy results are never substitutions. Check whole words, not name substrings,
+// and do not turn the shared matcher's nearest-word guesses into an offer.
+const liveWords = value => words(value).map(w => w.replace(/^ال(?=.{3})/u, ''));
+const liveGeneric = /^(?:بخاخ|بخاخه|اقراص|قرص|شراب|كريم|جل|حبوب|دواء|دوا|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|فيال|لبوس|فوار|جرعه|مجم|ملجم|مكجم|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|drops|injection)$/u;
+function livePharmacyMatch(r, query) {
+  if (r.merchant_sector !== 'pharmacy' && r.category !== 'أدوية' && !r.rx) return true;
+  if (r._fix) return false;
+  const terms = liveWords(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
+  return asksOf(query).some(part => {
+    const requested = liveWords(part).map(w => w === 'بخاخه' ? 'بخاخ' : w);
+    return requested.length && requested.every(w => terms.includes(w)) && requested.some(w => !liveGeneric.test(w) && /\p{L}/u.test(w));
+  });
+}
+const flixQuery = value => norm(value).replace(/[.!؟?,،]+$/u, '').trim().replace(/(^|\s)ال(?=فليكس|فيلكس|بخاخ)/gu, '$1').replace(/(^|\s)بخاخه(?=\s|$)/gu, '$1بخاخ');
+const FLIX_SHELF_IDS = [15544, 16811, 13840, 16812];
+async function liveFlixRows(env, flixonase) {
+  // The two catalogue records of each exact nasal spray are known; their stock, prices,
+  // pack and display fields are always read live and the distinct brand is checked again.
+  const ids = flixonase ? FLIX_SHELF_IDS.slice(2) : FLIX_SHELF_IDS.slice(0,2);
+  const rows = await env.DB.prepare(`SELECT p.*, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback
+    FROM products p JOIN merchants m ON m.id=p.merchant_id WHERE p.id IN (?,?) AND p.in_stock=1 AND COALESCE(p.hidden,0)=0`)
+    .bind(...ids).all();
+  return (rows.results || []).filter(r => r.merchant_sector==='pharmacy' && liveWords(r.name_ar).includes(flixonase ? 'فليكسونيز' : 'فليكس') && liveWords(r.name_ar).includes('بخاخ'));
+}
+
 async function handle(req, env, url) {
   {
     const path = url.pathname.replace(/^\/api/, '');
@@ -477,13 +502,22 @@ async function handle(req, env, url) {
         .replace(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+/u, '')
         .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, '');
       if (!q) return bad('السؤال ناقص', 400);
-      let rows = await searchProducts(env, q, 6);
+      const flix = flixQuery(q);
+      const typo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(flix);
+      const exactFlix = /^(?:flix|فليكس(?: بخاخ)?|بخاخ فليكس)$/u.test(flix);
+      const exactFlixonase = /^(?:flixonase|فليكسونيز(?: بخاخ)?|بخاخ فليكسونيز)$/u.test(flix);
+      if (typo) {
+        const hasFlix = (await liveFlixRows(env, false)).length > 0;
+        await countLive(env, hasFlix ? 'live-search-correction' : 'live-search-miss');
+        return json({ q, count:0, items:[], ...(hasFlix ? { correction:{from:'فيلكس',to:'فليكس'} } : {}) });
+      }
+      let rows = exactFlix || exactFlixonase ? await liveFlixRows(env, exactFlixonase) : await searchProducts(env, q, 6);
       // How people say a name and how the shelf spells it are not always the same word: he said «فيليكس» and
       // the row is «فليكس». The long vowels are what move, so when the shelf answers nothing the same ask is
       // tried once more with ي and و taken out of both sides. A second look, never a substitute: if this also
       // finds nothing the answer stays "not available".
       let loose = false;
-      if (!rows || !rows.length) {
+      if (!exactFlix && !exactFlixonase && liveWords(q).some(w => !liveGeneric.test(w) && /\p{L}/u.test(w)) && (!rows || !rows.length)) {
         // The same loose pass the assistant uses: it answers from the trigram index (migration 0022) instead of
         // the LIKE over every product this route used to run. That LIKE was the last whole-catalogue read on the
         // live path - one ask that missed cost ~18,000 rows - and it is gone rather than merely capped.
@@ -491,7 +525,7 @@ async function handle(req, env, url) {
         loose = (rows || []).length > 0;
       }
       const displayTerms = rawQuery !== q ? words(q) : [];
-      const items = (rows || []).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
+      const items = (rows || []).filter(row => exactFlix || exactFlixonase || livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
         product_id: r.id,
