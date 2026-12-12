@@ -25,7 +25,9 @@ TTS_ENABLED = "1"
 # The token route mints one short-lived token per session and stops at LIVE_TOKEN_CAP a day.
 LIVE_TEST = "1"
 LIVE_TOKEN_CAP = "40"
-# Only this account may mint a live token. An opaque user id, not a phone number.
+# Who may use the owner-only surfaces: the console and /live/models. It is no longer a gate on the live voice
+# itself - the token route and the search tool behind it accept any signed-in customer, and only an anonymous
+# request is refused. An opaque user id, not a phone number.
 LIVE_OWNER_IDS = "62723170-c347-47ad-85c0-260e686ced7d"
 # Production answers on Flash, not on the free tier's 20-a-day ceiling: this is the model the app asks
 # for first, and the rest of the chain in src/assistant.js is only the safety net behind it.
