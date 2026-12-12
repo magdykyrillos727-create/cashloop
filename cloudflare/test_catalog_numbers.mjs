@@ -11,7 +11,7 @@ import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { searchProducts, respond } from './src/assistant.js';
+import { searchProducts, respond, voiceOrder } from './src/assistant.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FILE = '/tmp/cashloop-catalog-numbers.db';
@@ -84,6 +84,33 @@ const vd = await names('فيتامين د');
 ok(vd.length > 0 && vd.every((n) => /فيتامين د/.test(n)), `«فيتامين د» answers vitamin D only (${vd.slice(0, 3).join(' / ') || 'nothing'})`);
 const vc = await names('فيتامين سي');
 ok(vc.length > 0 && vc.every((n) => /فيتامين سي/.test(n)), `and «فيتامين سي» answers vitamin C only (${vc.slice(0, 3).join(' / ') || 'nothing'})`);
+
+// Same utterance, same process, with one exact match and a previously prepared cart.
+{
+  const savedFetch = globalThis.fetch;
+  let modelCalls = 0;
+  globalThis.fetch = async () => { modelCalls++; throw new Error('The strength-only guard must not call a model'); };
+  let writes = 0;
+  const guardedEnv = { ...env, GEMINI_API_KEY: 'local-test-key', DB: { prepare(sql) {
+    const statement = stmt(sql), run = statement.run;
+    statement.run = async () => { if (/\b(?:carts|cart_items)\b/i.test(sql)) writes++; return run(); };
+    return statement;
+  } } };
+  const prepared = { items: [{ product_id: 7, merchant_id: 1, qty: 1 }] };
+  const caller = { deviceId: 'strength-only-test' };
+  try {
+    for (const q of ['7.5 مجم', '7.5 مجم', 'عايز ٧٫٥ مجم']) {
+      const r = await respond(guardedEnv, q, null, caller, prepared);
+      ok(r.mode === 'question' && r.need === 'product' && r.items.length === 0 && !r.cart && !r.needs_confirm,
+        `strength only: ${q} asks instead of changing the prepared cart`);
+      ok(r.options?.length === 1 && r.options[0] === 'ادويستادين 7.5مجم 20 قرص',
+        `strength only: ${q} offers the one exact shelf name without adding it`);
+    }
+    const voice = await voiceOrder(guardedEnv, { transcript: '7.5 مجم', items: [{ spoken_name: 'ادويستادين', qty: 1 }] }, caller);
+    ok(voice.need === 'product' && voice.items.length === 0, 'audio fallback trusts the transcript, not a name guessed by extraction');
+    ok(modelCalls === 0 && writes === 0, 'no model calls or saved cart writes');
+  } finally { globalThis.fetch = savedFetch; }
+}
 
 console.log(`\n${pass}/${pass + fail} checks passed`);
 process.exit(fail ? 1 : 0);

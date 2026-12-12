@@ -2684,6 +2684,7 @@ function runVoiceFlow(ex, rowsFor, ctx) {
 // several) or in missing (nothing close in the catalogue). No model call happens here.
 async function voiceOrder(env, ex, caller, search) {
   const find = search || ((n) => searchProducts(env, n, 8));
+  if (strengthOnlyAsk(ex.transcript)) return strengthOnlyQuestion(ex.transcript, find);
   const rowsBy = {};
   for (const it of ex.items) {
     if (!it.spoken_name) { rowsBy[it.spoken_name] = []; continue; }
@@ -3218,9 +3219,28 @@ function shopAskOf(query) {
   return null;
 }
 
+// A strength describes a product, but it never identifies one. Keep the model and the cart out of this turn.
+function strengthOnlyAsk(query) {
+  const text = foldDigits(norm(query)).replace(/[٫,]/g, '.');
+  const dose = /(?:^|\s)(\d+(?:\.\d+)?)\s*(?:ملجم|مليجرام|مجم|ملغ|مج|جرام|جم|مل|mg|g|ml)(?=$|[^\p{L}\p{N}])/u;
+  if (!dose.test(text)) return false;
+  return !text.replace(dose, ' ').split(/[^\p{L}\p{N}]+/u).some((w) => w && !REQUEST_VERB.test(w) && !STOP.has(w) && !['تركيز', 'بتركيز', 'بتركيزه', 'لو', 'سمحت', 'من', 'فضلك'].includes(w));
+}
+async function strengthOnlyQuestion(query, find) {
+  // Use shelf names as choices, never as recommendations or basket lines. A sole match is still just a choice.
+  const lookup = foldDigits(norm(query)).replace(/[٫,]/g, '.')
+    .replace(/(\d)\s*(?:ملجم|مليجرام|ملغ|mg)(?=$|[^\p{L}\p{N}])/u, '$1 مجم')
+    .replace(/(\d)\s*(ml|g)(?=$|[^\p{L}\p{N}])/u, (_, n, unit) => `${n} ${unit === 'g' ? 'جم' : 'مل'}`);
+  const strength = strengthIn(lookup);
+  const hits = strength ? await find(`${strength.value} ${strength.unit}`) : [];
+  const options = [...new Set(hits.filter((r) => r.merchant_sector === 'pharmacy' && strengthOf(norm(`${r.name_ar || ''} ${r.name_en || ''}`)) && strengthOk(strength, r)).map((r) => r.name_ar).filter(Boolean))].slice(0, 3);
+  return questionOf('تقصد أنهي دوا؟ قوللي اسمه الأول.', { need: 'product', options, pending: { need: 'product', ask: query } });
+}
+
 async function respondCore(env, q, pending, caller, appCart) {
   let query = String(q || '').trim().slice(0, 300);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
+  if (strengthOnlyAsk(query)) return strengthOnlyQuestion(query, (q) => searchProducts(env, q, 12));
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
     query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
