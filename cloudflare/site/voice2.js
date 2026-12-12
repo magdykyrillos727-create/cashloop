@@ -610,6 +610,21 @@ function v2Answer(u) {
     ${u.note ? `<div class="cl-note">${esc(u.note)}</div>` : ''}
     ${u.ask ? `<div class="cl-ask">${esc(u.ask)}</div>` : ''}`;
 }
+// The shop's cashback rate lives in the manifest, not on the product row: the shelf ships no cashback field at all,
+// so a chip that only reads p.cashback_bp can never render. The rate is read from the shop the card belongs to, and
+// the page re-renders once the manifest lands so a card already on screen gets its chip too.
+let MERCHANT_RATES = null;
+try {
+  fetch('/data/manifest.json').then(r => r.json()).then(m => {
+    MERCHANT_RATES = {};
+    for (const x of (m.merchants || [])) MERCHANT_RATES[x.id] = x;
+    if (typeof ai2Render === 'function' && window.AI2 && (AI2.sug || []).length) ai2Render();
+  }).catch(() => {});
+} catch (e) {}
+function cbRateOf(p) {
+  if (p.show_cashback != null && p.cashback_bp != null) return p;
+  return (MERCHANT_RATES && MERCHANT_RATES[Number(p.merchant_id)]) || null;
+}
 function ai2Render() {
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
@@ -618,7 +633,8 @@ function ai2Render() {
    <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. اضغط المايك وقول طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
    ${AI2.opts && AI2.opts.length ? `<div class="row" style="gap:8px;margin:8px 0 2px">${AI2.opts.map(o => `<button class="btn sm" onclick="ai2Say('${esc(o)}',null,true)">${esc(o)}</button>`).join('')}</div>` : ''}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
-     const cb = p.show_cashback && p.cashback_bp ? Math.floor(p.price * p.cashback_bp / 10000) : 0;
+     const rate = cbRateOf(p);
+     const cb = rate && rate.show_cashback && rate.cashback_bp ? Math.floor(p.price * rate.cashback_bp / 10000) : 0;
      const img = p.image_url || p.image_fallback || '';
      // a card that is new to him rises in, one after the other; a card already on screen just is there
      const fresh = (AI2.newIds || []).includes(p.product_id);

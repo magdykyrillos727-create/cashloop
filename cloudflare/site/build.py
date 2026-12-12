@@ -4,7 +4,9 @@ import json, os, re, shutil, subprocess, sys, unicodedata
 # CATALOGUE_JSON to build from a saved copy instead, which is only for working offline.
 _cat = os.environ.get('CATALOGUE_JSON') or '/tmp/catalogue.json'
 if not os.environ.get('CATALOGUE_JSON'):
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'export_catalogue.py'), _cat], check=True)
+    # --prod: this is the production build, reading the live D1 on purpose. The guard in scripts/_prodguard.py
+    # refuses that by default so a stray script run can never touch production; here it is the whole point.
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'export_catalogue.py'), _cat, '--prod'], check=True)
 cat = json.load(open(_cat))
 # A catalogue that is not the one that is live must not be built into a storefront quietly. The counts in
 # site/catalogue-expect.json are the live ones; a seed.sql older than the database produces a shorter catalogue
