@@ -62,12 +62,21 @@
     trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
-  document.addEventListener?.('visibilitychange', () => traceEvent('visibility', document.visibilityState));
+  function resumeOnReturn(event) {
+    traceEvent(event.type, document.visibilityState || null);
+    if (!running || document.visibilityState === 'hidden') return;
+    for (const [ctx, type] of [[outCtx, 'out'], [inCtx, 'in']]) {
+      if (ctx?.state !== 'suspended' && ctx?.state !== 'interrupted') continue;
+      try { void resumeAudio(ctx, type)?.catch(() => {}); } catch (e) { traceEvent(`${type}.resume.fail`, safeError(e)); }
+    }
+  }
+  document.addEventListener?.('visibilitychange', resumeOnReturn);
+  window.addEventListener?.('pageshow', resumeOnReturn);
   if (typeof navigator !== 'undefined') navigator.mediaDevices?.addEventListener?.('devicechange', () => traceEvent('devicechange'));
   window.liveCopyAudioTrace = async function (button) {
     const t = trace;
     if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
-    const summary = {version:1, outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, resume:t.resume, cuts:t.cuts, events:t.events};
+    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, resume:t.resume, cuts:t.cuts, events:t.events};
     const text = JSON.stringify(summary);
     try {
       await navigator.clipboard.writeText(text);
@@ -80,12 +89,13 @@
   };
 
   window.liveTestAudioTone = async function (button) {
+    if (!trace) beginTrace();
     button.textContent = 'اختبار النغمة…';
     try {
       if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
       const c = outCtx;
       traceContext(c, 'out');
-      traceEvent('tone.tap', [c.state, navigator.userActivation?.isActive ?? null]);
+      traceEvent('tone.tap', [c.state, navigator.userActivation?.isActive ?? null, !!micStream]);
       if (c.state !== 'running') {
         await Promise.race([resumeAudio(c, 'out'), new Promise(resolve => setTimeout(resolve, 900))]);
       }
@@ -834,6 +844,7 @@
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
     if (inCtx) { try { inCtx.close(); } catch (e) {} inCtx = null; }
     clearTimeout(setupTimer); clearTimeout(frameTimer);
+    restoreCaptureSession();
     acc = []; running = false; starting = false; pendingReply = ''; heard = ''; offered = null; offeredThisTurn = false; if (!checkout?.committing) checkout = null;
     document.body.classList.remove('lv-on');
   }
@@ -841,7 +852,24 @@
   // iOS Safari (and Chrome on Android) only allow the microphone and an AudioContext to start inside the
   // tap that asked for them. A prompt opened from a WebSocket message is not a tap, and the mic is refused
   // with no visible reason. So the tap itself opens both, and the session picks them up when it is ready.
-  let micPromise = null, primedMic = null;
+  let micPromise = null, primedMic = null, previousAudioSession = null;
+  function hintCaptureSession() {
+    try {
+      const audio = navigator.audioSession;
+      if (!audio || typeof audio.type !== 'string') return;
+      const previous = audio.type;
+      audio.type = 'play-and-record';
+      previousAudioSession = previous;
+    } catch (_) { /* Optional platform hint; normal capture still works. */ }
+  }
+  function restoreCaptureSession() {
+    if (previousAudioSession == null) return;
+    try {
+      const audio = navigator.audioSession;
+      if (audio?.type === 'play-and-record') audio.type = previousAudioSession;
+    } catch (_) {}
+    previousAudioSession = null;
+  }
   function primeAudio() {
     try {
       if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -852,6 +880,7 @@
       if (inCtx.state === 'suspended') resumeAudio(inCtx, 'in');
     } catch (e) {}
     if (!micPromise) {
+      hintCaptureSession();
       micPromise = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
         ? navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
         : Promise.reject(new Error('no getUserMedia'));
@@ -864,7 +893,8 @@
 
   window.liveVoiceToggle = function () {
     if (running) {
-      if (ws) { try { ws.close(1000); } catch (e) {} ws = null; }
+      if (ws) { ws.onclose = null; try { ws.close(1000); } catch (e) {} ws = null; }
+      releasePrimed();
       teardown('user_stop'); setState('اتقفل');
       return;
     }

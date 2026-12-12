@@ -1,25 +1,27 @@
 import vm from 'node:vm'; import fs from 'node:fs'; import assert from 'node:assert/strict';
 const SRC = fs.readFileSync('site/live.js', 'utf8');
-function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, worklet = true, fetchThrows = false, mic = 'ok' } = {}) {
-  const log = [], rows = []; let pcm = 0, stopped = 0; let copied = '';  const wsList = [];
+function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, worklet = true, appleSession = false, fetchThrows = false, mic = 'ok' } = {}) {
+  const log = [], rows = [], browserEvents = {}, documentEvents = {}, contexts = [], captureModes = [];  let pcm = 0, stopped = 0; let copied = '';  const wsList = [];
   const stateEl = { textContent: '' };
   const fakeTrack = { stop() {} };
   class WS { constructor(u) { this.url = u; this.readyState = 0; this.sent = []; wsList.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 0); }
     send(x) { this.sent.push(x); } close(c) { this.readyState = 3; this.onclose && this.onclose({ code: c || 1000 }); } }
-  class Ctx { constructor() { this.sampleRate = 48000; this.currentTime = 0; this.state = 'running'; this.destination = {}; if (worklet) this.audioWorklet = { addModule: async () => {} }; }
-    createBuffer(ch,n,rate) { pcm++; return { duration:n/rate, copyToChannel(){} }; } createBufferSource(){return {connect(){},start(){},stop(){stopped++}};} resume() {} close() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+  class Ctx { constructor() { contexts.push(this); this.sampleRate = 48000; this.currentTime = 0; this.state = 'running'; this.destination = {}; if (worklet) this.audioWorklet = { addModule: async () => {} }; }
+    createBuffer(ch,n,rate) { pcm++; return { duration:n/rate, copyToChannel(){} }; } createBufferSource(){return {connect(){},start(){},stop(){stopped++}};} resume() { this.state='running'; return Promise.resolve(); } close() {}  createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
     createScriptProcessor() { const n = { connect() {}, disconnect() {} }; ctx.sp = n; return n; } }
   const ctx = { sp: null };
   const g = { performance, console: { error() {}, log() {}, warn() {} }, setTimeout, clearTimeout, URL: { createObjectURL: () => 'blob:x' }, Blob, TextDecoder, btoa, atob, Uint8Array, Int16Array, Float32Array,
     localStorage: { getItem: (k) => (k === 'cl_token' ? 't' : null) }, location: { hash: '' },
     fetch: async () => { if (fetchThrows) throw new Error('net'); return { ok: tokenStatus === 200, status: tokenStatus, json: async () => tokenBody }; },
-    document: { getElementById: (id) => (id === 'lv-state' ? stateEl : id === 'ai2' ? { appendChild: (r) => rows.push(r), scrollTop: 0, scrollHeight: 0 } : null),
+    addEventListener:(name,fn)=>{browserEvents[name]=fn;},
+    document: { visibilityState:'visible', addEventListener:(name,fn)=>{documentEvents[name]=fn;}, getElementById: (id) => (id === 'lv-state' ? stateEl : id === 'ai2' ? { appendChild: (r) => rows.push(r), scrollTop: 0, scrollHeight: 0 } : null),
       createElement: () => ({ style: {}, set textContent(v) { this._t = v; }, get textContent() { return this._t; } }), head: { appendChild() {} }, body: { classList: { add() {}, remove() {} } } },
-    navigator: { clipboard:{async writeText(text){copied=text;}}, userActivation:{isActive:true}, mediaDevices: { getUserMedia: async () => { if (mic === 'denied') { const e = new Error('x'); e.name = 'NotAllowedError'; throw e; } return { getTracks: () => [fakeTrack] }; } } },
+    navigator: { clipboard:{async writeText(text){copied=text;}}, userActivation:{isActive:true}, mediaDevices: { getUserMedia: async () => { captureModes.push(g.navigator.audioSession?.type); if (mic === 'denied') { const e = new Error('x'); e.name = 'NotAllowedError'; throw e; } return { getTracks: () => [fakeTrack] }; } } },
     WebSocket: WS, AudioContext: Ctx, ai2Speak: (s) => log.push(s) };
+  if (appleSession) {g.navigator.audioSession={type:'auto'};g.navigator.standalone=true;}
   if (worklet) g.AudioWorkletNode = class { constructor() { this.port = {}; ctx.node = this; } connect() {} disconnect() {} };
   g.window = g; vm.createContext(g); vm.runInContext('let cart={m:null,i:{}};', g); vm.runInContext(SRC, g);
-  return { g, stateEl, rows, wsList, ctx, log, pcm: () => pcm, stopped: () => stopped, copied: () => copied };
+  return { g, stateEl, rows, browserEvents, documentEvents, contexts, captureModes, wsList, ctx, log, pcm: () => pcm, stopped: () => stopped, copied: () => copied };
 }
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const rowText = (rows) => rows.map((r) => r.textContent).join(' | ');
@@ -87,5 +89,16 @@ assert.equal(trace.pcm.scheduled,2);assert.equal(trace.cuts.provider,2);
 assert.equal(trace.events.find(e=>e[2]==='tap')[3][0],true);
 assert.ok(!t.copied().includes('قوللي اسم المنتج') && !t.copied().includes('AAAAAA==') && !t.copied().includes('auth_tokens'));
 t.g.liveVoiceToggle(); await tick();
+// iOS audio policy is scoped to capture; return to an active page resumes interrupted contexts.
+t = make({appleSession:true}); t.g.liveVoiceToggle(); await tick();
+assert.deepEqual(t.captureModes, ['play-and-record']);
+t.contexts[0].state='interrupted';t.contexts[1].state='suspended';
+t.g.document.visibilityState='hidden';t.documentEvents.visibilitychange({type:'visibilitychange'});
+assert.equal(t.contexts[0].state,'interrupted');
+t.g.document.visibilityState='visible';t.documentEvents.visibilitychange({type:'visibilitychange'});
+assert.equal(t.contexts[0].state,'running');assert.equal(t.contexts[1].state,'running');
+t.contexts[0].state='interrupted';t.browserEvents.pageshow({type:'pageshow'});assert.equal(t.contexts[0].state,'running');
+t.g.liveVoiceToggle();await tick(); assert.equal(t.g.navigator.audioSession.type,'auto');
+await t.g.liveCopyAudioTrace(button);assert.equal(JSON.parse(t.copied()).standalone,true);
 console.log('LIVE FLOW OK');
 process.exit(0);
