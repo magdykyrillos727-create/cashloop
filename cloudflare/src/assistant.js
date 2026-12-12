@@ -3333,7 +3333,16 @@ async function respondCore(env, q, pending, caller, appCart) {
     return cartAnswer(rest, `شلت ${hit.name_ar} من السلة.`, 'remove_from_cart');
   }
   // A question about the shop is answered with the shop's own numbers, never with a product row.
-  const shopKey = shopAskOf(query);
+  // A rate is not a catalogue-wide fact. Even a known merchant may have product overrides, so point
+  // to the priced invoice for the amount rather than answering with the merchant’s base rate.
+  const cashbackQuestion = /^(?:(?:عايز اعرف|ممكن|قولي|قوللي)\s+)?(?:ال)?كاش\s*باك(?:$|[\s؟?])/u.test(norm(query));
+  const shopKey = cashbackQuestion ? 'cashback' : shopAskOf(query);
+  if (shopKey === 'cashback') {
+    const answer = cartItems.length
+      ? 'الكاش باك بيختلف حسب المحل والمنتج. افتح فاتورة السلة عشان تشوف المبلغ على طلبك.'
+      : 'الكاش باك بيختلف حسب المحل والمنتج. قوللي على أنهي منتج أو ضيفه للسلة عشان نقدر نعرف المبلغ من الفاتورة.';
+    return questionOf(answer, { mode: 'shop', intent: 'cashback' });
+  }
   if (shopKey) {
     const octx = await orderContext(env, caller);
     const fee = Math.round((octx.delivery_fee || 0) / 100);
@@ -3355,8 +3364,6 @@ async function respondCore(env, q, pending, caller, appCart) {
         : 'مواعيد الفتح والقفل مش مسجلة عندنا، وكل المحلات مقفولة دلوقتي.';
     } else if (shopKey === 'pay') {
       answer = 'الدفع كاش عند الاستلام، وممكن كمان من المحفظة لو فيها رصيد.';
-    } else if (shopKey === 'cashback') {
-      answer = `الكاش باك ${ar(3)}٪ على المدفوع كاش، وبيتحسب على كل طلب.`;
     } else if (shopKey === 'pickup') {
       answer = 'الاستلام من المحل متاح في المحلات اللي مفعّلة الاستلام، وهتلاقيه مكتوب على صفحة المحل.';
     }

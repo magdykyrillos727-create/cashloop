@@ -105,6 +105,21 @@ const call = async (method, path, { body, headers = {}, e = env } = {}) => {
 const out = [];
 const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
 
+// Pharmacy has a different shop rate; a product may override even that. A verbal answer must not quote the
+// hyper's rate (or any blanket rate). It offers the invoice without changing the existing basket.
+{
+  db.prepare('UPDATE merchants SET cashback_bp=500 WHERE id=4').run();
+  try {
+    const cart = { items: [{ product_id: 9303, qty: 1 }] };
+    const pharmacy = await call('POST', '/api/assistant/voice', { body: { text: 'الكاش باك كام', cart } });
+    const named = await call('POST', '/api/assistant', { body: { text: 'الكاش باك كام في صيدلية النور' } });
+    const generic = await call('POST', '/api/assistant', { body: { text: 'الكاش باك كام' } });
+    check('pharmacy cashback asks for the real invoice amount, not a blanket rate', pharmacy.body.intent === 'cashback' && /فاتورة السلة/.test(pharmacy.body.answer) && !/[\p{N}%٪]/u.test(pharmacy.body.answer) && pharmacy.body.items?.length === 0 && !pharmacy.body.cart);
+    check('named pharmacy cashback does not invent a rate', named.body.intent === 'cashback' && !/[\p{N}%٪]/u.test(named.body.answer));
+    check('cashback without a basket says the shop and item matter', generic.body.intent === 'cashback' && /المحل والمنتج/.test(generic.body.answer) && !/[\p{N}%٪]/u.test(generic.body.answer));
+  } finally { db.prepare('UPDATE merchants SET cashback_bp=100 WHERE id=4').run(); }
+}
+
 const a = await call('POST', '/api/assistant', { body: { q: 'عايز لبن وبيض' } });
 check('assistant answers a signed-out customer', a.status === 200, `status ${a.status}`);
 check('the answer names real products and a price', a.body.items.length >= 2 && /جنيه/.test(a.body.answer), a.body.answer.slice(0, 90));
