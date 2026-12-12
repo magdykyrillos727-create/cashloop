@@ -335,7 +335,12 @@ async function handle(req, env, url) {
     // assistant searches, and the page never sees a price it could have made up.
     if (path === '/live/search' && req.method === 'GET') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
-      if (!(await liveOwner(req, env))) return bad('مش مسموح', 403);
+      // The tool the live session calls. It takes the same rule as /live/token: any signed-in customer, and an
+      // anonymous request refused. It used to be the owner's allow-list, and opening the token route alone left
+      // every other customer's session with a search that answered 403 - which the model, having no rows, then
+      // reported as «مش موجود عندنا» for everything he said.
+      const caller = await identity(req, env);
+      if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 200);
       if (!q) return bad('السؤال ناقص', 400);
       let rows = await searchProducts(env, q, 6);
