@@ -45,6 +45,16 @@ async function identity(req, env) {
   return { userId, deviceId, session };
 }
 
+// A confirmation belongs to the basket it was read back from. Any change to the basket - a line added, a
+// quantity changed, a line removed, a cart adopted after sign-in - expires every prepared order that customer
+// has, so an old token cannot place an order the screen is no longer showing.
+async function expireIntents(env, who) {
+  const userId = who.userId || ('guest:' + who.deviceId);
+  try {
+    await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE user_id=? AND status='prepared'").bind(userId).run();
+  } catch (e) { /* a database that cannot answer leaves the token to its own 15-minute expiry */ }
+}
+
 async function openCart(env, who, merchantId) {
   // One open basket per customer, whatever the store. The basket belongs to the customer and can
   // hold lines from several stores; the order path charges one delivery fee for the whole basket.
@@ -582,15 +592,27 @@ async function handle(req, env, url) {
 
     try {
       if (path === '/cart' && req.method === 'GET') return await getCart(url, env, who);
-      if (path === '/cart/items' && req.method === 'POST') return await addItem(req, env, who);
-      if (path === '/cart/adopt' && req.method === 'POST') return await adopt(req, env, who);
+      if (path === '/cart/items' && req.method === 'POST') {
+        const r = await addItem(req, env, who);
+        await expireIntents(env, who);
+        return r;
+      }
+      if (path === '/cart/adopt' && req.method === 'POST') {
+        const r = await adopt(req, env, who);
+        await expireIntents(env, who);
+        return r;
+      }
       const m = path.match(/^\/cart\/items\/(\d+)$/);
       if (m && (req.method === 'PATCH' || req.method === 'DELETE')) {
         if (req.method === 'DELETE') {
           const b = new Request(req.url, { method: 'POST', body: JSON.stringify({ qty: 0 }), headers: req.headers });
-          return await setQty(b, env, Number(m[1]), who);
+          const r = await setQty(b, env, Number(m[1]), who);
+          await expireIntents(env, who);
+          return r;
         }
-        return await setQty(req, env, Number(m[1]), who);
+        const r = await setQty(req, env, Number(m[1]), who);
+        await expireIntents(env, who);
+        return r;
       }
       // The quote the drawer shows before he confirms. It prices the basket from the shelf, adds the
       // delivery line unless a pass covers it, and says how many deliveries are left - the same
@@ -765,6 +787,17 @@ async function handle(req, env, url) {
           if (undo.length) await env.DB.batch(undo);
         }
         return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
+      }
+      // The screen was closed or went back without a tap: the token dies here, so a later stray request cannot
+      // place an order nobody is looking at. Idempotent, and it only touches this customer's own prepared row.
+      if (path === '/orders/intent/cancel' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const cancelId = String((b && b.intent_id) || '').trim();
+        if (!cancelId) return bad('intent_id مطلوب');
+        const cancelUser = who.userId || ('guest:' + who.deviceId);
+        await env.DB.prepare("UPDATE order_intents SET status='cancelled' WHERE id=? AND user_id=? AND status='prepared'")
+          .bind(cancelId, cancelUser).run();
+        return json({ ok: true, cancelled: true, intent_id: cancelId });
       }
       // POST /api/orders/confirm - the only path that can turn a prepared intent into a real order.
       //

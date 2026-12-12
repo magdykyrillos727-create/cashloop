@@ -2024,8 +2024,52 @@ function toolDispatcher(env, seedRows, ctx) {
       if (!['cheapest', 'best_value', 'most_ordered'].includes(basis)) {
         return { error: 'الأساس لازم cheapest أو best_value أو most_ordered' };
       }
-      let pool = await searchProducts(env, q, 12);
-      if (pool.some((r) => isMedical(r))) pool = pool.filter((r) => sharesName(q, r));
+      const pool = await searchProducts(env, q, 12);
+      // A medicine is not a shopping decision. This tool never ranks one and never hands its id to the basket:
+      // it answers facts about the exact medicine named - the same strength and the same form - and when either
+      // is missing or unclear it asks, or says it is not there. A different strength or form is a different
+      // medicine, and a cheaper neighbour is not a substitute for it.
+      if (pool.some((r) => isMedical(r))) {
+        const nameOf = (r) => norm(`${r.name_ar || ''} ${r.name_en || ''}`);
+        const named = pool.filter((r) => sharesName(q, r));
+        const saidS = strengthAsk(q, named);
+        const saidF = formIn(q);
+        let med = named;
+        if (saidF) med = med.filter((r) => hasForm(r, saidF));
+        // The strength has to be stated on the row and has to be the one he said. A row that states no strength
+        // is not the medicine he named a strength for, so it is not offered as if it were.
+        if (saidS) med = med.filter((r) => { const rs = strengthOf(nameOf(r)); return !!rs && strengthOk(saidS, r); });
+        const facts = (r) => ({
+          product_id: r.id, name: r.name_ar, price_egp: egp(r.price_cents), pack: r.unit || null,
+          merchant: r.merchant_name || null, in_stock: r.in_stock ? 1 : 0,
+        });
+        if (!med.length) {
+          return {
+            count: 0, basis, no_pick: true, unavailable: true, items: [],
+            say: (saidS || saidF) ? `مفيش ${q} بالتركيز أو الشكل ده عندنا، ومفيش بديل دوا.` : `مفيش ${q} عندنا، ومفيش بديل دوا.`,
+            note: 'الدوا مش بياخد بديل. قول للعميل إنه مش موجود وخلاص.',
+          };
+        }
+        const strengths = [...new Set(med.map((r) => { const rs = strengthOf(nameOf(r)); return rs ? `${rs.value} ${rs.unit}` : null; }).filter(Boolean))];
+        // Two strengths on the shelf and he named neither: ask, never choose. The rows come back as facts so the
+        // answer can be specific, and nothing here can be added to a basket.
+        if (!saidS && strengths.length > 1) {
+          return {
+            count: 0, basis, no_pick: true, needs_strength: true, strengths, items: med.slice(0, 4).map(facts),
+            // The options are the rows' own names, so a syrup is not offered as if it were a strength of a tablet.
+            say: `عندنا ${q}: ${med.slice(0, 4).map((r) => r.name_ar).join(' / ')}. تحب أنهي تركيز أو شكل؟`,
+            note: 'اسأل عن التركيز بالظبط. ممنوع تختار تركيز من نفسك.',
+          };
+        }
+        const shown = med.slice().sort((a, b) => Number(a.price_cents) - Number(b.price_cents)).slice(0, lim);
+        return {
+          count: shown.length, basis, no_pick: true, items: shown.map(facts),
+          say: shown.length === 1
+            ? `${shown[0].name_ar} بسعر ${egp(shown[0].price_cents)} جنيه من ${shown[0].merchant_name || 'المحل'}. تحب أضيفه؟`
+            : `عندنا ${shown.map((r) => `${r.name_ar} بـ${egp(r.price_cents)}`).join('، ')}. تحب أنهي واحد؟`,
+          note: 'دي حقائق بس. ممنوع تضيف دوا للسلة من غير ما العميل يقول هو عايزه بالاسم والكمية.',
+        };
+      }
       if (!pool.length) return { count: 0, basis, items: [], note: 'مفيش حاجة بالاسم ده على الرف' };
       const cheapest = () => pool.slice().sort((a, b) => Number(a.price_cents) - Number(b.price_cents));
       let list = [];
@@ -2116,6 +2160,8 @@ function toolDispatcher(env, seedRows, ctx) {
         ok: true, needs_confirmation: true, intent_id: token,
         items: inv.items.map((i) => ({
           product_id: i.product_id, name: i.name, qty: i.qty, unit: i.unit, qty_text: i.qty_text || null,
+          // What the screen has to show: the exact pack, how many of it, and who sells it.
+          pack: i.size || i.unit || null, merchant: i.merchant || null,
           unit_price_egp: egp(i.price), line_total_egp: egp(i.line_total),
         })),
         goods_egp: egp(inv.goods), delivery_egp: egp(inv.delivery), wallet_used_egp: egp(inv.walletUsed),
@@ -2383,6 +2429,26 @@ function sharesName(ask, row) {
   // knows those pairs, so the gate uses the same list instead of a stricter rule of its own.
   return said.some((w) => [w, ...variants(w)].some((v) => v && words.some((h) => h.includes(v) || (h.length >= 3 && v.includes(h)) || dice(v, h) >= 0.7)));
 }
+// The form a medicine comes in, said as one of a group of words. A cream is not a tablet and a syrup is not a
+// capsule: at a pharmacy the form is part of what the medicine is, exactly like its strength.
+const FORM_GROUPS = [
+  ['قرص', 'اقراص', 'أقراص', 'حبوب'],
+  ['كبسول', 'كبسولات', 'كبسوله', 'كبسولة'],
+  ['شراب', 'سائل', 'شرب'],
+  ['كريم'], ['مرهم'], ['جل'], ['سبراي'], ['نقط', 'قطرة', 'قطره'], ['فوار'],
+  ['لبوس', 'تحاميل', 'تحميله'], ['امبول', 'أمبول', 'حقن'], ['فيال'],
+];
+function formIn(text) {
+  const t = norm(text);
+  for (const g of FORM_GROUPS) if (g.some((w) => t.includes(norm(w)))) return g[0];
+  return null;
+}
+function hasForm(row, form) {
+  const group = FORM_GROUPS.find((g) => g[0] === form) || [form];
+  const hay = norm(`${row.name_ar || ''} ${row.name_en || ''}`);
+  return group.some((w) => hay.includes(norm(w)));
+}
+
 const coreOf = (spoken) => normPhon(spoken).split(' ').filter((t) => t && !FORM_WORDS.has(t) && !/[0-9٠-٩]/.test(t));
 function decideMatch(spoken, qty, rows) {
   const name = normPhon(spoken).split(' ').filter(Boolean).slice(0, 2).join(' ');
@@ -2544,6 +2610,32 @@ function invoiceFromOrder(rows, order, ctx) {
     // to what the catalogue holds, and the number sitting next to it has to be a whole number from 1 to 20. When
     // either is not there the line leaves the invoice, comes back for review with no substitute attached, and
     // says why.
+    // A medicine keeps the strength and the form that were said. A row of the same name at another strength, or
+    // in another form, is a different medicine - not a substitute - so it leaves the invoice for review instead
+    // of being invoiced on a guess. Only a row that states a strength is judged, and only when the sentence
+    // states one too: a row that names no strength is not contradicted by silence.
+    // The guard covers the line this turn added. A line the basket already held was read back and agreed to in
+    // an earlier turn, and the sentence being said now says nothing about it.
+    if (guardQty && isMedical(row) && !(ctx && ctx.preIds && ctx.preIds.indexOf(String(row.id)) >= 0)) {
+      const rowS = strengthOf(norm(`${row.name_ar || ''} ${row.name_en || ''}`));
+      const saidS = strengthAsk(String(ctx.text || ''), rows);
+      if (rowS && saidS && !strengthOk(saidS, row)) {
+        held.push({
+          product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
+          reason: 'strength', spoken_name: String(ctx.text || '').slice(0, 40), spoken_strength: `${saidS.value} ${saidS.unit}`,
+          row_strength: `${rowS.value} ${rowS.unit}`,
+        });
+        continue;
+      }
+      const saidF = formIn(String(ctx.text || ''));
+      if (saidF && !hasForm(row, saidF)) {
+        held.push({
+          product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
+          reason: 'form', spoken_name: String(ctx.text || '').slice(0, 40), spoken_form: saidF,
+        });
+        continue;
+      }
+    }
     let saidQty = null;
     const before = !!(ctx && ctx.preIds && ctx.preIds.indexOf(String(row.id)) >= 0);
     if (guardQty && !before) {

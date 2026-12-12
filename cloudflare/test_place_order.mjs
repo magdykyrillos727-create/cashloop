@@ -175,6 +175,57 @@ const confirm = async (id, device = 'phone-1') => {
   check('a line whose quantity was not said stops the order', r.ok === false && r.needs_review === true, JSON.stringify(r).slice(0, 140));
 }
 
+// 11. The read-back the screen shows carries the exact pack, the quantity and the seller.
+{
+  const r = await prepare([{ product_id: '9001', qty: 3 }]);
+  const i = (r.items || [])[0] || {};
+  check('the read-back names the seller', i.merchant === 'هايبر بني مزار', JSON.stringify(i.merchant));
+  check('the read-back carries the exact pack', !!i.pack || !!i.unit, JSON.stringify(i.pack || i.unit));
+  check('the read-back carries the quantity', i.qty === 3, JSON.stringify(i.qty));
+  check('the read-back carries the total', r.total_egp === '135.50', JSON.stringify(r.total_egp));
+}
+
+// 12. Editing the basket kills the token: an order the screen is no longer showing cannot be placed.
+{
+  const r0 = await prepare([{ product_id: '9001', qty: 1 }]);
+  const add = await worker.fetch(new Request('https://cashloop.test/api/cart/items', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-device-id': 'phone-1' },
+    body: JSON.stringify({ merchant_id: 1, product_id: 9002, qty: 1 }),
+  }), env);
+  check('the basket edit itself works', add.status === 200, String(add.status));
+  const n = orders();
+  const r = await confirm(r0.intent_id);
+  check('editing the basket invalidates the token', r.status === 409 && !r.body.order, JSON.stringify(r.body).slice(0, 120));
+  check('a stale token places nothing', orders() === n, `orders=${orders()}`);
+  db.prepare('DELETE FROM cart_items').run();
+}
+
+// 13. Closing the screen kills the token too.
+{
+  const r0 = await prepare([{ product_id: '9002', qty: 1 }]);
+  const res = await worker.fetch(new Request('https://cashloop.test/api/orders/intent/cancel', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-device-id': 'phone-1' },
+    body: JSON.stringify({ intent_id: r0.intent_id }),
+  }), env);
+  const body = await res.json();
+  check('closing the screen cancels the token', res.status === 200 && body.cancelled === true, JSON.stringify(body));
+  const n = orders();
+  const r = await confirm(r0.intent_id);
+  check('a cancelled token places nothing', r.status === 409 && orders() === n, JSON.stringify(r.body).slice(0, 120));
+}
+
+// 14. No spoken phrase can confirm an order: the words go to the assistant, and the order table does not move.
+{
+  const n = orders();
+  for (const q of ['أكد', 'أكد الطلب', 'أيوه اطلبه', 'confirm']) {
+    await worker.fetch(new Request('https://cashloop.test/api/assistant', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-device-id': 'phone-1' },
+      body: JSON.stringify({ q }),
+    }), env);
+  }
+  check('no spoken phrase places an order', orders() === n, `orders=${orders()}`);
+}
+
 console.log(out.join('\n'));
 const fails = out.filter((l) => l.startsWith('FAIL')).length;
 console.log(`\n${out.length - fails}/${out.length} checks passed`);
