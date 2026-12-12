@@ -10,11 +10,13 @@ written down. It writes the same shape the build already expects, so the built s
 Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment, the same as every other deploy step.
 """
 import json
+from _prodguard import require_prod, strip_flags
 import os
 import subprocess
 import sys
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/catalogue.json'
+ARGS = strip_flags(sys.argv)
+OUT = ARGS[1] if len(ARGS) > 1 else '/tmp/catalogue.json'
 DB = os.environ.get('CATALOGUE_DB', 'cashloop')
 
 PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 'subcategory', 'unit',
@@ -112,4 +114,5 @@ def main():
 
 
 if __name__ == '__main__':
+    require_prod(sys.argv, 'export_catalogue.py')
     main()

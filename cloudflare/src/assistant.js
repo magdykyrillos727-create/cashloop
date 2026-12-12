@@ -13,6 +13,8 @@ import { siteIndexIds, wordInIndex } from './siteindex.js';
 import { lineCashbackCents } from './orders.js';
 import { TOOL_DECLS, createCart, runToolLoop } from './tools.js';
 
+import { memo } from './cache.js';
+
 const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
 // A number in a sentence is a quantity, not a word to search. "عايز ٢ سكر ستيفيا" is two of them and
@@ -1580,21 +1582,19 @@ function pricesAreReal(text, basket) {
 // A number in the admin settings is the number the app uses: changing it there changes it here at once.
 // The settings table is small and a turn asks for six of its numbers, so it is read once per request instead
 // of once per key: six statements became one, and the answer is the same number the admin screen holds.
-const settingsCache = new WeakMap();
+// The settings row, kept for a minute: it is read on every assistant request and changes when the owner edits the
+// admin screen. The TTL means a change lands on its own within the minute, and POST /api/admin/cache/flush lands
+// it immediately. Nothing that can be charged is kept here.
+const SETTINGS_TTL_MS = 60 * 1000;
 function allSettings(env) {
-  let p = settingsCache.get(env);
-  if (!p) {
-    p = Promise.resolve()
-      .then(() => env.DB.prepare('SELECT key, value FROM settings').all())
-      .then((r) => {
-        const m = new Map();
-        for (const row of (r && r.results) || []) m.set(row.key, row.value);
-        return m;
-      })
-      .catch(() => new Map());
-    settingsCache.set(env, p);
-  }
-  return p;
+  return memo(env, 'settings:all', SETTINGS_TTL_MS, () => Promise.resolve()
+    .then(() => env.DB.prepare('SELECT key, value FROM settings').all())
+    .then((r) => {
+      const m = new Map();
+      for (const row of (r && r.results) || []) m.set(row.key, row.value);
+      return m;
+    })
+    .catch(() => new Map()));
 }
 async function settingNumber(env, key, fallback) {
   try {
@@ -1788,7 +1788,10 @@ async function orderContext(env, caller) {
   } catch (e) {
     // A guest has no wallet and no pass: the invoice is the goods plus delivery, and that is not an error.
   }
-  return { wallet_cents, pass, delivery_fee, cashback_bp };
+  return { wallet_cents, pass, delivery_fee, cashback_bp,
+    // Who is asking. The place_order tool needs it to write a prepared intent that only this customer can
+    // confirm; the same guest-or-account identity the order path uses, and nothing more.
+    user_id: (caller && caller.userId) || null, device_id: (caller && caller.deviceId) || null };
 }
 
 // The model's order, with its ids checked against the rows it was shown.
@@ -1969,6 +1972,22 @@ async function saveCart(env, caller, lines, merchantId) {
   }
 }
 
+// Whether the (category, price_cents) index exists, asked once per environment and remembered: a shelf filter
+// should not pay a full-table read for a range an index can answer, and a database that predates the index
+// still answers, it just pays for it and books it against the daily budget.
+const FILTER_INDEX = new WeakMap();
+async function filterIndexed(env) {
+  const known = FILTER_INDEX.get(env);
+  if (known !== undefined) return known;
+  let yes = false;
+  try {
+    const r = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_products_category_price'").first();
+    yes = !!r;
+  } catch (e) { yes = false; }
+  if (env && typeof env === 'object') FILTER_INDEX.set(env, yes);
+  return yes;
+}
+
 function toolDispatcher(env, seedRows, ctx) {
   const byId = new Map(seedRows.map((r) => [String(r.id), r]));
   const allowed = new Set();
@@ -2085,6 +2104,215 @@ function toolDispatcher(env, seedRows, ctx) {
       if (!out.item && !out.store) return { error: 'مفيش معلومة عن الصنف أو المحل ده' };
       return out;
     }
+    // Filtering the shelf itself rather than a name: "إيه اللي عندكم في المشروبات تحت 50 جنيه". A word goes
+    // through the same search a spoken name does, so the read stays inside the index; a filter with no word is
+    // a broad read of the table, and it pays from the same daily scan budget as the other whole-catalogue
+    // reads instead of running every time somebody asks what is cheap.
+    if (name === 'query_products') {
+      const word = String((args && args.query) || '').trim().slice(0, 80);
+      const cat = String((args && args.category) || '').trim().slice(0, 40);
+      const store = String((args && args.merchant) || '').trim().slice(0, 60);
+      const lim = Math.max(1, Math.min(12, Number(args && args.limit) || 8));
+      const money = (v) => (v != null && Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) : null);
+      const min = money(args && args.min_price_egp);
+      const max = money(args && args.max_price_egp);
+      if (!word && !cat && min == null && max == null) {
+        return { error: 'محتاج قسم أو مدى سعر أو كلمة من اسم الصنف. مش هفتح الكتالوج كله من غير سؤال.' };
+      }
+      let pool = [];
+      if (word) {
+        pool = await searchProducts(env, word, 12);
+      } else {
+        // A category with a price range is answered from the (category, price_cents) index, so it costs the rows
+        // it returns and nothing more. A price on its own, or a database where that index has not been created
+        // yet, still reads the table, and that read pays from the daily budget like every other broad one.
+        if ((!cat || !(await filterIndexed(env))) && !(await reserveFullScan(env, `filter:${cat}:${min}:${max}`))) {
+          return { error: 'مش هقدر أدور في الكتالوج كله دلوقتي. حدد اسم صنف أو براند وأنا أدور عليه.' };
+        }
+        const where = ['p.in_stock = 1', 'COALESCE(p.hidden,0) = 0'];
+        const binds = [];
+        if (cat) { where.push('p.category = ?'); binds.push(cat); }
+        if (min != null) { where.push('p.price_cents >= ?'); binds.push(min); }
+        if (max != null) { where.push('p.price_cents <= ?'); binds.push(max); }
+        try {
+          const r = await env.DB.prepare(
+            `SELECT p.id, p.name_ar, p.price_cents, p.unit, p.category, p.merchant_id, p.in_stock,
+                    m.name AS merchant_name, m.sector AS merchant_sector
+               FROM products p LEFT JOIN merchants m ON m.id = p.merchant_id
+              WHERE ${where.join(' AND ')} ORDER BY p.price_cents ASC LIMIT ?`
+          ).bind(...binds, lim * 3).all();
+          pool = r.results || [];
+        } catch (e) { return { error: 'القراءة فشلت، جرّب تاني' }; }
+      }
+      const inRange = pool.filter((r) => (min == null || Number(r.price_cents) >= min)
+        && (max == null || Number(r.price_cents) <= max)
+        && (!cat || norm(String(r.category || '')) === norm(cat))
+        && (!store || String(r.merchant_name || '').includes(store)));
+      const list = inRange.slice().sort((a, b) => Number(a.price_cents) - Number(b.price_cents)).slice(0, lim);
+      for (const r of list) { allowed.add(String(r.id)); if (!byId.has(String(r.id))) byId.set(String(r.id), r); }
+      return {
+        count: list.length,
+        filters: { category: cat || null, min_egp: min == null ? null : egp(min), max_egp: max == null ? null : egp(max), store: store || null },
+        items: list.map(visible),
+      };
+    }
+    // A recommendation is never a new product: the pool is what the same search already found, so the answer
+    // cannot leave the catalogue. A medicine is only ever weighed against itself - another pack or strength of
+    // the same name - and the filter lives here, in the tool, so a model that likes a cheaper neighbour cannot
+    // reach it. "Most ordered" reads order history for the pool's ids only, and says so when there is none.
+    if (name === 'recommendation') {
+      const q = String((args && args.query) || '').trim().slice(0, 80);
+      const basis = String((args && args.basis) || '').trim().toLowerCase();
+      const lim = Math.max(1, Math.min(6, Number(args && args.limit) || 3));
+      if (!q) return { error: 'محتاج أعرف بيرشح في إيه' };
+      if (!['cheapest', 'best_value', 'most_ordered'].includes(basis)) {
+        return { error: 'الأساس لازم cheapest أو best_value أو most_ordered' };
+      }
+      const pool = await searchProducts(env, q, 12);
+      // A medicine is not a shopping decision. This tool never ranks one and never hands its id to the basket:
+      // it answers facts about the exact medicine named - the same strength and the same form - and when either
+      // is missing or unclear it asks, or says it is not there. A different strength or form is a different
+      // medicine, and a cheaper neighbour is not a substitute for it.
+      if (pool.some((r) => isMedical(r))) {
+        const nameOf = (r) => norm(`${r.name_ar || ''} ${r.name_en || ''}`);
+        const named = pool.filter((r) => sharesName(q, r));
+        const saidS = strengthAsk(q, named);
+        const saidF = formIn(q);
+        let med = named;
+        if (saidF) med = med.filter((r) => hasForm(r, saidF));
+        // The strength has to be stated on the row and has to be the one he said. A row that states no strength
+        // is not the medicine he named a strength for, so it is not offered as if it were.
+        if (saidS) med = med.filter((r) => { const rs = strengthOf(nameOf(r)); return !!rs && strengthOk(saidS, r); });
+        const facts = (r) => ({
+          product_id: r.id, name: r.name_ar, price_egp: egp(r.price_cents), pack: r.unit || null,
+          merchant: r.merchant_name || null, in_stock: r.in_stock ? 1 : 0,
+        });
+        if (!med.length) {
+          return {
+            count: 0, basis, no_pick: true, unavailable: true, items: [],
+            say: (saidS || saidF) ? `مفيش ${q} بالتركيز أو الشكل ده عندنا، ومفيش بديل دوا.` : `مفيش ${q} عندنا، ومفيش بديل دوا.`,
+            note: 'الدوا مش بياخد بديل. قول للعميل إنه مش موجود وخلاص.',
+          };
+        }
+        const strengths = [...new Set(med.map((r) => { const rs = strengthOf(nameOf(r)); return rs ? `${rs.value} ${rs.unit}` : null; }).filter(Boolean))];
+        // Two strengths on the shelf and he named neither: ask, never choose. The rows come back as facts so the
+        // answer can be specific, and nothing here can be added to a basket.
+        if (!saidS && strengths.length > 1) {
+          return {
+            count: 0, basis, no_pick: true, needs_strength: true, strengths, items: med.slice(0, 4).map(facts),
+            // The options are the rows' own names, so a syrup is not offered as if it were a strength of a tablet.
+            say: `عندنا ${q}: ${med.slice(0, 4).map((r) => r.name_ar).join(' / ')}. تحب أنهي تركيز أو شكل؟`,
+            note: 'اسأل عن التركيز بالظبط. ممنوع تختار تركيز من نفسك.',
+          };
+        }
+        const shown = med.slice().sort((a, b) => Number(a.price_cents) - Number(b.price_cents)).slice(0, lim);
+        return {
+          count: shown.length, basis, no_pick: true, items: shown.map(facts),
+          say: shown.length === 1
+            ? `${shown[0].name_ar} بسعر ${egp(shown[0].price_cents)} جنيه من ${shown[0].merchant_name || 'المحل'}. تحب أضيفه؟`
+            : `عندنا ${shown.map((r) => `${r.name_ar} بـ${egp(r.price_cents)}`).join('، ')}. تحب أنهي واحد؟`,
+          note: 'دي حقائق بس. ممنوع تضيف دوا للسلة من غير ما العميل يقول هو عايزه بالاسم والكمية.',
+        };
+      }
+      if (!pool.length) return { count: 0, basis, items: [], note: 'مفيش حاجة بالاسم ده على الرف' };
+      const cheapest = () => pool.slice().sort((a, b) => Number(a.price_cents) - Number(b.price_cents));
+      let list = [];
+      let note = '';
+      let ordered = new Map();
+      if (basis === 'cheapest') {
+        list = cheapest();
+      } else if (basis === 'best_value') {
+        // Price per 100 g or 100 ml, from the size written on the pack. A row with no size cannot be compared
+        // on value, so it stays out instead of winning on a number nobody can check.
+        const per = (r) => {
+          const g = gramsInName(String(r.name_ar || '')) || gramsInName(String(r.unit || ''));
+          if (!g || !Number(r.price_cents)) return null;
+          return Math.round((Number(r.price_cents) * 100) / g);
+        };
+        const sized = pool.map((r) => ({ r, per: per(r) })).filter((x) => x.per != null);
+        if (sized.length < 2) {
+          note = 'مفيش مقاس مكتوب على أكتر من صنف، فالترشيح بالسعر';
+          list = cheapest();
+        } else {
+          list = sized.sort((a, b) => a.per - b.per).map((x) => ({ ...x.r, __per: x.per }));
+        }
+      } else {
+        const ids = pool.map((r) => Number(r.id)).filter(Boolean).slice(0, 40);
+        try {
+          const r = await env.DB.prepare(
+            `SELECT product_id, SUM(qty) AS n FROM order_items
+              WHERE product_id IN (${ids.map(() => '?').join(',')})
+              GROUP BY product_id ORDER BY n DESC LIMIT ?`
+          ).bind(...ids, lim).all();
+          ordered = new Map((r.results || []).map((x) => [String(x.product_id), Number(x.n)]));
+        } catch (e) { ordered = new Map(); }
+        if (!ordered.size) {
+          note = 'مفيش طلبات سابقة على الأصناف دي، فالترشيح بالسعر';
+          list = cheapest();
+        } else {
+          list = pool.filter((r) => ordered.has(String(r.id)))
+            .sort((a, b) => (ordered.get(String(b.id)) || 0) - (ordered.get(String(a.id)) || 0));
+        }
+      }
+      const out = list.slice(0, lim);
+      for (const r of out) { allowed.add(String(r.id)); if (!byId.has(String(r.id))) byId.set(String(r.id), r); }
+      const why = { cheapest: 'أرخص سعر', best_value: 'أوفر سعر لكل 100 جم/مل', most_ordered: 'الأكثر طلبًا' }[basis];
+      return {
+        basis, why, count: out.length,
+        ...(note ? { note } : {}),
+        items: out.map((r) => ({
+          ...visible(r),
+          ...(r.__per ? { price_per_100_egp: egp(r.__per) } : {}),
+          ...(ordered.has(String(r.id)) ? { ordered_qty: ordered.get(String(r.id)) } : {}),
+        })),
+      };
+    }
+    // Placing an order is the screen's job, not the model's. This tool reads the cart back - every line, its
+    // quantity, the delivery line and the total, all from the rows - and writes a prepared intent with a token.
+    // Nothing is ordered here: a spoken "yes" stops at this row, and only the confirm control on the screen can
+    // turn it into an order, through /api/orders/confirm, which re-prices and stops if the shelf moved.
+    if (name === 'place_order') {
+      const lines = cart.lines();
+      if (!lines.length) return { ok: false, error: 'السلة فاضية، ضيف الأصناف الأول' };
+      const order = { items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), recommendations: [] };
+      const inv = invoiceFromOrder([...byId.values()], order, ctx || {});
+      const held = inv.held || [];
+      if (held.length) {
+        return {
+          ok: false, needs_review: true,
+          held: held.map((h) => ({ product_id: h.product_id, name: h.name, reason: h.reason })),
+          note: 'الطلب موقوف لحد ما الكمية تتأكد من كلام العميل',
+        };
+      }
+      if (!inv.items.length) return { ok: false, error: 'مفيش صنف في الطلب' };
+      const uid = (ctx && (ctx.user_id || (ctx.device_id ? 'guest:' + ctx.device_id : ''))) || '';
+      if (!uid) return { ok: false, error: 'محتاج أعرف مين صاحب الطلب الأول' };
+      const token = 'oi-' + String(crypto.randomUUID()).replace(/-/g, '').slice(0, 20);
+      const snap = inv.items.map((i) => ({
+        product_id: Number(i.product_id), qty: Number(i.qty),
+        unit_price_cents: Number(i.price), name: String(i.name || '').slice(0, 120),
+      }));
+      try {
+        await env.DB.prepare(
+          `INSERT INTO order_intents (id, user_id, items_json, subtotal_cents, delivery_cents, total_cents, expires_at)
+           VALUES (?,?,?,?,?,?, datetime('now', '+15 minutes'))`
+        ).bind(token, uid, JSON.stringify(snap), Math.round(inv.goods), Math.round(inv.delivery), Math.round(inv.cashToPay)).run();
+      } catch (e) {
+        return { ok: false, error: 'مش هقدر أجهز الطلب دلوقتي، جرّب تاني' };
+      }
+      return {
+        ok: true, needs_confirmation: true, intent_id: token,
+        items: inv.items.map((i) => ({
+          product_id: i.product_id, name: i.name, qty: i.qty, unit: i.unit, qty_text: i.qty_text || null,
+          // What the screen has to show: the exact pack, how many of it, and who sells it.
+          pack: i.size || i.unit || null, merchant: i.merchant || null,
+          unit_price_egp: egp(i.price), line_total_egp: egp(i.line_total),
+        })),
+        goods_egp: egp(inv.goods), delivery_egp: egp(inv.delivery), wallet_used_egp: egp(inv.walletUsed),
+        cashback_egp: egp(inv.cashback), total_egp: egp(inv.cashToPay), confirm_line: CONFIRM_LINE,
+        note: 'الطلب مش متسجل لسه. قول للعميل يراجع الفاتورة ويأكد من الزرار اللي على الشاشة.',
+      };
+    }
     return { error: `أداة مش معروفة: ${name}` };
   };
   return { dispatch, cart, byId };
@@ -2098,9 +2326,13 @@ function toolDispatcher(env, seedRows, ctx) {
 // cart, the invoice, delivery or a price, and any sentence the shelf could not answer - that last one is how a
 // missing item gets real alternatives instead of a bare «مفيش».
 const CART_OR_INFO = /(السلة|السله|سلة|سله|شيل|أشيل|اشيل|امسح|احذف|ضيف|ضيفه|حط|الفاتورة|فاتوره|فاتورة|راجع|مراجعة|الاجمالي|الإجمالي|اجمالي|إجمالي|بديل|بدائل|فاتح|مقفول|قافل|التوصيل|يوصل|بكام|كام|العلبة|علبه|الوزن|حجم|متاح)/;
+// A recommendation is its own kind of question: "إيه أرخص زيت" is one ask the shelf can answer by name, so the
+// tool path has to open for it even though nothing in the sentence asks about the cart.
+const RECO_WORDS = /(أرخص|ارخص|الأرخص|الارخص|أوفر|اوفر|الأوفر|الاوفر|أفضل سعر|افضل سعر|أكثر طلب|اكثر طلب|الأكثر مبيع|الاكثر مبيع|ترشح|رشحلي|اقترح|قسم|تحت \d)/;
 function wantsTools(query, rows) {
   if (asksOf(query).length >= 2) return true;
   if (CART_OR_INFO.test(String(query || ''))) return true;
+  if (RECO_WORDS.test(String(query || ''))) return true;
   if (!rows || !rows.length) return true;
   return false;
 }
@@ -2341,6 +2573,26 @@ function sharesName(ask, row) {
   // knows those pairs, so the gate uses the same list instead of a stricter rule of its own.
   return said.some((w) => [w, ...variants(w)].some((v) => v && words.some((h) => h.includes(v) || (h.length >= 3 && v.includes(h)) || dice(v, h) >= 0.7)));
 }
+// The form a medicine comes in, said as one of a group of words. A cream is not a tablet and a syrup is not a
+// capsule: at a pharmacy the form is part of what the medicine is, exactly like its strength.
+const FORM_GROUPS = [
+  ['قرص', 'اقراص', 'أقراص', 'حبوب'],
+  ['كبسول', 'كبسولات', 'كبسوله', 'كبسولة'],
+  ['شراب', 'سائل', 'شرب'],
+  ['كريم'], ['مرهم'], ['جل'], ['سبراي'], ['نقط', 'قطرة', 'قطره'], ['فوار'],
+  ['لبوس', 'تحاميل', 'تحميله'], ['امبول', 'أمبول', 'حقن'], ['فيال'],
+];
+function formIn(text) {
+  const t = norm(text);
+  for (const g of FORM_GROUPS) if (g.some((w) => t.includes(norm(w)))) return g[0];
+  return null;
+}
+function hasForm(row, form) {
+  const group = FORM_GROUPS.find((g) => g[0] === form) || [form];
+  const hay = norm(`${row.name_ar || ''} ${row.name_en || ''}`);
+  return group.some((w) => hay.includes(norm(w)));
+}
+
 const coreOf = (spoken) => normPhon(spoken).split(' ').filter((t) => t && !FORM_WORDS.has(t) && !/[0-9٠-٩]/.test(t));
 function decideMatch(spoken, qty, rows) {
   const name = normPhon(spoken).split(' ').filter(Boolean).slice(0, 2).join(' ');
@@ -2502,6 +2754,32 @@ function invoiceFromOrder(rows, order, ctx) {
     // to what the catalogue holds, and the number sitting next to it has to be a whole number from 1 to 20. When
     // either is not there the line leaves the invoice, comes back for review with no substitute attached, and
     // says why.
+    // A medicine keeps the strength and the form that were said. A row of the same name at another strength, or
+    // in another form, is a different medicine - not a substitute - so it leaves the invoice for review instead
+    // of being invoiced on a guess. Only a row that states a strength is judged, and only when the sentence
+    // states one too: a row that names no strength is not contradicted by silence.
+    // The guard covers the line this turn added. A line the basket already held was read back and agreed to in
+    // an earlier turn, and the sentence being said now says nothing about it.
+    if (guardQty && isMedical(row) && !(ctx && ctx.preIds && ctx.preIds.indexOf(String(row.id)) >= 0)) {
+      const rowS = strengthOf(norm(`${row.name_ar || ''} ${row.name_en || ''}`));
+      const saidS = strengthAsk(String(ctx.text || ''), rows);
+      if (rowS && saidS && !strengthOk(saidS, row)) {
+        held.push({
+          product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
+          reason: 'strength', spoken_name: String(ctx.text || '').slice(0, 40), spoken_strength: `${saidS.value} ${saidS.unit}`,
+          row_strength: `${rowS.value} ${rowS.unit}`,
+        });
+        continue;
+      }
+      const saidF = formIn(String(ctx.text || ''));
+      if (saidF && !hasForm(row, saidF)) {
+        held.push({
+          product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
+          reason: 'form', spoken_name: String(ctx.text || '').slice(0, 40), spoken_form: saidF,
+        });
+        continue;
+      }
+    }
     let saidQty = null;
     const before = !!(ctx && ctx.preIds && ctx.preIds.indexOf(String(row.id)) >= 0);
     if (guardQty && !before) {
@@ -3325,6 +3603,15 @@ async function respondCore(env, q, pending, caller, appCart) {
       model_json: order.raw,
       // Which tools the model asked for and in what order, so a proof can show the dispatch itself.
       tool_calls: toolRun ? toolRun.trace.map((t) => ({ name: t.name, args: t.args })) : null,
+      // The order the assistant prepared and did not place. The screen shows this read-back and posts the token
+      // to /api/orders/confirm; nothing else can place it, and nothing here has been ordered yet.
+      intent: (() => {
+        const t = toolRun && (toolRun.trace || []).find((x) => x.name === 'place_order' && x.result && x.result.intent_id);
+        return t ? {
+          id: t.result.intent_id, items: t.result.items || [],
+          goods_egp: t.result.goods_egp, delivery_egp: t.result.delivery_egp, total_egp: t.result.total_egp,
+        } : null;
+      })(),
     };
   }
   // No model, no invented answer: keep only the rows that matched the words he actually said.

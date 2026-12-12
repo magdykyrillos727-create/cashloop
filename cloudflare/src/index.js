@@ -5,6 +5,7 @@ import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './
 import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
+import { flush as cacheFlush } from './cache.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -43,6 +44,16 @@ async function identity(req, env) {
   const deviceId = req.headers.get('x-device-id') || null;
   if (!userId && !deviceId) return null;
   return { userId, deviceId, session };
+}
+
+// A confirmation belongs to the basket it was read back from. Any change to the basket - a line added, a
+// quantity changed, a line removed, a cart adopted after sign-in - expires every prepared order that customer
+// has, so an old token cannot place an order the screen is no longer showing.
+async function expireIntents(env, who) {
+  const userId = who.userId || ('guest:' + who.deviceId);
+  try {
+    await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE user_id=? AND status='prepared'").bind(userId).run();
+  } catch (e) { /* a database that cannot answer leaves the token to its own 15-minute expiry */ }
 }
 
 async function openCart(env, who, merchantId) {
@@ -382,6 +393,14 @@ async function handle(req, env, url) {
     // One load reads the log once. There is no polling and no timer: a console that watched the database
     // would spend the allowance it exists to protect.
     if (path === '/console' && req.method === 'GET') {
+      // The owner changed a setting and does not want to wait out the minute: this forgets the settings cache on
+      // every isolate at once, by moving a stamp they check. Nothing chargeable is cached, so nothing chargeable
+      // can go stale here either.
+      if (path === '/admin/cache/flush' && req.method === 'POST') {
+        if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
+        const stamp = await cacheFlush(env);
+        return json({ ok: true, flushed_at: stamp });
+      }
       if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
       if (!(await consoleReady(env))) {
         return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">'
@@ -598,15 +617,27 @@ async function handle(req, env, url) {
 
     try {
       if (path === '/cart' && req.method === 'GET') return await getCart(url, env, who);
-      if (path === '/cart/items' && req.method === 'POST') return await addItem(req, env, who);
-      if (path === '/cart/adopt' && req.method === 'POST') return await adopt(req, env, who);
+      if (path === '/cart/items' && req.method === 'POST') {
+        const r = await addItem(req, env, who);
+        await expireIntents(env, who);
+        return r;
+      }
+      if (path === '/cart/adopt' && req.method === 'POST') {
+        const r = await adopt(req, env, who);
+        await expireIntents(env, who);
+        return r;
+      }
       const m = path.match(/^\/cart\/items\/(\d+)$/);
       if (m && (req.method === 'PATCH' || req.method === 'DELETE')) {
         if (req.method === 'DELETE') {
           const b = new Request(req.url, { method: 'POST', body: JSON.stringify({ qty: 0 }), headers: req.headers });
-          return await setQty(b, env, Number(m[1]), who);
+          const r = await setQty(b, env, Number(m[1]), who);
+          await expireIntents(env, who);
+          return r;
         }
-        return await setQty(req, env, Number(m[1]), who);
+        const r = await setQty(req, env, Number(m[1]), who);
+        await expireIntents(env, who);
+        return r;
       }
       // The quote the drawer shows before he confirms. It prices the basket from the shelf, adds the
       // delivery line unless a pass covers it, and says how many deliveries are left - the same
@@ -781,6 +812,90 @@ async function handle(req, env, url) {
           if (undo.length) await env.DB.batch(undo);
         }
         return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
+      }
+      // The screen was closed or went back without a tap: the token dies here, so a later stray request cannot
+      // place an order nobody is looking at. Idempotent, and it only touches this customer's own prepared row.
+      if (path === '/orders/intent/cancel' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const cancelId = String((b && b.intent_id) || '').trim();
+        if (!cancelId) return bad('intent_id مطلوب');
+        const cancelUser = who.userId || ('guest:' + who.deviceId);
+        await env.DB.prepare("UPDATE order_intents SET status='cancelled' WHERE id=? AND user_id=? AND status='prepared'")
+          .bind(cancelId, cancelUser).run();
+        return json({ ok: true, cancelled: true, intent_id: cancelId });
+      }
+      // POST /api/orders/confirm - the only path that can turn a prepared intent into a real order.
+      //
+      // The assistant read the order back and the screen showed a confirm control; this is the tap. It re-prices
+      // the intent's lines from products before writing anything, so a shelf that moved since the read-back stops
+      // the order and shows the new numbers instead of charging a price nobody agreed to. The intent id is the
+      // idempotency key, so a double tap is one order, and an expired intent (15 minutes) has to be read back and
+      // confirmed again. A spoken "yes" never reaches here: only this request does.
+      if (path === '/orders/confirm' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const intentId = String((b && b.intent_id) || '').trim();
+        if (!intentId) return bad('intent_id مطلوب');
+        const userId = who.userId || ('guest:' + who.deviceId);
+        const intent = await env.DB.prepare('SELECT * FROM order_intents WHERE id=?').bind(intentId).first();
+        if (!intent) return bad('الطلب مش موجود', 404);
+        if (intent.user_id !== userId) return json({ error: 'الطلب مش بتاعك', rule: 'not_yours' }, 403);
+        if (intent.status === 'placed') {
+          const o = intent.order_id
+            ? await env.DB.prepare('SELECT public_id, total_cents FROM orders WHERE id=?').bind(intent.order_id).first() : null;
+          return json({ ok: true, already: true, order_id: intent.order_id, public_id: o && o.public_id, total_cents: o ? o.total_cents : intent.total_cents });
+        }
+        if (intent.status !== 'prepared') return json({ error: 'الطلب ده اتلغى أو انتهت صلاحيته', rule: intent.status }, 409);
+        const expired = await env.DB.prepare("SELECT (datetime('now') > ?) AS old").bind(intent.expires_at).first();
+        if (expired && expired.old) {
+          await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=?").bind(intentId).run();
+          return json({ error: 'الفاتورة دي قديمة، راجع الطلب تاني', rule: 'expired' }, 410);
+        }
+        let want = [];
+        try { want = JSON.parse(intent.items_json); } catch (e) { want = []; }
+        if (!Array.isArray(want) || !want.length) return bad('الطلب فاضي', 400);
+        const ids = [...new Set(want.map((l) => Number(l.product_id)).filter(Boolean))];
+        if (!ids.length) return bad('الطلب فاضي', 400);
+        const prodRows = await env.DB.prepare(
+          `SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden
+             FROM products WHERE id IN (${ids.map(() => '?').join(',')})`
+        ).bind(...ids).all();
+        const prods = new Map((prodRows.results || []).map((r) => [Number(r.id), r]));
+        const moved = [];
+        const priced = [];
+        for (const l of want) {
+          const p = prods.get(Number(l.product_id));
+          if (!p || p.hidden) return json({ error: 'المنتج مش موجود', rule: 'gone', product_id: l.product_id }, 404);
+          if (!p.in_stock) return json({ error: 'المنتج مش متوفر دلوقتي', rule: 'stock', product_id: l.product_id }, 409);
+          const now = Number(p.price_cents);
+          if (now !== Number(l.unit_price_cents)) moved.push({ product_id: Number(l.product_id), shown: Number(l.unit_price_cents), now });
+          priced.push({ product_id: Number(l.product_id), merchant_id: Number(p.merchant_id), variant_id: null, qty: Math.max(1, Math.min(99, Number(l.qty) || 1)), unit: now });
+        }
+        if (moved.length) {
+          await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=?").bind(intentId).run();
+          return json({ error: 'الأرقام اتغيرت', rule: 'price_changed', lines: moved }, 409);
+        }
+        const cart = await openCart(env, who, priced[0].merchant_id);
+        await env.DB.batch(priced.map((l) => env.DB.prepare(
+          `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+           VALUES (?,?,?,?,?)
+           ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+           DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
+        ).bind(cart.id, l.product_id, l.variant_id, l.qty, l.unit)));
+        const r = await placeOrder(env, {
+          userId, cartId: cart.id, merchantId: null,
+          address: (b && b.address) || null, payment: (b && b.payment) || 'cash',
+          idemKey: 'intent:' + intentId,
+        });
+        if (r.error) return json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400);
+        await env.DB.prepare("UPDATE order_intents SET status='placed', order_id=? WHERE id=?").bind(r.order.id, intentId).run();
+        // The placement log: what was ordered, how much of it, and what it cost, on the same console row every
+        // other request writes. Payloads are a count and a total here, never a person's basket.
+        await logRequest(env, {
+          kind: 'order', path: '/orders/confirm', userId,
+          text: `intent ${intentId} order ${r.order.public_id} items ${(r.items || []).length} total ${r.order.total_cents}`,
+          tools: `confirm:${(r.items || []).length}`,
+        });
+        return json({ ...r, intent_id: intentId });
       }
       if (path === '/orders' && req.method === 'GET') {
         const rows = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY placed_at DESC LIMIT 50')
