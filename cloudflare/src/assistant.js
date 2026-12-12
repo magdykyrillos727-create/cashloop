@@ -1512,6 +1512,13 @@ async function modelBudget(env, model, kind) {
 
 // One JSON call, no prose. responseMimeType makes the reply valid JSON with no fences, and thinking is off
 // because a flash model that thinks spends the whole budget and answers nothing.
+// A call that ran out of time is the model being unavailable, not the customer's sentence being wrong. It used to
+// come back as an ordinary failure, so the chain moved on without cooling anything: every request then paid the
+// same eight seconds on the same slow model, again and again, and the answer arrived from the code path after
+// sixteen seconds. A timeout is now the same signal as a 5xx - cool this model for the usual window and let the
+// next one answer.
+const timedOut = (e) => !!(e && (e.name === 'AbortError' || /abort|timed? ?out/i.test(String((e && e.message) || e))));
+
 async function geminiJson(env, model, system, user, maxTokens = 700) {
   const key = env && env.GEMINI_API_KEY;
   if (!key) return { error: 'no key' };
@@ -1546,7 +1553,7 @@ async function geminiJson(env, model, system, user, maxTokens = 700) {
       return { json: { reply: reply.replace(/\\"/g, '"').replace(/\\n/g, ' '), items: ids.map((id, i) => ({ product_id: id, qty: qtys[i] || 1 })), recommendations: [] }, text: clean, usage };
     }
   } catch (e) {
-    return { error: String(e && e.message || e).slice(0, 160) };
+    return { error: timedOut(e) ? 'timeout' : String(e && e.message || e).slice(0, 160) };
   } finally {
     clearTimeout(timer);
   }
@@ -1670,7 +1677,7 @@ async function orderWithModel(env, query, rows, ctx) {
       // show what it saw and not just what it said.
       return { ok: true, value: { ...normaliseOrder(r.json), model, raw: r.text, usage: r.usage || null, sent: catalogue } };
     }
-    return { ok: false, down: !!(r.error && /http (429|50[0-9])/.test(r.error)) };
+    return { ok: false, down: !!(r.error && (/http (429|50[0-9])/.test(r.error) || r.error === 'timeout')) };
   });
 }
 
@@ -1719,7 +1726,7 @@ async function geminiToolTurn(env, model, contents, remaining = 0) {
     if (!parts.length) return { ok: false, reason: 'empty' };
     return { ok: true, parts, usage, model };
   } catch (e) {
-    return { ok: false, reason: String((e && e.message) || e).slice(0, 120) };
+    return { ok: false, reason: String((e && e.message) || e).slice(0, 120), down: timedOut(e) };
   } finally {
     clearTimeout(timer);
   }
@@ -2476,7 +2483,8 @@ async function askModel(env, q, hits) {
       await logTokens(env, model, { prompt: u.promptTokenCount || 0, output: u.candidatesTokenCount || 0, total: u.totalTokenCount || 0 }, 'answer');
       return { ok: true, value: { text, model } };
     } catch (e) {
-      return { ok: false, down: false }; // a slow or broken call is a failure to fail over from, not an error
+      // A slow call is a reason to cool this model, not a reason to keep paying it: see timedOut().
+      return { ok: false, down: timedOut(e) };
     } finally {
       clearTimeout(timer);
     }
