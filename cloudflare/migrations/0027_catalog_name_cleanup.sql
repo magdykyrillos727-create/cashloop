@@ -1,3 +1,12 @@
+-- 0027, not 0025: feat/place-order already carries 0025_product_filter_index.sql and 0026_order_intents.sql,
+-- and feat/shelf-tools carries a 0025 of its own. This one takes the first number free on every branch.
+--
+-- The broken decimals did not come from our import. Egyptian listings print the same Arabic defect
+-- («موكسي ديجرين 5.%»، «بريموكوما 2.%»، «نوتري بروكس 77.%»، «اتروبين سلفات 1.%») while the English name on the
+-- same page states the strength correctly (0.5%, 0.2%, 0.77%, 0.1%). So the Arabic side of those sources cannot
+-- be trusted for a strength, and a re-import must never take a strength from it: read the English name, and
+-- check it against the manufacturer or an official listing before writing a number into a product name.
+--
 -- Group 2 of the catalogue audit: names repaired in place, row by row, by id.
 --
 -- Nothing is merged, renamed for style, or re-priced. Each line changes one name and only the defect it
