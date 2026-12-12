@@ -735,12 +735,18 @@ window.ai2ConfirmIntent = async (btn) => {
   if (btn) { btn.disabled = true; btn.textContent = t('بأكد…','Confirming…'); }
   try {
     const r = await api('/orders/confirm', { method: 'POST', body: { intent_id: it.id } });
+    const order = r && r.order;
+    const number = order && typeof order.public_id === 'string' ? order.public_id.trim() : '';
+    if (!r || r.error || r.ok === false || !order || !Number.isSafeInteger(order.id) || order.id < 1 || !number ||
+        !['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered'].includes(order.status)) {
+      throw new Error(t('مقدرناش نتأكد إن الطلب اتسجل. راجع طلباتك قبل ما تحاول تاني.', 'We could not verify the order. Check your orders before trying again.'));
+    }
     AI2.intent = null; AI2.intentNote = null;
     cart = { m: null, i: {} }; saveCart(); if (typeof cartBar === 'function') cartBar();
-    AI2.log.push({ me: false, t: `${t('تم الطلب','Order placed')} ✅ ${r.public_id || ''}` });
+    AI2.log.push({ me: false, t: `${t('تم الطلب','Order placed')} ✅ ${number}` });
     if (AI2.log.length > 14) AI2.log = AI2.log.slice(-14);
     ai2Render();
-    if (typeof ai2Speak === 'function') ai2Speak(t('تم الطلب، رقم ','Order placed, number ') + (r.public_id || ''));
+    if (typeof ai2Speak === 'function') ai2Speak(t('تم الطلب، رقم ','Order placed, number ') + number);
   } catch (e) {
     const why = String((e && e.message) || '').trim() || t('مش عارف أأكد دلوقتي','Could not confirm right now');
     AI2.intentNote = why;

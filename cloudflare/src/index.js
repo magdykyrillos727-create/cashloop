@@ -849,8 +849,11 @@ async function handle(req, env, url) {
         if (intent.user_id !== userId) return json({ error: 'الطلب مش بتاعك', rule: 'not_yours' }, 403);
         if (intent.status === 'placed') {
           const o = intent.order_id
-            ? await env.DB.prepare('SELECT public_id, total_cents FROM orders WHERE id=?').bind(intent.order_id).first() : null;
-          return json({ ok: true, already: true, order_id: intent.order_id, public_id: o && o.public_id, total_cents: o ? o.total_cents : intent.total_cents });
+            ? await env.DB.prepare('SELECT id, public_id, status, total_cents FROM orders WHERE id=? AND user_id=?').bind(intent.order_id, userId).first() : null;
+          if (!o || !o.public_id || !['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered'].includes(o.status)) {
+            return json({ error: 'مقدرناش نتأكد إن الطلب اتسجل. راجع طلباتك قبل ما تحاول تاني.', rule: 'order_unverified' }, 409);
+          }
+          return json({ ok: true, already: true, order: o, order_id: o.id, public_id: o.public_id, total_cents: o.total_cents });
         }
         if (intent.status !== 'prepared') return json({ error: 'الطلب ده اتلغى أو انتهت صلاحيته', rule: intent.status }, 409);
         const expired = await env.DB.prepare("SELECT (datetime('now') > ?) AS old").bind(intent.expires_at).first();
@@ -895,6 +898,9 @@ async function handle(req, env, url) {
           idemKey: 'intent:' + intentId,
         });
         if (r.error) return json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400);
+        if (!r.order || !r.order.id || !r.order.public_id || !['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered'].includes(r.order.status)) {
+          return json({ error: 'مقدرناش نتأكد إن الطلب اتسجل. راجع طلباتك قبل ما تحاول تاني.', rule: 'order_unverified' }, 409);
+        }
         await env.DB.prepare("UPDATE order_intents SET status='placed', order_id=? WHERE id=?").bind(r.order.id, intentId).run();
         // The placement log: what was ordered, how much of it, and what it cost, on the same console row every
         // other request writes. Payloads are a count and a total here, never a person's basket.

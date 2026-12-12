@@ -114,6 +114,16 @@ const confirm = async (id, device = 'phone-1') => {
   const r = await confirm(intentId);
   check('a second tap answers the same order', r.status === 200 && r.body.already === true, JSON.stringify(r.body).slice(0, 100));
   check('a second tap writes no second order', orders() === n, `orders=${orders()}`);
+  check('a second tap returns the actual order row with its number', r.body.order?.public_id === r.body.public_id && !!r.body.public_id && r.body.order.status === 'placed');
+  const dbId = r.body.order.id;
+  db.prepare('UPDATE order_intents SET order_id=NULL WHERE id=?').run(intentId);
+  try {
+    const orphan = await confirm(intentId);
+    check('an orphaned repeat intent is refused without a success receipt', orphan.status === 409 && orphan.body.rule === 'order_unverified' && !orphan.body.ok && !orphan.body.order);
+    check('an orphaned repeat writes no replacement order', orders() === n);
+  } finally {
+    db.prepare('UPDATE order_intents SET order_id=? WHERE id=?').run(dbId, intentId);
+  }
 }
 
 // 5. The shelf moved between the read-back and the tap: nothing is written, and it says so.
