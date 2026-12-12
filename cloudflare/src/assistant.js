@@ -1698,7 +1698,8 @@ const ORDER_SYSTEM = `مساعد طلبات Cash Loop - بني مزار. رد ب
 - rec: 1 لـ3 بدايل من نفس الكتالوج، بسبب قصير.
 - ممنوع أسعار أو أرقام جنيه في r: الكود بيحسب السعر والإجمالي والتوصيل والكاش باك.
 - ممنوع تأليف صنف. لو مش موجود قول كده في r ورشّح من الكتالوج.
-- لو مش طلب منتج (شكوى/سؤال عن التطبيق/كلام مش مفهوم) سيب i فاضية واسأل سؤال قصير واحد.`;
+- لو مش طلب منتج (شكوى/سؤال عن التطبيق/كلام مش مفهوم) سيب i فاضية واسأل سؤال قصير واحد.
+- متقولش "طلبت" ولا "ضفت" ولا "جهزت" قبل ما العميل يأكد: لسه مفيش حاجة اتضافت. قول "لقيت" واسأله يحب تضيفه.`;
 
 // The models, in the order they are tried, and this list is the only place the order lives: GEMINI_MODEL is
 // comma separated, first is the primary and the rest are the fallbacks in order. Nothing else in the
@@ -3040,7 +3041,8 @@ async function extractVoice(env, audio, caller) {
 const REPLY_PROMPT = `اكتب رد قصير بالمصري، سطرين بالكتير، على اللي العميل طلبه.
 رجّع JSON بس: {"reply":"الرد","rec_ids":[أرقام من قائمة الترشيحات بس]}
 - ممنوع تذكر أي سعر أو أي منتج مش في قائمة الترشيحات.
-- ممنوع ترشح أي دوا أو بديل دوا. لو مفيش ترشيحات سيب rec_ids فاضية.`;
+- ممنوع ترشح أي دوا أو بديل دوا. لو مفيش ترشيحات سيب rec_ids فاضية.
+- متقولش "طلبت" ولا "ضفت" قبل ما العميل يأكد: قول "لقيت" واسأله.`;
 async function replyVoice(env, said, confirmed, candidates, caller) {
   const facts = confirmed.map((c) => `- ${c.name} × ${c.qty} = ${Math.round((c.line_total || 0) / 100)} جنيه`).join('\n') || '(مفيش أصناف مؤكدة)';
   const cands = candidates.slice(0, 6).map((c) => `#${c.id} ${c.name_ar} ${Math.round(c.price_cents / 100)} جنيه`).join('\n') || '(مفيش)';
