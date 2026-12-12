@@ -242,7 +242,11 @@ const dropArticle = (w) => {
   if (w.startsWith('ال') && w.length >= 5) return w.slice(2);
   return w;
 };
-const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS)).map(dropArticle);
+// How the street spells a word the shelf writes differently. The catalogue says أرز (folded: ارز) and the customer
+// says رز: with nothing joining the two, «عايز رز» looked in the index under ر, found no ارز, read the whole
+// catalogue (18,000 rows) and still answered "not available" - for the most ordinary thing on the shelf.
+const COLLOQUIAL = { رز: 'ارز' };
+const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS)).map((w) => { const d = dropArticle(w); return COLLOQUIAL[d] || COLLOQUIAL[w.replace(/^ال/, '')] || d; });
 // A microphone that loses the rest of the sentence leaves a fragment, and a fragment is not a request.
 // "32" alone reached the matcher as a product (a 32 mg medicine) and as a quantity (32 of them), and
 // built an invoice of 3,840 جنيه out of one lost syllable. A number, a unit word or the word مقاس on its
