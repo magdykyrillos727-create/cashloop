@@ -734,7 +734,7 @@ window.ai2ConfirmIntent = async (btn) => {
   const label = btn && btn.textContent;
   if (btn) { btn.disabled = true; btn.textContent = t('بأكد…','Confirming…'); }
   try {
-    const r = await api('/orders/confirm', { method: 'POST', body: { intent_id: it.id } });
+    const r = await api('/orders/confirm', { method: 'POST', body: { intent_id: it.id, items: ai2CartPayload().items } });
     const order = r && r.order;
     const number = order && typeof order.public_id === 'string' ? order.public_id.trim() : '';
     if (!r || r.error || r.ok === false || !order || !Number.isSafeInteger(order.id) || order.id < 1 || !number ||
@@ -751,7 +751,7 @@ window.ai2ConfirmIntent = async (btn) => {
     const why = String((e && e.message) || '').trim() || t('مش عارف أأكد دلوقتي','Could not confirm right now');
     AI2.intentNote = why;
     // A stopped confirm is dead on the server too: it has to be read back and confirmed again.
-    if (e && ['price_changed', 'stock', 'gone', 'expired', 'cancelled', 'not_yours'].includes(e.rule)) AI2.intent = null;
+    if (e && ['price_changed', 'cart_changed', 'stock', 'gone', 'expired', 'cancelled', 'not_yours'].includes(e.rule)) AI2.intent = null;
     if (btn) { btn.disabled = false; btn.textContent = label || t('أكد الطلب','Confirm the order'); }
     ai2Render();
   }

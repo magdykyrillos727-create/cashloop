@@ -861,47 +861,38 @@ async function handle(req, env, url) {
           await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=?").bind(intentId).run();
           return json({ error: 'الفاتورة دي قديمة، راجع الطلب تاني', rule: 'expired' }, 410);
         }
-        let want = [];
-        try { want = JSON.parse(intent.items_json); } catch (e) { want = []; }
-        if (!Array.isArray(want) || !want.length) return bad('الطلب فاضي', 400);
-        const ids = [...new Set(want.map((l) => Number(l.product_id)).filter(Boolean))];
-        if (!ids.length) return bad('الطلب فاضي', 400);
-        const prodRows = await env.DB.prepare(
-          `SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden
-             FROM products WHERE id IN (${ids.map(() => '?').join(',')})`
-        ).bind(...ids).all();
-        const prods = new Map((prodRows.results || []).map((r) => [Number(r.id), r]));
-        const moved = [];
-        const priced = [];
-        for (const l of want) {
-          const p = prods.get(Number(l.product_id));
-          if (!p || p.hidden) return json({ error: 'المنتج مش موجود', rule: 'gone', product_id: l.product_id }, 404);
-          if (!p.in_stock) return json({ error: 'المنتج مش متوفر دلوقتي', rule: 'stock', product_id: l.product_id }, 409);
-          const now = Number(p.price_cents);
-          if (now !== Number(l.unit_price_cents)) moved.push({ product_id: Number(l.product_id), shown: Number(l.unit_price_cents), now });
-          priced.push({ product_id: Number(l.product_id), merchant_id: Number(p.merchant_id), variant_id: null, qty: Math.max(1, Math.min(99, Number(l.qty) || 1)), unit: now });
+        let snapshot;
+        try { snapshot = JSON.parse(intent.items_json); } catch {}
+        const want = snapshot && snapshot.items;
+        if (snapshot?.payment !== 'cash' || !Array.isArray(want) || !want.length ||
+            want.some(l => !Number.isSafeInteger(l.product_id) || l.product_id < 1 ||
+              (l.variant_id !== null && (!Number.isSafeInteger(l.variant_id) || l.variant_id < 1)) ||
+              !Number.isFinite(l.qty) || l.qty <= 0 || l.qty > 20 ||
+              !Number.isSafeInteger(l.unit_price_cents) || l.unit_price_cents < 1)) {
+          return json({ error: 'الفاتورة دي محتاجة مراجعة، افتح السلة تاني', rule: 'expired' }, 409);
         }
-        if (moved.length) {
-          await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=?").bind(intentId).run();
-          return json({ error: 'الأرقام اتغيرت', rule: 'price_changed', lines: moved }, 409);
+        const signature = (ls) => ls.map(l => `${Number(l.product_id)}:${Number(l.variant_id) || 0}:${Number(l.qty)}`).sort().join('|');
+        if (!Array.isArray(b.items) || b.items.some(l => !l || typeof l !== 'object') || signature(b.items) !== signature(want)) {
+          await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=? AND status='prepared'").bind(intentId).run();
+          return json({ error: 'السلة اتغيرت، راجع الفاتورة تاني', rule: 'cart_changed' }, 409);
         }
-        const cart = await openCart(env, who, priced[0].merchant_id);
-        await env.DB.batch(priced.map((l) => env.DB.prepare(
-          `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
-           VALUES (?,?,?,?,?)
-           ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
-           DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
-        ).bind(cart.id, l.product_id, l.variant_id, l.qty, l.unit)));
+        if (b.payment != null && b.payment !== snapshot.payment) {
+          await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=? AND status='prepared'").bind(intentId).run();
+          return json({ error: 'طريقة الدفع اتغيرت، راجع الفاتورة تاني', rule: 'price_changed' }, 409);
+        }
         const r = await placeOrder(env, {
-          userId, cartId: cart.id, merchantId: null,
-          address: (b && b.address) || null, payment: (b && b.payment) || 'cash',
-          idemKey: 'intent:' + intentId,
+          userId, address: b.address || null, payment: snapshot.payment, idemKey: 'intent:' + intentId,
+          frozen: { intentId, items: want, subtotal: intent.subtotal_cents, delivery: intent.delivery_cents, total: intent.total_cents },
         });
-        if (r.error) return json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400);
+        if (r.error) {
+          if (['price_changed', 'stock', 'gone', 'cart_changed'].includes(r.rule)) {
+            await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=? AND status='prepared'").bind(intentId).run();
+          }
+          return json({ error: r.error, rule: r.rule, lines: r.lines, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400);
+        }
         if (!r.order || !r.order.id || !r.order.public_id || !['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered'].includes(r.order.status)) {
           return json({ error: 'مقدرناش نتأكد إن الطلب اتسجل. راجع طلباتك قبل ما تحاول تاني.', rule: 'order_unverified' }, 409);
         }
-        await env.DB.prepare("UPDATE order_intents SET status='placed', order_id=? WHERE id=?").bind(r.order.id, intentId).run();
         // The placement log: what was ordered, how much of it, and what it cost, on the same console row every
         // other request writes. Payloads are a count and a total here, never a person's basket.
         await logRequest(env, {

@@ -216,6 +216,7 @@ window.ai2Render=async function(){
      <div><span>${t('المنتجات','Products')}</span><b>${esc(it.goods_egp)}</b></div>
      <div><span>${t('التوصيل','Delivery')}</span><b>${esc(it.delivery_egp)}</b></div>
      <div class="v-grand"><span>${t('الإجمالي','Total')}</span><b>${esc(it.total_egp)}</b></div>
+     <div><span>${t('طريقة الدفع','Payment')}</span><b>${t('كاش عند الاستلام','Cash on delivery')}</b></div>
    </div>
    <div class="sub">${t('مفيش أوردر متسجل لحد ما تدوس تأكيد.','Nothing is ordered until you tap confirm.')}</div>
    ${AI2.intentNote?`<div class="sub" style="color:#b3261e;font-weight:700">${esc(AI2.intentNote)}</div>`:''}

@@ -90,15 +90,23 @@ let intentId = null;
 }
 
 // 3. The tap: the confirm route places the order, at the price that was read back.
-const confirm = async (id, device = 'phone-1') => {
+const confirm = async (id, device = 'phone-1', replace = {}) => {
+  const saved = db.prepare('SELECT items_json FROM order_intents WHERE id=?').get(id);
+  const items = saved ? JSON.parse(saved.items_json).items : [];
   const res = await worker.fetch(new Request('https://cashloop.test/api/orders/confirm', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-device-id': device },
-    body: JSON.stringify({ intent_id: id }),
+    body: JSON.stringify({ intent_id: id, items, ...replace }),
   }), env);
   return { status: res.status, body: await res.json() };
 };
 {
+  db.prepare("INSERT INTO carts(id,device_id,merchant_id,status) VALUES('extra-cart','phone-1',1,'open')").run();
+  db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(9003,1,'extra','Extra',9900,1)").run();
+  db.prepare("INSERT INTO cart_items(cart_id,product_id,qty,unit_price_cents) VALUES('extra-cart',9003,1,9900)").run();
   const r = await confirm(intentId);
+  check('the extra server cart line stays out of the frozen order', !r.body.items?.some(i => i.product_id === 9003) && db.prepare("SELECT COUNT(*) n FROM cart_items WHERE cart_id='extra-cart'").get().n === 1);
+  db.prepare("DELETE FROM cart_items WHERE cart_id='extra-cart'").run();
+  db.prepare("DELETE FROM carts WHERE id='extra-cart'").run();
   check('the confirm control places the order', r.status === 200 && r.body.order && !!r.body.order.public_id, JSON.stringify(r.body).slice(0, 140));
   check('the order total is the read-back total', r.body.order && r.body.order.total_cents === 12300, JSON.stringify(r.body.order && r.body.order.total_cents));
   check('the order holds the items', (r.body.items || []).length === 2, JSON.stringify((r.body.items || []).map((i) => i.qty)));
@@ -208,6 +216,48 @@ const confirm = async (id, device = 'phone-1') => {
   check('editing the basket invalidates the token', r.status === 409 && !r.body.order, JSON.stringify(r.body).slice(0, 120));
   check('a stale token places nothing', orders() === n, `orders=${orders()}`);
   db.prepare('DELETE FROM cart_items').run();
+}
+
+// A browser-only cart edit, changed payment, or changed delivery cannot reuse an old total.
+for (const [body, expected] of [[{ items: [{ product_id: 9002, qty: 2 }] }, 'cart_changed'], [{ payment: 'wallet' }, 'price_changed']]) {
+  const r0 = await prepare([{ product_id: '9002', qty: 1 }]);
+  const n = orders();
+  const r = await confirm(r0.intent_id, 'phone-1', body);
+  check('edited browser cart/payment refuses and expires', r.status === 409 && r.body.rule === expected && orders() === n && db.prepare('SELECT status FROM order_intents WHERE id=?').get(r0.intent_id).status === 'expired');
+}
+{
+  const r0 = await prepare([{ product_id: '9002', qty: 1 }], { delivery_fee: 2100 });
+  const n = orders();
+  const r = await confirm(r0.intent_id);
+  check('changed delivery fee cannot charge a different frozen total', r.status === 409 && r.body.rule === 'price_changed' && orders() === n);
+}
+{
+  db.prepare("INSERT INTO product_variants(id,product_id,size,price_cents,stock) VALUES(7001,9001,'pack',4100,10)").run();
+  const row = { ...rowsOf().find(r => r.id === 9001), variant_id: 7001, price_cents: 4100, size: 'pack' };
+  const r0 = await prepare([{ product_id: '9001', variant_id: 7001, qty: 2 }], { cartRows: [row] });
+  const frozen = JSON.parse(db.prepare('SELECT items_json FROM order_intents WHERE id=?').get(r0.intent_id).items_json);
+  check('readback freezes the selected variant, its amount and cash payment', frozen.payment === 'cash' && frozen.items[0].variant_id === 7001 && frozen.items[0].unit_price_cents === 4100 && frozen.items[0].qty === 2 && r0.total_egp === '102.00');
+  const n = orders();
+  const r = await confirm(r0.intent_id);
+  const item = r.body.order && db.prepare('SELECT variant_id, unit_price_cents, qty FROM order_items WHERE order_id=?').get(r.body.order.id);
+  check('the exact variant survives placement', r.status === 200 && item?.variant_id === 7001 && item.unit_price_cents === 4100 && item.qty === 2 && orders() === n+1);
+}
+
+// A race after pricing but before the write cannot create an order with stale numbers.
+{
+  const r0 = await prepare([{ product_id: '9002', qty: 1 }]);
+  const n = orders(), baseBatch = DB.batch;
+  DB.batch = async (list) => {
+    db.prepare('UPDATE products SET price_cents=9999 WHERE id=9002').run();
+    return baseBatch(list);
+  };
+  try {
+    const r = await confirm(r0.intent_id);
+    check('a late price change stops the atomic write', r.status === 409 && orders() === n && !r.body.order);
+  } finally {
+    DB.batch = baseBatch;
+    db.prepare('UPDATE products SET price_cents=2600 WHERE id=9002').run();
+  }
 }
 
 // 13. Closing the screen kills the token too.

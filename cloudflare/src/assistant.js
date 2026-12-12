@@ -1995,7 +1995,7 @@ function toolDispatcher(env, seedRows, ctx) {
   const cart = createCart();
   // What was already in the basket before this sentence: those lines are on the invoice without being said
   // again, so the spoken-quantity guard only covers the lines this turn added.
-  for (const r of (ctx && ctx.cartRows) || []) if (!byId.has(String(r.id))) byId.set(String(r.id), r);
+  for (const r of (ctx && ctx.cartRows) || []) if (!byId.has(String(r.id)) || r.variant_id) byId.set(String(r.id), r);
   for (const l of (ctx && ctx.cartLines) || []) cart.add(l.product_id, l.qty);
   const visible = (r) => ({
     product_id: r.id, name: r.name_ar, price_egp: egp(r.price_cents),
@@ -2276,7 +2276,14 @@ function toolDispatcher(env, seedRows, ctx) {
       const lines = cart.lines();
       if (!lines.length) return { ok: false, error: 'السلة فاضية، ضيف الأصناف الأول' };
       const order = { items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), recommendations: [] };
-      const inv = invoiceFromOrder([...byId.values()], order, ctx || {});
+      const selected = (ctx && ctx.cartLines) || [];
+      if (new Set(selected.map((l) => String(l.product_id))).size !== selected.length ||
+          selected.some((l) => l.variant_id && Number(byId.get(String(l.product_id))?.variant_id) !== Number(l.variant_id))) {
+        return { ok: false, error: 'راجع الوحدات المختارة في السلة قبل التأكيد' };
+      }
+      // The assistant confirm panel currently offers cash at delivery only.
+      const payment = 'cash';
+      const inv = invoiceFromOrder([...byId.values()], order, { ...ctx, wallet_cents: 0 });
       const held = inv.held || [];
       if (held.length) {
         return {
@@ -2285,26 +2292,26 @@ function toolDispatcher(env, seedRows, ctx) {
           note: 'الطلب موقوف لحد ما الكمية تتأكد من كلام العميل',
         };
       }
-      if (!inv.items.length) return { ok: false, error: 'مفيش صنف في الطلب' };
+      if (!inv.items.length || inv.items.length !== lines.length) return { ok: false, error: 'في أصناف مش متاحة للتأكيد، راجع السلة' };
       const uid = (ctx && (ctx.user_id || (ctx.device_id ? 'guest:' + ctx.device_id : ''))) || '';
       if (!uid) return { ok: false, error: 'محتاج أعرف مين صاحب الطلب الأول' };
       const token = 'oi-' + String(crypto.randomUUID()).replace(/-/g, '').slice(0, 20);
       const snap = inv.items.map((i) => ({
-        product_id: Number(i.product_id), qty: Number(i.qty),
+        product_id: Number(i.product_id), variant_id: i.variant_id || null, qty: Number(i.qty),
         unit_price_cents: Number(i.price), name: String(i.name || '').slice(0, 120),
       }));
       try {
         await env.DB.prepare(
           `INSERT INTO order_intents (id, user_id, items_json, subtotal_cents, delivery_cents, total_cents, expires_at)
            VALUES (?,?,?,?,?,?, datetime('now', '+15 minutes'))`
-        ).bind(token, uid, JSON.stringify(snap), Math.round(inv.goods), Math.round(inv.delivery), Math.round(inv.cashToPay)).run();
+        ).bind(token, uid, JSON.stringify({ payment, items: snap }), Math.round(inv.goods), Math.round(inv.delivery), Math.round(inv.cashToPay)).run();
       } catch (e) {
         return { ok: false, error: 'مش هقدر أجهز الطلب دلوقتي، جرّب تاني' };
       }
       return {
-        ok: true, needs_confirmation: true, intent_id: token,
+        ok: true, needs_confirmation: true, intent_id: token, payment,
         items: inv.items.map((i) => ({
-          product_id: i.product_id, name: i.name, qty: i.qty, unit: i.unit, qty_text: i.qty_text || null,
+          product_id: i.product_id, variant_id: i.variant_id || null, name: i.name, qty: i.qty, unit: i.unit, qty_text: i.qty_text || null,
           // What the screen has to show: the exact pack, how many of it, and who sells it.
           pack: i.size || i.unit || null, merchant: i.merchant || null,
           unit_price_egp: egp(i.price), line_total_egp: egp(i.line_total),
@@ -3526,7 +3533,7 @@ async function respondCore(env, q, pending, caller, appCart) {
   if (appCart && Array.isArray(appCart.items) && appCart.items.length) {
     const rows = await cartRowsFor(env, appCart.items);
     if (rows.length) {
-      ctx.cartLines = appCart.items.map((i) => ({ product_id: String(i.product_id), qty: Math.max(0.05, Number(i.qty) || 1) }));
+      ctx.cartLines = appCart.items.map((i) => ({ product_id: String(i.product_id), variant_id: i.variant_id || null, qty: Math.max(0.05, Number(i.qty) || 1) }));
       ctx.cartRows = rows;
       ctx.preIds = ctx.cartLines.map((l) => String(l.product_id));
     }
@@ -3637,7 +3644,7 @@ async function respondCore(env, q, pending, caller, appCart) {
       intent: (() => {
         const t = toolRun && (toolRun.trace || []).find((x) => x.name === 'place_order' && x.result && x.result.intent_id);
         return t ? {
-          id: t.result.intent_id, items: t.result.items || [],
+          id: t.result.intent_id, payment: t.result.payment, items: t.result.items || [],
           goods_egp: t.result.goods_egp, delivery_egp: t.result.delivery_egp, total_egp: t.result.total_egp,
         } : null;
       })(),

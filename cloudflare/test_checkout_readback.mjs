@@ -5,7 +5,7 @@ const source = readFileSync(new URL('./site/voice2.js', import.meta.url), 'utf8'
 const tap = source.match(/window\.ai2ConfirmIntent = async \(btn\) => \{[\s\S]*?\n\};/)[0];
 async function simulate(api) {
   const lines = { '3:42': 1 };
-  const g = { window: {}, cart: { m: 3, i: lines }, AI2: { intent: { id: 'test' }, log: [] }, api,
+  const g = { window: {}, cart: { m: 3, i: lines }, AI2: { intent: { id: 'test' }, log: [] }, api, ai2CartPayload: () => ({items: [{ product_id: 42, qty: 1 }]}),
     t: (ar) => ar, saveCart() { g.writes++; }, ai2Render() {}, ai2Speak(s) { g.spoken.push(s); }, spoken: [], writes: 0 };
   runInNewContext(tap, g);
   const btn = { disabled: false, textContent: 'أكد الطلب' };

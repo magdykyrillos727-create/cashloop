@@ -21,33 +21,42 @@ export function publicId() {
   return `CL-${t}${r}`;
 }
 
-async function priceCart(env, cartId) {
+async function priceCart(env, cartId, frozen) {
+  const ids = frozen && JSON.stringify(frozen);
+  const source = frozen
+    ? `(SELECT json_extract(value,'$.product_id') product_id, json_extract(value,'$.variant_id') variant_id,
+               json_extract(value,'$.qty') qty, json_extract(value,'$.unit_price_cents') shown FROM json_each(?))`
+    : `(SELECT product_id,variant_id,qty,NULL shown FROM cart_items WHERE cart_id=?)`;
   const rows = await env.DB.prepare(
-    `SELECT ci.product_id, ci.variant_id, ci.qty, p.name_ar, p.name_en, p.in_stock,
-            p.cashback_kind, p.cashback_value, pv.size AS variant_size,
+    `SELECT ci.product_id, ci.variant_id, ci.qty, ci.shown, p.id AS real_id, p.name_ar, p.name_en, p.in_stock,
+            p.cashback_kind, p.cashback_value, pv.size AS variant_size, pv.id AS real_variant, pv.stock AS variant_stock,
             COALESCE(p.hidden,0) AS hidden, p.price_on_request, p.merchant_id,
             cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
             COALESCE(pv.price_cents, p.price_cents) AS price_cents
-       FROM cart_items ci
-       JOIN products p ON p.id = ci.product_id
-       LEFT JOIN product_variants pv ON pv.id = ci.variant_id
-       LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
-      WHERE ci.cart_id=?`
-  ).bind(cartId).all();
+       FROM ${source} ci
+       LEFT JOIN products p ON p.id = ci.product_id
+       LEFT JOIN product_variants pv ON pv.id = ci.variant_id AND pv.product_id=p.id
+       LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')`
+  ).bind(ids || cartId).all();
   const items = rows.results || [];
   let subtotal = 0;
   const lines = [];
+  const moved = [];
   for (const r of items) {
+    if (frozen && (!r.real_id || r.hidden)) return { error: 'المنتج مش موجود', code: 404, rule: 'gone' };
+    if (frozen && (!r.in_stock || (r.variant_id && (!r.real_variant || Number(r.variant_stock) < r.qty)))) return { error: 'الكمية أو الوحدة المطلوبة مش متوفرة', code: 409, rule: 'stock' };
+    if (frozen && r.price_cents !== r.shown) moved.push({ product_id: r.product_id, variant_id: r.variant_id, shown: r.shown, now: r.price_cents });
     if (r.hidden || !r.in_stock) return { error: `المنتج ${r.name_ar} مش متوفر`, code: 409 };
     // A price on request is not a price. The pharmacist confirms it before the order, and an order
     // that quietly charged zero for a medicine would be worse than a refusal.
     if (r.price_on_request) {
       return { error: `سعر ${r.name_ar} عند الطلب: الصيدلي يأكده قبل الطلب. شيله من السلة أو كلّم الصيدلية.`, code: 409 };
     }
-    const line = r.qty * r.price_cents;
+    const line = frozen ? Math.round(r.price_cents * Math.round(r.qty * 1000) / 1000) : r.qty * r.price_cents;
     subtotal += line;
     lines.push({ ...r, line_total_cents: line });
   }
+  if (moved.length) return { error: 'الأرقام اتغيرت، راجع الفاتورة تاني', code: 409, rule: 'price_changed', lines: moved };
   if (!lines.length) return { error: 'السلة فاضية', code: 400 };
   return { items: lines, subtotal };
 }
@@ -76,13 +85,14 @@ export function lineCashbackCents(line, merchantBp) {
 // has none - so this is a rule, not a balance check that happens to fail.
 export const WALLET_RULE = 'الطلب من المحفظة يا كله من المحفظة يا يترفض';
 
-export async function placeOrder(env, { userId, cartId, merchantId, address, payment, idemKey }) {
-  const cart = await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(cartId).first();
-  if (!cart) return { error: 'السلة مش موجودة', code: 404 };
-  if (cart.user_id && cart.user_id !== userId) return { error: 'السلة مش بتاعتك', code: 403 };
-  if (cart.status !== 'open') return { error: 'السلة اتقفلت', code: 409 };
-
-  const priced = await priceCart(env, cartId);
+export async function placeOrder(env, { userId, cartId, merchantId, address, payment, idemKey, frozen }) {
+  if (!frozen) {
+    const cart = await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(cartId).first();
+    if (!cart) return { error: 'السلة مش موجودة', code: 404 };
+    if (cart.user_id && cart.user_id !== userId) return { error: 'السلة مش بتاعتك', code: 403 };
+    if (cart.status !== 'open') return { error: 'السلة اتقفلت', code: 409 };
+  }
+  const priced = await priceCart(env, cartId, frozen && frozen.items);
   if (priced.error) return priced;
 
   // One basket can hold several stores. It is still one order, one delivery charge and one
@@ -135,6 +145,9 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   const passId = pass ? pass.id : null;
   const deliveryFee = allCollectOnly ? 0 : (passId ? 0 : DELIVERY_FEE_CENTS);
   const total = subtotal + deliveryFee;
+  if (frozen && (subtotal !== frozen.subtotal || deliveryFee !== frozen.delivery || total !== frozen.total)) {
+    return { error: 'الإجمالي أو التوصيل اتغير، راجع الفاتورة تاني', code: 409, rule: 'price_changed' };
+  }
   // Cashback is earned on cash actually paid. An order paid from the wallet is paid with money the
   // customer already holds, so it earns none; the cash share of an order is all of it or none of it.
   if (payment === 'wallet') cashback = 0;
@@ -167,12 +180,24 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   const stmts = [
     env.DB.prepare(
       `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,pass_id,status)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?, 'placed')`
-    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, address || null, subtotal, deliveryFee, cashback, total, passId),
+       SELECT ?,?,?,?,?,?,?,?,?,?,?, 'placed' ${frozen ? `WHERE EXISTS (
+         SELECT 1 FROM order_intents WHERE id=? AND user_id=? AND status='prepared' AND expires_at>=datetime('now')
+       ) AND NOT EXISTS (
+         SELECT 1 FROM json_each(?) j
+         LEFT JOIN products p ON p.id=json_extract(j.value,'$.product_id')
+         LEFT JOIN product_variants v ON v.id=json_extract(j.value,'$.variant_id') AND v.product_id=p.id
+         WHERE p.id IS NULL OR COALESCE(p.hidden,0)<>0 OR p.in_stock<>1 OR COALESCE(p.price_on_request,0)<>0
+            OR (json_extract(j.value,'$.variant_id') IS NOT NULL AND (v.id IS NULL OR v.stock<json_extract(j.value,'$.qty')))
+            OR COALESCE(v.price_cents,p.price_cents)<>json_extract(j.value,'$.unit_price_cents')
+       ) AND (? IS NULL OR EXISTS (SELECT 1 FROM delivery_passes WHERE id=? AND deliveries_left>0))` : ''}`
+    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, address || null, subtotal, deliveryFee, cashback, total, passId,
+      ...(frozen ? [frozen.intentId, userId, JSON.stringify(frozen.items), passId, passId] : [])),
   ];
   // Taken in the same transaction as the order: an order that fails cannot eat a delivery, and a
   // delivery cannot be spent twice.
-  if (passId) stmts.push(spendPassStatement(env, passId));
+  if (passId) stmts.push(frozen
+    ? env.DB.prepare('UPDATE delivery_passes SET deliveries_left=deliveries_left-1 WHERE id=? AND deliveries_left>0 AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)').bind(passId, id)
+    : spendPassStatement(env, passId));
   for (const l of lines) {
     stmts.push(env.DB.prepare(
       `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
@@ -184,7 +209,9 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
     `INSERT INTO order_events (order_id,from_status,to_status,actor,note)
      SELECT id,NULL,'placed','customer','تم الطلب' FROM orders WHERE public_id=?`
   ).bind(id));
-  stmts.push(env.DB.prepare("UPDATE carts SET status='ordered', updated_at=datetime('now') WHERE id=?").bind(cartId));
+  if (!frozen) stmts.push(env.DB.prepare("UPDATE carts SET status='ordered', updated_at=datetime('now') WHERE id=?").bind(cartId));
+  else stmts.push(env.DB.prepare(`UPDATE order_intents SET status='placed', order_id=(SELECT id FROM orders WHERE public_id=?)
+    WHERE id=? AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)`).bind(id, frozen.intentId, id));
 
   try {
     await env.DB.batch(stmts);
@@ -200,6 +227,11 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   }
 
   const order = await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(id).first();
+  if (frozen && !order) {
+    const existing = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+    if (existing) return { order: existing, duplicate: true, items: [] };
+    return { error: 'السلة أو الأرقام اتغيرت، راجع الفاتورة تاني', code: 409, rule: 'cart_changed' };
+  }
 
   if (payment === 'wallet') {
     const paid = await spendFromWallet(env, { order, userId });
