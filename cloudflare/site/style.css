@@ -715,3 +715,11 @@ body{width:100%}
 .pager .chip.pageno{min-width:42px;justify-content:center;padding:9px 10px;font-size:15px}
 .pager .chip.pageno[aria-current="page"]{cursor:default}
 .pagedots{color:#8a7b7b;padding:0 2px;font-size:15px}
+.lv-structured { display:grid; gap:12px; margin:12px 16px; }
+.lv-structured:empty { display:none; }
+.lv-card-list { display:grid; gap:8px; padding:12px; border:1px solid #eadfe2; border-radius:16px; background:#fff; color:#301b23; }
+.lv-card { display:flex; align-items:center; gap:12px; border:1px solid #eee8eb; border-radius:12px; padding:8px; }
+.lv-product-img { flex:none; width:60px; height:60px; object-fit:contain; border-radius:9px; background:#f8f4f5; }
+.lv-card-detail { min-width:0; display:grid; gap:3px; }
+.lv-cashback { color:#166547; }
+.lv-confirm-hint { margin:4px 0; font-size:.9rem; }

@@ -114,7 +114,7 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
     const pharmacy = await call('POST', '/api/assistant/voice', { body: { text: 'الكاش باك كام', cart } });
     const named = await call('POST', '/api/assistant', { body: { text: 'الكاش باك كام في صيدلية النور' } });
     const generic = await call('POST', '/api/assistant', { body: { text: 'الكاش باك كام' } });
-    check('pharmacy cashback asks for the real invoice amount, not a blanket rate', pharmacy.body.intent === 'cashback' && /فاتورة السلة/.test(pharmacy.body.answer) && !/[\p{N}%٪]/u.test(pharmacy.body.answer) && pharmacy.body.items?.length === 0 && !pharmacy.body.cart);
+    check('pharmacy cashback asks for the real invoice amount, not a blanket rate', pharmacy.body.intent === 'cashback' && /2.25 جنيه/.test(pharmacy.body.answer) && !/3[%٪]/u.test(pharmacy.body.answer) && pharmacy.body.items?.length === 0 && !pharmacy.body.cart);
     check('named pharmacy cashback does not invent a rate', named.body.intent === 'cashback' && !/[\p{N}%٪]/u.test(named.body.answer));
     check('cashback without a basket says the shop and item matter', generic.body.intent === 'cashback' && /المحل والمنتج/.test(generic.body.answer) && !/[\p{N}%٪]/u.test(generic.body.answer));
   } finally { db.prepare('UPDATE merchants SET cashback_bp=100 WHERE id=4').run(); }

@@ -216,7 +216,7 @@ async function ai2Say(text, pick, typed, audio) {
   // She says she is on it if the tools take longer than a moment; the answer replaces the filler when it lands.
   const fillerAt = setTimeout(() => { if (AI2.busy) ai2SayFiller(); }, 900);
   try {
-    const r = await api('/assistant/voice', { method: 'POST', body: { ...(audio ? { audio: audio.data, mime: audio.mime } : { text: clean }), cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, pending: window.__aiPending || undefined, ...(pick || {}) } });
+    const r = await api('/assistant/voice', { method: 'POST', body: { ...(audio ? { audio: audio.data, mime: audio.mime } : { text: clean }), cart: ai2CartPayload(), confirm_token: AI2.token, address: addr, use_wallet: useWallet, ...(!audio && /كاش\s*باك/u.test(clean) && (AI2.sug || []).length === 1 && /(?:الصنف|المنتج|ده|دي)/u.test(clean) ? { cashback_product: { product_id: Number(AI2.sug[0].product_id), variant_id: AI2.sug[0].variant_id || null } } : {}), pending: window.__aiPending || undefined, ...(pick || {}) } });
     // The Worker's assistant answers with the shelf itself - answer, items, total, cashback - while the
     // older Node assistant answered with a spoken line, a drawn list and its own cart. The Worker's shape
     // is mapped onto those same fields here, so the screen renders whichever one replied.

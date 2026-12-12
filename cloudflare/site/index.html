@@ -164,6 +164,7 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
   <small class="v-b-foot">${t('محرك كاش لوب للفهم الصوتي','Cash Loop voice engine')}</small>
  </div>
  <div id="ai2" class="v-log"></div>
+ <div id="lv-structured" class="lv-structured" aria-live="polite"></div>
  <div class="v-compose">
   <button class="v-mic" type="button" onclick="ai2Toggle&&ai2Toggle()" aria-label="${t('اتكلم','Talk')}">${sv('mic')}</button>
   <button class="v-mic-live" type="button" onclick="window.liveVoiceToggle&&window.liveVoiceToggle()" aria-label="${t('اتكلم مباشر','Talk live')}">${sv('mic')}</button>

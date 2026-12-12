@@ -292,6 +292,119 @@ export default {
   },
 };
 
+async function quoteCart(env, who, items, useWallet) {
+  const ids = [...new Set(items.map(i => Number(i.product_id)).filter(Boolean))];
+  const rows = await env.DB.prepare(
+    `SELECT p.id, p.merchant_id, p.name_ar, p.unit, p.image_url, p.price_cents, p.price_on_request, p.in_stock,
+            p.cashback_kind, p.cashback_value,
+            cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
+            COALESCE(p.hidden,0) AS hidden,
+            m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp, m.show_cashback
+       FROM products p JOIN merchants m ON m.id = p.merchant_id
+       LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
+      WHERE p.id IN (${ids.map(() => '?').join(',')})`
+  ).bind(...ids).all();
+  const by = new Map((rows.results || []).map(r => [r.id, r]));
+  // A card can sell the same dish as سنجل and as دابل, each with its own price. The quote charges the
+  // unit on the chip the customer picked, and says which unit that is, or the basket and the card
+  // disagree by the price of the difference.
+  const vids = [...new Set(items.map(i => Number(i.variant_id)).filter(Boolean))];
+  const vrows = vids.length ? ((await env.DB.prepare(
+    `SELECT id, product_id, price_cents, stock, size FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
+  ).bind(...vids).all()).results || []) : [];
+  const vby = new Map(vrows.map(v => [Number(v.id), v]));
+  const groups = new Map();
+  let por = 0;
+  // A line the quote cannot price is named in the answer, never dropped: a smaller total with no word about
+  // it is how a customer pays for a basket he did not build. The order path refuses the same lines outright,
+  // so the quote tells that truth before he gets that far.
+  const missing = [];
+  for (const it of items) {
+    const p = by.get(Number(it.product_id));
+    if (!p) { missing.push({ product_id: Number(it.product_id), reason: 'not_found' }); continue; }
+    if (p.hidden) { missing.push({ product_id: p.id, name: p.name_ar, reason: 'hidden' }); continue; }
+    if (!p.in_stock) { missing.push({ product_id: p.id, name: p.name_ar, reason: 'out_of_stock' }); continue; }
+    const qty = Math.max(0.05, Math.min(99, Number(it.qty) || 1));
+    if (p.price_on_request) por = 1;
+    const g = groups.get(p.merchant_id) || {
+      id: p.merchant_id, name: p.merchant_name, emoji: p.merchant_emoji, sector: p.sector,
+      pickup: p.pickup, cashback_bp: p.cashback_bp || 0, lines: [], gross: 0,
+    };
+    const v = it.variant_id ? vby.get(Number(it.variant_id)) : null;
+    if (it.variant_id && (!v || Number(v.product_id) !== Number(p.id) || Number(v.stock) < qty)) {
+      missing.push({ product_id: p.id, name: p.name_ar, reason: 'variant_unavailable' }); continue;
+    }
+    const unitPrice = (v && Number(v.product_id) === Number(p.id) && v.price_cents > 0) ? v.price_cents : p.price_cents;
+    const line = Math.round(unitPrice * Math.round(qty * 1000) / 1000);
+    g.gross += line;
+    g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, cashback_kind: p.cashback_kind || null, cashback_value: p.cashback_value == null ? null : Number(p.cashback_value),
+      cat_cashback_kind: p.cat_cashback_kind || null, cat_cashback_value: p.cat_cashback_value == null ? null : Number(p.cat_cashback_value),
+      name: (v && v.size) ? `${p.name_ar} ${v.size}` : p.name_ar,
+      image_url: p.image_url, cashback: p.price_on_request ? null : cashbackInfo(p, line, qty, true), price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
+    groups.set(p.merchant_id, g);
+  }
+  const stores = [...groups.values()].map(g => ({
+    id: g.id, name: g.name, emoji: g.emoji, sector: g.sector, pickup: g.pickup,
+    lines: g.lines, gross: g.gross, cash: g.gross,
+    cashback: Math.floor((g.lines.filter((l) => !l.cashback_kind && !l.cat_cashback_kind).reduce((a, l) => a + l.line, 0) * g.cashback_bp) / 10000)
+      + g.lines.filter((l) => l.cashback_kind || l.cat_cashback_kind).reduce((a, l) => a + lineCashbackCents({ ...l, line_total_cents: l.line }, g.cashback_bp), 0),
+  }));
+  const subtotal = stores.reduce((a, s) => a + s.gross, 0);
+  const allCollectOnly = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup === 1);
+  const uid = who.userId || ('guest:' + who.deviceId);
+  const left = allCollectOnly ? 0 : await passLeft(env, uid);
+  const passActive = !allCollectOnly && left > 0;
+  const delivery = allCollectOnly ? 0 : (passActive ? 0 : DELIVERY_FEE);
+  const cashback = stores.reduce((a, s) => a + s.cashback, 0);
+  const total = subtotal + delivery;
+  const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
+  const balance = bal ? bal.b : 0;
+  const walletAllowed = balance >= total && total > 0 ? 1 : 0;
+  const walletUsed = (useWallet && walletAllowed) ? total : 0;
+  return {
+    stores, subtotal,
+    delivery_fee: allCollectOnly ? 0 : DELIVERY_FEE, delivery_due: delivery, pass_active: passActive, remaining_deliveries: left,
+    wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
+    cash_to_pay: total - walletUsed,
+    new_cashback: walletUsed > 0 ? Math.floor(cashback * (total - walletUsed) / total) : cashback, delivery_saving: passActive ? DELIVERY_FEE : 0,
+    has_price_on_request: !!por,
+    missing,
+  };
+}
+
+function cashbackInfo(row, gross, qty = 1, quotedLine = false) {
+  const kind = row.cashback_kind || row.cat_cashback_kind || 'percent';
+  const value = Number(row.cashback_kind ? row.cashback_value : row.cat_cashback_kind ? row.cat_cashback_value : row.cashback_bp) || 0;
+  const cents = lineCashbackCents({ ...row, qty, line_total_cents: gross }, row.cashback_bp);
+  const effectiveKind = value > 0 ? kind : 'percent';
+  const effectiveValue = value > 0 ? value : Number(row.cashback_bp) || 0;
+  return { cents, kind: effectiveKind, value: effectiveValue,
+    unit: effectiveKind === 'amount' ? 'piasters' : 'basis_points',
+    mode: quotedLine ? 'line' : 'cash_item', show_chip: Number(row.merchant_id) !== 3 && row.show_cashback !== 0 };
+}
+
+const cashMoney = (n) => (Number(n || 0) / 100).toFixed(2);
+async function answerCashback(env, who, body, reply) {
+  if (reply?.intent !== 'cashback') return reply;
+  const item = body.cashback_product;
+  if (Number.isSafeInteger(item?.product_id) && item.product_id > 0) {
+    const q = await quoteCart(env, who || {}, [{product_id: item.product_id, variant_id: item.variant_id || null, qty: 1}], false);
+    const l = q.stores[0]?.lines[0];
+    if (l?.cashback) {
+      const c = l.cashback;
+      const rate = c.kind === 'amount' ? `${cashMoney(c.value)} جنيه للوحدة` : `${c.value / 100}٪`;
+      return { ...reply, cashback: c.cents, answer: `${l.name}: الكاش باك ${rate}، يعني ${cashMoney(c.cents)} جنيه على سعر ${cashMoney(l.price)} جنيه لو الدفع كاش.` };
+    }
+    return { ...reply, answer: 'مش قادر أحسب الكاش باك للمنتج ده دلوقتي. اتأكد إنه متاح وسعره ظاهر.' };
+  }
+  if (Array.isArray(body.cart?.items) && body.cart.items.length && body.cart.items.length <= 40 && body.cart.items.every(l => Number(l?.product_id) > 0)) {
+    const q = await quoteCart(env, who || {}, body.cart.items, !!body.use_wallet);
+    if (q.missing.length || q.has_price_on_request) return { ...reply, answer: 'راجع الأصناف اللي مش متاحة أو سعرها عند الطلب عشان نعرف كاش باك السلة.' };
+    return { ...reply, cashback: q.new_cashback, answer: `الكاش باك على أصناف السلة كلها ${cashMoney(q.new_cashback)} جنيه، نفس المبلغ اللي في الفاتورة.` };
+  }
+  return reply;
+}
+
 async function handle(req, env, url) {
   {
     const path = url.pathname.replace(/^\/api/, '');
@@ -376,6 +489,8 @@ async function handle(req, env, url) {
         price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
         unit: r.unit || '',
         shop: r.merchant_name || '',
+        image_url: r.image_url || null,
+        cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents),
         in_stock: !!r.in_stock,
         rx: !!r.rx,
         // The word he said is not on the shelf and this row is the same word with the feminine ending cut off.
@@ -497,7 +612,7 @@ async function handle(req, env, url) {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
       const caller2 = await identity(req, env);
-      const r = await assistantRespond(env, b.q || b.text, b.pending, { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId }, b.cart);
+      const r = await answerCashback(env, caller2, b, await assistantRespond(env, b.q || b.text, b.pending, { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId }, b.cart));
       if (r && !r.error) env.__console = { tools: toolsFrom(r), userId: caller2 && caller2.userId,
         text: isOwner(env, caller2) ? String(b.q || b.text || '') : null };
       return r.error ? bad(r.error, r.code || 400) : json(r);
@@ -596,6 +711,7 @@ async function handle(req, env, url) {
       }
       // A spoken request leaves its tools and their counts in the console and nothing else: not the words the
       // customer said, not the recording, not the rows it matched.
+      r = await answerCashback(env, who2, b, r);
       if (r && !r.error) env.__console = { tools: toolsFrom(r), userId: who2.userId, text: null };
       if (r.error) return bad(r.error, r.code || 400);
       // A temporary window into what the model read, so the read can be seen on a live request instead of
@@ -646,80 +762,7 @@ async function handle(req, env, url) {
         const b = await req.json().catch(() => null);
         const items = (b && Array.isArray(b.items)) ? b.items : [];
         if (!items.length) return bad('items مطلوبين');
-        const ids = [...new Set(items.map(i => Number(i.product_id)).filter(Boolean))];
-        const rows = await env.DB.prepare(
-          `SELECT p.id, p.merchant_id, p.name_ar, p.unit, p.price_cents, p.price_on_request, p.in_stock,
-                  p.cashback_kind, p.cashback_value,
-                  cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
-                  COALESCE(p.hidden,0) AS hidden,
-                  m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp
-             FROM products p JOIN merchants m ON m.id = p.merchant_id
-             LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
-            WHERE p.id IN (${ids.map(() => '?').join(',')})`
-        ).bind(...ids).all();
-        const by = new Map((rows.results || []).map(r => [r.id, r]));
-        // A card can sell the same dish as سنجل and as دابل, each with its own price. The quote charges the
-        // unit on the chip the customer picked, and says which unit that is, or the basket and the card
-        // disagree by the price of the difference.
-        const vids = [...new Set(items.map(i => Number(i.variant_id)).filter(Boolean))];
-        const vrows = vids.length ? ((await env.DB.prepare(
-          `SELECT id, product_id, price_cents, stock, size FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
-        ).bind(...vids).all()).results || []) : [];
-        const vby = new Map(vrows.map(v => [Number(v.id), v]));
-        const groups = new Map();
-        let por = 0;
-        // A line the quote cannot price is named in the answer, never dropped: a smaller total with no word about
-        // it is how a customer pays for a basket he did not build. The order path refuses the same lines outright,
-        // so the quote tells that truth before he gets that far.
-        const missing = [];
-        for (const it of items) {
-          const p = by.get(Number(it.product_id));
-          if (!p) { missing.push({ product_id: Number(it.product_id), reason: 'not_found' }); continue; }
-          if (p.hidden) { missing.push({ product_id: p.id, name: p.name_ar, reason: 'hidden' }); continue; }
-          if (!p.in_stock) { missing.push({ product_id: p.id, name: p.name_ar, reason: 'out_of_stock' }); continue; }
-          const qty = Math.max(1, Math.min(99, Number(it.qty) || 1));
-          if (p.price_on_request) por = 1;
-          const g = groups.get(p.merchant_id) || {
-            id: p.merchant_id, name: p.merchant_name, emoji: p.merchant_emoji, sector: p.sector,
-            pickup: p.pickup, cashback_bp: p.cashback_bp || 0, lines: [], gross: 0,
-          };
-          const v = it.variant_id ? vby.get(Number(it.variant_id)) : null;
-          const unitPrice = (v && Number(v.product_id) === Number(p.id) && v.price_cents > 0) ? v.price_cents : p.price_cents;
-          const line = unitPrice * qty;
-          g.gross += line;
-          g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, cashback_kind: p.cashback_kind || null, cashback_value: p.cashback_value == null ? null : Number(p.cashback_value),
-            cat_cashback_kind: p.cat_cashback_kind || null, cat_cashback_value: p.cat_cashback_value == null ? null : Number(p.cat_cashback_value),
-            name: (v && v.size) ? `${p.name_ar} ${v.size}` : p.name_ar,
-            price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
-          groups.set(p.merchant_id, g);
-        }
-        const stores = [...groups.values()].map(g => ({
-          id: g.id, name: g.name, emoji: g.emoji, sector: g.sector, pickup: g.pickup,
-          lines: g.lines, gross: g.gross, cash: g.gross,
-          cashback: Math.floor((g.lines.filter((l) => !l.cashback_kind && !l.cat_cashback_kind).reduce((a, l) => a + l.line, 0) * g.cashback_bp) / 10000)
-            + g.lines.filter((l) => l.cashback_kind || l.cat_cashback_kind).reduce((a, l) => a + lineCashbackCents({ ...l, line_total_cents: l.line }, g.cashback_bp), 0),
-        }));
-        const subtotal = stores.reduce((a, s) => a + s.gross, 0);
-        const allCollectOnly = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup === 1);
-        const uid = who.userId || ('guest:' + who.deviceId);
-        const left = allCollectOnly ? 0 : await passLeft(env, uid);
-        const passActive = !allCollectOnly && left > 0;
-        const delivery = allCollectOnly ? 0 : (passActive ? 0 : DELIVERY_FEE);
-        const cashback = stores.reduce((a, s) => a + s.cashback, 0);
-        const total = subtotal + delivery;
-        const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
-        const balance = bal ? bal.b : 0;
-        const walletAllowed = balance >= total && total > 0 ? 1 : 0;
-        const walletUsed = (b && b.use_wallet && walletAllowed) ? total : 0;
-        return json({
-          stores, subtotal,
-          delivery_fee: allCollectOnly ? 0 : DELIVERY_FEE, pass_active: passActive, remaining_deliveries: left,
-          wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
-          cash_to_pay: total - walletUsed,
-          new_cashback: walletUsed > 0 ? Math.floor(cashback * (total - walletUsed) / total) : cashback, delivery_saving: passActive ? DELIVERY_FEE : 0,
-          has_price_on_request: !!por,
-          missing,
-        });
+        return json(await quoteCart(env, who, items, !!b.use_wallet));
       }
       if (path === '/orders' && req.method === 'POST') {
         const b = await req.json().catch(() => null);
@@ -823,6 +866,27 @@ async function handle(req, env, url) {
       }
       // The screen was closed or went back without a tap: the token dies here, so a later stray request cannot
       // place an order nobody is looking at. Idempotent, and it only touches this customer's own prepared row.
+      // Signed-in Live may prepare, never place, from a validated cash-on-delivery quote.
+      if (path === '/live/prepare-order' && req.method === 'POST') {
+        if (env.LIVE_TEST !== '1' || !who.userId) return bad('لازم تسجّل دخول الأول', 401);
+        const b = await req.json().catch(() => null);
+        const items = b?.items;
+        if (!Array.isArray(items) || !items.length || items.length > 12 || items.some(l => !l ||
+          !Number.isSafeInteger(l.product_id) || l.product_id < 1 || !Number.isFinite(l.qty) || l.qty < 0.05 || l.qty > 20 ||
+          (l.variant_id != null && (!Number.isSafeInteger(l.variant_id) || l.variant_id < 1)))) return bad('راجع أصناف وكميات السلة الأول');
+        if (new Set(items.map(l => `${l.product_id}:${l.variant_id || 0}`)).size !== items.length) return bad('راجع الأصناف المكررة في السلة');
+        const quote = await quoteCart(env, who, items, false);
+        if (quote.missing.length || quote.has_price_on_request) return json({ error: 'في أصناف مش متاحة أو سعرها عند الطلب. راجع السلة الأول.', rule: 'cart_changed' }, 409);
+        const lines = quote.stores.flatMap(st => st.lines);
+        if (lines.length !== items.length || lines.some(l => !Number.isSafeInteger(l.price) || l.price < 1)) return bad('راجع الأسعار في السلة الأول');
+        const address = typeof b.address === 'string' ? b.address.trim() : '';
+        if (!address || address.length > 500) return bad('اكتب عنوان التوصيل الأول');
+        const id = 'oi-' + crypto.randomUUID().replace(/-/g, '');
+        const snapshot = { payment: 'cash', address, items: lines.map(l => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty, unit_price_cents: l.price })) };
+        await env.DB.prepare(`INSERT INTO order_intents (id,user_id,items_json,subtotal_cents,delivery_cents,total_cents,expires_at)
+          VALUES (?,?,?,?,?,?,datetime('now','+2 minutes'))`).bind(id, who.userId, JSON.stringify(snapshot), quote.subtotal, quote.delivery_due, quote.cash_to_pay).run();
+        return json({ intent_id: id, payment: 'cash', quote });
+      }
       if (path === '/orders/intent/cancel' && req.method === 'POST') {
         const b = await req.json().catch(() => null);
         const cancelId = String((b && b.intent_id) || '').trim();
@@ -876,9 +940,9 @@ async function handle(req, env, url) {
           await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=? AND status='prepared'").bind(intentId).run();
           return json({ error: 'السلة اتغيرت، راجع الفاتورة تاني', rule: 'cart_changed' }, 409);
         }
-        if (b.payment != null && b.payment !== snapshot.payment) {
+        if ((b.payment != null && b.payment !== snapshot.payment) || (snapshot.address && b.address !== snapshot.address)) {
           await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=? AND status='prepared'").bind(intentId).run();
-          return json({ error: 'طريقة الدفع اتغيرت، راجع الفاتورة تاني', rule: 'price_changed' }, 409);
+          return json({ error: 'العنوان أو طريقة الدفع اتغيروا، راجع الفاتورة تاني', rule: 'price_changed' }, 409);
         }
         const r = await placeOrder(env, {
           userId, address: b.address || null, payment: snapshot.payment, idemKey: 'intent:' + intentId,
@@ -1043,9 +1107,9 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
 - ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
-- لو العميل قال ضيف أو شيل، نفّذها بأداة add_to_cart أو remove_from_cart بعد ما تعرف رقم المنتج من search_products. لو أكتر من منتج ممكن يقصده، اسأله واحد قصير قبل ما تضيف.
-- لو سأل عن السلة أو الفاتورة، استخدم read_cart وقول الأرقام اللي رجعت بس، متحسبش من دماغك.
-- انت بتجهز السلة بس. لو العميل طلب التأكيد، قول «الطلب لسه مش متسجل. راجع الفاتورة واضغط تأكيد من السلة». متقولش إن الطلب اتعمل أو اتدفع أو في الطريق.
+- التطبيق يعرض نتيجة البحث ويسأل أضيفه؟ ما تضيفش من نفسك؛ التطبيق مستني رد جديد من العميل. لو العميل قال شيل، استخدم remove_from_cart على الصنف اللي سماه.
+- لو العميل قال وريني السلة أو الفاتورة، التطبيق هيفتحها من الكلام الفعلي. نادِ show_invoice، واسكت طول ما السلة مفتوحة. لو سأل عن الكاش باك استخدم أدوات التطبيق للأرقام، من غير تخمين.
+- لو العميل طلب التأكيد بعد ما فتح السلة، نادِ place_order بس. التطبيق هو اللي يطلب موافقة صريحة تانية ويقول رقم الطلب الحقيقي لو اتسجل. اسكت خلال التأكيد؛ متقولش أبدا إن الطلب اتعمل أو اتدفع أو في الطريق.
 - لو الكلام مش واضح، اسأل سؤال قصير واحد بدل ما تخمّن.
 - لو نتيجة search_products فيها approximate: يبقى الاسم اللي قاله مش موجود حرفيًا، والنتيجة دي أقرب حاجة بنفس الكلمة. قول له إنك ملقتش اللي قاله واسأله يأكد، وممنوع تضيفها للسلة قبل ما يقول أيوه.`;
 
@@ -1084,6 +1148,15 @@ const LIVE_TOOLS = [{
   behavior: 'BLOCKING',
   description: 'يقرا السلة الحالية: الأصناف والكميات والسعر والتوصيل والإجمالي.',
   parameters: { type: 'OBJECT', properties: {} },
+}, {
+  name: 'show_invoice', behavior: 'BLOCKING', description: 'اعرض السلة فقط لما العميل يطلبها، من غير كلام.',
+  parameters: { type: 'OBJECT', properties: {} },
+}, {
+  name: 'place_order', behavior: 'BLOCKING', description: 'جهز الموافقة لما العميل يقول أكد الطلب وهو فاتح السلة. الطلب لا يتسجل من الأداة نفسها.',
+  parameters: { type: 'OBJECT', properties: {} },
+}, {
+  name: 'read_cashback', behavior: 'BLOCKING', description: 'اعرف مبلغ الكاش باك الحقيقي لصنف بحثت عنه أو للسلة كلها.',
+  parameters: { type: 'OBJECT', properties: { product_id: { type: 'INTEGER' } } },
 }];
 
 // Who may start a live session: the owner's own signed-in account, by id. Everyone else - signed in or

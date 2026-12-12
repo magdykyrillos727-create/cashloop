@@ -77,5 +77,23 @@ const cbPharm = Math.floor(7600 * 800 / 10000);
 ok(withPharm.body.new_cashback === cb1 + cbPharm, `the total sums the الشفاء line too (${withPharm.body.new_cashback} = ${cb1} + ${cbPharm})`);
 ok(withPharm.body.stores.length === 2, 'and the الشفاء store is quoted like any other');
 
+// Verbal cashback carries the exact product rule and the same basket number as /quote.
+db.prepare('UPDATE merchants SET cashback_bp=500 WHERE id=3').run();
+db.prepare("UPDATE products SET cashback_kind='percent',cashback_value=700 WHERE id=9002").run();
+const askCashback = async (body) => {
+  const res = await worker.fetch(new Request('https://cashloop.test/api/assistant', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-device-id': 'test-quote-multi' }, body: JSON.stringify({ text: 'الكاش باك كام', ...body }) }), env);
+  return await res.json();
+};
+for (const [product_id, cents, rate] of [[9001,115,3],[9002,1484,7],[9005,380,5]]) {
+  const r = await askCashback({ cashback_product: { product_id } });
+  ok(r.cashback === cents && r.answer.includes(rate+'٪') && r.answer.includes((cents/100).toFixed(2)), `product ${product_id} cashback uses its real rule (${r.answer})`);
+}
+const mixedItems = [9001,9002,9005].map(product_id => ({product_id,qty:1}));
+const actual = await quote(mixedItems), spoken = await askCashback({ cart: { items: mixedItems } });
+ok(spoken.cashback === actual.body.new_cashback && spoken.cashback === 1979, 'spoken mixed cashback equals invoice quote exactly');
+ok(actual.body.stores.find(x=>x.id===3)?.lines[0].cashback.show_chip === false, 'the pharmacy earns but its item chip is hidden');
+ok(actual.body.stores.find(x=>x.id===1)?.lines[0].cashback.show_chip === true, 'hyper item cashback chip is enabled');
+
 console.log(`\n${pass}/${pass + fail} checks passed`);
 process.exit(fail ? 1 : 0);

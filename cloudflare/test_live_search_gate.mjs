@@ -68,6 +68,20 @@ check('and the row says which word became which', (cut.body.items || []).some((i
 const other = await ask('tok-customer', 'حاجة مش موجودة خالص');
 check('a real miss still answers nothing, not a substitute', other.status === 200 && (other.body.count || 0) === 0, `count ${other.body.count}`);
 
+const prepare = async (token) => {
+  const response = await worker.fetch(new Request('https://cashloop.test/api/live/prepare-order', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    body: JSON.stringify({ items: [{ product_id: 15544, qty: 1, variant_id: null }], address: 'Test address' }),
+  }), env);
+  return { status: response.status, body: await response.json() };
+};
+const guestPrepare = await prepare(null);
+check('signed-out caller cannot prepare Live checkout', guestPrepare.status === 401);
+const prepared = await prepare('tok-customer');
+const snapshot = db.prepare('SELECT items_json,total_cents FROM order_intents WHERE id=?').get(prepared.body.intent_id);
+check('Live prepares a frozen quote without placing', prepared.status === 200 && snapshot?.total_cents === 9600 && db.prepare('SELECT COUNT(*) n FROM orders').get().n === 0);
+check('Live prep freezes quoted price, cash payment and delivery address', snapshot && JSON.parse(snapshot.items_json).items[0].unit_price_cents === 7600 && JSON.parse(snapshot.items_json).payment === 'cash' && JSON.parse(snapshot.items_json).address === 'Test address');
+
 console.log(out.join('\n'));
 const fails = out.filter((l) => l.startsWith('FAIL')).length;
 console.log(`\n${out.length - fails}/${out.length} checks passed`);

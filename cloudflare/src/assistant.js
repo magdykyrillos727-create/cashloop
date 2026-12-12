@@ -3342,7 +3342,7 @@ async function respondCore(env, q, pending, caller, appCart) {
   // A question about the shop is answered with the shop's own numbers, never with a product row.
   // A rate is not a catalogue-wide fact. Even a known merchant may have product overrides, so point
   // to the priced invoice for the amount rather than answering with the merchant’s base rate.
-  const cashbackQuestion = /^(?:(?:عايز اعرف|ممكن|قولي|قوللي)\s+)?(?:ال)?كاش\s*باك(?:$|[\s؟?])/u.test(norm(query));
+  const cashbackQuestion = /^(?:(?:عايز اعرف|ممكن|قولي|قوللي|كام|بكام)\s+)?(?:ال)?كاش\s*باك(?:$|[\s؟?])/u.test(norm(query));
   const shopKey = cashbackQuestion ? 'cashback' : shopAskOf(query);
   if (shopKey === 'cashback') {
     const answer = cartItems.length

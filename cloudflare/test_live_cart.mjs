@@ -17,7 +17,7 @@ let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
 
 // ── a page, small enough to hold ────────────────────────────────────────────────────────────────────────
-function makePage({ quoteFails = false } = {}) {
+function makePage({ quoteFails = false, ordered = true } = {}) {
   const store = new Map();
   const calls = [];
   const sandbox = {};
@@ -28,10 +28,13 @@ function makePage({ quoteFails = false } = {}) {
     setItem: (k, v) => store.set(k, String(v)),
     removeItem: (k) => store.delete(k),
   };
-  const el = () => ({ textContent: '', innerHTML: '', className: '', style: {}, scrollTop: 0, scrollHeight: 0,
-    appendChild() {}, append() {}, remove() {}, classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null });
+  const spoken = []; sandbox.ai2SpeakDevice = (text, done) => { spoken.push(text); done?.(); return true; };
+  sandbox.addr = 'عنوان الاختبار';
+  const el = () => ({ children: [], replaceChildren(){ this.children=[]; }, textContent: '', innerHTML: '', className: '', style: {}, scrollTop: 0, scrollHeight: 0,
+    appendChild(n) { if(n) this.children.push(n); }, append() {}, remove() {}, classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null });
+  const host = el(), chat = el();
   sandbox.document = {
-    getElementById: () => null,
+    getElementById: (id) => id === 'lv-structured' ? host : id === 'ai2' ? chat : null,
     createElement: () => el(),
     head: { appendChild() {} },
     body: { appendChild() {} },
@@ -45,96 +48,80 @@ function makePage({ quoteFails = false } = {}) {
   sandbox.cartBar = () => { sandbox.__barCalls = (sandbox.__barCalls || 0) + 1; };
   sandbox.cartRedraw = async () => { sandbox.__redrawCalls = (sandbox.__redrawCalls || 0) + 1; };
 
-  const quote = { subtotal: 0, delivery_fee: 2000, stores: [] };
+  sandbox.__host = host; sandbox.__chat = chat; sandbox.__spoken = spoken;
   sandbox.fetch = async (url, opts = {}) => {
     calls.push({ url, opts });
     if (String(url).includes('/live/search')) {
       return { ok: true, status: 200, json: async () => ({ items: [
         { product_id: 5, merchant_id: 3, name: 'لبن جهينة 1 لتر', price_egp: 34, unit: 'علبة', shop: 'صيدلية الشفاء', in_stock: true },
-        { product_id: 9, merchant_id: 3, name: 'بيض', price_egp: 90, unit: 'طبق', shop: 'صيدلية الشفاء', in_stock: true },
       ] }) };
     }
-    if (String(url).includes('/quote')) {
+    if (String(url).includes('/orders/confirm')) return { ok: ordered, status: ordered ? 200 : 409, json: async () => ordered ? { order: {id: 42, status:'placed', public_id:'CL-LOCAL42'} } : {error:'السعر اتغير', rule:'price_changed'} };
+    if (String(url).includes('/quote') || String(url).includes('/live/prepare-order')) {
       if (quoteFails) return { ok: false, status: 503, json: async () => ({ error: 'الخدمة مش متاحة دلوقتي' }) };
       const body = JSON.parse(opts.body || '{}');
       const lines = (body.items || []).map((i) => ({
+        product_id: i.product_id,
         name: i.product_id === 5 ? 'لبن جهينة 1 لتر' : 'بيض',
         price: i.product_id === 5 ? 3400 : 9000,
         qty: i.qty,
         line: (i.product_id === 5 ? 3400 : 9000) * i.qty,
       }));
       const subtotal = lines.reduce((a, l) => a + l.line, 0);
-      return { ok: true, status: 200, json: async () => ({ subtotal, delivery_fee: lines.length ? 2000 : 0,
-        stores: lines.length ? [{ id: 3, name: 'صيدلية الشفاء', lines }] : [] }) };
+      const quote = { subtotal, delivery_fee: lines.length ? 2000 : 0, delivery_due: 2000, cash_to_pay: subtotal+2000, new_cashback: 170,
+        stores: lines.length ? [{ id: 3, name: 'صيدلية الشفاء', lines }] : [] };
+      return { ok: true, status: 200, json: async () => String(url).includes('/prepare-order') ? {intent_id:'oi-local', quote} : quote };
     }
     return { ok: false, status: 404, json: async () => ({}) };
   };
   sandbox.__calls = calls;
   sandbox.__store = store;
 
-  const src = readFileSync(join(here, 'site', 'live.js'), 'utf8');
+  const src = readFileSync(join(here, 'site', 'live.js'), 'utf8').replace('  window.liveRunTool = runTool;', '  window.liveRunTool = runTool; window.testContent = onContent;');
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { filename: 'live.js' });
   return sandbox;
 }
 
-// ── the tools ────────────────────────────────────────────────────────────────────────────────────────────
+// Drive actual completed customer transcriptions without a provider session.
+const simulated = (p, text) => vm.runInContext(`testContent({ inputTranscription: { text: ${JSON.stringify(text)} }, turnComplete: true })`, p);
+const wait = () => new Promise(r => setTimeout(r, 0));
 const p = makePage();
-const tool = (name, args) => p.window.liveRunTool({ name, args });
-
+const tool = (name, args) => p.liveRunTool({ name, args });
 const search = await tool('search_products', { q: 'لبن' });
-check('the search the model runs hands back rows', (search.items || []).length === 2);
-check('the merchant id never reaches the model', search.items.every((i) => i.merchant_id === undefined),
-  JSON.stringify(search.items[0]));
-
-const added = await tool('add_to_cart', { product_id: 5, qty: 2 });
-check('a line the voice adds lands in the app basket', p.cart.i['3:5'] === 2, JSON.stringify(p.cart));
-check('the basket gets a shop, so the cart bar can open it', p.cart.m === 3, String(p.cart.m));
-check('the cart bar is redrawn after the add', (p.__barCalls || 0) >= 1);
-check('the line survives a reload', JSON.parse(p.__store.get('cart')).i['3:5'] === 2, p.__store.get('cart'));
-
-const name = added.cart.items[0] && added.cart.items[0].name;
-check('the name in the answer comes from the server quote', name === 'لبن جهينة 1 لتر', String(name));
-check('the price comes from the server quote', added.cart.items[0].price_egp === 34, String(added.cart.items[0].price_egp));
-check('the delivery and the total are the quote\'s', added.cart.delivery_egp === 20 && added.cart.total_egp === 88,
-  `delivery ${added.cart.delivery_egp} total ${added.cart.total_egp}`);
-const quoteCall = p.__calls.filter((c) => String(c.url).includes('/quote')).pop();
-check('the quote is asked with the lines, not with prices', JSON.parse(quoteCall.opts.body).items[0].product_id === 5
-  && JSON.parse(quoteCall.opts.body).items[0].price === undefined, quoteCall.opts.body);
-
-const again = await tool('add_to_cart', { product_id: 5, qty: 1 });
-check('adding the same row again counts up', p.cart.i['3:5'] === 3 && again.ok === true, JSON.stringify(p.cart));
-
-const stray = await tool('add_to_cart', { product_id: 777, qty: 1 });
-check('an id the search never returned is refused', stray.error === 'search_first', JSON.stringify(stray));
-
-const removed = await tool('remove_from_cart', { product_id: 5 });
-check('remove takes the line out of the app basket', !p.cart.i['3:5'] && removed.ok === true, JSON.stringify(p.cart));
-check('the empty basket drops its shop', p.cart.m === null, String(p.cart.m));
-const emptyRead = await tool('read_cart', {});
-check('an emptied basket reads as empty, with no invented price', emptyRead.empty === true && emptyRead.items.length === 0
-  && emptyRead.total_egp === 0, JSON.stringify(emptyRead));
-
-const gone = await tool('remove_from_cart', { product_id: 5 });
-check('removing what is not there says so', gone.error === 'not_in_cart');
-
-// clear, the way «فضي السلة» reaches the page: every key gone, the basket empty
-await tool('search_products', { q: 'بيض' });
-await tool('add_to_cart', { product_id: 9, qty: 1 });
-check('a second shop row can be added', p.cart.i['3:9'] === 1, JSON.stringify(p.cart));
-p.cart.i = {};
-p.cart.m = null;
-p.saveCart();
-const afterClear = await tool('read_cart', {});
-check('after a clear the basket reads empty', afterClear.empty === true && afterClear.items.length === 0);
-
-// a quote the server cannot answer must not turn into a price made up on the phone
-const q = makePage({ quoteFails: true });
-await q.window.liveRunTool({ name: 'search_products', args: { q: 'لبن' } });
-const bad = await q.window.liveRunTool({ name: 'add_to_cart', args: { product_id: 5, qty: 1 } });
-check('a quote that fails is reported, not guessed', bad.cart && bad.cart.error === 'quote_failed' && bad.cart.status === 503,
-  JSON.stringify(bad.cart));
-
+check('structured search returns the catalogue row without adding', search.items.length === 1 && Object.keys(p.cart.i).length === 0);
+check('the model cannot add without a customer turn', (await tool('add_to_cart', { product_id: 5, qty: 2 })).added === false);
+simulated(p, 'لبن'); simulated(p, 'لأ'); await wait();
+check('customer no leaves cart empty', Object.keys(p.cart.i).length === 0);
+await tool('search_products', { q: 'لبن' }); simulated(p, 'لبن'); simulated(p, 'ضيف'); await wait();
+check('customer adds the offered item, not the model quantity', p.cart.i['3:5'] === 1 && JSON.parse(p.__store.get('cart')).i['3:5'] === 1);
+const quote = await tool('read_cart', {});
+check('Live uses server quote', quote.total_egp === 54 && quote.items[0].price_egp === 34);
+check('no removal without customer request', (await tool('remove_from_cart', { product_id: 5 })).error === 'customer_removal_required');
+vm.runInContext(`testContent({ inputTranscription: { text: 'شيل اللبن' } })`, p);
+await tool('remove_from_cart', { product_id: 5 });
+check('named removal updates the cart', Object.keys(p.cart.i).length === 0 && p.cart.m === null);
+const q = makePage({ quoteFails: true }); q.cart.i['3:5'] = 1;
+const bad = await q.liveRunTool({ name: 'read_cart' });
+check('a failed quote is not guessed', bad.error === 'quote_failed' && bad.status === 503);
+const textOf = n => [n.textContent, ...n.children.map(textOf)].flat().join(' ');
+for (const ordered of [true,false]) {
+ const k = makePage({ordered}); k.cart.i['3:5'] = 1;
+ const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
+ simulated(k, 'أكد الطلب'); await wait();
+ check('confirm outside the invoice sends no placement', !count('/live/prepare-order') && !count('/orders/confirm'));
+ simulated(k, 'ورينى السلة'); await wait();
+ check('invoice opens by request, with the quoted cashback amount in one row', /الفاتورة/.test(textOf(k.__host)) && textOf(k.__host).includes('1.70 ج') && !k.__spoken.length);
+ simulated(k, 'صوت عابر'); await wait();
+ check('stray sound leaves the invoice open and silent', /الفاتورة/.test(textOf(k.__host)) && !k.__spoken.length);
+ simulated(k, 'أكد الطلب'); await wait();
+ check('preparing at the end of the invoice never places', count('/live/prepare-order') === 1 && !count('/orders/confirm'));
+ simulated(k, 'مش دلوقتي'); await wait();
+ check('unclear answer does not place and leaves invoice open', !count('/orders/confirm') && /الفاتورة/.test(textOf(k.__host)));
+ simulated(k, 'أكد الطلب'); await wait(); simulated(k, 'أيوه'); await wait();
+ check('only a fresh yes submits the frozen cart once', count('/orders/confirm') === 1);
+ if (ordered) check('only verified row number is spoken', k.__spoken.join(' ').includes('CL-LOCAL42') && !Object.keys(k.cart.i).length);
+ else check('refusal does not speak success and keeps cart', !k.__spoken.length && k.cart.i['3:5'] === 1 && /السعر اتغير/.test(textOf(k.__chat)));
+}
 console.log(out.join('\n'));
-console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

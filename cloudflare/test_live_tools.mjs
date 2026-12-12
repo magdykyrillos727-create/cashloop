@@ -14,15 +14,10 @@ ctx.window = ctx;
 vm.runInContext('let cart={m:null,i:{}}; let saved=0,bar=0; const saveCart=()=>saved++; const cartBar=()=>bar++;', ctx);
 vm.runInContext(fs.readFileSync('site/live.js', 'utf8'), ctx);
 const run = async (n, a) => JSON.parse(JSON.stringify(await ctx.liveRunTool({ name: n, args: a })));
-assert.deepEqual(await run('add_to_cart', { product_id: 7 }), { error: 'search_first' });      // id never searched: refused
+assert.equal((await run('add_to_cart', { product_id: 7 })).added, false);
 const s = await run('search_products', { q: 'رز' });
-assert.equal(s.items[0].merchant_id, undefined);                                                // merchant stays client-side
-const a = await run('add_to_cart', { product_id: 7, qty: 2 });
-assert.equal(vm.runInContext('JSON.stringify(cart)', ctx), '{"m":1,"i":{"1:7":2}}');
-assert.equal(a.cart.total_egp, 100);                                                           // 2x40 + 20 delivery, from /quote
-assert.equal(vm.runInContext('saved>0&&bar>0', ctx), true);
-const r = await run('remove_from_cart', { product_id: 7 });
-assert.equal(vm.runInContext('JSON.stringify(cart)', ctx), '{"m":null,"i":{}}');
-assert.equal(r.cart.empty, true);
-assert.deepEqual(await run('remove_from_cart', { product_id: 7 }), { error: 'not_in_cart' });
-console.log('LIVE TOOLS OK', calls.map(c => c.join(' ')).join(' | '));
+assert.equal(s.items[0].merchant_id, undefined);
+assert.equal((await run('add_to_cart', { product_id: 7, qty: 2 })).added, false);
+assert.equal((await run('place_order', {})).placed, false);
+assert.equal(vm.runInContext('JSON.stringify(cart.i)', ctx), '{}');
+console.log('LIVE TOOLS OK: model alone cannot add or place');
