@@ -787,6 +787,12 @@ window.openCart=async()=>{if(!cartCount())return;
   return;
  }
  QT=qt;
+ // A line the server could not price is said out loud, never left as a smaller total: the customer has to know
+ // which item went missing and why before he confirms anything.
+ if((qt.missing||[]).length){
+  const nm=qt.missing.map(x=>x.name||('#'+x.product_id)).slice(0,3).join('، ');
+  toast(t('مش متوفر دلوقتي وشيلناه: '+nm,'Not available right now, removed: '+nm));
+ }
  // A lab booking is paid at the lab on collection day, so the saved balance is not offered for it: a
  // customer who ticks the wallet and then reads "pay at the lab" cannot tell what they are paying.
  // A lab booking is paid at the lab on collection day, so the saved balance is not offered in a basket
