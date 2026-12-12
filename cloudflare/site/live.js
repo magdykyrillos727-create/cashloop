@@ -13,6 +13,95 @@
   let ws = null, inCtx = null, outCtx = null, micNode = null, micStream = null, srcNode = null, zeroGain = null;
   let playHead = 0, playing = [], acc = [], running = false, starting = false;
 
+  // A small, session-local trace. No content is stored or sent. Only the user's Copy tap exports it.
+  let trace = null;
+  const wall = () => performance.now();
+  const ms = seconds => Math.round((Number(seconds) || 0) * 1000);
+  function traceEvent(kind, detail) {
+    if (!trace) return;
+    const c = outCtx;
+    const events = trace.events;
+    if (events.length >= 28) events.shift();
+    events.push([Math.round(wall() - trace.at), c ? ms(c.currentTime) : null, kind, detail]);
+  }
+  const watchedContexts = new WeakMap();
+  function traceContext(c, type) {
+    if (!trace || !c) return;
+    traceEvent(`${type}.context`, [c.state, c.sampleRate, ms(c.baseLatency), c.outputLatency == null ? null : ms(c.outputLatency)]);
+    if (!watchedContexts.has(c)) {
+      watchedContexts.set(c, type);
+      c.addEventListener?.('statechange', () => traceEvent(`${type}.state`, [c.state, c.sampleRate, c.outputLatency == null ? null : ms(c.outputLatency)]));
+      c.addEventListener?.('sinkchange', () => traceEvent(`${type}.sinkchange`));
+    }
+  }
+  function resumeAudio(c, type) {
+    const t = trace;
+    if (t) { t.resume[type][0]++; if (t.resume[type][0] === 1) traceEvent(`${type}.resume.request`, c.state); }
+    const p = c.resume();
+    if (t && p?.then) p.then(() => {
+      if (++t.resume[type][1] === 1 && t === trace) traceEvent(`${type}.resume.ok`, c.state);
+    }, e => {
+      if (++t.resume[type][2] === 1 && t === trace) traceEvent(`${type}.resume.fail`, safeError(e));
+    });
+    return p;
+  }
+  function safeError(e) {
+    return ['NotAllowedError','NotSupportedError','InvalidStateError','AbortError','NotReadableError','SecurityError','NotFoundError'].includes(e?.name) ? e.name : 'other';
+  }
+  function traceMic(stream) {
+    const t = trace;
+    if (!t) return;
+    const track = stream.getAudioTracks?.()[0];
+    if (!track) { traceEvent('mic.track', 'none'); return; }
+    const s = track.getSettings?.() || {};
+    traceEvent('mic.track', [s.sampleRate || null, s.channelCount || null, typeof s.echoCancellation === 'boolean' ? s.echoCancellation : null, !!track.muted]);
+    for (const event of ['mute','unmute','ended']) track.addEventListener?.(event, () => { if (trace === t) traceEvent(`mic.${event}`); });
+  }
+  function beginTrace() {
+    if (typeof performance === 'undefined') return;
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, cuts:{}, lastPcm:0 };
+    traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
+  }
+  document.addEventListener?.('visibilitychange', () => traceEvent('visibility', document.visibilityState));
+  if (typeof navigator !== 'undefined') navigator.mediaDevices?.addEventListener?.('devicechange', () => traceEvent('devicechange'));
+  window.liveCopyAudioTrace = async function (button) {
+    const t = trace;
+    if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
+    const summary = {version:1, outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, resume:t.resume, cuts:t.cuts, events:t.events};
+    const text = JSON.stringify(summary);
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = 'اتنسخ تشخيص الصوت';
+    } catch (_) {
+      const field = document.getElementById('lv-audio-trace-copy');
+      if (field) { field.hidden = false; field.value = text; field.focus(); field.select(); }
+      button.textContent = 'انسخ التشخيص من الخانة';
+    }
+  };
+
+  window.liveTestAudioTone = async function (button) {
+    button.textContent = 'اختبار النغمة…';
+    try {
+      if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const c = outCtx;
+      traceContext(c, 'out');
+      traceEvent('tone.tap', [c.state, navigator.userActivation?.isActive ?? null]);
+      if (c.state !== 'running') {
+        await Promise.race([resumeAudio(c, 'out'), new Promise(resolve => setTimeout(resolve, 900))]);
+      }
+      if (c.state !== 'running') { traceEvent('tone.blocked', c.state); button.textContent = 'المتصفح ما شغّلش النغمة'; return; }
+      const oscillator = c.createOscillator(), gain = c.createGain(), start = c.currentTime + .02;
+      oscillator.frequency.value = 610;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(.08, start+.02);
+      gain.gain.linearRampToValueAtTime(0, start+.19);
+      oscillator.connect(gain); gain.connect(c.destination);
+      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); traceEvent('tone.ended'); button.textContent='جرّب نغمة الصوت'; };
+      oscillator.start(start); oscillator.stop(start+.2);
+      traceEvent('tone.started');
+    } catch (e) { traceEvent('tone.fail', safeError(e)); button.textContent = 'النغمة ما اشتغلتش'; }
+  };
+
   const session = () => localStorage.getItem('cl_token') || localStorage.getItem('token') || '';
   const authHeaders = () => (session() ? { authorization: 'Bearer ' + session() } : {});
 
@@ -287,7 +376,7 @@
     if (showInvoice) {
       ++searchSeq; offered = null; offeredThisTurn = false;
       liveState.invoice = true; liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
-      stopPlayback(); pendingReply = ''; discardModelTurn = true; renderLive();
+      stopPlayback('invoice'); pendingReply = ''; discardModelTurn = true; renderLive();
     }
     try {
       if (!q && items.length) {
@@ -341,7 +430,7 @@
       if (prep.quote.cash_to_pay !== shown.cash_to_pay || prep.quote.delivery_due !== shown.delivery_due || prep.quote.new_cashback !== shown.new_cashback) {
         line('bot', 'الأرقام اتغيرت. راجع الفاتورة الجديدة قبل ما تأكد.');
       }
-      heard = ''; stopPlayback(); discardModelTurn = true;
+      heard = ''; stopPlayback('prepare'); discardModelTurn = true;
       // Only a fresh user turn after this one can confirm the displayed snapshot.
       renderLive();
       return { status: 'awaiting_customer', placed: false };
@@ -462,7 +551,7 @@
   function abort(msg, err) {
     problem(msg, err); releasePrimed();
     if (ws) { const w = ws; ws = null; try { w.onclose = null; w.close(); } catch (e) {} }
-    teardown();
+    teardown('abort');
   }
 
   async function start(mic) {
@@ -496,7 +585,8 @@
       ws.onclose = (e) => {
         const code = e && e.code, why = e && e.reason ? ' - ' + e.reason : '';
         const wasUp = gotSetup;
-        teardown();
+        traceEvent('socket.close', code || null);
+        teardown('socket_close');
         releasePrimed();
         if (code === 1011) problem('السيرفر قفل الجلسة (كوتا أو شبكة) - جرّب تاني بعد شوية' + why);
         else if (code === 1008) problem('الجلسة اتقفلت: التوكن انتهى أو مرفوض - اضغط المايك تاني' + why);
@@ -522,7 +612,7 @@
     else raw = new TextDecoder().decode(new Uint8Array(ev.data));
     let m; try { m = JSON.parse(raw); } catch { return; }
 
-    if (m.setupComplete) { gotSetup = true; clearTimeout(setupTimer); setState('اتكلم عادي'); await startMic(primedMic); return; }
+    if (m.setupComplete) { traceEvent('socket.setup'); gotSetup = true; clearTimeout(setupTimer); setState('اتكلم عادي'); await startMic(primedMic); return; }
     if (m.goAway) { setState('الجلسة هتتقفل بعد شوية، اضغط المايك تاني لو وقفت'); return; }
     if (m.toolCall) {
       const responses = [];
@@ -560,14 +650,15 @@
   }
   function onContent(sc) {
     heard += String(sc.inputTranscription?.text || '');
-    if (sc.interrupted) { stopPlayback(); pendingReply = ''; heard = ''; displaySearchStarted = false; return; }
+    if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; heard = ''; displaySearchStarted = false; return; }
     if (checkout || liveState.invoice || discardModelTurn || showWords.test(normalizeVoice(heard))) {
-      stopPlayback(); pendingReply = '';
+      if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
+      stopPlayback('app_control'); pendingReply = '';
       if (!sc.turnComplete) return;
       const answer = heard, state = checkout, phrase = normalizeVoice(answer); heard = ''; discardModelTurn = false; displaySearchStarted = false;
       if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
       else if (!state && liveState.invoice && liveState.error && /^(?:جرب تاني|حاول تاني)$/u.test(phrase)) { void readCart(true, true); }
-      else if (!state && showWords.test(phrase)) { offered = null; window.speechSynthesis?.cancel(); stopPlayback(); void readCart(true); }
+      else if (!state && showWords.test(phrase)) { offered = null; window.speechSynthesis?.cancel(); stopPlayback('invoice'); void readCart(true); }
       else if (!state && liveState.invoice && confirmWords.test(phrase)) {
         void beginCheckout(answer).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } });
       } else if (!state && liveState.invoice && productDisplayRequest(answer)) {
@@ -583,6 +674,7 @@
       if (display && !searched && !offeredThisTurn) { pendingReply = ''; void runTool({name:'search_products',args:{q:raw}}, true); return; }
       if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = ''; speakLocal(reply); return; }
       if (offeredThisTurn) {
+        if (trace) trace.lastPacketInTurn=false;
         offeredThisTurn = false; pendingReply = '';
         if (offered) speakLocal('أضيفه؟', undefined, false);
         else if (lastHits.size > 1) speakLocal('أنهي واحد تقصد؟', undefined, false);
@@ -597,16 +689,20 @@
     }
     // PCM is independent of output transcription and turnComplete. Only app-owned turns
     // (offers, cashback replies, and the invoice) suppress provider audio.
-    if (cashReply || offeredThisTurn || productDisplayRequest(heard) || (offered && offerAnswer.test(normalizeVoice(heard)))) return;
+    if (cashReply || offeredThisTurn || productDisplayRequest(heard) || (offered && offerAnswer.test(normalizeVoice(heard)))) {
+      if (trace) { trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length; if (sc.turnComplete) trace.lastPacketInTurn=false; }
+      return;
+    }
     pendingReply += String(sc.outputTranscription?.text || '');
     for (const p of sc.modelTurn?.parts || []) {
       if (!sc.outputTranscription?.text && p.text) pendingReply += p.text;
       if (p.inlineData?.data && /^audio\/pcm(?:;|$)/i.test(p.inlineData.mimeType || '')) {
         try { playPcm(p.inlineData.data, p.inlineData.mimeType); }
-        catch (e) { console.warn('[live] PCM chunk skipped', e); }
-      }
+        catch (e) { if (trace) { trace.pcm.invalid++; traceEvent('pcm.error',safeError(e)); } console.warn('[live] PCM chunk skipped', e); }
+      } else if (p.inlineData?.data && trace) trace.pcm.nonPcm++;
     }
     if (!sc.turnComplete) return;
+    if (trace) trace.lastPacketInTurn=false;
     if (pendingReply.trim()) line('bot', pendingReply);
     pendingReply = '';
     setState('اتكلم عادي');
@@ -620,7 +716,7 @@
     try {
       micStream = await (mic || primeAudio());
       if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (inCtx.state === 'suspended') await inCtx.resume();
+      if (inCtx.state === 'suspended') await resumeAudio(inCtx, 'in');
     } catch (e) {
       const n = (e && e.name) || '';
       return abort(n === 'NotAllowedError' ? 'المتصفح رفض المايك. افتح الإذن من إعدادات المتصفح' : 'المايك مش متاح', e);
@@ -649,7 +745,7 @@
   }
 
   function onFrames(f32) {
-    framesSeen++;
+    framesSeen++; if (framesSeen === 1) traceEvent('mic.first_frame', f32.length);
     if (!inCtx || !ws || ws.readyState !== 1 || (checkout && checkout.committing)) { acc = []; return; }
     // Do not cut the speakers based on the raw microphone level. Speaker echo/noise can
     // cross it in one frame. The provider's interrupted event handles conversational barge-in.
@@ -680,10 +776,17 @@
   // ── audio out ───────────────────────────────────────────────────────────────────────────────────
   function playPcm(data, mime) {
     if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void outCtx.resume()?.catch(() => {});
+    if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void resumeAudio(outCtx, 'out')?.catch(() => {});
     const rate = Number((/rate=(\d+)/.exec(mime || '') || [])[1] || 24000);
+    const t = trace, now = t ? wall() : 0;
+    if (t) {
+      const p=t.pcm;
+      if (++p.received === 1) traceEvent('pcm.first', [outCtx.state, rate, /rate=/.test(mime || ''), outCtx.sampleRate]);
+      if (t.lastPcm) p.maxGapMs=Math.max(p.maxGapMs,Math.round(now-t.lastPcm));
+      t.lastPcm=now;
+    }
     const bin = atob(data);
-    if (bin.length < 2 || bin.length % 2 || rate < 8000 || rate > 96000) return;
+    if (bin.length < 2 || bin.length % 2 || rate < 8000 || rate > 96000) { if (t) t.pcm.invalid++; return; }
     const u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     const i16 = new Int16Array(u8.buffer, 0, Math.floor(u8.byteLength / 2));
@@ -693,20 +796,39 @@
     buf.copyToChannel(f32, 0);
     const src = outCtx.createBufferSource();
     src.buffer = buf; src.connect(outCtx.destination);
+    if (t) {
+      const p=t.pcm, lead=ms(playHead-outCtx.currentTime);
+      if (playHead) {
+        p.minLeadMs=p.minLeadMs===null ? lead : Math.min(p.minLeadMs,lead);
+        p.maxLeadMs=Math.max(p.maxLeadMs,lead);
+        if (lead<=0 && t.lastPacketInTurn) { p.underruns++; p.maxLateMs=Math.max(p.maxLateMs,-lead); }
+      }
+      const format = /rate=/.test(mime || '') ? String(rate) : rate+'d';
+      const rateKey = format in p.rates || Object.keys(p.rates).length < 5 ? format : 'other';
+      p.rates[rateKey]=(p.rates[rateKey]||0)+1; p.bytes+=bin.length;
+      if (p.scheduled===0) traceEvent('pcm.schedule', [f32.length,ms(buf.duration),lead]);
+      t.lastPacketInTurn=true; p.scheduled++; p.scheduledMs+=ms(buf.duration); p.maxSources=Math.max(p.maxSources,playing.length+1);
+    }
     if (playHead <= outCtx.currentTime) playHead = outCtx.currentTime + 0.10;
     src.start(playHead);
     playHead += buf.duration;
     playing.push(src);
-    src.onended = () => { playing = playing.filter((s) => s !== src); };
+    src.onended = () => { if (t) t.pcm[cancelledSources.has(src) ? 'endedAfterCancel' : 'naturalEnds']++; playing = playing.filter((s) => s !== src); };
   }
 
-  function stopPlayback() {
-    for (const s of playing) { try { s.stop(); } catch (e) {} }
+  const cancelledSources = new WeakSet();
+  function stopPlayback(reason) {
+    if (trace) trace.lastPacketInTurn=false;
+    if (trace && playing.length) {
+      trace.cuts[reason]=(trace.cuts[reason]||0)+playing.length;
+      traceEvent('pcm.cut', [reason,playing.length,ms(playHead-outCtx.currentTime)]);
+    }
+    for (const s of playing) { if (trace) cancelledSources.add(s); try { s.stop(); } catch (e) {} }
     playing = []; playHead = 0;
   }
 
-  function teardown() {
-    stopPlayback();
+  function teardown(reason) {
+    stopPlayback(reason);
     if (micNode) { try { micNode.port.onmessage = null; micNode.disconnect(); } catch (e) {} micNode = null; }
     if (srcNode) { try { srcNode.disconnect(); } catch (e) {} srcNode = null; }
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
@@ -723,14 +845,18 @@
   function primeAudio() {
     try {
       if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void outCtx.resume()?.catch(() => {});
+      traceContext(outCtx, 'out');
+      if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void resumeAudio(outCtx, 'out')?.catch(() => {});
       if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (inCtx.state === 'suspended') inCtx.resume();
+      traceContext(inCtx, 'in');
+      if (inCtx.state === 'suspended') resumeAudio(inCtx, 'in');
     } catch (e) {}
     if (!micPromise) {
       micPromise = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
         ? navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
         : Promise.reject(new Error('no getUserMedia'));
+      traceEvent('mic.request');
+      micPromise.then(traceMic, e => traceEvent('mic.fail',safeError(e)));
       micPromise.catch(() => {});
     }
     return micPromise;
@@ -739,9 +865,10 @@
   window.liveVoiceToggle = function () {
     if (running) {
       if (ws) { try { ws.close(1000); } catch (e) {} ws = null; }
-      teardown(); setState('اتقفل');
+      teardown('user_stop'); setState('اتقفل');
       return;
     }
+    if (!starting) beginTrace();
     setState('بجهز المايك…');
     micFailed = false;
     const mic = primeAudio();

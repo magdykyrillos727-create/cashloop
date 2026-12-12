@@ -1,7 +1,7 @@
 import vm from 'node:vm'; import fs from 'node:fs'; import assert from 'node:assert/strict';
 const SRC = fs.readFileSync('site/live.js', 'utf8');
 function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, worklet = true, fetchThrows = false, mic = 'ok' } = {}) {
-  const log = [], rows = []; let pcm = 0, stopped = 0; const wsList = [];
+  const log = [], rows = []; let pcm = 0, stopped = 0; let copied = '';  const wsList = [];
   const stateEl = { textContent: '' };
   const fakeTrack = { stop() {} };
   class WS { constructor(u) { this.url = u; this.readyState = 0; this.sent = []; wsList.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 0); }
@@ -10,16 +10,16 @@ function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, workl
     createBuffer(ch,n,rate) { pcm++; return { duration:n/rate, copyToChannel(){} }; } createBufferSource(){return {connect(){},start(){},stop(){stopped++}};} resume() {} close() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
     createScriptProcessor() { const n = { connect() {}, disconnect() {} }; ctx.sp = n; return n; } }
   const ctx = { sp: null };
-  const g = { console: { error() {}, log() {}, warn() {} }, setTimeout, clearTimeout, URL: { createObjectURL: () => 'blob:x' }, Blob, TextDecoder, btoa, atob, Uint8Array, Int16Array, Float32Array,
+  const g = { performance, console: { error() {}, log() {}, warn() {} }, setTimeout, clearTimeout, URL: { createObjectURL: () => 'blob:x' }, Blob, TextDecoder, btoa, atob, Uint8Array, Int16Array, Float32Array,
     localStorage: { getItem: (k) => (k === 'cl_token' ? 't' : null) }, location: { hash: '' },
     fetch: async () => { if (fetchThrows) throw new Error('net'); return { ok: tokenStatus === 200, status: tokenStatus, json: async () => tokenBody }; },
     document: { getElementById: (id) => (id === 'lv-state' ? stateEl : id === 'ai2' ? { appendChild: (r) => rows.push(r), scrollTop: 0, scrollHeight: 0 } : null),
       createElement: () => ({ style: {}, set textContent(v) { this._t = v; }, get textContent() { return this._t; } }), head: { appendChild() {} }, body: { classList: { add() {}, remove() {} } } },
-    navigator: { mediaDevices: { getUserMedia: async () => { if (mic === 'denied') { const e = new Error('x'); e.name = 'NotAllowedError'; throw e; } return { getTracks: () => [fakeTrack] }; } } },
+    navigator: { clipboard:{async writeText(text){copied=text;}}, userActivation:{isActive:true}, mediaDevices: { getUserMedia: async () => { if (mic === 'denied') { const e = new Error('x'); e.name = 'NotAllowedError'; throw e; } return { getTracks: () => [fakeTrack] }; } } },
     WebSocket: WS, AudioContext: Ctx, ai2Speak: (s) => log.push(s) };
   if (worklet) g.AudioWorkletNode = class { constructor() { this.port = {}; ctx.node = this; } connect() {} disconnect() {} };
   g.window = g; vm.createContext(g); vm.runInContext('let cart={m:null,i:{}};', g); vm.runInContext(SRC, g);
-  return { g, stateEl, rows, wsList, ctx, log, pcm: () => pcm, stopped: () => stopped };
+  return { g, stateEl, rows, wsList, ctx, log, pcm: () => pcm, stopped: () => stopped, copied: () => copied };
 }
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const rowText = (rows) => rows.map((r) => r.textContent).join(' | ');
@@ -81,6 +81,11 @@ assert.equal(t.stopped(), 0, 'one loud microphone frame cannot cancel any output
 server({ interrupted:true }); await tick(); assert.equal(t.stopped(), 2);
 server({ outputTranscription: { text: 'قوللي اسم المنتج' }, turnComplete: true });
 await tick(); assert.match(rowText(t.rows), /قوللي اسم المنتج/);
+const button={textContent:''};await t.g.liveCopyAudioTrace(button);
+const trace=JSON.parse(t.copied());
+assert.equal(trace.pcm.scheduled,2);assert.equal(trace.cuts.provider,2);
+assert.equal(trace.events.find(e=>e[2]==='tap')[3][0],true);
+assert.ok(!t.copied().includes('قوللي اسم المنتج') && !t.copied().includes('AAAAAA==') && !t.copied().includes('auth_tokens'));
 t.g.liveVoiceToggle(); await tick();
 console.log('LIVE FLOW OK');
 process.exit(0);
