@@ -260,8 +260,6 @@ function setToken(t){
   TOKEN = t || '';
   try { if (TOKEN) { localStorage.setItem('cl_token', TOKEN); localStorage.setItem('token', TOKEN); } else { localStorage.removeItem('cl_token'); localStorage.removeItem('token'); } } catch(e){}
 }
-// Until when the quote should not bother the live API (set when it fails or times out).
-let QUOTE_API_DOWN_UNTIL = 0;
 async function worker(path, method, body){
   const headers = {'content-type':'application/json', 'x-device-id': DEVICE};
   if (TOKEN) headers.authorization = 'Bearer ' + TOKEN;
@@ -286,126 +284,6 @@ const orderOut = o => ({
   returned: null, fulfilment: null, booking_at: null,
 });
 
-// The invoice is computed here, from the same catalogue the shelf is drawn from, so opening the
-// basket never waits on the backend. The rules match the Worker's order path exactly: one delivery
-// charge for the whole basket, cashback per store at that store's own rate, nothing for a basket
-// that is all collection-only.
-// One line's cashback: the product's setting (rate in bp, or amount in piasters per unit), else the shop's rate.
-function lineCashback(l, merchantBp){
-  const qty = Math.max(1, Number(l.qty)||1);
-  const gross = Number(l.line)||0;
-  if(l.cbk === 'percent' && l.cbv > 0) return Math.floor((gross * Math.min(l.cbv,10000)) / 10000);
-  if(l.cbk === 'amount' && l.cbv > 0) return Math.min(Math.round(l.cbv) * qty, gross);
-  return Math.floor((gross * (Number(merchantBp)||0)) / 10000);
-}
-async function priceIndex(items){
-  const want = new Map();
-  for(const it of items){
-    const id = Number(it.product_id), mid = Number(it.merchant_id);
-    if(!id || !mid) continue;
-    want.set(mid + '/' + Math.floor(id/200), {mid, shard: Math.floor(id/200)});
-  }
-  const byId = new Map();
-  for(const w of want.values()){
-    let mp = null;
-    try { mp = await j(`/data/pp/${w.mid}/${w.shard}.json`); } catch(e){ mp = null; }
-    if(!mp) continue;
-    for(const id in mp){
-      const e = {merchant_id: w.mid, price: mp[id].p, name: mp[id].n, unit: mp[id].u, price_on_request: !!mp[id].r};
-      if(mp[id].v) e.units = mp[id].v;
-      if(mp[id].k){ e.cbk = mp[id].k; e.cbv = mp[id].c || 0; }
-      byId.set(Number(id), e);
-    }
-  }
-  return byId;
-}
-async function balanceNow(){
-  try { const w = await worker('/api/wallet'); return w.balance_cents || 0; } catch(e){ return 0; }
-}
-async function doQuote(items, useWallet){
-  const man = await manifestP;
-  const byM = new Map(man.merchants.map(m=>[m.id,m]));
-  // Prices come from a small per-store shard (200 products, about 14 KB) instead of the whole
-  // search bucket (320 KB), so opening a basket of two items is a few KB, not a download.
-  const byId = await priceIndex(items);
-  const missing = items.map(i=>Number(i.product_id)).filter(id=>id && !byId.has(id));
-  if (missing.length) {
-    for (const p of await loadProds(missing, missing.length)) {
-      const units = {};
-      for (const v of (p.variants || [])) if (v.kind !== 'size' && v.price > 0) units[String(v.id)] = {p: v.price, l: v.unit_label || ''};
-      byId.set(p.id, {merchant_id: p.merchant_id, price: p.price, name: p.name_ar||p.name, unit: p.unit,
-        price_on_request: !!p.price_on_request, units: Object.keys(units).length ? units : null,
-        cbk: p.cashback_kind || null, cbv: p.cashback_value == null ? null : p.cashback_value});
-    }
-  }
-  const groups = new Map();
-  let por = false;
-  for(const it of items){
-    const p = byId.get(Number(it.product_id)); if(!p) continue;
-    const qty = Math.max(1, Number(it.qty)||1);
-    const g = groups.get(p.merchant_id) || {id:p.merchant_id, name:(byM.get(p.merchant_id)||{}).name||'',
-      emoji:(byM.get(p.merchant_id)||{}).emoji||'🛒', sector:(byM.get(p.merchant_id)||{}).sector||'', lines:[], gross:0};
-
-    // The chips on the card are a promise: the line is the chosen unit's own price, so the total and the
-    // cashback that is a percentage of it move with the chip.
-    const vid = it.variant_id ? String(it.variant_id) : null;
-    const u = vid && p.units ? p.units[vid] : null;
-    const unitPrice = u && u.p > 0 ? u.p : p.price;
-    const line = Math.round((unitPrice * Math.round(qty * 1000)) / 1000);
-
-    if(p.price_on_request) por = true;
-    g.gross += line;
-    g.lines.push({product_id:Number(it.product_id), variant_id: vid ? Number(vid) : null,
-      name: (u && u.l) ? `${p.name} ${u.l}` : p.name,
-      price:unitPrice, qty, line, unit:(u && u.l) || p.unit, price_on_request:!!p.price_on_request,
-      cbk: p.cbk || null, cbv: p.cbv == null ? null : p.cbv});
-    groups.set(p.merchant_id, g);
-  }
-  const stores = [...groups.values()].map(g=>{
-    const m = byM.get(g.id) || {};
-    return Object.assign(g, {
-      // The same rule the Worker prices an order with: a line with its own setting is priced on its
-      // own, the rest at the shop's rate, and the shop's share is floored once.
-      cashback: Math.floor((g.lines.filter(l=>!l.cbk).reduce((a,l)=>a+l.line,0) * (m.cashback_bp||0)) / 10000)
-        + g.lines.filter(l=>l.cbk).reduce((a,l)=>a+lineCashback(l, m.cashback_bp), 0),
-      cash: g.gross,
-    });
-  });
-  const subtotal = stores.reduce((a,s)=>a+s.gross, 0);
-  const allCollectOnly = stores.length>0 && stores.every(s=>s.sector==='lab' || s.pickup===1);
-  const fee = (man.settings||{}).fallback_delivery_fee || 2000;
-  // The delivery pass decides the delivery line before he confirms, not after: how many deliveries are
-  // left is the customer's own count, read from the live API, and a pass delivery is free here too.
-  // The pass and the saved balance are the two things a basket needs from the live API, and they are asked
-  // together rather than one after the other: two round trips in a row is what made a tap feel slow. While
-  // the API is known to be down they are not asked at all, and the basket prices without a pass and without
-  // a balance, which is the only honest answer when the balance cannot be read.
-  let passLeft = 0, balance = 0;
-  if(Date.now() >= QUOTE_API_DOWN_UNTIL){
-    const [ps, bal] = await Promise.all([
-      worker('/api/pass').catch(()=>null),
-      balanceNow().catch(()=>0),
-    ]);
-    passLeft = (ps && ps.deliveries_left) || 0;
-    balance = bal || 0;
-  }
-  const passActive = !allCollectOnly && passLeft > 0;
-  const delivery = allCollectOnly ? 0 : (passActive ? 0 : fee);
-  const cashback = stores.reduce((a,s)=>a+s.cashback, 0);
-  const total = subtotal + delivery;
-  // The wallet pays a whole order or nothing: a part-payment would need a second settlement rule,
-  // and a customer should never read two numbers for where the money comes from.
-  const walletAllowed = balance >= total && total > 0 ? 1 : 0;
-  const walletUsed = (useWallet && walletAllowed) ? total : 0;
-  return {
-    stores, subtotal,
-    delivery_fee: allCollectOnly ? 0 : fee, pass_active: passActive, remaining_deliveries: passLeft,
-    wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
-    cash_to_pay: total - walletUsed,
-    new_cashback: cashback, delivery_saving: passActive ? fee : 0,
-    has_price_on_request: por,
-  };
-}
 window.fetch = async function(u, o){
   const url = typeof u==='string' ? u : (u && u.url) || '';
   const method = ((o && o.method) || 'GET').toUpperCase();
@@ -498,45 +376,6 @@ window.fetch = async function(u, o){
     if(path==='offers'||path==='orders'||path==='prescriptions') return resp([]);
     if(path==='consult/specialties') return resp([]);
     if(path==='search') return resp(await doSearch(params.get('q')||''));
-    if(path==='quote' && method==='POST'){
-      // The live API owns the prices, including the unit picked on the card: a meal sold سنجل and دابل is
-      // two prices on one card, and the basket has to charge the one on the chip. The local quote below is
-      // the answer only when the API cannot be reached, so a basket still opens with the API down.
-      // The API is asked first, but never for long: a Worker that cannot answer leaves the request hanging,
-      // and the basket used to sit there waiting before it drew anything. 1.2s and the local quote answers.
-      // A failed attempt is remembered for half a minute so every + or - does not pay that wait again.
-      if(Date.now() >= QUOTE_API_DOWN_UNTIL){
-        const ctl = new AbortController();
-        const timer = setTimeout(()=>ctl.abort(), 2500);
-        try {
-          const r = await origFetch(API_BASE + '/api/quote', {
-            method: method || 'POST',
-            headers: Object.assign({'content-type':'application/json','x-device-id':DEVICE}, TOKEN?{authorization:'Bearer '+TOKEN}:{}),
-            body: body ? JSON.stringify(body) : undefined,
-            signal: ctl.signal,
-          });
-          const d = await r.json().catch(()=>({}));
-          if(!r.ok) throw new Error(d.error || ('خطأ ' + r.status));
-          return resp(d);
-        } catch(e) {
-          // A timeout is not proof the API is down, it may only be slow: only a refusal or a network error
-          // stands the API down for half a minute. The ceiling is generous for the same reason - a slow
-          // but working API must still be the one that prices the basket.
-          if(!(e && e.name === 'AbortError')) QUOTE_API_DOWN_UNTIL = Date.now() + 30000;
-        }
-        finally { clearTimeout(timer); }
-      }
-      const items=(body&&body.items)||[];
-      const q=await doQuote(items, !!(body&&body.use_wallet));
-      // The page says so out loud: these numbers come from the catalogue in the page, not from the server.
-      q._local = true;
-      // A basket built from an assistant reply can name products this snapshot has not got: the reply
-      // comes from the live catalogue. Rather than quietly pricing a shorter basket, hand the whole
-      // quote to the live API, which knows every row the assistant recommended.
-      const priced=new Set((q.stores||[]).flatMap(st=>(st.lines||[]).map(l=>l.product_id)));
-      if(items.some(i=>!priced.has(i.product_id))) return resp(await worker('/api/quote', method, body));
-      return resp(q);
-    }
     const clean = v => { v = String(v||'').trim(); return (v==='undefined'||v==='null'||v==='all'||v==='false') ? '' : v; };
     const mm = path.match(/^merchants\/(\d+)$/);
     if(mm) return resp(await doShelf(+mm[1], clean(params.get('q')), clean(params.get('category')), clean(params.get('grid')),

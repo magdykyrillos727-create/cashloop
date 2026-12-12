@@ -65,12 +65,13 @@
       return { merchant_id: +m, product_id: +pid, variant_id: vid ? +vid : null, qty: Number(qty) || 1, key: k };
     });
   }
-  const liveState = { hits: [], quote: null, invoice: false, error: '' };
+  const liveState = { hits: [], quote: null, quoteKey: null, invoice: false, error: '' };
   let discardModelTurn = false;
+  const basketCards = new Map();
   let checkout = null, heard = '', quoteSeq = 0, offered = null, offeredThisTurn = false, cashReply = null;
   const pounds = (c) => (Number(c || 0) / 100).toFixed(2) + ' ج';
   const checkoutCart = () => cartLines().map(({ key, ...l }) => l);
-  const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
+  const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.merchant_id}:${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
   const speakLocal = (text, done) => {
     line('bot', text);
     if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, done || (() => {}))) done?.(false);
@@ -138,46 +139,68 @@
     el('strong', 'السلة الحالية', 'lv-section-label', section);
     el('small', `${checkoutCart().length} صنف`, '', section);
     if (!liveState.invoice) return;
-    const q = liveState.quote;
+    const cartItems = cartLines();
+    const q = liveState.quoteKey === window.basketQuote.key(checkoutCart(), false) ? liveState.quote : null;
     const items = (q?.stores || []).flatMap(s => (s.lines || []).map(l => ({ ...l, merchant_id: s.id })));
-    if (!items.length) el('small', liveState.error || 'مفيش أصناف في السلة لسه', '', section);
+    if (!cartItems.length) el('small', 'مفيش أصناف في السلة لسه', '', section);
+    if (!q && cartItems.length) {
+      const inv = el('section', '', 'lv-card-list lv-invoice', host);
+      el('strong', 'الفاتورة', 'lv-section-label', inv);
+      for (const l of cartItems) {
+        const p = basketCards.get(l.key) || liveState.hits.find(p => Number(p.product_id) === l.product_id && Number(p.merchant_id) === l.merchant_id && !l.variant_id);
+        const known = p ? {name:p.name, price:p.price_egp == null ? null : Math.round(p.price_egp * 100), price_on_request:p.price_on_request}
+          : typeof localLine === 'function' ? localLine(l.key,l.qty) : {name:'صنف',price:null};
+        el('div', `${known.name} · ${l.qty} × ${known.price_on_request ? 'السعر عند الطلب' : known.price == null ? '…' : pounds(known.price)}`, '', inv);
+      }
+      el('small', liveState.error || 'بنجيب إجمالي الفاتورة…', '', inv);
+      if (liveState.error) {
+        const retry = el('button', 'جرّب تاني', 'btn sm alt', inv);
+        retry.type = 'button'; retry.onclick = () => void readCart(true, true);
+      }
+    }
     if (q?.missing?.length) el('small', 'في أصناف مش متاحة دلوقتي، راجع السلة.', '', section);
+    if (q?.has_price_on_request) el('small', 'في صنف سعره عند الطلب. راجع السلة الأول.', '', section);
     if (q && items.length) {
       const inv = el('section', '', 'lv-card-list lv-invoice', host);
       el('strong', 'الفاتورة', 'lv-section-label', inv);
       for (const l of items) el('div', `${l.name} · ${l.qty} × ${pounds(l.price)} = ${pounds(l.line)}`, '', inv);
       el('div', `التوصيل: ${pounds(q.delivery_due ?? q.delivery_fee)}`, '', inv);
-      el('strong', `الإجمالي: ${pounds(q.cash_to_pay)}`, '', inv);
-      el('div', `الكاش باك: ${pounds(q.new_cashback)}`, 'lv-cashback', inv);
+      if (!q.missing?.length && !q.has_price_on_request) {
+        el('strong', `الإجمالي: ${pounds(q.cash_to_pay)}`, '', inv);
+        el('div', `الكاش باك: ${pounds(q.new_cashback)}`, 'lv-cashback', inv);
+      }
       if (checkout?.uncertain) el('p', 'راجع صفحة طلباتك الأول. التأكيد متوقف في الجلسة دي.', 'lv-confirm-hint', inv);
       else if (checkout?.id) {
         el('div', `عنوان التوصيل: ${checkout.address}`, '', inv);
         el('p', 'لو السلة تمام، قول أيوه أكد الطلب. الدفع كاش عند الاستلام.', 'lv-confirm-hint', inv);
       }
-      else el('p', 'لو السلة تمام، قول أكد الطلب.', 'lv-confirm-hint', inv);
+      else if (!q.missing?.length && !q.has_price_on_request) el('p', 'لو السلة تمام، قول أكد الطلب.', 'lv-confirm-hint', inv);
     }
   }
-  async function fetchQuote(showInvoice = false) {
-    const seq = ++quoteSeq;
-    const items = checkoutCart();
-    if (!items.length) { liveState.quote = null; liveState.invoice = showInvoice; renderLive(); return null; }
-    const r = await fetch(API + '/quote', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ items }) });
-    const q = await r.json().catch(() => ({}));
-    if (!r.ok || !Array.isArray(q.stores)) throw Object.assign(new Error('مش قادرين نجيب أسعار السلة دلوقتي.'), { status: r.status });
-    if (seq !== quoteSeq) throw new Error('السلة اتغيرت، اطلبها تاني.');
-    liveState.quote = q; liveState.error = ''; if (showInvoice) { liveState.invoice = true; stopPlayback(); pendingReply = emptyReply(); discardModelTurn = true; } renderLive();
-    return q;
-  }
-  async function readCart(showInvoice = false) {
+  async function readCart(showInvoice = false, force = false) {
+    const items = checkoutCart(), Q = window.basketQuote, key = Q.key(items, false);
+    const seq = showInvoice ? ++quoteSeq : quoteSeq;
+    const same = () => seq === quoteSeq && key === Q.key(checkoutCart(), false);
+    let q = force ? null : Q.peek(items, false);
+    if (showInvoice) {
+      liveState.invoice = true; liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
+      stopPlayback(); pendingReply = emptyReply(); discardModelTurn = true; renderLive();
+    }
     try {
-      const q = await fetchQuote(showInvoice);
+      if (!q && items.length) q = await Q.get(items, false, force);
+      if (!same()) return { error: 'cart_changed' };
+      if (showInvoice && liveState.invoice && !checkout && liveState.quote !== q) {
+        liveState.quote = q; liveState.quoteKey = key; renderLive();
+      }
       if (!q) return { items: [], total_egp: 0, cashback_egp: 0, empty: true };
-      const items = (q.stores || []).flatMap(s => (s.lines || []).map(l => ({ name: l.name, qty: l.qty, price_egp: l.price / 100, line_egp: l.line / 100, shop: s.name, price_on_request: !!l.price_on_request, cashback: l.cashback })));
-      return { items, subtotal_egp: q.subtotal / 100, delivery_egp: (q.delivery_due ?? (q.pass_active ? 0 : q.delivery_fee)) / 100,
+      const priced = (q.stores || []).flatMap(s => (s.lines || []).map(l => ({ name: l.name, qty: l.qty, price_egp: l.price / 100, line_egp: l.line / 100, shop: s.name, price_on_request: !!l.price_on_request, cashback: l.cashback })));
+      return { items: priced, subtotal_egp: q.subtotal / 100, delivery_egp: (q.delivery_due ?? (q.pass_active ? 0 : q.delivery_fee)) / 100,
         total_egp: (q.cash_to_pay ?? q.subtotal + q.delivery_fee) / 100, cashback_egp: Number(q.new_cashback || 0) / 100,
         has_price_on_request: !!q.has_price_on_request, missing: q.missing || [] };
     } catch (e) {
-      liveState.quote = null; liveState.error = e.message; renderLive();
+      if (showInvoice && same() && liveState.invoice && !checkout) {
+        liveState.quote = null; liveState.error = 'مش قادرين نجيب إجمالي الفاتورة دلوقتي.'; renderLive();
+      }
       return { error: 'quote_failed', status: e.status };
     }
   }
@@ -194,19 +217,30 @@
     if (!/^(?:اكد|اكد الطلب|اكد الاوردر|اكد السله|تمام اكد|تمام اكد الطلب)$/u.test(request)) return { status: 'no_checkout_request', placed: false };
     const items = checkoutCart(), sig = cartSignature();
     if (!items.length) { line('bot', 'السلة فاضية. ضيف الأصناف الأول.'); return { status: 'empty', placed: false }; }
+    const shown = liveState.quote;
+    if (!shown || shown.missing?.length || shown.has_price_on_request) return { status: 'quote_required', placed: false };
+    if (liveState.quoteKey !== window.basketQuote.key(items, false) || !window.basketQuote.peek(items, false)) { void readCart(true, true); return { status: 'quote_refresh', placed: false }; }
     const address = typeof addr === 'string' ? addr.trim() : '';
     if (!address) { line('bot', 'اكتب عنوان التوصيل من السلة الأول.'); return { status: 'address_required', placed: false }; }
-    const state = checkout = { sig, address, armed: false, expires: 0 };
+    const state = checkout = { sig, address, key:liveState.quoteKey, armed: false, expires: 0 };
     try {
       const prep = await orderRequest('/live/prepare-order', { items, address });
-      if (checkout !== state || sig !== cartSignature() || !prep.intent_id || !prep.quote?.stores?.length) throw new Error('السلة اتغيرت، اطلب الفاتورة تاني.');
+      if (checkout !== state || sig !== cartSignature() || state.key !== window.basketQuote.key(checkoutCart(),false) || !prep.intent_id || !prep.quote?.stores?.length) throw new Error('السلة اتغيرت، اطلب الفاتورة تاني.');
       state.id = prep.intent_id; state.expires = Date.now() + 90_000;
       liveState.quote = prep.quote; liveState.invoice = true;
+      if (prep.quote.cash_to_pay !== shown.cash_to_pay || prep.quote.delivery_due !== shown.delivery_due || prep.quote.new_cashback !== shown.new_cashback) {
+        line('bot', 'الأرقام اتغيرت. راجع الفاتورة الجديدة قبل ما تأكد.');
+      }
       heard = ''; stopPlayback(); discardModelTurn = true;
       // Only a fresh user turn after this one can confirm the displayed snapshot.
       renderLive();
       return { status: 'awaiting_customer', placed: false };
-    } catch (e) { if (checkout === state) checkout = null; line('bot', e.message); return { status: 'not_prepared', placed: false }; }
+    } catch (e) {
+      if (checkout === state) checkout = null;
+      line('bot', e.message);
+      if (e.rule === 'cart_changed') void readCart(true, true);
+      return { status: 'not_prepared', placed: false };
+    }
   }
   async function handleCheckoutAnswer(input, state) {
     if (!state.armed || state.committing || state.uncertain) return;
@@ -217,7 +251,7 @@
       line('bot', 'الطلب لسه مش متسجل. لو عايز تأكد، قول أكد الطلب تاني.');
       return;
     }
-    if (!liveState.invoice || !document.getElementById('lv-structured') || state.expires < Date.now() || state.sig !== cartSignature() || state.address !== (typeof addr === 'string' ? addr.trim() : '')) {
+    if (!liveState.invoice || !document.getElementById('lv-structured') || state.expires < Date.now() || state.sig !== cartSignature() || state.key !== window.basketQuote.key(checkoutCart(), false) || state.address !== (typeof addr === 'string' ? addr.trim() : '')) {
       checkout = null;
       renderLive(); line('bot', 'السلة أو العنوان اتغيروا أو الفاتورة قديمة. اطلب الفاتورة تاني قبل التأكيد.'); return;
     }
@@ -229,12 +263,14 @@
         throw new Error('مقدرناش نتأكد إن الطلب اتسجل. راجع طلباتك قبل ما تحاول تاني.');
       }
       const c = localCart();
-      if (c && state.sig === cartSignature()) { c.i = {}; c.m = null; refreshCartUi(); liveState.quote = null; liveState.invoice = false; renderLive(); }
+      if (c && state.sig === cartSignature()) { c.i = {}; c.m = null; refreshCartUi(); window.basketQuote.warm([], false); basketCards.clear(); liveState.quote = null; liveState.invoice = false; renderLive(); }
       speakLocal(`تم الطلب، رقمه ${o.public_id}.`);
     } catch (e) {
+      state.refresh = ['price_changed', 'expired', 'stock', 'gone'].includes(e.rule);
       state.uncertain = !e.status || e.status >= 500 || e.rule === 'order_unverified';
       line('bot', state.uncertain ? 'مقدرناش نتأكد إن الطلب اتسجل. راجع صفحة طلباتك قبل ما تحاول تاني.' : `${e.message} السلة زي ما هي. راجع الفاتورة وحاول تاني.`);
     } finally { if (checkout === state && !state.uncertain) checkout = null; renderLive(); }
+    if (state.refresh) void readCart(true, true);
   }
 
   async function runTool(fc) {
@@ -277,15 +313,17 @@
       const c = localCart();
       const pid = Number(a.product_id);
       const wanted = normalizeVoice(heard).replace(/^(?:شيل|امسح|احذف|الغي)\s+(?:ال)?/u, '');
-      const candidate = (liveState.quote?.stores || []).flatMap(st => st.lines || []).find(l => l.product_id === pid);
+      const current = window.basketQuote.peek(checkoutCart(), false);
+      const candidate = (current?.stores || []).flatMap(st => st.lines || []).find(l => l.product_id === pid) || [...basketCards.values()].find(l => Number(l.product_id) === pid);
       if (!candidate || !normalizeVoice(candidate.name).replace(/^ال/u, '').startsWith(wanted)) return { error: 'item_not_resolved' };
       const keys = c ? Object.keys(c.i).filter((k) => Number(String(k).split(':')[1]) === pid) : [];
       if (keys.length > 1) return { error: 'choose_variant_first' };
       if (!keys.length) return { error: 'not_in_cart' };
       for (const k of keys) delete c.i[k];
       if (!Object.keys(c.i).length) { c.m = null; }
-      refreshCartUi();
-      return { ok: true, cart: await readCart() };
+      for (const k of keys) basketCards.delete(k);
+      refreshCartUi(); window.basketQuote.warm(checkoutCart(), false); renderLive();
+      return { ok: true };
     }
     return { error: 'unknown_tool' };
   }
@@ -375,14 +413,15 @@
     if (m.serverContent) { onContent(m.serverContent); return; }
   }
 
-  async function acceptOffer(pid) {
+  function acceptOffer(pid) {
     const mid = lastHits.get(pid), c = localCart();
     if (!mid || !c) return;
     const key = mid + ':' + pid;
     c.i[key] = Math.min(20, (Number(c.i[key]) || 0) + 1);
     if (!c.m) c.m = mid;
-    refreshCartUi();
-    await readCart();
+    const p = liveState.hits.find(p => Number(p.product_id) === pid && Number(p.merchant_id) === mid);
+    if (p) basketCards.set(key, p);
+    refreshCartUi(); window.basketQuote.warm(checkoutCart(), false); renderLive();
   }
   const showWords = /^(?:وريني|افتح|اعرض) (?:السله|الفاتوره)$/u;
   const confirmWords = /^(?:اكد|اكد الطلب|اكد الاوردر|اكد السله|تمام اكد|تمام اكد الطلب)$/u;
@@ -395,11 +434,12 @@
       if (!sc.turnComplete) return;
       const answer = heard, state = checkout, phrase = normalizeVoice(answer); heard = ''; discardModelTurn = false;
       if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
+      else if (!state && liveState.invoice && liveState.error && /^(?:جرب تاني|حاول تاني)$/u.test(phrase)) { void readCart(true, true); }
       else if (!state && showWords.test(phrase)) { offered = null; window.speechSynthesis?.cancel(); stopPlayback(); void readCart(true); }
       else if (!state && liveState.invoice && confirmWords.test(phrase)) {
         void beginCheckout(answer).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } });
       } else if (!state && liveState.invoice && /^(?:اقفل|قفل) (?:السله|الفاتوره)$/u.test(phrase)) {
-        liveState.invoice = false; renderLive();
+        ++quoteSeq; liveState.invoice = false; renderLive();
       }
       return;
     }

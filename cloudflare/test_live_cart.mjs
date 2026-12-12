@@ -25,6 +25,7 @@ function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
   const sandbox = {};
   sandbox.window = sandbox;
   sandbox.console = console;
+  Object.assign(sandbox,{setTimeout,clearTimeout,AbortController});
   sandbox.localStorage = {
     getItem: (k) => k === 'cl_token' && liveFetch ? 'local-live-token' : store.get(k) || null,
     setItem: (k, v) => store.set(k, String(v)),
@@ -82,6 +83,7 @@ function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
 
   const src = readFileSync(join(here, 'site', 'live.js'), 'utf8').replace('  window.liveRunTool = runTool;', '  window.liveRunTool = runTool; window.testContent = onContent;');
   vm.createContext(sandbox);
+  vm.runInContext(readFileSync(join(here,'site','quote.js'),'utf8'), sandbox);
   vm.runInContext(src, sandbox, { filename: 'live.js' });
   return sandbox;
 }
@@ -126,6 +128,23 @@ for (const ordered of [true,false]) {
  if (ordered) check('only verified row number is spoken', k.__spoken.join(' ').includes('CL-LOCAL42') && !Object.keys(k.cart.i).length);
  else check('refusal does not speak success and keeps cart', !k.__spoken.length && k.cart.i['3:5'] === 1 && /السعر اتغير/.test(textOf(k.__chat)));
 }
+// A stalled quote cannot stall the visible invoice or unlock checkout. A retry replaces the quiet error.
+{
+ const k = makePage();
+ await k.liveRunTool({name:'search_products',args:{q:'لبن'}});
+ simulated(k,'لبن'); simulated(k,'ضيف');
+ const fetch = k.fetch;
+ let answer;
+ k.fetch = (url,opts) => url.endsWith('/quote') ? new Promise(resolve=>{ answer=resolve; }) : fetch(url,opts);
+ simulated(k,'وريني السلة');
+ check('cold invoice draws the card lines immediately, not a fallback total', /لبن جهينة/.test(textOf(k.__host)) && /34.00/.test(textOf(k.__host)) && /بنجيب/.test(textOf(k.__host)) && !/تقدير|الإجمالي:/.test(textOf(k.__host)));
+ simulated(k,'أكد الطلب'); await wait();
+ check('still loading cannot prepare or place', !k.__calls.some(c=>/prepare-order|orders\/confirm/.test(c.url)));
+ answer(Response.json({}, {status:503})); await wait();
+ check('failure shows a real retry, not a total or confirmation', /جرّب تاني/.test(textOf(k.__host)) && !/الإجمالي:|قول أكد/.test(textOf(k.__host)));
+ k.fetch=fetch; simulated(k,'جرب تاني'); await wait();
+ check('retry reads the Worker quote and permits the first confirmation step', /54.00/.test(textOf(k.__host)) && /قول أكد/.test(textOf(k.__host)));
+}
 // One uninterrupted customer flow using the real Worker and database, with a simulated socket/phone.
 {
  const db = new Database(':memory:');
@@ -150,8 +169,11 @@ for (const ordered of [true,false]) {
  check('one surfaced card asks before changing the empty basket', k.__spoken.at(-1)==='أضيفه؟' && Object.keys(k.cart.i).length===0 && rowCount()===0);
  simulated(k,'ضيف'); await wait();
  check('customer add keeps basket collapsed and creates no order', k.cart.i['3:16811']===1 && !/الفاتورة/.test(textOf(k.__host)) && rowCount()===0);
+ await new Promise(r=>setTimeout(r,180));
+ const prefetchCount=observed.filter(r=>r.url.endsWith('/quote')).length;
  const speechBefore=k.__spoken.length;
  simulated(k,'وريني السلة'); await wait();
+ check('warm quote was fetched once after the add and adds no request on open', prefetchCount===1 && observed.filter(r=>r.url.endsWith('/quote')).length===1);
  check('opens silently on request with exact real quote', k.__spoken.length===speechBefore && /الفاتورة/.test(textOf(k.__host)) && /96.00/.test(textOf(k.__host)) && /3.80/.test(textOf(k.__host)));
  simulated(k,'أكد الطلب'); await wait();
  check('confirm request creates only the frozen intent and asks at end of invoice', rowCount()===0 && /أيوه أكد الطلب/.test(textOf(k.__host)));

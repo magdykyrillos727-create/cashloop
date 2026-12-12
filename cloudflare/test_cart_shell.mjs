@@ -5,7 +5,7 @@ let fail = 0;
 const ok = (cond, msg) => { if (!cond) { fail++; console.log('FAIL ' + msg); } else console.log('ok   ' + msg); };
 
 const html = readFileSync(new URL('./site/index.html', import.meta.url), 'utf8');
-const start = html.indexOf('window.openCart=async()=>');
+const start = html.indexOf('window.openCart=async(force=false)=>');
 const end = html.indexOf('window.closeCart=', start);
 ok(start > 0 && end > start, 'openCart is in the page');
 const openCart = html.slice(start, end);
@@ -17,7 +17,7 @@ ok(!/voicestat/.test(html), 'no voice status line in the drawer');
 
 // 2. The drawer is drawn from what the page holds, before any server call.
 const drawAt = openCart.indexOf('drawerLocal()');
-const quoteAt = openCart.indexOf("api('/quote'");
+const quoteAt = openCart.indexOf("await Q.get(");
 ok(drawAt > 0, 'openCart draws the drawer from the page data');
 ok(drawAt > 0 && quoteAt > drawAt, 'the drawer is drawn before the quote is requested');
 
@@ -30,16 +30,14 @@ ok(/cartRetry/.test(html), 'the drawer offers a retry');
 
 // 5. The confirm button still goes through the server quote: a cart is never charged from browser numbers.
 ok(/onclick="place\(\)"/.test(html), 'the confirm button places the order');
-ok(/let qt=null;[\s\S]*QT=qt;/.test(openCart), 'the numbers on the drawer come from the quote');
+ok(/await Q.get[\s\S]*QT=qt;/.test(openCart), 'the numbers on the drawer come from the quote');
 
-// 6. The first render says, in words, that it is an estimate, and it never offers a live confirm.
+// 6. The first render never guesses a total or offers live confirmation.
 const local = html.slice(html.indexOf('function drawerLocal('), html.indexOf('window.cartRetry='));
-ok(/تقدير/.test(local), 'the first render labels its total an estimate');
-ok(/disabled/.test(local), 'the failure state shows the confirm button switched off');
-ok(/estimate/.test(local), 'and says it in English too');
-ok(/_local/.test(html), 'the full invoice marks numbers that came from the page catalogue as an estimate');
-const api = readFileSync(new URL('./site/static-api.js', import.meta.url), 'utf8');
-ok(/q\._local\s*=\s*true/.test(api), 'a quote answered from the page catalogue says so');
+ok(!/تقدير|estimate/.test(local), 'no estimate label or total');
+ok(/disabled/.test(local), 'confirm is disabled until the server responds');
+ok(/warmDrawer/.test(html) && /Q.peek/.test(openCart), 'cart saves warm the quote and the drawer reuses the matching one');
+ok(!/await loadMe/.test(openCart), 'authentication display does not block the quote');
 
 // 7. The assistant keeps the microphone: this change must not have removed it from there.
 const voice = readFileSync(new URL('./site/voice2.js', import.meta.url), 'utf8');

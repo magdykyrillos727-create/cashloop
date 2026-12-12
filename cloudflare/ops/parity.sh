@@ -77,6 +77,8 @@ say "storefront files:"
 check_file site/index.html        "$SITE/"              strip
 check_file site/static-api.js    "$SITE/static-api.js"
 check_file site/live-test.html   "$SITE/live-test"
+check_file site/quote.js         "$SITE/quote.js"
+check_file site/live.js          "$SITE/live.js"
 check_file site/voice2.js        "$SITE/voice2.js"
 check_file site/char.js          "$SITE/char.js"
 check_file site/common.js        "$SITE/common.js"

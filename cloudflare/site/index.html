@@ -13,11 +13,11 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <style>body.staffmode header{display:none}</style><header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
-<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=10"></script><script src="/common.js?v=20261210c"></script>
+<script>window.__IMG_BASE="";</script><script src="/static-api.js?v=11"></script><script src="/common.js?v=20261210c"></script>
 <script src="/char.js?v=20261210c"></script>
 <script src="/box.js?v=20261210c"></script>
 <script src="/voice2.js?v=20261208c"></script>
-<script src="/live.js?v=20261212a"></script>
+<script src="/quote.js?v=1"></script><script src="/live.js?v=20261212b"></script>
 <script src="/staff.js?v=20261209a"></script>
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
@@ -49,7 +49,9 @@ function chart7(me){
    return `<i><span style="height:${pct}%;opacity:${op}"${v?` title="${AR(val)}"`:''}></span></i>`;
  }).join('');
 }
-const saveCart=()=>localStorage.cart=JSON.stringify(cart);
+const drawerItems=()=>Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty:Number(qty)}));
+const warmDrawer=()=>window.basketQuote.warm(drawerItems(),/^#?\/voice/.test(location.hash||'')?false:useWallet);
+const saveCart=()=>{localStorage.cart=JSON.stringify(cart);warmDrawer()};
 const api=(p,o)=>apiCall(p,o,localStorage.token?{'x-token':localStorage.token}:{});
 const greet=()=>new Date().getHours()<12?t('صباح الخير','Good morning'):t('مساء الخير','Good evening');
 const SECT=[['all','الكل'],['hyper','هايبر'],['pharmacy','صيدلية'],['clothes','ملابس وأحذية'],['restaurant','مطاعم']];
@@ -229,7 +231,7 @@ window.ai2Render=async function(){
  // basket and quietly kill the confirmation. Back drops the order and brings the basket back.
  const n=cartCount(); if(!n || AI2.intent) return;
  const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
- let qt=null; try{ qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}}); }catch(e){ return; }
+ let qt=null; try{ qt=await window.basketQuote.get(items,useWallet); }catch(e){ return; }
  if(!qt||!qt.stores||!qt.stores.length) return;
  const lines=qt.stores.flatMap(st=>st.lines.map(l=>({...l,_st:st.name,_mid:st.id||st.merchant_id})));
  // the thumbnail comes from the product's own record, the same photo the shelf shows
@@ -241,7 +243,7 @@ window.ai2Render=async function(){
    <span class="v-qc"><button type="button" onclick="vQty(${l._mid},${l.product_id},1)">+</button><button type="button" onclick="vQty(${l._mid},${l.product_id},-1)">−</button><button type="button" class="v-del" onclick="vDel(${l._mid},${l.product_id})">✕</button></span>
    <span class="v-name">${esc(splitName(l.name).ar||l.name)}<small>${(String(l.unit||'').split('·')[0].trim()?esc(String(l.unit).split('·')[0].trim())+' · ':'')}${fmt(l.price)} ${t('للوحدة','each')}</small></span>
    <span class="v-thumb"><img src="${esc(l._img||fbFor(l._mid))}" alt="" loading="lazy" onerror="imgFail(this,${+l._mid||0})"></span></div>`).join('');
- const total=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
+ const total=qt.cash_to_pay;
  host.innerHTML=heldBlock+intentBlock+`<div class="v-cartcard">
    <div class="v-c-head"><span class="v-c-title">${'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>'} ${t('السلة المقترحة','Suggested cart')}</span><span class="v-c-n">${AR(lines.length)} ${t('منتجات','items')}</span></div>
    ${rows}</div>
@@ -706,14 +708,14 @@ window.chg=(m,k,d)=>{cart.i[k]=Math.max(0,(cart.i[k]||0)+d);if(!cart.i[k])delete
 // The cart line's own minus, plus and bin. They work on the same cart the rest of the app reads, and
 // every change goes back through openCart(), so the numbers on screen are the ones the server quotes.
 const TRASH_SVG='<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M6.5 7l.8 11.4c.05.9.8 1.6 1.7 1.6h6c.9 0 1.65-.7 1.7-1.6L17.5 7M10.2 11v5.4M13.8 11v5.4"/></svg>';
-const cartLineKey=(mid,pid)=>Object.keys(cart.i).find(k=>{const p=parseKey(k);return +p.merchant_id===+mid&&+p.product_id===+pid;});
+const cartLineKey=(mid,pid,vid)=>Object.keys(cart.i).find(k=>{const p=parseKey(k);return +p.merchant_id===+mid&&+p.product_id===+pid&&(+p.variant_id||0)===(+vid||0);});
 const cartRedraw=async()=>{
   saveCart(); if(typeof cartBar==='function')cartBar();
   if(cartCount()) await openCart(); else { closeCart(); if(typeof cartBar==='function')cartBar(); }
 };
-window.cartQty=async(mid,pid,d,w)=>{
+window.cartQty=async(mid,pid,d,w,vid)=>{
   if(window.__cartBusy)return;
-  const k=cartLineKey(mid,pid); if(!k)return;
+  const k=cartLineKey(mid,pid,vid); if(!k)return;
   window.__cartBusy=true;
   try{
     const step=w?0.25:1, cur=Number(cart.i[k])||0;
@@ -723,9 +725,9 @@ window.cartQty=async(mid,pid,d,w)=>{
     await cartRedraw();
   } finally { window.__cartBusy=false; }
 };
-window.cartDel=async(mid,pid)=>{
+window.cartDel=async(mid,pid,vid)=>{
   if(window.__cartBusy)return;
-  const k=cartLineKey(mid,pid); if(!k)return;
+  const k=cartLineKey(mid,pid,vid); if(!k)return;
   window.__cartBusy=true;
   try{ delete cart.i[k]; if(!cartCount())cart={m:null,i:{}}; await cartRedraw(); }
   finally { window.__cartBusy=false; }
@@ -753,60 +755,46 @@ function localLine(k,qty){const p=parseKey(k);const m=MS.find(x=>x.id==(p.mercha
  // opened from a product page or a shelf card knows the price it is showing, so it says that number.
  const pr=(m&&(m.products||[]).find(x=>x.id==p.product_id))||PC[p.product_id]||null;
  const uv=(pr&&p.variant_id&&PCV[p.product_id])?(PCV[p.product_id].find(v=>v.id==p.variant_id)||null):null;
- const price=uv&&uv.price>0?uv.price:(pr?(pr.price||0):0);
- return {...p,qty:Number(qty)||1,known:!!pr,name:(pr&&(pr.name_ar||pr.name))||t('صنف','Item'),price:pr?price:null,line:pr?price*(Number(qty)||1):null,unit:(pr&&pr.unit)||''};}
+ const price=uv&&uv.price>0?uv.price:(pr&&Number.isFinite(pr.price)?pr.price:null);
+ return {...p,qty:Number(qty)||1,known:!!pr,price_on_request:!!pr?.price_on_request,name:(pr&&(pr.name_ar||pr.name))||t('صنف','Item'),price:pr && (!p.variant_id || uv) ? price : null,line:pr && price!=null && (!p.variant_id || uv) ? Math.round(price*(Number(qty)||1)) : null,unit:(pr&&pr.unit)||''};}
 function localLines(){return Object.entries(cart.i).map(([k,q])=>localLine(k,q));}
-// The invoice as the page can already draw it: the lines and the goods total. The delivery, the wallet and
-// the cashback come from the server's quote a moment later; until then the drawer says so instead of sitting
-// blank.
-function drawerLocal(msg){
- const L=localLines();const allKnown=L.every(l=>l.known);const sub=L.reduce((a,l)=>a+(l.line||0),0);
+// Show the lines the page knows, never a provisional invoice total.
+function drawerLocal(msg, missing=[]){
+ const L=localLines();
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}</h2>
- <div class="card">${L.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span></div><span class="iprice">${l.known?fmt(l.line):'…'}</span></div>`).join('')}
- <div class="tot b"><span>${t('إجمالي الأصناف','Items')}${msg?` <span class="tag">${t('تقدير','estimate')}</span>`:''}<span id="esttag"></span></span><span>${allKnown?fmt(sub):'…'}</span></div>
- <div class="sub" id="cartwait">${msg||t('بنجيب التوصيل والكاش باك…','Getting the delivery and the cashback…')}</div>
- <div id="cartretry"></div></div>
- <div style="padding:0 12px">${msg?`<button class="btn off" disabled style="opacity:.45">${t('تأكيد الطلب','Confirm order')}</button><div class="sub">${t('التأكيد واقف لحد ما الأسعار ترجع.','Confirm stays off until the prices come back.')}</div>`:''}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
- // A cart that answers in a moment needs no label. One still waiting after a second and a half says its number
- // is an estimate, so a slow server never reads as a final total - and a normal cart never says the word.
- const token=Date.now(); window.__cartToken=token;
- if(!msg) setTimeout(()=>{const el=$('#esttag'); if(el&&window.__cartToken===token) el.innerHTML=` <span class="tag">${t('تقدير','estimate')}</span>`;},1500);
+ <div class="card">${L.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span>${missing.some(m=>m.product_id===l.product_id)?` <button class="btn sm ghost" onclick="cartDel(${l.merchant_id},${l.product_id},${l.variant_id||0})">${t('شيل الصنف','Remove item')}</button>`:''}</div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):l.price==null?'…':fmt(l.line)}</span></div>`).join('')}
+ <div class="sub" role="status">${msg||t('بنجيب إجمالي الفاتورة…','Loading the invoice total…')}</div>
+ ${msg&&!missing.length?`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`:''}</div>
+ <div style="padding:0 12px"><button class="btn off" disabled>${t('تأكيد الطلب','Confirm order')}</button><button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
 }
-window.cartRetry=()=>openCart();
-window.openCart=async()=>{if(!cartCount())return;
- // The drawer opens at once from what the page holds. A tap that waits on the server reads as a dead button,
- // and when the server cannot answer the cart looked like it was hanging.
- drawerLocal();
- if(!await loadMe()){location.hash='#/login';return}
- const items=Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty}));
- let qt=null;
- try{qt=await api('/quote',{method:'POST',body:{use_wallet:useWallet,items}});}
- catch(e){
-  // No quote means no numbers to confirm against, so the drawer stays on what it already knows and says why
-  // instead of sitting there as if the tap did nothing.
-  drawerLocal(t('مش قادرين نجيب الأسعار دلوقتي، فالتأكيد واقف. جرّب تاني بعد شوية.','We cannot get the prices right now, so confirm is off. Try again in a moment.'));
-  const r=$('#cartretry'); if(r) r.innerHTML=`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`;
+let drawerOpenId=0, shownQuoteKey=null;
+window.cartRetry=()=>openCart(true);
+window.openCart=async(force=false)=>{if(!cartCount())return;
+ const id=++drawerOpenId, items=drawerItems(), Q=window.basketQuote;
+ let key=Q.key(items,useWallet), qt=force?null:Q.peek(items,useWallet);
+ const current=()=>id===drawerOpenId && key===Q.key(drawerItems(),useWallet);
+ const hasLabQ=q=>q.stores.some(st=>st.sector==='lab');
+ const labOnlyQ=q=>q.stores.length>0&&q.stores.every(st=>st.sector==='lab');
+ QT=null; shownQuoteKey=null;
+ if(!qt) drawerLocal();
+ if(!ME) void loadMe();
+ try{
+  if(!qt) qt=await Q.get(items,useWallet,force);
+  if(!current())return;
+  if((hasLabQ(qt)||qt.wallet_allowed===0)&&useWallet){
+   useWallet=false; key=Q.key(items,false);
+   const cash=Q.get(items,false);
+   if(cash.then) drawerLocal();
+   qt=await cash;
+   if(!current())return;
+  }
+ }catch(e){
+  if(current()) drawerLocal(t('مش قادرين نجيب إجمالي الفاتورة دلوقتي. جرّب تاني.','We cannot get the invoice total right now. Try again.'));
   return;
  }
- QT=qt;
- // A line the server could not price is said out loud, never left as a smaller total: the customer has to know
- // which item went missing and why before he confirms anything.
- if((qt.missing||[]).length){
-  const nm=qt.missing.map(x=>x.name||('#'+x.product_id)).slice(0,3).join('، ');
-  toast(t('مش متوفر دلوقتي وشيلناه: '+nm,'Not available right now, removed: '+nm));
- }
- // A lab booking is paid at the lab on collection day, so the saved balance is not offered for it: a
- // customer who ticks the wallet and then reads "pay at the lab" cannot tell what they are paying.
- // A lab booking is paid at the lab on collection day, so the saved balance is not offered in a basket
- // that contains one: a customer who ticks the wallet and then reads "pay at the lab" cannot tell what
- // they are paying. One basket, one answer about where the money goes.
- const labOnlyQ=q=>!!(q.stores&&q.stores.length&&q.stores.every(st=>st.sector==='lab'));
- const hasLabQ=q=>!!(q.stores||[]).some(st=>st.sector==='lab');
- if((hasLabQ(qt)||qt.wallet_allowed===0)&&useWallet){
-  useWallet=false;
-  try{qt=await api('/quote',{method:'POST',body:{use_wallet:false,items}});}
-  catch(e){drawerLocal(t('مش قادرين نجيب الأسعار دلوقتي، فالتأكيد واقف. جرّب تاني بعد شوية.','We cannot get the prices right now, so confirm is off. Try again in a moment.'));const r=$('#cartretry');if(r)r.innerHTML=`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`;return;}
- }
+ QT=qt; shownQuoteKey=key;
+ const missing=qt.missing||[];
+ if(missing.length){drawerLocal(t('في أصناف مش متاحة دلوقتي. راجع السلة.','Some items are unavailable. Review the cart.'),missing);return}
  LAB_NEEDED=hasLabQ(qt);
  const LAB_ONLY=labOnlyQ(qt);
  PICKUP=!LAB_ONLY&&!!(qt.stores&&qt.stores.length&&qt.stores.every(st=>st.sector==='lab'||st.pickup));   // collection-only shops: no delivery line, no address
@@ -826,15 +814,15 @@ window.openCart=async()=>{if(!cartCount())return;
  const lineUnit=l=>{const u=String((l&&l.unit)||'').split('·')[0].trim();return u?`<span class="perk unit">${esc(u)}</span>`:''};
  const lineRow=(l,mid)=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} ${isW(l.unit)?`<span class="wline"><bdi>${num(l.qty)}</bdi> ${t('كجم','kg')} × ${fmt(l.price)}</span>`:`× ${AR(l.qty)}`}</span>
  <span class="iline-ctl">
-  <button class="icb" onclick="cartQty(${mid},${l.product_id},-1,${isW(l.unit)?1:0})" aria-label="${t('أقل','Less')}">−</button>
+  <button class="icb" onclick="cartQty(${mid},${l.product_id},-1,${isW(l.unit)?1:0},${l.variant_id||0})" aria-label="${t('أقل','Less')}">−</button>
   <b>${isW(l.unit)?num(l.qty):AR(l.qty)}</b>
-  <button class="icb" onclick="cartQty(${mid},${l.product_id},1,${isW(l.unit)?1:0})" aria-label="${t('أكتر','More')}">+</button>
-  <button class="icdel" onclick="cartDel(${mid},${l.product_id})" aria-label="${t('احذف الصنف','Remove item')}" title="${t('احذف الصنف','Remove item')}">${TRASH_SVG}</button>
+  <button class="icb" onclick="cartQty(${mid},${l.product_id},1,${isW(l.unit)?1:0},${l.variant_id||0})" aria-label="${t('أكتر','More')}">+</button>
+  <button class="icdel" onclick="cartDel(${mid},${l.product_id},${l.variant_id||0})" aria-label="${t('احذف الصنف','Remove item')}" title="${t('احذف الصنف','Remove item')}">${TRASH_SVG}</button>
  </span></div><span class="iprice">${lineUnit(l)}${l.price_on_request?t('السعر عند الطلب','Price on request'):fmt(l.line)}</span></div>`;
  const itemsHtml=storeCount>1
   ? qt.stores.map(st=>`<div class="storegroup"><div class="storehead"><span>${st.emoji||'🛒'} ${esc(st.name)} ${st.cashback?`<span class="cb amount">+${fmt(st.cashback)}</span>`:''}</span><span class="sub">${fmt(st.gross)}</span></div>${st.lines.map(l=>lineRow(l,st.id)).join('')}</div>`).join('')
   : qt.stores.flatMap(st=>st.lines.map(l=>lineRow(l,st.id))).join('');
- const orderTotal=qt.subtotal+(qt.pass_active?0:qt.delivery_fee);
+ const orderTotal=qt.subtotal+qt.delivery_due;
  // the read-back says the same numbers the invoice shows, piasters included, never a rounded 109.9
  const cash2 = v => (Math.round(v) / 100).toFixed(2);
  // counted the way Arabic counts: صنف واحد، صنفين، ٣ أصناف، and the same for stores
@@ -844,12 +832,10 @@ window.openCart=async()=>{if(!cartCount())return;
   `Your cart has ${cartCount()} item${cartCount()===1?'':'s'} from ${qt.stores.length} store${qt.stores.length===1?'':'s'}. Order total ${cash2(orderTotal)} EGP, you pay ${cash2(qt.cash_to_pay)} EGP cash on delivery.`);
  // The basket is read back as text and confirmed with a button. The microphone lives in the assistant and
  // nowhere else: opening the cart must not ask for it, and nothing here listens.
- window.__cartToken=0;
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}${storeCount>1?` <span class="sub">(${AR(storeCount)} ${t('متاجر','stores')})</span>`:''}</h2>
  ${PRICE_MOVED?`<div class="card"><b class="bad">${t('الأرقام اتغيرت','The numbers changed')}</b><div class="sub">${t('الأرقام اللي تحت هي الجديدة. راجعها وبعدين اضغط تأكيد تاني.','The numbers below are the new ones. Check them, then press confirm again.')}</div></div>`:''}
  <div class="card">${itemsHtml}
- <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}${qt._local?` <span class="tag">${t('تقدير','estimate')}</span>`:''}</span><span>${fmt(qt.subtotal)}</span></div>
- ${qt._local?`<div class="sub">${t('الأرقام دي من كتالوج الصفحة لأن السيرفر مش بيرد دلوقتي، فهي تقدير. التأكيد واقف لحد ما الأسعار ترجع من السيرفر.','These numbers come from the page catalogue because the server is not answering, so they are an estimate. Confirm stays off until the prices come back from the server.')}</div>`:''}
+ <div class="tot"><span>${t('إجمالي الفاتورة','Invoice total')}</span><span>${fmt(qt.subtotal)}</span></div>
  ${(LAB_ONLY||PICKUP)?'':`<div class="tot"><span>${t('التوصيل','Delivery')} ${qt.pass_active?`<span class="tag">${t('باقة: متبقي','pass: left')} ${AR(qt.remaining_deliveries)}</span>`:''}</span><span>${qt.pass_active?t('مجاني (باقة)','free (pass)'):fmt(qt.delivery_fee)}</span></div>
  ${qt.pass_active?`<div class="sub">${t('باقي في باقتك','Left on your pass')}: <b>${AR(qt.remaining_deliveries)}</b> ${t('توصيلة، والتوصيل ده واحد منهم.','deliveries, and this delivery is one of them.')}</div>`:''}`}
  ${qt.wallet_allowed===0?'':`<label class="sw"><input type="checkbox" ${useWallet?'checked':''} onchange="useWallet=this.checked;openCart()"> ${t('ادفع من رصيدك المحفوظ','Pay from your saved balance')} <bdi>(${fmt(qt.wallet_balance)})</bdi></label>`}
@@ -867,7 +853,7 @@ window.openCart=async()=>{if(!cartCount())return;
   <div class="card" style="margin-top:8px"><button class="btn sm alt" onclick="waInvoice()">📲 ${t('ابعت الفاتورة واتساب','Send the invoice on WhatsApp')}</button><div class="sub">${t('تفتح واتساب والفاتورة مكتوبة، وتبعت لمين ما تحب.','Opens WhatsApp with the invoice written out, ready to send to whoever you pick.')}</div></div>
  </div>
  ${qt.has_price_on_request?`<div class="card"><b>${t('فيه صنف سعره عند الطلب','An item priced on request')}</b><div class="sub">${t('الصيدلي هو اللي يأكد سعر الصنف ده. كلّم الصيدلية، أو شيله من السلة واطلب الباقي عادي.','The pharmacist confirms the price of that item. Call the pharmacy, or remove it and order the rest normally.')}</div></div>`:''}
- <div style="padding:0 12px">${qt.has_price_on_request?`<button class="btn off" onclick="toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'))">${t('السعر عند الطلب','Price on request')}</button>`:qt._local?`<button class="btn off" disabled style="opacity:.45">${t('تأكيد الطلب','Confirm order')}</button><div class="sub">${t('التأكيد واقف لحد ما الأسعار ترجع.','Confirm stays off until the prices come back.')}</div><button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`:`<button class="btn" id="placebtn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button>`}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
+ <div style="padding:0 12px">${qt.has_price_on_request?`<button class="btn off" onclick="toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'))">${t('السعر عند الطلب','Price on request')}</button>`:`<button class="btn" id="placebtn" onclick="place()">${t('تأكيد الطلب','Confirm order')}</button>`}<button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`};
 // The invoice as words on a real phone: the same lines, total and delivery the screen shows, handed to
 // WhatsApp as text. Nothing is sent from here - the phone opens the share sheet and he picks the chat.
 window.waInvoice=()=>{
@@ -882,12 +868,12 @@ window.waInvoice=()=>{
   });
   L.push('');
   L.push(t('إجمالي الفاتورة','Items')+': '+money(q.subtotal));
-  L.push(t('التوصيل','Delivery')+': '+money(q.delivery_fee));
-  L.push(t('الإجمالي','Total')+': '+money(q.cash_to_pay||q.subtotal));
+  L.push(t('التوصيل','Delivery')+': '+money(q.delivery_due));
+  L.push(t('الإجمالي','Total')+': '+money(q.cash_to_pay));
   if(q.new_cashback) L.push(t('كاش باك بيرجعلك','Cashback')+': '+money(q.new_cashback));
   window.open('https://wa.me/?text='+encodeURIComponent(L.join('\n')),'_blank');
 };
-window.closeCart=()=>{disarmVoice();PRICE_MOVED=false;$('#drawer').innerHTML=''};
+window.closeCart=()=>{drawerOpenId++;QT=null;shownQuoteKey=null;disarmVoice();PRICE_MOVED=false;$('#drawer').innerHTML=''};
 // The cart has no voice confirm. The microphone belongs to the assistant: a drawer that starts a recognizer
 // and speaks its own total is a drawer that asks for the mic on a screen that never needed it. The button
 // confirms, and the numbers it confirms are the server's quote.
@@ -907,10 +893,9 @@ window.setRx=(pid,input)=>{const f=input.files[0];if(!f)return;if(f.size>1500000
 window.place=async from=>{
  if(VOICE.placing||window.__placing)return;                                     // no double submit
  if(!cartCount())return toast('السلة فاضية');
+ if(!QT||QT._local||QT.missing?.length||shownQuoteKey!==window.basketQuote.key(drawerItems(),useWallet))return toast(t('افتح السلة وهات إجمالي الفاتورة الأول','Open the cart and load the invoice total first'));
+ if(window.basketQuote.peek(drawerItems(),useWallet)!==QT) { await openCart(true); return toast(t('راجع الفاتورة واضغط تأكيد تاني','Review the invoice and confirm again')); }
  if(CART_POR)return toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'));
- // An estimate is not a price to charge. When the drawer is showing numbers that came from the page catalogue
- // because the server did not answer, the confirm stays off and the customer waits for the server's numbers.
- if(QT&&QT._local)return toast(t('الأسعار دي تقدير، استنى الأسعار ترجع من السيرفر','Those prices are an estimate - wait for the prices to come back from the server'));
  if(from==='voice')return;                                                     // nothing calls this any more
  if(!LAB_NEEDED&&!PICKUP&&!addr.trim())return toast('اكتب عنوان التوصيل');   // a lab visit has no address to deliver to
  // The basket can change under him (a pass he just bought, a wallet credit, a fee the owner changed).
@@ -948,7 +933,7 @@ window.place=async from=>{
  const guard=setTimeout(()=>ctl.abort(),9000);
  let r,d;
  try{
-  r=await fetch(window.__API_BASE+'/api/orders/direct',{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json','x-device-id':window.__DEVICE,...(localStorage.token?{authorization:'Bearer '+localStorage.token}:{})},body:JSON.stringify({items:items.map(i=>({merchant_id:i.merchant_id,product_id:i.product_id,variant_id:i.variant_id||null,qty:i.qty,unit_price_cents:i.unit_price_cents})),address:addr,payment:'cash',idem_key:window.__placeKey})});
+  r=await fetch(window.__API_BASE+'/api/orders/direct',{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json','x-device-id':window.__DEVICE,...(localStorage.token?{authorization:'Bearer '+localStorage.token}:{})},body:JSON.stringify({items:items.map(i=>({merchant_id:i.merchant_id,product_id:i.product_id,variant_id:i.variant_id||null,qty:i.qty,unit_price_cents:i.unit_price_cents})),address:addr,payment:QT.wallet_used?'wallet':'cash',shown_total:{subtotal:QT.subtotal,delivery:QT.delivery_due,total:QT.cash_to_pay+(QT.wallet_used||0),cashback:QT.new_cashback},idem_key:window.__placeKey})});
   d=await r.json().catch(()=>({}));
  }finally{clearTimeout(guard)}
  if(r.status===409&&d&&d.rule==='price_changed'){
@@ -956,7 +941,7 @@ window.place=async from=>{
   // banner says they changed, and the order needs a second press.
   PRICE_MOVED=true;window.__placeKey=null;
   if(__btn){__btn.disabled=false;__btn.innerHTML=__label}
-  await openCart();
+  await openCart(true);
   return toast(t('الأرقام اتغيرت، راجع السلة قبل التأكيد','The numbers changed, check the basket before confirming'));
  }
  if(!r.ok)throw new Error(d.error||t('الطلب مامشيش، جرب تاني','The order did not go through, try again'));

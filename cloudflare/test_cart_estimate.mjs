@@ -7,7 +7,7 @@ const ok = (cond, msg) => { if (!cond) { fail++; console.log('FAIL ' + msg); } e
 
 const html = readFileSync(new URL('./site/index.html', import.meta.url), 'utf8');
 const start = html.indexOf('function localLine(');
-const end = html.indexOf('window.cartRetry=()=>openCart();');
+const end = html.indexOf('window.cartRetry=()=>openCart(true);');
 ok(start > 0 && end > start, 'localLine and drawerLocal are in the page');
 const code = html.slice(start, end);
 
@@ -50,10 +50,10 @@ ok(t3.localLine('3:317:9001', 2).line === 8400, 'the chosen unit prices the line
 // The drawer says out loud that the numbers are an estimate and keeps the confirm off.
 t1.drawerLocal('السيرفر مش بيرد');
 const shown = t1.box.innerHTML;
-ok(/تقدير/.test(shown), 'the estimate is labelled تقدير when the server cannot price the basket');
+ok(!/تقدير|إجمالي/.test(shown), 'there is no fallback invoice total or estimate badge');
 ok(/293\.69/.test(shown), 'and the number on the drawer is the page price');
 ok(/disabled/.test(shown), 'and the confirm is disabled');
-ok(/id="cartretry"/.test(shown), 'and there is the slot openCart puts the retry button in');
+ok(/onclick="cartRetry\(\)"/.test(shown), 'and a retry button is available');
 
 // A row the page has never drawn still refuses to invent a number.
 const t4 = build(CART, [], {}, {});

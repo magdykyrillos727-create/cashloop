@@ -101,6 +101,19 @@ const orders = () => db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
   check('and the order is written', orders() === before + 1);
 }
 
+// 5. A previously valid screen total cannot survive a delivery pass change or omit an old line.
+{
+  const before = orders();
+  const buyer = { 'x-device-id': 'quote-guard' };
+  const item = { merchant_id:1, product_id:9001, qty:1, unit_price_cents:3850 };
+  const shown = {subtotal:3850, delivery:2000, total:5850, cashback:115};
+  db.prepare("INSERT INTO delivery_passes(user_id, deliveries_total, deliveries_left, price_cents, paid_via, activated_by) VALUES('guest:quote-guard',1,1,3000,'fixture','fixture')").run();
+  const stale = await call({items:[item], address:'x', payment:'cash', shown_total:shown, idem_key:'stale'},buyer);
+  check('a stale delivery total cannot place an order', stale.status===409 && stale.body.rule==='price_changed' && orders()===before);
+  const current = await call({items:[item], address:'x', payment:'cash', shown_total:{...shown,delivery:0,total:3850}, idem_key:'fresh'},buyer);
+  check('a matching fresh total can place', current.status===200 && current.body.order.total_cents===3850 && orders()===before+1);
+}
+
 db.close();
 console.log(out.join('\n'));
 const failed = out.filter((l) => l.startsWith('FAIL')).length;

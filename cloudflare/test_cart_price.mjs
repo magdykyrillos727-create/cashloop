@@ -38,11 +38,12 @@ function harness(serverAnswer) {
     document: { getElementById: () => btn },
     localStorage: {},
     location: { set hash(v) { seen.hash = v; }, get hash() { return seen.hash; } },
-    window: { __API_BASE: 'https://api.test', __DEVICE: 'dev1', __placing: false },
+    window: { basketQuote:{key:()=> 'test-key',peek:()=>QT}, __API_BASE: 'https://api.test', __DEVICE: 'dev1', __placing: false },
     fetch: async (url, opts) => { seen.requests.push({ url, body: JSON.parse(opts.body) }); return serverAnswer(); },
   };
   const run = new AsyncFunction('S', 'from', `
     const {VOICE,cartCount,CART_POR,LAB_NEEDED,PICKUP,addr,useWallet,QT,parseKey,api,openCart,toast,t,AR,labSlot,saveCart,closeCart,document,localStorage,location,window,fetch}=S;
+    const shownQuoteKey='test-key', drawerItems=()=>[];
     let cart=S.cart, rxPhotos=S.rxPhotos;   // the page reassigns both when the order lands
     ${helpers}
     ${body}
@@ -90,9 +91,9 @@ function harness(serverAnswer) {
   const h = harness(() => ({ status: 200, ok: true, json: async () => ({ order: { id: 8, public_id: 'CL-8' } }) }));
   h.stubs.QT._local = true;
   await h.run();
-  ok(h.seen.requests.length === 0, 'an estimate sends nothing to the server');
+  ok(h.seen.requests.length === 0, 'local-only prices send nothing to the server');
   ok(h.seen.hash !== '#/orders', 'and places no order');
-  ok(h.seen.toast.some((m) => /تقدير/.test(m)), 'and he is told the numbers are an estimate');
+  ok(h.seen.toast.some((m) => /هات إجمالي/.test(m)), 'and he is told to fetch the invoice total');
 }
 
 // 5. The signature still ignores the order lines come back in.

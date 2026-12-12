@@ -259,6 +259,10 @@ export default {
     }
     const h = cors(req);
     for (const k in h) res.headers.set(k, h[k]);
+    if (res.headers.has('server-timing')) {
+      res.headers.append('server-timing', `worker;dur=${Date.now() - started}`);
+      if (req.headers.get('origin') === h['access-control-allow-origin']) res.headers.set('timing-allow-origin', h['access-control-allow-origin']);
+    }
     res.headers.set('x-d1-statements', String(cost.st));
     res.headers.set('x-d1-rows', String(cost.rows));
     // One ask that reads 50,000 rows is a sixth of the day's allowance. The header makes it visible on the
@@ -352,13 +356,16 @@ async function quoteCart(env, who, items, useWallet) {
   const subtotal = stores.reduce((a, s) => a + s.gross, 0);
   const allCollectOnly = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup === 1);
   const uid = who.userId || ('guest:' + who.deviceId);
-  const left = allCollectOnly ? 0 : await passLeft(env, uid);
+  const balances = await env.DB.prepare(`SELECT
+    CASE WHEN ? THEN 0 ELSE (SELECT COALESCE(SUM(deliveries_left),0) FROM delivery_passes WHERE user_id=?) END AS left,
+    (SELECT COALESCE(SUM(amount_cents),0) FROM wallet_entries WHERE user_id=?) AS balance`)
+    .bind(allCollectOnly ? 1 : 0, uid, uid).first();
+  const left = balances?.left || 0;
   const passActive = !allCollectOnly && left > 0;
   const delivery = allCollectOnly ? 0 : (passActive ? 0 : DELIVERY_FEE);
   const cashback = stores.reduce((a, s) => a + s.cashback, 0);
   const total = subtotal + delivery;
-  const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
-  const balance = bal ? bal.b : 0;
+  const balance = balances?.balance || 0;
   const walletAllowed = balance >= total && total > 0 ? 1 : 0;
   const walletUsed = (useWallet && walletAllowed) ? total : 0;
   return {
@@ -762,7 +769,10 @@ async function handle(req, env, url) {
         const b = await req.json().catch(() => null);
         const items = (b && Array.isArray(b.items)) ? b.items : [];
         if (!items.length) return bad('items مطلوبين');
-        return json(await quoteCart(env, who, items, !!b.use_wallet));
+        const started = Date.now();
+        const res = json(await quoteCart(env, who, items, !!b.use_wallet));
+        res.headers.set('server-timing', `quote;dur=${Date.now() - started}`);
+        return res;
       }
       if (path === '/orders' && req.method === 'POST') {
         const b = await req.json().catch(() => null);
@@ -785,11 +795,16 @@ async function handle(req, env, url) {
         const b = await req.json().catch(() => null);
         if (!b || !Array.isArray(b.items) || !b.items.length) return bad('items مطلوبين');
         const userId = who.userId || ('guest:' + who.deviceId);
+        const idemKey = b.idem_key ? String(b.idem_key).slice(0, 64) : null;
+        if (b.shown_total && idemKey) {
+          const existing = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+          if (existing) return json({ order: existing, duplicate: true });
+        }
         const lines = b.items.map((it) => ({
           merchant_id: Number(it.merchant_id) || 0,
           product_id: Number(it.product_id) || 0,
           variant_id: it.variant_id ? Number(it.variant_id) : 0,
-          qty: Math.max(1, Math.min(99, Number(it.qty) || 1)),
+          qty: Math.max(0.05, Math.min(99, Number(it.qty) || 1)),
           // the price the drawer showed, when the page sent one
           shown: (it.unit_price_cents === null || it.unit_price_cents === undefined || it.unit_price_cents === '')
             ? null : Number(it.unit_price_cents),
@@ -851,9 +866,10 @@ async function handle(req, env, url) {
         const r = await placeOrder(env, {
           userId, cartId: cart.id, merchantId: null,
           address: b.address || null, payment: b.payment || 'cash',
-          idemKey: b.idem_key ? String(b.idem_key).slice(0, 64) : null,
+          idemKey,
+          shownTotal: b.shown_total ? { ...b.shown_total, items: priced.map(l => ({product_id:l.product_id,variant_id:l.variant_id||null,qty:l.qty,unit_price_cents:l.unit})) } : null,
         });
-        if (r.error && r.rule === 'wallet_all_or_nothing') {
+        if (r.error && ['wallet_all_or_nothing','price_changed'].includes(r.rule)) {
           const undo = [];
           for (const l of priced) {
             const q = before.get(l.product_id + '|' + (l.variant_id || 0));

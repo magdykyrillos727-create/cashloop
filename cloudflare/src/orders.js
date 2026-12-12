@@ -52,7 +52,7 @@ async function priceCart(env, cartId, frozen) {
     if (r.price_on_request) {
       return { error: `سعر ${r.name_ar} عند الطلب: الصيدلي يأكده قبل الطلب. شيله من السلة أو كلّم الصيدلية.`, code: 409 };
     }
-    const line = frozen ? Math.round(r.price_cents * Math.round(r.qty * 1000) / 1000) : r.qty * r.price_cents;
+    const line = Math.round(r.price_cents * Math.round(r.qty * 1000) / 1000);
     subtotal += line;
     lines.push({ ...r, line_total_cents: line });
   }
@@ -85,14 +85,14 @@ export function lineCashbackCents(line, merchantBp) {
 // has none - so this is a rule, not a balance check that happens to fail.
 export const WALLET_RULE = 'الطلب من المحفظة يا كله من المحفظة يا يترفض';
 
-export async function placeOrder(env, { userId, cartId, merchantId, address, payment, idemKey, frozen }) {
+export async function placeOrder(env, { userId, cartId, merchantId, address, payment, idemKey, frozen, shownTotal }) {
   if (!frozen) {
     const cart = await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(cartId).first();
     if (!cart) return { error: 'السلة مش موجودة', code: 404 };
     if (cart.user_id && cart.user_id !== userId) return { error: 'السلة مش بتاعتك', code: 403 };
     if (cart.status !== 'open') return { error: 'السلة اتقفلت', code: 409 };
   }
-  const priced = await priceCart(env, cartId, frozen && frozen.items);
+  const priced = await priceCart(env, cartId, frozen?.items || shownTotal?.items);
   if (priced.error) return priced;
 
   // One basket can hold several stores. It is still one order, one delivery charge and one
@@ -151,6 +151,9 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pay
   // Cashback is earned on cash actually paid. An order paid from the wallet is paid with money the
   // customer already holds, so it earns none; the cash share of an order is all of it or none of it.
   if (payment === 'wallet') cashback = 0;
+  if (shownTotal && (subtotal !== shownTotal.subtotal || deliveryFee !== shownTotal.delivery || total !== shownTotal.total || cashback !== shownTotal.cashback)) {
+    return { error: 'الإجمالي أو التوصيل أو الكاش باك اتغير. راجع الفاتورة تاني.', code: 409, rule: 'price_changed' };
+  }
   const merchantCount = groups.size;
   const singleMerchant = merchantCount === 1 ? ids[0] : null;   // null: this basket spans stores
 
