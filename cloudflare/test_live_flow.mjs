@@ -1,13 +1,13 @@
 import vm from 'node:vm'; import fs from 'node:fs'; import assert from 'node:assert/strict';
 const SRC = fs.readFileSync('site/live.js', 'utf8');
 function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, worklet = true, fetchThrows = false, mic = 'ok' } = {}) {
-  const log = [], rows = []; const wsList = [];
+  const log = [], rows = []; let pcm = 0; const wsList = [];
   const stateEl = { textContent: '' };
   const fakeTrack = { stop() {} };
   class WS { constructor(u) { this.url = u; this.readyState = 0; this.sent = []; wsList.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 0); }
     send(x) { this.sent.push(x); } close(c) { this.readyState = 3; this.onclose && this.onclose({ code: c || 1000 }); } }
   class Ctx { constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = {}; if (worklet) this.audioWorklet = { addModule: async () => {} }; }
-    resume() {} close() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+    createBuffer() { pcm++; throw Error("playback reached"); } resume() {} close() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
     createScriptProcessor() { const n = { connect() {}, disconnect() {} }; ctx.sp = n; return n; } }
   const ctx = { sp: null };
   const g = { console: { error() {}, log() {}, warn() {} }, setTimeout, clearTimeout, URL: { createObjectURL: () => 'blob:x' }, Blob, TextDecoder, btoa, atob, Uint8Array, Int16Array, Float32Array,
@@ -16,10 +16,10 @@ function make({ tokenStatus = 200, tokenBody = { token: 'auth_tokens/x' }, workl
     document: { getElementById: (id) => (id === 'lv-state' ? stateEl : id === 'ai2' ? { appendChild: (r) => rows.push(r), scrollTop: 0, scrollHeight: 0 } : null),
       createElement: () => ({ style: {}, set textContent(v) { this._t = v; }, get textContent() { return this._t; } }), head: { appendChild() {} }, body: { classList: { add() {}, remove() {} } } },
     navigator: { mediaDevices: { getUserMedia: async () => { if (mic === 'denied') { const e = new Error('x'); e.name = 'NotAllowedError'; throw e; } return { getTracks: () => [fakeTrack] }; } } },
-    WebSocket: WS, AudioContext: Ctx };
+    WebSocket: WS, AudioContext: Ctx, ai2Speak: (s) => log.push(s) };
   if (worklet) g.AudioWorkletNode = class { constructor() { this.port = {}; ctx.node = this; } connect() {} disconnect() {} };
   g.window = g; vm.createContext(g); vm.runInContext('let cart={m:null,i:{}};', g); vm.runInContext(SRC, g);
-  return { g, stateEl, rows, wsList, ctx };
+  return { g, stateEl, rows, wsList, ctx, log, pcm: () => pcm };
 }
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const rowText = (rows) => rows.map((r) => r.textContent).join(' | ');
@@ -68,6 +68,22 @@ t.g.liveVoiceToggle(); await tick(); assert.equal(t.wsList.length, 2, 'a second 
 t = make(); t.g.liveVoiceToggle(); await tick();
 t.wsList[0].onmessage({ data: JSON.stringify({ setupComplete: {} }) }); await tick(4300);
 assert.match(rowText(t.rows), /مفيش صوت داخل/);
+t.g.liveVoiceToggle(); await tick();
+// 9. A confirmation split between frames must never be played as it streams.
+t = make(); t.g.liveVoiceToggle(); await tick();
+ws = t.wsList[0];
+const server = (content) => ws.onmessage({ data: JSON.stringify({ serverContent: content }) });
+server({ modelTurn: { parts: [{ inlineData: { data: 'AAAA', mimeType: 'audio/pcm' } }] }, outputTranscription: { text: 'تمام، تم تأ' } });
+await tick();
+assert.equal(t.pcm(), 0);
+server({ outputTranscription: { text: 'كيد طلبك وهيوصلك قريب' }, turnComplete: true });
+await tick();
+assert.equal(t.pcm(), 0);
+assert.doesNotMatch(rowText(t.rows), /تم تأكيد/);
+assert.match(t.log.join(' '), /الطلب لسه مش متسجل/);
+server({ outputTranscription: { text: 'قوللي اسم المنتج' }, turnComplete: true });
+await tick();
+assert.match(rowText(t.rows), /قوللي اسم المنتج/);
 t.g.liveVoiceToggle(); await tick();
 console.log('LIVE FLOW OK');
 process.exit(0);

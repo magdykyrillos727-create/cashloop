@@ -36,7 +36,14 @@
     log.scrollTop = log.scrollHeight;
     return row;
   }
-  let botRow = null, botAt = 0;
+  const unplacedReply = 'الطلب لسه مش متسجل. راجع الفاتورة واضغط تأكيد من السلة.';
+  // Buffer the whole turn: with streaming playback a later transcript could arrive too late to stop it.
+  const emptyReply = () => ({ transcript: '', text: '', audio: [], bytes: 0, overflow: false });
+  let pendingReply = emptyReply();
+  function claimsOrder(text) {
+    const s = String(text || '').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]+/gu, ' ');
+    return /(?:تم|اتم) (?:تاكيد|تسجيل|ارسال|استلام|دفع|تنفيذ|وضع) (?:الطلب|طلبك|الاوردر|اوردر|الاوردر بتاعك)|(?:الطلب|طلبك|الاوردر|اوردر|طلبكم) (?:اتسجل|اتأكد|اتاكد|اتدفع|اتعمل|اتحط|اترسل|متأكد|متاكد|مؤكد|في الطريق|في السكه|هيوصلك)|(?:اكدتلك|سجلتلك) (?:الطلب|طلبك|الاوردر)|order (?:has been |is )?(?:placed|confirmed|paid|on (?:its|the) way)/iu.test(s);
+  }
 
   // ── cart tools ───────────────────────────────────────────────────────────────────────────────────
   // The storefront keeps the basket in this browser (localStorage.cart = {m, i:{"merchant:product": qty}}),
@@ -204,18 +211,29 @@
   }
 
   function onContent(sc) {
-    if (sc.interrupted) stopPlayback();
-    const now = Date.now();
-    if (sc.outputTranscription && sc.outputTranscription.text) {
-      if (!botRow || now - botAt > 4000) { botRow = line('bot', ''); }
-      botAt = now;
-      if (botRow) botRow.textContent += sc.outputTranscription.text;
+    if (sc.interrupted) { stopPlayback(); pendingReply = emptyReply(); return; }
+    const turn = pendingReply;
+    turn.transcript += String(sc.outputTranscription?.text || '');
+    for (const p of sc.modelTurn?.parts || []) {
+      if (p.text) turn.text += p.text;
+      const audio = p.inlineData;
+      if (audio?.data && !turn.overflow) {
+        turn.bytes += audio.data.length;
+        if (turn.bytes > 2_000_000) { turn.overflow = true; turn.audio = []; }
+        else turn.audio.push(audio);
+      }
     }
-    for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) {
-      if (p.text) line('bot', p.text);
-      if (p.inlineData && p.inlineData.data) playPcm(p.inlineData.data, p.inlineData.mimeType);
+    if (!sc.turnComplete) return;
+    pendingReply = emptyReply();
+    const text = turn.transcript || turn.text;
+    if (claimsOrder(turn.transcript) || claimsOrder(turn.text) || (turn.audio.length && !turn.transcript.trim()) || turn.overflow) {
+      line('bot', unplacedReply);
+      if (typeof ai2Speak === 'function') ai2Speak(unplacedReply);
+    } else {
+      if (text) line('bot', text);
+      for (const p of turn.audio) playPcm(p.data, p.mimeType);
     }
-    if (sc.turnComplete) setState('اتكلم عادي');
+    setState('اتكلم عادي');
   }
 
   // ── mic in ──────────────────────────────────────────────────────────────────────────────────────
@@ -320,7 +338,7 @@
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
     if (inCtx) { try { inCtx.close(); } catch (e) {} inCtx = null; }
     clearTimeout(setupTimer); clearTimeout(frameTimer);
-    acc = []; running = false; starting = false; botRow = null;
+    acc = []; running = false; starting = false; pendingReply = emptyReply();
     document.body.classList.remove('lv-on');
   }
 
