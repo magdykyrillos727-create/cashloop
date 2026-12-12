@@ -43,6 +43,9 @@ add(6, 1, 'كبسول شارنوزام ٣٠ كبسولة', 'مكملات', 9000)
 add(7, 1, 'زيت عباد الشمس 1 لتر', 'بقالة', 5500);
 add(8, 3, 'كريم طبي سعره عند الطلب', 'أدوية', 0, 'por');
 add(9, 1, 'بيض بلدي طبق ٣٠', 'بيض', 12500);
+add(10, 3, 'فيتامين د3 5000 وحدة دولية 30 قرص', 'مكملات', 8000);
+add(11, 3, 'فيتامين سي 500 مجم 30 قرص', 'مكملات', 6500);
+add(12, 3, 'فيتامين د3 2000 وحدة دولية 60 كبسولة', 'مكملات', 8500);
 
 let pass = 0, fail = 0;
 const ok = (cond, msg) => { if (cond) { pass++; console.log('ok   ' + msg); } else { fail++; console.log('FAIL ' + msg); } };
@@ -75,6 +78,12 @@ const r = await respond(env, 'كريم', null, {}, null);
 const lineNames = (r.items || []).map((i) => i.name);
 ok(!lineNames.some((n) => /كريم طبي/.test(n)), `a price-on-request row is not a line on the invoice (${lineNames.join(' / ') || 'no lines'})`);
 ok(/عند الطلب/.test(String(r.answer || '')), `and the answer says its price is on request (${String(r.answer).slice(0, 90)})`);
+
+// 6. «فيتامين د» is the letter, not the whole shelf of vitamins
+const vd = await names('فيتامين د');
+ok(vd.length > 0 && vd.every((n) => /فيتامين د/.test(n)), `«فيتامين د» answers vitamin D only (${vd.slice(0, 3).join(' / ') || 'nothing'})`);
+const vc = await names('فيتامين سي');
+ok(vc.length > 0 && vc.every((n) => /فيتامين سي/.test(n)), `and «فيتامين سي» answers vitamin C only (${vc.slice(0, 3).join(' / ') || 'nothing'})`);
 
 console.log(`\n${pass}/${pass + fail} checks passed`);
 process.exit(fail ? 1 : 0);

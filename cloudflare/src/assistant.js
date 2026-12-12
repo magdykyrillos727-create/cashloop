@@ -839,6 +839,11 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   const askNums = named.length ? named : lone;
   // The unit he said with the number («مجم») is part of what he named: a 5-piece set of washing tablets is not a
   // 5 mg tablet, and «مجموعة» only looks like «مجم» if you compare letters instead of words.
+  // «فيتامين د» is not «فيتامين»: the letter is the product. A one-letter word is dropped by the word filter, so
+  // every vitamin tied and the D rows came last. The letter is required as a word of its own, in Arabic or Latin,
+  // because the shelf writes both («فيتامين د3», «VITAMIN D3»).
+  const LETTER_LATIN = { 'د': ['d'], 'ا': ['a'], 'أ': ['a'], 'إ': ['a'], 'ب': ['b'], 'ج': ['c', 'g'], 'ه': ['e'], 'ك': ['k'], 'س': ['c'] };
+  const letterAsk = (norm(seg).match(/فيتامين\s+([\u0621-\u064A])(?=\s|$)/) || [])[1] || '';
   const askUnits = segWords
     .map((w, i) => ({ w, next: segWords[i + 1] || '' }))
     .filter(({ w, next }) => /^\d+(?:[.,]\d+)?$/.test(w) && UNIT_AFTER.test(next))
@@ -1106,17 +1111,19 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       const numsOk = askNums.every((n) => numbersIn(hayFolded).includes(n));
       // The unit is matched as a word ending, so a strength glued to its number («7.5مجم») still counts and
       // «مجموعة» does not.
-      const hayToks = askUnits.length ? splitWords(hayFolded) : [];
+      const hayToks = askUnits.length || letterAsk ? splitWords(hayFolded) : [];
       const unitsOk = askUnits.every((u) => hayToks.some((t) => t === u || t.endsWith(u)));
+      const letterOk = !letterAsk || hayToks.some((t) => t === letterAsk || (t.length <= 3 && t.startsWith(letterAsk))
+        || (LETTER_LATIN[letterAsk] || []).some((l) => t === l || (t.length <= 3 && t.startsWith(l))));
       // 360 catalogue rows carry a price of one piastre, which is an import default and not a price.
       // They must never win a tie-break on price until the data is repaired. A row whose price is on request is
       // not one of them: its zero is a flag, not a number, so it is neither penalised nor read as free.
       if (!r.price_on_request && (r.price_cents || 0) < 100) score -= 2;
-      return { r, score, matched, numsOk, unitsOk };
+      return { r, score, matched, numsOk, unitsOk, letterOk };
     })
     // Every word of a short name is part of the name: "شوكولاتة جالاكسي" is not answered by a chocolate
     // milk, and a name with a letter missing is not answered by a different product.
-    .filter((x) => x.numsOk && x.unitsOk && x.matched >= (toks.length >= 3 ? Math.ceil(toks.length * 0.7) : toks.length))
+    .filter((x) => x.numsOk && x.unitsOk && x.letterOk && x.matched >= (toks.length >= 3 ? Math.ceil(toks.length * 0.7) : toks.length))
     .sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
   // Only the rows close to the best match answer the ask. Without this band, "جبنة رومي" also
   // brought cheese-flavoured crisps, because جبنة alone scores well on them; with it, the crisps stay
