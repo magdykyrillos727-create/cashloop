@@ -8,7 +8,10 @@
 // It is a pre-filter, exactly like the FTS lookup it replaces: it answers "which ids carry these words",
 // never "which product is this". When the index cannot be reached, or a word is not in it, it returns null
 // and the caller keeps the existing D1 path, so a search can never go missing because of this.
-const CHAR_ALIAS = [['أ', 'ا'], ['إ', 'ا'], ['آ', 'ا'], ['ٱ', 'ا'], ['ى', 'ي'], ['ة', 'ه'], ['ؤ', 'و'], ['ئ', 'ي'], ['ـ', '']];
+const CHAR_ALIAS = [['أ', 'ا'], ['إ', 'ا'], ['آ', 'ا'], ['ٱ', 'ا'], ['ى', 'ي'], ['ة', 'ه'], ['ؤ', 'و'], ['ئ', 'ي'], ['ـ', ''],
+  // The build writes every digit as a Western one, so a query typed in Arabic-Indic digits has to fold the same
+  // way or it looks for a key the index never holds.
+  ['٠', '0'], ['١', '1'], ['٢', '2'], ['٣', '3'], ['٤', '4'], ['٥', '5'], ['٦', '6'], ['٧', '7'], ['٨', '8'], ['٩', '9']];
 
 function foldToken(t) {
   // The build folds names with the same replacements (build.py norm()), including the diacritics and the

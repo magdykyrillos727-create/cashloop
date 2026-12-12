@@ -159,7 +159,7 @@ async function looseSearch(env, q, limit = 6) {
   // Only words long enough to identify something, and never a strength or a unit: «100 مجم» is not a name,
   // and letting مجم match turned «فيزرت 100 مجم» into another drug that also said 100 mg.
   const UNITISH = /^(مجم|ملجم|مجم|مليلتر|مل|جم|كجم|كج|جرام|قرص|اقراص|كبسوله|امبول|شريط|علبه|زجاجه|كيس)$/;
-  const tokens = looseNorm(q).split(/[^\p{L}\p{N}]+/u)
+  const tokens = splitWords(looseNorm(q))
     .filter((w) => w.length >= 4 && !isNumberWord(w) && !UNITISH.test(w))
     .slice(0, 4);
   if (!tokens.length) return [];
@@ -246,7 +246,17 @@ const dropArticle = (w) => {
 // says رز: with nothing joining the two, «عايز رز» looked in the index under ر, found no ارز, read the whole
 // catalogue (18,000 rows) and still answered "not available" - for the most ordinary thing on the shelf.
 const COLLOQUIAL = { رز: 'ارز' };
-const words = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS)).map((w) => { const d = dropArticle(w); return COLLOQUIAL[d] || COLLOQUIAL[w.replace(/^ال/, '')] || d; });
+// ٣٠ and 30 are the same number: the shelf writes some names in Arabic-Indic digits and the customer types
+// Western ones. This folds them for comparing words only - the pack and strength parsers keep reading the name
+// as it is written, so nothing that already worked is re-read as a number.
+const foldDigits = (s) => String(s || '')
+  .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+  .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+
+// The words of a sentence, with a decimal number kept whole: «7.5» is one number and never 7 and 5, which is
+// what let a search for «5 مجم» answer the 7.5 mg row. A dot that is not between two digits is still a break.
+const splitWords = (s) => foldDigits(norm(s)).split(/[^\p{L}\p{N}.]+/u).map((w) => w.replace(/^\.+|\.+$/g, '')).filter(Boolean);
+const words = (s) => splitWords(s).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS)).map((w) => { const d = dropArticle(w); return COLLOQUIAL[d] || COLLOQUIAL[w.replace(/^ال/, '')] || d; });
 // A microphone that loses the rest of the sentence leaves a fragment, and a fragment is not a request.
 // "32" alone reached the matcher as a product (a 32 mg medicine) and as a quantity (32 of them), and
 // built an invoice of 3,840 جنيه out of one lost syllable. A number, a unit word or the word مقاس on its
@@ -281,6 +291,10 @@ const ar = (n) => String(n);
 // tidier answer; until that exists, the variants do the job without a migration.
 // The same shoe is a جزمة at one shop and a حذاء at another, and كوتشي is how a Cairene says sneaker.
 const SHOE_SYNONYMS = { جزمه: ['حذاء'], جزمة: ['حذاء'], كوتشي: ['حذاء'], حذاء: ['جزمه', 'كوتشي'] };
+// The numbers in a name, as numbers: «7.5» is 7.5, «500» is 500, «٣٠» is 30. A number the customer said has to be
+// one of them exactly - 50 is not 500, and 5 is not the 5 inside 7.5.
+const numbersIn = (text) => (foldDigits(norm(text)).match(/\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(',', '.')));
+
 function variants(tok) {
   const out = new Set([tok]);
   for (const syn of SHOE_SYNONYMS[tok] || []) out.add(syn);
@@ -290,6 +304,10 @@ function variants(tok) {
   // "لبن وبيض" arrives as one token, "وبيض". The conjunction is a prefix, not part of the name, so the
   // bare word is searched too - while a word that genuinely starts with و, like ورق, still matches itself.
   if (tok.length > 3 && tok[0] === 'و') out.add(tok.slice(1));
+  // The shelf writes 5,716 of its words only with the article: «زيت عباد الشمس» is indexed as «الشمس» and the
+  // customer says «شمس». Both spellings are searched, so the two sides agree whichever way the word is written.
+  if (tok.startsWith('ال') && tok.length > 4) out.add(tok.slice(2));
+  else if (tok.length >= 3) out.add('ال' + tok);
   const head = tok[0], tail = tok[tok.length - 1];
   const heads = { ا: ['ا', 'أ', 'إ', 'آ'], أ: ['أ', 'ا', 'إ', 'آ'], إ: ['إ', 'ا', 'أ', 'آ'], آ: ['آ', 'ا', 'أ', 'إ'] }[head] || [head];
   const tails = { ه: ['ه', 'ة'], ة: ['ة', 'ه'], ي: ['ي', 'ى'], ى: ['ى', 'ي'] }[tail] || [tail];
@@ -531,7 +549,12 @@ function sectorFor(seg) {
   return null;
 }
 
-const NAMEX = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.name_ar,'أ','ا'),'إ','ا'),'آ','ا'),'ة','ه'),'ى','ي'),'ٱ','ا')";
+// The name as the comparison reads it: hamza forms folded, ة to ه, ى to ي, and ٠-٩ to 0-9 so that a customer
+// typing «30» finds «٣٠» and one typing «٣٠» finds «30», whichever way the shelf wrote it.
+const DIGIT_REPLACE = [['٠', '0'], ['١', '1'], ['٢', '2'], ['٣', '3'], ['٤', '4'], ['٥', '5'], ['٦', '6'], ['٧', '7'], ['٨', '8'], ['٩', '9']]
+  .map(([a, b]) => `REPLACE(%s,'${a}','${b}')`);
+const NAMEX = DIGIT_REPLACE.reduce((expr, rep) => rep.replace('%s', expr),
+  "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.name_ar,'أ','ا'),'إ','ا'),'آ','ا'),'ة','ه'),'ى','ي'),'ٱ','ا')");
 // Edit distance with swaps: a transposed or missing letter is one slip, not a different word.
 function editDistance(a, b) {
   const al = [...a], bl = [...b];
@@ -802,6 +825,24 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
     }
   }
   const qn = norm(seg);
+  // The numbers the customer said that belong to a product's name, as numbers. A number attached to a unit
+  // («5 مجم», «1.8 جم») or written with a decimal is a strength or a size, and it has to be one of the numbers in
+  // the name exactly. A bare count is how many he wants, not part of any name: «٢ بيض» must not ask for a product
+  // with a 2 in it. A lone number on its own («50») is read as a name number, because that is all he said.
+  const UNIT_AFTER = /^(مجم|ملجم|مليلتر|مل|جم|كجم|كج|جرام|لتر|%|٪)$/;
+  const segWords = splitWords(seg);
+  const named = segWords
+    .map((w, i) => ({ w, next: segWords[i + 1] || '' }))
+    .filter(({ w, next }) => /^\d+(?:[.,]\d+)?$/.test(w) && (UNIT_AFTER.test(next) || /[.,]/.test(w)))
+    .map(({ w }) => Number(w.replace(',', '.')));
+  const lone = segWords.length === 1 && /^\d+(?:[.,]\d+)?$/.test(segWords[0]) ? [Number(segWords[0].replace(',', '.'))] : [];
+  const askNums = named.length ? named : lone;
+  // The unit he said with the number («مجم») is part of what he named: a 5-piece set of washing tablets is not a
+  // 5 mg tablet, and «مجموعة» only looks like «مجم» if you compare letters instead of words.
+  const askUnits = segWords
+    .map((w, i) => ({ w, next: segWords[i + 1] || '' }))
+    .filter(({ w, next }) => /^\d+(?:[.,]\d+)?$/.test(w) && UNIT_AFTER.test(next))
+    .map(({ next }) => next);
   // The raw ask, decided before anything is scored: every word of it is a raw ingredient (or a word
   // about how fresh it is), so no prepared dish can answer it.
   const rawToks = toks.filter((t) => !FRESH.includes(t));
@@ -957,8 +998,10 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   // A dirty price and the wrong patient are both worse than an honest "not there": a complaint ask never
   // answers with a one-piastre row, and a grown-up's ask never gets the children's row (or the reverse).
   const kidRow = (r) => /(للاطفال|اطفال|أطفال|رضع|بيبي|حديثي|جونيور)/.test(norm(`${r.name_ar || ''} ${r.name_en || ''}`));
-  // A price-on-request row has no price to quote, and the assistant never quotes one it does not have.
-  const usable = (r) => !r.price_on_request && (!sym || ((r.price_cents || 0) >= 100 && kidRow(r) === childAsk));
+  // A price-on-request row has no price to quote, and the assistant never quotes one it does not have. That is not
+  // a reason to hide the product: it is found, said to be on request, and never billed. The flag decides, never a
+  // zero in the price column. A complaint ask still never answers with a row that has no price to quote.
+  const usable = (r) => (!sym || (!r.price_on_request && (r.price_cents || 0) >= 100 && kidRow(r) === childAsk));
   // A raw ingredient is answered only by a row that is that ingredient - never by a restaurant dish,
   // a flavour, or a pack that mentions it.
   const rawOk = (r) => {
@@ -1056,15 +1099,24 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       // a few of its words. This is what stops a full name answering with a different product.
       const phrase = toks.join(' ');
       if (phrase.length > 8 && hay.includes(phrase)) score += 8;
-      const matched = toks.filter((t) => variants(t).some((v) => hay.includes(v))).length;
+      const hayFolded = foldDigits(hay);
+      const matched = toks.filter((t) => variants(t).some((v) => hay.includes(v) || hayFolded.includes(foldDigits(v)))).length;
+      // A number he said is matched as a number, never as letters inside a bigger one: «50» is not 500 or 5000,
+      // and «5 مجم» is not the 7.5 mg row. Every number in the ask has to be one of the numbers in the name.
+      const numsOk = askNums.every((n) => numbersIn(hayFolded).includes(n));
+      // The unit is matched as a word ending, so a strength glued to its number («7.5مجم») still counts and
+      // «مجموعة» does not.
+      const hayToks = askUnits.length ? splitWords(hayFolded) : [];
+      const unitsOk = askUnits.every((u) => hayToks.some((t) => t === u || t.endsWith(u)));
       // 360 catalogue rows carry a price of one piastre, which is an import default and not a price.
-      // They must never win a tie-break on price until the data is repaired.
-      if ((r.price_cents || 0) < 100) score -= 2;
-      return { r, score, matched };
+      // They must never win a tie-break on price until the data is repaired. A row whose price is on request is
+      // not one of them: its zero is a flag, not a number, so it is neither penalised nor read as free.
+      if (!r.price_on_request && (r.price_cents || 0) < 100) score -= 2;
+      return { r, score, matched, numsOk, unitsOk };
     })
     // Every word of a short name is part of the name: "شوكولاتة جالاكسي" is not answered by a chocolate
     // milk, and a name with a letter missing is not answered by a different product.
-    .filter((x) => x.matched >= (toks.length >= 3 ? Math.ceil(toks.length * 0.7) : toks.length))
+    .filter((x) => x.numsOk && x.unitsOk && x.matched >= (toks.length >= 3 ? Math.ceil(toks.length * 0.7) : toks.length))
     .sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
   // Only the rows close to the best match answer the ask. Without this band, "جبنة رومي" also
   // brought cheese-flavoured crisps, because جبنة alone scores well on them; with it, the crisps stay
@@ -1198,7 +1250,27 @@ async function searchProducts(env, q, limit = 6) {
   // The candidate ids come from the static search index the storefront ships, when it is switched on and
   // reachable. It is the same pre-filter the FTS lookup below is: a lookup, never a decision. With the flag
   // off, or the index missing, the D1 path answers exactly as it does today.
-  const siteIds = env.AI_SEARCH_INDEX === '1' ? await siteIndexIds(env, words(q).map(bare)) : null;
+  // The static index stores whole words, and a decimal dose is not one of them: «7.5» is indexed as «7» and «5»,
+  // so asking the index about it narrows the search to rows that cannot carry it. An ask with a decimal goes
+  // straight to the rows instead, where the number is compared as a number.
+  // A strength is written glued in most names («5مجم»), and the index stores it as one word: asking it about
+  // «مجم» on its own can only offer the rows that begin with those letters («مجموعة»), never the 5 mg tablets.
+  const glueToks = [];
+  {
+    const ws = splitWords(q);
+    for (let i = 0; i + 1 < ws.length; i++) {
+      if (/^\d+(?:[.,]\d+)?$/.test(ws[i]) && /^(مجم|ملجم|مليلتر|مل|جم|كجم|كج|جرام|لتر|%|٪)$/.test(ws[i + 1])) glueToks.push(ws[i] + ws[i + 1]);
+    }
+  }
+  // The glued form is asked first and kept first: «مجم» on its own is a prefix of «مجموعة», and a cap filled with
+  // household sets would hide every 5 mg tablet the index holds.
+  let siteIds = null;
+  if (env.AI_SEARCH_INDEX === '1' && !/\d+[.,]\d+/.test(q)) {
+    const glueIds = glueToks.length ? await siteIndexIds(env, glueToks, 300) : null;
+    const wordIds = await siteIndexIds(env, words(q).map(bare), 300);
+    const merged = [...new Set([...(glueIds || []), ...(wordIds || [])])];
+    siteIds = merged.length ? merged : null;
+  }
   for (let i = 0; i < parts.length; i++) {
     // The candidate ids belong to the ask they came from: one sentence's words must not narrow another
     // sentence's shelf. «وحاجة ساقعة للعيال» is answered by the drinks shelf, and the milk and the eggs it
@@ -1282,9 +1354,13 @@ function basketOf(hits) {
     seenAsk.set(a, n + 1);
     return true;
   });
+  // A row whose price is on request has no price to charge, and a zero in the price column is not a price of
+  // zero: the flag decides, never the number. It is said to the customer, not put on an invoice.
+  const onRequest = lines.filter((h) => h.price_on_request);
+  const priced = lines.filter((h) => !h.price_on_request);
   // A weighed product is sold by the kilo, so half a kilo is a quantity of 0.5, not a pack. Anything
   // else is counted: "٢ سكر ستيفيا" is two lines, and the total is the price times two.
-  const items = lines.map((h) => {
+  const items = priced.map((h) => {
     const weighed = /كجم|كيلو/.test(norm(String(h.unit || '')));
     // A row sold "by the kilo" that also carries its own size in the name (\"أرز 5 كجم\") is a pack: five
     // kilos asked for is one such pack, not five of them.
@@ -1323,6 +1399,7 @@ function basketOf(hits) {
     merchant_id: best.mid, merchant_name: first.merchant_name, merchant_emoji: first.merchant_emoji,
     cashback_bp: first.cashback_bp || 0, show_cashback: first.show_cashback == null ? 1 : first.show_cashback,
     items, total, _hits: lines,
+    on_request: onRequest.map((h) => h.name_ar),
   };
 }
 
@@ -3211,6 +3288,14 @@ async function respondCore(env, q, pending, caller, appCart) {
     }
     if (extra.length) basket = { ...basket, items: [...basket.items, ...extra] };
   }
+  // Everything he named is priced on request: there is nothing to invoice and nothing to confirm. That is a
+  // question to the shop, not an empty cart and not a zero.
+  if (basket && !(basket.items || []).length && (basket.on_request || []).length) {
+    const names = basket.on_request.slice(0, 2).join(' و');
+    return questionOf(`سعر ${names} عند الطلب، مش متسجل عندنا. تحب أسأل ${basket.merchant_name || 'المحل'} وأقولك؟`, {
+      need: 'price_on_request', options: ['أيوه اسأل', 'لا شكراً'], pending: { need: 'price_on_request', ask: names },
+    });
+  }
   // Nothing to put on the invoice. This answer is built in code, with no model call: it says the word he
   // actually said, says it is not there, and asks one short question he can answer. Never a bare مفيش, and
   // never "write the name more clearly" - that is the line he called a database.
@@ -3223,8 +3308,13 @@ async function respondCore(env, q, pending, caller, appCart) {
   const base = {
     mode: 'search', intent: 'search',
     answer: (basket && basket._hits.some((h) => h._fix)
-      ? `فهمتها ${basket._hits.find((h) => h._fix)._fix.to}. ` : '') + (basket ? answerFor(basket, hits, query, missing, alt, { delivery_fee: ctx.delivery_fee, pass: ctx.pass, wallet_cents: ctx.wallet_cents })
-        : answerFor(null, [], query, missing, alt)),
+      ? `فهمتها ${basket._hits.find((h) => h._fix)._fix.to}. ` : '')
+      + (basket ? answerFor(basket, hits, query, missing, alt, { delivery_fee: ctx.delivery_fee, pass: ctx.pass, wallet_cents: ctx.wallet_cents })
+        : answerFor(null, [], query, missing, alt))
+      // A row priced on request is said out loud and left out of the invoice: no price is invented for it and
+      // it never counts as free.
+      + (basket && basket.on_request && basket.on_request.length
+        ? ` و${basket.on_request.slice(0, 2).join(' و')} سعره عند الطلب، بنسأل المحل ونقولك.` : ''),
     confirm_line: basket ? CONFIRM_LINE : null,
     needs_confirm: !!basket,
     merchant: basket ? { id: basket.merchant_id, name: basket.merchant_name } : null,
