@@ -109,6 +109,11 @@ export const TOOL_DECLS = [
       required: ['query', 'basis'],
     },
   },
+  {
+    name: 'place_order',
+    description: 'تجهيز الطلب: بترجع السلة كلها بأصنافها وكمياتها والتوصيل والإجمالي، وبتطلع intent_id للشاشة. الأداة دي مبتسجلش الطلب أبدًا: العميل لازم يراجع الفاتورة ويأكد من الزرار اللي على الشاشة. ممنوع تقول "تم الطلب" قبل التأكيد.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
 ];
 
 const MAX_LINES = 12;

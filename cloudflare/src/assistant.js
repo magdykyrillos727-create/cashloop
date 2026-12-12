@@ -1644,7 +1644,10 @@ async function orderContext(env, caller) {
   } catch (e) {
     // A guest has no wallet and no pass: the invoice is the goods plus delivery, and that is not an error.
   }
-  return { wallet_cents, pass, delivery_fee, cashback_bp };
+  return { wallet_cents, pass, delivery_fee, cashback_bp,
+    // Who is asking. The place_order tool needs it to write a prepared intent that only this customer can
+    // confirm; the same guest-or-account identity the order path uses, and nothing more.
+    user_id: (caller && caller.userId) || null, device_id: (caller && caller.deviceId) || null };
 }
 
 // The model's order, with its ids checked against the rows it was shown.
@@ -2074,6 +2077,50 @@ function toolDispatcher(env, seedRows, ctx) {
           ...(r.__per ? { price_per_100_egp: egp(r.__per) } : {}),
           ...(ordered.has(String(r.id)) ? { ordered_qty: ordered.get(String(r.id)) } : {}),
         })),
+      };
+    }
+    // Placing an order is the screen's job, not the model's. This tool reads the cart back - every line, its
+    // quantity, the delivery line and the total, all from the rows - and writes a prepared intent with a token.
+    // Nothing is ordered here: a spoken "yes" stops at this row, and only the confirm control on the screen can
+    // turn it into an order, through /api/orders/confirm, which re-prices and stops if the shelf moved.
+    if (name === 'place_order') {
+      const lines = cart.lines();
+      if (!lines.length) return { ok: false, error: 'السلة فاضية، ضيف الأصناف الأول' };
+      const order = { items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), recommendations: [] };
+      const inv = invoiceFromOrder([...byId.values()], order, ctx || {});
+      const held = inv.held || [];
+      if (held.length) {
+        return {
+          ok: false, needs_review: true,
+          held: held.map((h) => ({ product_id: h.product_id, name: h.name, reason: h.reason })),
+          note: 'الطلب موقوف لحد ما الكمية تتأكد من كلام العميل',
+        };
+      }
+      if (!inv.items.length) return { ok: false, error: 'مفيش صنف في الطلب' };
+      const uid = (ctx && (ctx.user_id || (ctx.device_id ? 'guest:' + ctx.device_id : ''))) || '';
+      if (!uid) return { ok: false, error: 'محتاج أعرف مين صاحب الطلب الأول' };
+      const token = 'oi-' + String(crypto.randomUUID()).replace(/-/g, '').slice(0, 20);
+      const snap = inv.items.map((i) => ({
+        product_id: Number(i.product_id), qty: Number(i.qty),
+        unit_price_cents: Number(i.price), name: String(i.name || '').slice(0, 120),
+      }));
+      try {
+        await env.DB.prepare(
+          `INSERT INTO order_intents (id, user_id, items_json, subtotal_cents, delivery_cents, total_cents, expires_at)
+           VALUES (?,?,?,?,?,?, datetime('now', '+15 minutes'))`
+        ).bind(token, uid, JSON.stringify(snap), Math.round(inv.goods), Math.round(inv.delivery), Math.round(inv.cashToPay)).run();
+      } catch (e) {
+        return { ok: false, error: 'مش هقدر أجهز الطلب دلوقتي، جرّب تاني' };
+      }
+      return {
+        ok: true, needs_confirmation: true, intent_id: token,
+        items: inv.items.map((i) => ({
+          product_id: i.product_id, name: i.name, qty: i.qty, unit: i.unit, qty_text: i.qty_text || null,
+          unit_price_egp: egp(i.price), line_total_egp: egp(i.line_total),
+        })),
+        goods_egp: egp(inv.goods), delivery_egp: egp(inv.delivery), wallet_used_egp: egp(inv.walletUsed),
+        cashback_egp: egp(inv.cashback), total_egp: egp(inv.cashToPay), confirm_line: CONFIRM_LINE,
+        note: 'الطلب مش متسجل لسه. قول للعميل يراجع الفاتورة ويأكد من الزرار اللي على الشاشة.',
       };
     }
     return { error: `أداة مش معروفة: ${name}` };
