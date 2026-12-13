@@ -306,6 +306,25 @@ for (const ordered of [true,false]) {
  vm.runInContext("testContent({inputTranscription:{text:'<noise>'},turnComplete:true})", noisy);
  vm.runInContext("testContent({inputTranscription:{text:'silence'},turnComplete:true})", noisy);
  check('noise and silence markers never become the customer words', !/noise|silence|no speech|pause/.test(textOf(noisy.__chat)));
+ {
+  const k = makePage();
+  await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
+  const alone = await k.liveRunTool({name:'add_to_cart',args:{product_id:5}}); await wait();
+  check('a tool call the model makes on its own cannot fill the cart', alone?.added === false && !Object.keys(k.cart.i).length);
+  simulated(k,'ضيفه'); await wait();
+  const once = JSON.stringify(k.cart.i);
+  const res = await k.liveRunTool({name:'add_to_cart',args:{product_id:5}}); await wait();
+  check('his words and the model tool leave exactly one portion, never two', k.cart.i['3:5'] === 1 && JSON.stringify(k.cart.i) === once && res?.added === false);
+  simulated(k,'شيل اللبن'); await wait();
+  const rm = await k.liveRunTool({name:'remove_from_cart',args:{product_id:5}}); await wait();
+  check('his words and the model remove tool take the row out once', !k.cart.i['3:5'] && rm?.removed === false);
+ }
+ {
+  const k = makePage({ordered:true}); k.cart.i['3:5'] = 1;
+  const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
+  const po = await k.liveRunTool({name:'place_order',args:{}}); await wait();
+  check('the model place_order prepares the invoice and never places an order', po?.placed === false && !count('/orders/confirm'));
+ }
  db.close();
 }
 console.log(out.join('\n'));
