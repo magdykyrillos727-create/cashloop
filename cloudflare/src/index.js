@@ -553,8 +553,24 @@ async function handle(req, env, url) {
       // the shelf shows its card straight away; the question «تقصد فليكس؟» is kept for the case with two genuinely
       // plausible products, which is the only case where guessing would be a substitution.
       let corrected = null;
+      let multiReading = false;
       let rows = null;
-      if (typo) {
+      // A form word disambiguates: «فلكس بخاخة» cannot be the cream, so it is the nasal spray. Alone, «فلكس» has a real
+      // product of its own (فلكس جرين كريم), so both readings are shown and nothing is guessed.
+      const flixWord = /(?:^|\s)(?:فلكس|فليكس|فيليكس)(?:\s|$)/u.test(flix);
+      const formWord = /(?:^|\s)(?:بخاخة|بخاخه|بخاخ|سبراي|spray)(?:\s|$)/u.test(flix);
+      if (flixWord && formWord && !exactFlix && !exactFlixonase) {
+        const shelf = await liveFlixRows(env, false);
+        if (shelf.length) { rows = shelf; corrected = { from: 'فلكس', to: 'فليكس' }; await countLive(env, 'live-search-correction'); }
+      }
+      const bareFlix = /^(?:فلكس)$/u.test(flix);
+      if (!rows && bareFlix) {
+        const cream = await searchProducts(env, 'فلكس', 6);
+        const spray = await liveFlixRows(env, false);
+        if ((cream || []).length && spray.length) { rows = [...cream, ...spray]; multiReading = true; }
+      }
+      if (rows) { /* settled above */ }
+      else if (typo) {
         const shelf = await liveFlixRows(env, false);
         if (!shelf.length) { await countLive(env, 'live-search-miss'); return json({ q, count:0, items:[] }); }
         rows = shelf; corrected = { from: 'فيلكس', to: 'فليكس' };
@@ -574,6 +590,28 @@ async function handle(req, env, url) {
         rows = await looseSearch(env, q, 6);
         loose = (rows || []).length > 0;
       }
+      // His bar: a product that is on the shelf is never reported absent. Before any refusal the phrase he said is
+      // looked for as it is written in a name - the whole phrase, with each of its words standing alone, so
+      // «كلير اير» finds the tablets and «كلير» alone never matches «بيوكلير».
+      let exactPhrase = false;
+      if ((!rows || !rows.length) && q.trim() && q.trim().split(/\s+/).length <= 4) {
+        const phrase = q.trim().replace(/\s+/g, ' ');
+        const like = '%' + phrase + '%';
+        const hits = await env.DB.prepare("SELECT p.*, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback"
+          + " FROM products p JOIN merchants m ON m.id=p.merchant_id"
+          + " WHERE p.in_stock=1 AND COALESCE(p.hidden,0)=0 AND m.sector='pharmacy' AND (p.name_ar LIKE ? OR p.name_en LIKE ?)"
+          + " ORDER BY length(p.name_ar) LIMIT 8").bind(like, like).all();
+        const fold = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+        const said = phrase.split(' ').map(fold);
+        // Every word of his phrase has to be a word of the name, not part of a longer one: «كلير» must not be
+        // answered with «كليراديرم», and «كلير اير» must find the tablets.
+        const standalone = (name) => {
+          const toks = fold(name).split(/\s+/);
+          return said.every((w) => toks.includes(w));
+        };
+        const kept = (hits.results || []).filter((r) => standalone(r.name_ar) || standalone(r.name_en));
+        if (kept.length) { rows = kept.slice(0, 6); exactPhrase = true; await countLive(env, 'live-search-exact-phrase'); }
+      }
       // His words for a brand are not the shelf's spelling: «بخاخة فيليكس» missed the exact typo list above and came
       // back empty, so the model told him it does not exist seconds before it was added. Any miss that still names
       // the brand gets the correction, never «not available».
@@ -591,7 +629,7 @@ async function handle(req, env, url) {
         const name = liveWords(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
         return terms.length && terms.every(w=>name.includes(w)) ? r.ask : null;
       };
-      const exactHit = exactFlix || exactFlixonase || !!corrected;
+      const exactHit = exactFlix || exactFlixonase || !!corrected || multiReading || exactPhrase;
       const items = (rows || []).filter(row => exactHit || livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.

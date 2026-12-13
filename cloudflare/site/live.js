@@ -197,6 +197,10 @@
   const checkoutCart = () => cartLines().map(({ key, ...l }) => l);
   const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.merchant_id}:${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
   const speakLocal = (text, done, bubble = true) => {
+    // One voice at a time, and the model's sentence is not cut in half: if its audio is still playing, the app waits
+    // for it to finish (up to 5s) and then speaks. Cutting mid-sentence is what left 18-second holes in the session.
+    const modelBusy = () => playing.length > 0 || (outCtx && playHead > outCtx.currentTime);
+    const speakNow = () => {
     const row = bubble ? line('bot', text) : null;
     stopPlayback('app_speech'); appSpeaking = true;
     const finish = (ok) => { appSpeaking = false; muteUntil = Date.now() + 300; done?.(ok); };
@@ -219,6 +223,14 @@
         if (playSpoken(j.audio, device, () => finish(true))) { traceEvent('speak.local', 'tts'); settled = true; } else { traceEvent('speak.local', 'device_fallback'); device(); }
       })
       .catch(() => { traceEvent('speak.local', 'device_fallback'); device(); });
+    };
+    if (!modelBusy()) { speakNow(); return; }
+    const t0 = Date.now();
+    const waitQuiet = () => {
+      if (!modelBusy() || Date.now() - t0 > 5000) { speakNow(); return; }
+      setTimeout(waitQuiet, 120);
+    };
+    waitQuiet();
   };
   // Play a TTS line through the session's own audio context, the one the model's voice comes out of.
   function playSpoken(b64, onFail, onEnded) {
