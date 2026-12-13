@@ -59,7 +59,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, echoFrames:0, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, echoFrames:0, appFallback:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -87,7 +87,7 @@
   window.liveCopyAudioTrace = async function (button) {
     const t = trace;
     if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
-    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, resume:t.resume, cuts:t.cuts, events:t.events};
+    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, resume:t.resume, cuts:t.cuts, events:t.events};
     const text = JSON.stringify(summary);
     try {
       await navigator.clipboard.writeText(text);
@@ -623,11 +623,49 @@
       } else cashReply = 'تقصد الكاش باك على أنهي منتج؟';
       return item?.cashback ? { product: item.name, price_egp: item.price_egp, cashback: item.cashback, percent: item.cashback.kind === 'percent' ? item.cashback.value / 100 : null, cashback_egp: item.cashback.cents / 100 } : { ask: 'تقصد الكاش باك على أنهي منتج؟' };
     }
-    if (fc.name === 'show_invoice') return { status: liveState.invoice ? 'open' : 'waiting_for_customer_request', silent: true };
-    if (fc.name === 'place_order') return { status: 'waiting_for_verified_invoice_request', placed: false };
-    if ((checkout || liveState.invoice) && ['add_to_cart', 'remove_from_cart'].includes(fc.name)) return { error: 'checkout_pending' };
-    if (fc.name === 'add_to_cart') return { status: 'waiting_for_customer_answer', added: false, say: 'اعرض الصنف واسأل «أضيفه؟» بس. ممنوع تقول ضفت أو اتضاف: الصنف مش في السلة لحد ما العميل يضغط الزرار أو يقول ضيف.' };
-    if (fc.name === 'remove_from_cart') return { status:'waiting_for_customer_words', removed:false };
+    // Every command is the model's call now, and the tool does the work against the real cart. The page keeps one
+    // guard on each: the customer's own words have to say it, so a tool call the model invents on its own can never
+    // fill, empty or submit anything.
+    const phraseNow = normalizeVoice(heard);
+    if (fc.name === 'show_invoice') {
+      if (checkout) return { status: 'checkout_in_progress', opened: false };
+      if (appActedNow()) return { status: 'already_handled_by_app', opened: true };
+      toolActed = true; toolActedAt = Date.now();
+      try { void readCart(true)?.catch?.(() => {}); } catch (e) {}
+      return { status: 'opening', opened: true, silent: true };
+    }
+    if (fc.name === 'place_order') {
+      // Preparing only. The page places the order, and only on his own explicit yes after the total is on screen.
+      if (checkout?.committing) return { status: 'submitting', placed: false };
+      if (!liveState.invoice) { try { void readCart(true)?.catch?.(() => {}); } catch (e) {} return { status: 'invoice_opened', placed: false, say: 'الفاتورة اتفتحت. استنى تأكيده.' }; }
+      if (!checkout?.armed) {
+        if (appActedNow()) return { status: 'already_handled_by_app', placed: false };
+        toolActed = true; toolActedAt = Date.now();
+        try { void beginCheckout(heard).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } }).catch(() => {}); } catch (e) {}
+        return { status: 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» بصوته. ممنوع تقول إن الطلب اتسجل.' };
+      }
+      return { status: 'waiting_for_explicit_yes', placed: false };
+    }
+    if (fc.name === 'add_to_cart') {
+      const pid = Number(a.product_id);
+      const explicit = offerAccept.test(phraseNow) || pluralAnswer.test(phraseNow) || /(?:ضيف|هات|حط)/u.test(phraseNow);
+      if (!explicit) return { status: 'waiting_for_customer_answer', added: false, say: 'اعرض الصنف واسأل «أضيفه؟» بس. ممنوع تقول ضفت: الصنف مش في السلة لحد ما يقول ضيف.' };
+      if (!lastHits.has(pid)) return { status: 'not_offered', added: false, say: 'الصنف ده مش معروض دلوقتي. ابحث عنه الأول.' };
+      if (appActedNow()) return { status: 'already_handled_by_app', added: false };
+      toolActed = true; toolActedAt = Date.now();
+      const r = acceptOffer([pid]);
+      return { status: r.added ? 'added' : 'not_added', added: r.added, qty: r.changed || 0 };
+    }
+    if (fc.name === 'remove_from_cart') {
+      if (checkout) return { status: 'checkout_in_progress', removed: false };
+      const intent = removalIntent(heard);
+      if (!intent) return { status: 'waiting_for_customer_words', removed: false, say: 'اسأله يشيل أنهي صنف بالاسم.' };
+      if (appActedNow()) return { status: 'already_handled_by_app', removed: false };
+      toolActed = true; toolActedAt = Date.now();
+      const before = Object.keys(localCart()?.i || {}).length;
+      removeFromSpeech(intent, false);
+      return { status: 'removal_attempted', removed: Object.keys(localCart()?.i || {}).length < before };
+    }
     return { error: 'unknown_tool' };
   }
   window.liveRunTool = runTool;
@@ -724,6 +762,16 @@
   }
 
   let lastAddedKey = null, weightedOffer = false, weightAsk = null;
+  // Set by a tool that actually did something this turn. The app's own matchers then stand down for that turn so the
+  // model and the page can never both act on one sentence.
+  let toolActed = false, toolActedAt = 0;
+  const toolActedNow = () => toolActed && Date.now() - toolActedAt < 4000;
+  const noteAppFallback = () => { if (trace) trace.appFallback = (trace.appFallback || 0) + 1; };
+  // The other direction of the same rule: if the page already answered this sentence, a tool call that lands a moment
+  // later must not do it again.
+  let appActedAt = 0;
+  const appActedNow = () => Date.now() - appActedAt < 4000;
+  const noteAppActed = () => { appActedAt = Date.now(); };
   function removeFromSpeech(intent, silent = false) {
     const c = localCart();
     if (!c || !intent || checkout) return;
@@ -857,7 +905,7 @@
   function onContent(sc) {
     heard += cleanMarkers(sc.inputTranscription?.text);
     if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; if (!showWords.test(normalizeVoice(heard))) heard = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
-    if ((sc.inputTranscription?.finished === true || (sc.inputTranscription?.finished == null && !!sc.inputTranscription?.text) || sc.turnComplete) && showWords.test(normalizeVoice(heard))) openBasketFromSpeech();
+    if (!toolActedNow() && (sc.inputTranscription?.finished === true || (sc.inputTranscription?.finished == null && !!sc.inputTranscription?.text) || sc.turnComplete) && showWords.test(normalizeVoice(heard))) openBasketFromSpeech();
     // A turn the app answers itself is dropped, and so is a half-heard turn while it is still arriving. An open
     // basket used to drop every model turn as well, which made a session with the invoice on screen minutes of the
     // app's voice with no model in it at all; a turn that is not one of the basket's own commands now reaches the model.
@@ -880,9 +928,10 @@
       let handled = true;
       if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
       else if (!state && liveState.invoice && liveState.error && /^(?:جرب تاني|حاول تاني)$/u.test(phrase)) { void readCart(true, true); }
-      else if (!state && showWords.test(phrase) && !alreadyOpened) { openBasketFromSpeech(); basketOpenedThisTurn = false; }
-      else if (!state && liveState.invoice && removalIntent(answer)) { removeFromSpeech(removalIntent(answer), true); }
-      else if (!state && liveState.invoice && confirmWords.test(phrase)) {
+      else if (!toolActedNow() && !state && showWords.test(phrase) && !alreadyOpened) { noteAppActed(); openBasketFromSpeech(); basketOpenedThisTurn = false; }
+      else if (!toolActedNow() && !state && liveState.invoice && removalIntent(answer)) { noteAppActed(); removeFromSpeech(removalIntent(answer), true); }
+      else if (!toolActedNow() && !state && liveState.invoice && confirmWords.test(phrase)) {
+        noteAppActed();
         void beginCheckout(answer).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } });
       } else if (!state && liveState.invoice && productDisplayRequest(answer)) {
         closeInvoice(); void runTool({name:'search_products',args:{q:answer}}, true);
@@ -905,7 +954,7 @@
         if (/^(?:ايوه|اه|نعم|فليكس|ايوه فليكس)$/u.test(phrase)) { const ask = spelling.q; spelling=null; pendingReply=''; void runTool({name:'search_products',args:{q:ask}},true); return; }
         if (phrase) { spelling=null; renderLive(); speakLocal('تمام، مش هضيفه.'); return; }
       }
-      if (removalIntent(raw)) { pendingReply=''; removeFromSpeech(removalIntent(raw)); return; }
+      if (!toolActedNow() && removalIntent(raw)) { noteAppFallback(); noteAppActed(); pendingReply=''; removeFromSpeech(removalIntent(raw)); return; }
       if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = ''; speakLocal(reply); return; }
       if (offeredThisTurn) {
         if (trace) trace.lastPacketInTurn=false;
@@ -913,7 +962,8 @@
         speakLocal(offerPrompt() || (liveState.hits.length ? 'لقيت النتيجة على الشاشة، بس مش جاهزة للإضافة.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
         return;
       }
-      if ((offered || offeredGroup.length || lastHits.size) && isOfferAnswer(phrase)) {
+      if (!toolActedNow() && (offered || offeredGroup.length || lastHits.size) && isOfferAnswer(phrase)) {
+        noteAppFallback(); noteAppActed();
         const plural = pluralAnswer.test(phrase), ids = offeredGroup.length && (plural || /^(?:ايوه|اه|نعم)$/u.test(phrase)) ? offeredGroup : offered && !plural ? [offered] : [];
         offered = null; offeredGroup = []; pendingReply = ''; renderLive();
         if (!offerReject.test(phrase)) {
