@@ -152,9 +152,11 @@ const textOf = n => n.hidden ? '' : [n.textContent, ...n.children.map(textOf)].f
 for (const ordered of [true,false]) {
  const k = makePage({ordered}); k.cart.i['3:5'] = 1;
  const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
+ const byText = (cls, text) => { const walk = (n) => [n, ...((n.children||[]).flatMap(walk))].filter(x => x && typeof x.className === 'string' && x.className.split(/\s+/).includes(cls)); return walk(k.__host).find(b => b.textContent === text); };
  simulated(k, 'أكد الطلب'); await wait();
  check('confirm outside the invoice sends no placement', !count('/live/prepare-order') && !count('/orders/confirm'));
  simulated(k, 'ورينى السلة'); await wait();
+ check('the invoice carries the on-screen confirm button before anything is prepared', !!byText('lv-confirm','أكّد الطلب'));
  check('invoice opens by request, with the quoted cashback amount in one row', /الفاتورة/.test(textOf(k.__host)) && textOf(k.__host).includes('1.70 ج') && !k.__spoken.length);
  simulated(k, 'صوت عابر'); await wait();
  check('stray sound leaves the invoice open and silent', /الفاتورة/.test(textOf(k.__host)) && !k.__spoken.length);

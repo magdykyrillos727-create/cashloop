@@ -795,3 +795,6 @@ body:has(.v-control-dock) nav.tabs{display:none}
 .lv-add[disabled]{background:#efe6ea;color:#8d7681;cursor:default}
 .lv-add.lv-added{background:#1f7a4a}
 .lv-search-compact .lv-add{min-height:38px;font-size:13px}
+.lv-add.lv-confirm{background:#1f7a4a;margin-top:12px}
+.lv-add.lv-cancel{background:#eee;color:#444;margin-top:8px}
+.lv-add:disabled{opacity:.55}

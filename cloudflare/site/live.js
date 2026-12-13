@@ -59,7 +59,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, echoFrames:0, appFallback:0, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, echoFrames:0, appFallback:0, heardFromModel:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -87,7 +87,7 @@
   window.liveCopyAudioTrace = async function (button) {
     const t = trace;
     if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
-    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, resume:t.resume, cuts:t.cuts, events:t.events};
+    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, resume:t.resume, cuts:t.cuts, events:t.events};
     const text = JSON.stringify(summary);
     try {
       await navigator.clipboard.writeText(text);
@@ -194,10 +194,10 @@
     fetch(API + '/tts', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ text: say }) })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        if (!j || !j.audio) { device(); return; }
-        if (playSpoken(j.audio, device)) { settled = true; done?.(true); } else device();
+        if (!j || !j.audio) { traceEvent('speak.local', 'device_fallback'); device(); return; }
+        if (playSpoken(j.audio, device)) { traceEvent('speak.local', 'tts'); settled = true; done?.(true); } else { traceEvent('speak.local', 'device_fallback'); device(); }
       })
-      .catch(() => device());
+      .catch(() => { traceEvent('speak.local', 'device_fallback'); device(); });
   };
   // Play a TTS line through the session's own audio context, the one the model's voice comes out of.
   function playSpoken(b64, onFail) {
@@ -438,8 +438,21 @@
       else if (checkout?.id) {
         el('div', `عنوان التوصيل: ${checkout.address}`, '', inv);
         el('p', 'لو السلة تمام، قول أيوه أكد الطلب. الدفع كاش عند الاستلام.', 'lv-confirm-hint', inv);
+        // The on-screen half of the double confirmation his rule asks for: the spoken total is already above, and
+        // this tap is his yes. Both buttons are dead while the order is being written, and neither exists before
+        // the invoice has been prepared and priced.
+        const yesBtn = el('button', 'أيوه، أكّد الطلب', 'lv-add lv-confirm', inv), noBtn = el('button', 'لا، سيبه', 'lv-add lv-cancel', inv);
+        yesBtn.type = noBtn.type = 'button';
+        yesBtn.disabled = noBtn.disabled = !!checkout.committing || !checkout.armed;
+        yesBtn.onclick = () => { yesBtn.disabled = noBtn.disabled = true; void handleCheckoutAnswer('ايوه اكد', checkout); };
+        noBtn.onclick = () => { yesBtn.disabled = noBtn.disabled = true; void handleCheckoutAnswer('لا', checkout); };
       }
-      else if (!q.missing?.length && !q.has_price_on_request) el('p', 'لو السلة تمام، قول أكد الطلب.', 'lv-confirm-hint', inv);
+      else if (!q.missing?.length && !q.has_price_on_request) {
+        el('p', 'لو السلة تمام، قول أكد الطلب.', 'lv-confirm-hint', inv);
+        const go = el('button', 'أكّد الطلب', 'lv-add lv-confirm', inv);
+        go.type = 'button';
+        go.onclick = () => { go.disabled = true; void beginCheckout('اكد الطلب').then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } renderLive(); }); };
+      }
     }
     if (focusKey) {
       const next = Array.from(host.querySelectorAll?.('[data-lv-line]') || []).find(button => button.getAttribute('data-lv-line') === focusKey && !button.disabled);
@@ -552,6 +565,12 @@
 
   async function runTool(fc, localDisplay = false) {
     const a = fc.args || {};
+    // On the phone the transcriber sometimes hands back nothing while the model heard him clearly. The model may
+    // repeat the customer's words in the call; the page still checks them against the same anchored patterns, so it
+    // is a second source for the same guard, never the model's permission to act on its own.
+    const quoted = String(a.heard || '').trim();
+    const said = cleanMarkers(heard).trim() ? heard : quoted;
+    if (!cleanMarkers(heard).trim() && quoted) { if (trace) trace.heardFromModel = (trace.heardFromModel || 0) + 1; }
     if (fc.name === 'search_products') {
       const explicit = productDisplayRequest(heard);
       if (spelling && !localDisplay) return {status:'waiting_for_spelling_confirmation',items:[]};
@@ -626,7 +645,7 @@
     // Every command is the model's call now, and the tool does the work against the real cart. The page keeps one
     // guard on each: the customer's own words have to say it, so a tool call the model invents on its own can never
     // fill, empty or submit anything.
-    const phraseNow = normalizeVoice(heard);
+    const phraseNow = normalizeVoice(said);
     if (fc.name === 'show_invoice') {
       if (checkout) return { status: 'checkout_in_progress', opened: false };
       if (appActedNow()) return { status: 'already_handled_by_app', opened: true };
@@ -641,7 +660,7 @@
       if (!checkout?.armed) {
         if (appActedNow()) return { status: 'already_handled_by_app', placed: false };
         toolActed = true; toolActedAt = Date.now();
-        try { void beginCheckout(heard).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } }).catch(() => {}); } catch (e) {}
+        try { void beginCheckout(heard).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; renderLive(); } }).catch(() => {}); } catch (e) {}
         return { status: 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» بصوته. ممنوع تقول إن الطلب اتسجل.' };
       }
       return { status: 'waiting_for_explicit_yes', placed: false };
@@ -658,12 +677,13 @@
     }
     if (fc.name === 'remove_from_cart') {
       if (checkout) return { status: 'checkout_in_progress', removed: false };
-      const intent = removalIntent(heard);
+      const intent = removalIntent(said);
       if (!intent) return { status: 'waiting_for_customer_words', removed: false, say: 'اسأله يشيل أنهي صنف بالاسم.' };
       if (appActedNow()) return { status: 'already_handled_by_app', removed: false };
       toolActed = true; toolActedAt = Date.now();
       const before = Object.keys(localCart()?.i || {}).length;
       removeFromSpeech(intent, false);
+      if (liveState.invoice) void readCart(true, false, true);   // the open invoice re-prices without the row
       return { status: 'removal_attempted', removed: Object.keys(localCart()?.i || {}).length < before };
     }
     return { error: 'unknown_tool' };
@@ -769,6 +789,7 @@
   const noteAppFallback = () => { if (trace) trace.appFallback = (trace.appFallback || 0) + 1; };
   // The other direction of the same rule: if the page already answered this sentence, a tool call that lands a moment
   // later must not do it again.
+  let micGated = false;
   let appActedAt = 0;
   const appActedNow = () => Date.now() - appActedAt < 4000;
   const noteAppActed = () => { appActedAt = Date.now(); };
@@ -858,7 +879,8 @@
     for (let i = 0; i < 3; i++) {
       const before = t;
       t = t.replace(new RegExp('(?:^| )(?:يا )?' + name + '(?= |$)'), ' ')
-        .replace(/ يا (?:باشا|برنس|ريس|حبيبي|استاذ|معلم|غالي)$/, '')
+        .replace(/ يا (?:باشا|برنس|ريس|حبيبي|استاذ|معلم|غالي|كاش ?لوب|كاشلوب)$/, '')
+        .replace(/^يا (?:كاش ?لوب|كاشلوب) (?=\S)/, '')
         .replace(/ (?:بقي|لو سمحت|من فضلك|دلوقتي|الان|كمان|الله يخليك|ياريت)$/, '')
         .replace(/^(?:ممكن|لو سمحت|من فضلك|طيب|خلاص|يلا|ها|بقي|يعني) (?=\S)/, '')
         .replace(/\s+/g, ' ').trim();
@@ -932,7 +954,7 @@
       else if (!toolActedNow() && !state && liveState.invoice && removalIntent(answer)) { noteAppActed(); removeFromSpeech(removalIntent(answer), true); }
       else if (!toolActedNow() && !state && liveState.invoice && confirmWords.test(phrase)) {
         noteAppActed();
-        void beginCheckout(answer).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } });
+        void beginCheckout(answer).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; renderLive(); } });
       } else if (!state && liveState.invoice && productDisplayRequest(answer)) {
         closeInvoice(); void runTool({name:'search_products',args:{q:answer}}, true);
       } else if (!state && liveState.invoice && /^(?:اقفل|قفل) (?:السله|الفاتوره)$/u.test(phrase)) {
@@ -1042,7 +1064,8 @@
     // one second after it started talking: it was interrupting itself. While its audio is actually playing the
     // capture is attenuated hard, so the echo falls under the provider's voice threshold while a real, near-field
     // voice still crosses it. Full mute would take barge-in away altogether.
-    const speakingNow = playing.length > 0 || (outCtx && playHead > outCtx.currentTime);
+    const speakingNow = playing.length > 0 || (outCtx && playHead + 0.35 > outCtx.currentTime) || !!window.speechSynthesis?.speaking;
+    if (speakingNow !== micGated) { micGated = speakingNow; traceEvent('mic.gated', speakingNow); }
     if (speakingNow && trace) trace.echoFrames++;
     const gain = speakingNow ? 0.15 : 1;
     for (let i = 0; i < f32.length; i++) acc.push(f32[i] * gain);

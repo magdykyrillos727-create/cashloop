@@ -1215,6 +1215,7 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
 - ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
+- لما تنادي add_to_cart أو remove_from_cart أو show_invoice أو place_order اكتب في heard كلام العميل بالحرف من آخر جملة قالها (مثلا: ايوه ضيفه، شيل الرز، وريني السلة، اكد الطلب). التطبيق بيطابق الكلام ده بنفسه ومش هيعمل حاجة لو مش نفس كلام العميل.
 - لو العميل طلب وزن، السعر اللي تقوله هو requested_total_egp (نصيب الوزن من العبوة)، وprice_egp هو سعر العبوة الكاملة: متقولش سعر العبوة كأنه سعر اللي طلبه.
 - التطبيق يعرض نتيجة البحث ويسأل أضيفه؟ التطبيق بس بيضيف أو يشيل بعد كلام صريح من العميل، وهو اللي يقول إيه اللي اتضاف أو اتشال بعد ما يتأكد من السلة. متقولش أبداً إنك ضفت أو شلت حاجة.
 - لو العميل قال وريني السلة أو الفاتورة، التطبيق هيفتحها من الكلام الفعلي. نادِ show_invoice، واسكت طول ما السلة مفتوحة. لو سأل عن الكاش باك استخدم أدوات التطبيق للأرقام، من غير تخمين.
@@ -1240,6 +1241,7 @@ const LIVE_TOOLS = [{
     properties: {
       product_id: { type: 'INTEGER', description: 'رقم المنتج اللي رجع من search_products' },
       qty: { type: 'INTEGER', description: 'الكمية، الافتراضي 1' },
+      heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها' },
     },
     required: ['product_id'],
   },
@@ -1249,7 +1251,7 @@ const LIVE_TOOLS = [{
   description: 'يشيل منتج من السلة الحقيقية.',
   parameters: {
     type: 'OBJECT',
-    properties: { product_id: { type: 'INTEGER', description: 'رقم المنتج' } },
+    properties: { product_id: { type: 'INTEGER', description: 'رقم المنتج' }, heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها' } },
     required: ['product_id'],
   },
 }, {
@@ -1259,10 +1261,10 @@ const LIVE_TOOLS = [{
   parameters: { type: 'OBJECT', properties: {} },
 }, {
   name: 'show_invoice', behavior: 'BLOCKING', description: 'اعرض السلة فقط لما العميل يطلبها، من غير كلام.',
-  parameters: { type: 'OBJECT', properties: {} },
+  parameters: { type: 'OBJECT', properties: { heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها' } } },
 }, {
   name: 'place_order', behavior: 'BLOCKING', description: 'جهز الموافقة لما العميل يقول أكد الطلب وهو فاتح السلة. الطلب لا يتسجل من الأداة نفسها.',
-  parameters: { type: 'OBJECT', properties: {} },
+  parameters: { type: 'OBJECT', properties: { heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها' } } },
 }, {
   name: 'read_cashback', behavior: 'BLOCKING', description: 'اعرف مبلغ الكاش باك الحقيقي لصنف بحثت عنه أو للسلة كلها.',
   parameters: { type: 'OBJECT', properties: { product_id: { type: 'INTEGER' } } },
