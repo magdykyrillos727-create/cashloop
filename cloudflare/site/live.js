@@ -245,14 +245,14 @@
     if (!liveState.invoice || checkout?.committing || checkout?.uncertain) return;
     const c = localCart(), old = Number(c?.i[key]);
     if (!Number.isFinite(old) || old <= 0) return;
-    const step = weighed ? 0.25 : 1;
+    const step = weighed || !Number.isInteger(old) ? 0.25 : 1;
     const qty = delta === null ? 0 : Math.round((delta > 0 ? Math.min(20, old + step) : old - step) * 1000) / 1000;
     if (qty === old) return;
     const row = liveState.quote?.stores.flatMap(st => st.lines.map(l => ({ ...l, merchant_id: st.id })))
       .find(l => `${l.merchant_id}:${l.product_id}${l.variant_id ? ':' + l.variant_id : ''}` === key);
     if (row && qty > 0 && !basketCards.has(key)) basketCards.set(key, { ...row, price_egp: row.price / 100 });
-    if (qty <= 0) { delete c.i[key]; basketCards.delete(key); } else c.i[key] = qty;
-    if (qty <= 0 && lastAddedKey === key) lastAddedKey = null;
+    if (qty < 0.05) { delete c.i[key]; basketCards.delete(key); } else c.i[key] = qty;
+    if (qty < 0.05 && lastAddedKey === key) lastAddedKey = null;
     if (!Object.keys(c.i).length) c.m = null;
     checkout = null; heard = '';
     refreshCartUi();
@@ -316,6 +316,7 @@
       const unit = String(p.unit || '').trim();
       if (unit || pack) el('small', [...new Set([unit, pack].filter(Boolean))].join(' · '), 'lv-pack', detail);
       const price = p.price_egp == null ? null : Math.round(p.price_egp * 100);
+      if (p.requested_grams && offerQuantity(p) != null && price != null) el('small',`${massLabel(p.requested_grams)} · ${offerQuantity(p)} من الوحدة · ${pounds(Math.round(price * offerQuantity(p)))}`,'lv-pack',detail);
       el('bdi', price == null || p.price_on_request ? 'السعر عند الطلب' : pounds(price), 'lv-price', detail);
       if (p.cashback?.show_chip && p.cashback.cents > 0) el('small', `كاش باك ${pounds(p.cashback.cents)}`, 'lv-cashback lv-cashback-chip', detail);
     };
@@ -506,10 +507,10 @@
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
       liveState.hits = result.items; lastHits.clear();
-      for (const it of liveState.hits) if (it.merchant_id != null && it.in_stock && it.price_egp != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
+      for (const it of liveState.hits) if (it.merchant_id != null && it.in_stock && it.price_egp != null && offerQuantity(it) != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
       if (result.correction?.from === 'فيلكس' && result.correction?.to === 'فليكس') spelling={prompt:'ملقتش فيلكس، تقصد فليكس؟',ready:localDisplay};
       resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
-      weightedOffer = liveState.hits.some(p=>p.requested_grams) || /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard);
+      weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
       const groups = Array.from({length:Math.min(6, Math.max(0,Number(result.askCount)||0))}, () => []);
       for (const p of liveState.hits) if (Number.isInteger(p.ask_index) && groups[p.ask_index]) groups[p.ask_index].push(p);
       // Two variants of one item are not two requested products. Only a complete,
@@ -661,6 +662,15 @@
     if (silent) void readCart(true,false,true);
     else { renderLive(); speakLocal(`شلت من السلة: ${row.name || 'الصنف'}.`); }
   }
+  function offerQuantity(p) {
+    if (!p.requested_grams) return p.requested_qty ?? 1;
+    if (!Number.isSafeInteger(p.sale_grams) || p.sale_grams <= 0 || !Number.isSafeInteger(p.requested_grams)) return null;
+    const scaled = 1000*p.requested_grams/p.sale_grams;
+    return Number.isInteger(scaled) && scaled >= 50 && scaled <= 20000 ? scaled/1000 : null;
+  }
+  function massLabel(grams) {
+    return grams===250 ? 'ربع كيلو' : grams===500 ? 'نص كيلو' : grams===1000 ? 'كيلو' : `${grams} جرام`;
+  }
   function acceptOffer(ids) {
     const c = localCart();
     if (!c) return;
@@ -670,12 +680,12 @@
       if (!mid || !p) continue;
       const key = mid + ':' + pid, before = Number(c.i[key]) || 0;
       if (before >= 20) continue;
-      const qty = p.requested_qty ?? 1;
-      if (p.requested_grams || !Number.isSafeInteger(qty) || qty < 1 || before + qty > 20) continue;
-      c.i[key] = before + qty;
+      const qty = offerQuantity(p);
+      if (!Number.isFinite(qty) || qty < .05 || before+qty>20) continue;
+      c.i[key] = Math.round((before + qty)*1000)/1000;
       if (!c.m) c.m = mid;
       basketCards.set(key, p);
-      changed.push({key,qty,expected:c.i[key],label:productWords(p).title});
+      changed.push({key,qty,expected:c.i[key],label:productWords(p).title,mass:p.requested_grams||null});
     }
     refreshCartUi();
     let saved;
@@ -683,12 +693,16 @@
     const confirmed = changed.filter(x=>saved?.i?.[x.key]===x.expected && localCart()?.i?.[x.key]===x.expected);
     lastAddedKey=confirmed.length===1 && ids.length===1 ? confirmed[0].key : null;
     window.basketQuote.warm(checkoutCart(), false); renderLive();
-    speakLocal(confirmed.length ? `ضفت للسلة: ${confirmed.map(x=>x.qty===1 ? x.label : `${x.qty} × ${x.label}`).join('، ')}.${confirmed.length!==ids.length ? ' في أصناف ما اتضافتش.' : ''}` : changed.length ? 'مش قادر أتأكد إن الأصناف اتحفظت في السلة. راجعها قبل ما تحاول تاني.' : 'مضفتش حاجة للسلة.');
+    speakLocal(confirmed.length ? `ضفت للسلة: ${confirmed.map(x=>x.mass ? `${massLabel(x.mass)} من ${x.label}` : x.qty===1 ? x.label : `${x.qty} × ${x.label}`).join('، ')}.${confirmed.length!==ids.length ? ' في أصناف ما اتضافتش.' : ''}` : changed.length ? 'مش قادر أتأكد إن الأصناف اتحفظت في السلة. راجعها قبل ما تحاول تاني.' : 'مضفتش حاجة للسلة.');
   }
   function offerPrompt() {
     if (weightedOffer) return 'الوزن اللي طلبته محتاج مراجعة. اختار العبوة أو الكمية الأول؛ مفيش حاجة اتضافت.';
-    if (offeredGroup.length) return 'أضيفهم للسلة؟';
-    if (offered) return 'أضيفه؟';
+    if (offeredGroup.length) {
+      const rows=offeredGroup.map(id=>liveState.hits.find(p=>Number(p.product_id)===id));
+      if (rows.some(p=>p?.requested_grams)) return `أضيف للسلة: ${rows.map(p=>p.requested_grams ? `${massLabel(p.requested_grams)} من ${productWords(p).title}` : productWords(p).title).join('، ')}؟`;
+      return 'أضيفهم للسلة؟';
+    }
+    if (offered) { const p=liveState.hits.find(p=>Number(p.product_id)===offered); return p?.requested_grams ? `أضيف ${massLabel(p.requested_grams)} من ${productWords(p).title}؟` : 'أضيفه؟'; }
     return lastHits.size ? 'أنهي واحد تقصد؟ قول اسمه الأول.' : '';
   }
   // <commands>

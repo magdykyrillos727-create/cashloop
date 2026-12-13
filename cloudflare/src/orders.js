@@ -65,7 +65,7 @@ async function priceCart(env, cartId, frozen) {
 // the shop's rate. A setting is a percentage in basis points (300 = 3%) or a fixed amount in piasters per
 // unit. It is always on the goods, never on the delivery fee; a wallet-paid order earns none, as before.
 export function lineCashbackCents(line, merchantBp) {
-  const qty = Math.max(1, Number(line && line.qty) || 1);
+  const qty = Math.max(0.05, Number(line && line.qty) || 1);
   const gross = line && line.line_total_cents != null
     ? Number(line.line_total_cents)
     : Math.round((Number(line && line.price_cents) || 0) * qty);
@@ -76,7 +76,7 @@ export function lineCashbackCents(line, merchantBp) {
     val = Number(line && line.cat_cashback_value);
   }
   if (kind === 'percent' && Number.isFinite(val) && val > 0) return Math.floor((gross * Math.min(val, 10000)) / 10000);
-  if (kind === 'amount' && Number.isFinite(val) && val > 0) return Math.min(Math.round(val) * qty, gross);
+  if (kind === 'amount' && Number.isFinite(val) && val > 0) return Math.min(Math.floor(Math.round(val) * Math.round(qty * 1000) / 1000), gross);
   return Math.floor((gross * (Number(merchantBp) || 0)) / 10000);
 }
 

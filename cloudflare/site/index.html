@@ -17,7 +17,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <script src="/char.js?v=20261210c"></script>
 <script src="/box.js?v=20261210c"></script>
 <script src="/voice2.js?v=20261208c"></script>
-<script src="/quote.js?v=2"></script><script src="/live.js?v=20261213a"></script>
+<script src="/quote.js?v=2"></script><script src="/live.js?v=20261213b"></script>
 <script src="/staff.js?v=20261209a"></script>
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
@@ -775,9 +775,9 @@ window.cartQty=async(mid,pid,d,w,vid)=>{
   const k=cartLineKey(mid,pid,vid); if(!k)return;
   window.__cartBusy=true;
   try{
-    const step=w?0.25:1, cur=Number(cart.i[k])||0;
+    const cur=Number(cart.i[k])||0, step=w||!Number.isInteger(cur)?0.25:1;
     const q=Math.round((cur+d*step)*1000)/1000;
-    if(q<=0) delete cart.i[k]; else cart.i[k]=Math.min(w?50:99,q);
+    if(q<0.05) delete cart.i[k]; else cart.i[k]=Math.min(w?50:99,q);
     if(!cartCount())cart={m:null,i:{}};
     await cartRedraw();
   } finally { window.__cartBusy=false; }

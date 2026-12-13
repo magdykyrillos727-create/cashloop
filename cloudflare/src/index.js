@@ -414,6 +414,23 @@ async function answerCashback(env, who, body, reply) {
 
 // Live pharmacy results are never substitutions. Check whole words, not name substrings,
 // and do not turn the shared matcher's nearest-word guesses into an offer.
+// Mass only, not volume, tablet count, or dose. Only positively identified grocery rows
+// can be split; the unit label wins when the catalogue sells by a smaller weight.
+function grocerySaleGrams(r) {
+  if (r.merchant_sector !== 'hyper' || r.rx || /أدوية|ادويه|دواء/u.test(r.category || '')) return null;
+  const read = raw => {
+    const value=norm(raw).replace(/[٠-٩۰-۹]/gu,d=>String(d.charCodeAt(0)%16));
+    if (/^(?:كيلو|كيلوجرام|كيلوغرام|كجم|كج|kg|kilo)$/u.test(value)) return 1000;
+    if (/(?:^| )ربع (?:كيلو|كجم)(?: |$)/u.test(value)) return 250;
+    if (/(?:^| )(?:نص|نصف) (?:كيلو|كجم)(?: |$)/u.test(value)) return 500;
+    const m=value.match(/(?:^|[^\p{L}\p{N}])(\d+(?:[.,٫]\d+)?)\s*(كيلوجرام|كيلوغرام|كيلو|كجم|كج|جرامات|جرام|جم|kg|g|ك)(?![\p{L}\p{N}])/u);
+    if (!m) return null;
+    const n=Number(m[1].replace(/[,٫]/u,'.')) * (/^(?:جرامات|جرام|جم|g)$/u.test(m[2]) ? 1 : 1000);
+    return Number.isSafeInteger(n) && n>0 ? n : null;
+  };
+  return read(r.unit) ?? read(r.name_ar) ?? read(r.name_en);
+}
+
 const liveWords = value => words(value).map(w => w.replace(/^ال(?=.{3})/u, ''));
 const liveGeneric = /^(?:بخاخ|بخاخه|اقراص|قرص|شراب|كريم|جل|حبوب|دواء|دوا|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|فيال|لبوس|فوار|جرعه|مجم|ملجم|مكجم|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|drops|injection)$/u;
 function livePharmacyMatch(r, query) {
@@ -539,6 +556,7 @@ async function handle(req, env, url) {
         product_id: r.id,
         ask_index: groupIndex(r),
         requested_qty: Number.isSafeInteger(r.want_qty) && r.want_qty > 0 ? r.want_qty : 1,
+        sale_grams: grocerySaleGrams(r),
         requested_grams: Number.isFinite(r.want_grams) && r.want_grams > 0 ? r.want_grams : null,
         merchant_id: r.merchant_id,
         name: r.name_ar,

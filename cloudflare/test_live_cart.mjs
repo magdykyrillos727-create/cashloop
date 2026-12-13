@@ -258,6 +258,20 @@ for (const ordered of [true,false]) {
  check('only a new yes resolves the spelling', observed.filter(r=>r.url.includes('/live/search')).length===callsBeforeAnswer);
  simulated(k,'أيوه'); await wait();
  check('yes performs exact re-lookup, without adding or ordering', observed.at(-1).body.items.every(p=>p.product_id===16811) && observed.at(-1).body.items.length===1 && Object.keys(k.cart.i).length===0 && rowCount()===1);
+ db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(15557,1,'6224002536112','أرز مصري ميزة -1ك',2595,1)").run();
+ await k.liveRunTool({name:'search_products',args:{q:'ربع كيلو أرز مصري ميزة'}});
+ simulated(k,'عايز ربع كيلو أرز مصري ميزة'); await wait();
+ const rice=observed.at(-1).body.items.find(p=>p.product_id===15557);
+ check('Worker reads 250g from the ask and 1kg from the grocery SKU', rice?.requested_grams===250 && rice?.sale_grams===1000);
+ check('offer shows the fraction and line price before adding', /0.25/.test(textOf(k.__host)) && /6.49/.test(textOf(k.__host)) && !Object.keys(k.cart.i).length);
+ simulated(k,'أيوه ضيفه'); await wait();
+ check('quarter kilo persists as one quarter of the confirmed SKU and is spoken', k.cart.i['1:15557']===0.25 && /ربع كيلو من أرز مصري ميزة/.test(k.__spoken.at(-1)));
+ simulated(k,'وريني السلة');await wait();
+ const rq=observed.findLast(r=>r.url.endsWith('/quote'))?.body;
+ check('invoice prices 0.25 × EGP 25.95 as EGP 6.49', rq?.stores[0].lines[0].qty===0.25 && rq?.subtotal===649 && /6.49/.test(textOf(k.__host)));
+ simulated(k,'أكد الطلب');await wait();simulated(k,'أيوه');await wait();
+ const orderedRice=db.prepare('SELECT qty,line_total_cents FROM order_items WHERE product_id=15557').get();
+ check('same fraction and amount survive a frozen intent and local confirmed order', rowCount()===2 && orderedRice?.qty===0.25 && orderedRice?.line_total_cents===649);
  db.close();
 }
 console.log(out.join('\n'));
