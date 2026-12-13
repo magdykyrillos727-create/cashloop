@@ -256,17 +256,15 @@ for (const ordered of [true,false]) {
  await k.liveRunTool({name:'search_products',args:{q:'فين منتج غير موجودفوريفيكسا وريني شكلها'}});
  check('a miss adds an unavailable state without removing earlier results', history.children[0]===cardsBefore && /مش لاقي الصنف/.test(textOf(history)));
  await k.liveRunTool({name:'search_products',args:{q:'فيلكس بخاخ'}});
- const callsBeforeAnswer=observed.filter(r=>r.url.includes('/live/search')).length;
- check('spelling correction shows a question and does not return a product or add', /تقصد فليكس/.test(textOf(k.__host)) && Object.keys(k.cart.i).length===0 && observed.at(-1).body.items.length===0);
- check('model cannot re-search to bypass the pending confirmation', (await k.liveRunTool({name:'search_products',args:{q:'فليكس'}})).status==='waiting_for_spelling_confirmation');
- simulated(k,'فيلكس بخاخ'); await wait();
- check('only a new yes resolves the spelling', observed.filter(r=>r.url.includes('/live/search')).length===callsBeforeAnswer);
- simulated(k,'أيوه'); await wait();
- check('yes performs exact re-lookup, without adding or ordering', observed.at(-1).body.items.every(p=>p.product_id===16811) && observed.at(-1).body.items.length===1 && Object.keys(k.cart.i).length===0 && rowCount()===1);
+ const lastSearch = observed.filter(r=>String(r.url).includes('/live/search')).at(-1);
+ // His rule, 13 Dec: a misspelling or a form word of the same product is not a substitution. The card is shown
+ // straight away with the corrected name, and the page says what it understood instead of asking first.
+ check('a misspelling of the same product shows its card, with no «تقصد» question first', lastSearch.body.items.length===1 && lastSearch.body.items[0].product_id===16811 && !/تقصد فليكس/.test(textOf(k.__host)) && Object.keys(k.cart.i).length===0 && rowCount()===1);
+ check('the page says what it understood', /فهمتها فليكس/.test(textOf(k.__chat)));
  db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(15557,1,'6224002536112','أرز مصري ميزة -1ك',2595,1)").run();
  await k.liveRunTool({name:'search_products',args:{q:'ربع كيلو أرز مصري ميزة'}});
  simulated(k,'عايز ربع كيلو أرز مصري ميزة'); await wait();
- const rice=observed.at(-1).body.items.find(p=>p.product_id===15557);
+ const rice=observed.filter(r=>String(r.url).includes('/live/search')).at(-1).body.items.find(p=>p.product_id===15557);
  check('Worker reads 250g from the ask and 1kg from the grocery SKU', rice?.requested_grams===250 && rice?.sale_grams===1000);
  check('Worker prices the asked weight, not the pack', rice?.requested_pack_qty===0.25 && rice?.requested_total_egp===6.49);
  const cardPrice = (host) => { const walk = (n) => [n, ...n.children.flatMap(walk)]; return walk(host).filter(x => x && typeof x.className === 'string' && x.className.split(/\s+/).includes('lv-price')).at(-1)?.textContent; };

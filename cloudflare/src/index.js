@@ -549,12 +549,19 @@ async function handle(req, env, url) {
       const typo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(flix);
       const exactFlix = /^(?:flix|فليكس(?: بخاخ)?|بخاخ فليكس)$/u.test(flix);
       const exactFlixonase = /^(?:flixonase|فليكسونيز(?: بخاخ)?|بخاخ فليكسونيز)$/u.test(flix);
+      // A misspelling or a form word is not a different medicine. When the corrected name lands on one clear family
+      // the shelf shows its card straight away; the question «تقصد فليكس؟» is kept for the case with two genuinely
+      // plausible products, which is the only case where guessing would be a substitution.
+      let corrected = null;
+      let rows = null;
       if (typo) {
-        const hasFlix = (await liveFlixRows(env, false)).length > 0;
-        await countLive(env, hasFlix ? 'live-search-correction' : 'live-search-miss');
-        return json({ q, count:0, items:[], ...(hasFlix ? { correction:{from:'فيلكس',to:'فليكس'} } : {}) });
+        const shelf = await liveFlixRows(env, false);
+        if (!shelf.length) { await countLive(env, 'live-search-miss'); return json({ q, count:0, items:[] }); }
+        rows = shelf; corrected = { from: 'فيلكس', to: 'فليكس' };
+        await countLive(env, 'live-search-correction');
+      } else {
+        rows = exactFlix || exactFlixonase ? await liveFlixRows(env, exactFlixonase) : await searchProducts(env, q, 6);
       }
-      let rows = exactFlix || exactFlixonase ? await liveFlixRows(env, exactFlixonase) : await searchProducts(env, q, 6);
       // How people say a name and how the shelf spells it are not always the same word: he said «فيليكس» and
       // the row is «فليكس». The long vowels are what move, so when the shelf answers nothing the same ask is
       // tried once more with ي and و taken out of both sides. A second look, never a substitute: if this also
@@ -571,9 +578,9 @@ async function handle(req, env, url) {
       // back empty, so the model told him it does not exist seconds before it was added. Any miss that still names
       // the brand gets the correction, never «not available».
       const bare = q.replace(/^(?:بخاخة|بخاخه|بخاخ)\s+/u, '').replace(/\s+(?:بخاخة|بخاخه|بخاخ)$/u, '').trim();
-      if ((!rows || !rows.length) && /^(?:فيليكس|فيلكس)$/u.test(bare) && (await liveFlixRows(env, false)).length > 0) {
-        await countLive(env, 'live-search-correction');
-        return json({ q, count:0, items:[], correction:{from:'فيلكس',to:'فليكس'} });
+      if (!corrected && (!rows || !rows.length) && /^(?:فيليكس|فيلكس)$/u.test(bare)) {
+        const shelf = await liveFlixRows(env, false);
+        if (shelf.length) { rows = shelf; corrected = { from: 'فيلكس', to: 'فليكس' }; await countLive(env, 'live-search-correction'); }
       }
       const displayTerms = rawQuery !== q ? words(q) : [];
       const askedParts = asksOf(q);
@@ -584,7 +591,8 @@ async function handle(req, env, url) {
         const name = liveWords(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
         return terms.length && terms.every(w=>name.includes(w)) ? r.ask : null;
       };
-      const items = (rows || []).filter(row => exactFlix || exactFlixonase || livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
+      const exactHit = exactFlix || exactFlixonase || !!corrected;
+      const items = (rows || []).filter(row => exactHit || livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
         product_id: r.id,
@@ -629,12 +637,14 @@ async function handle(req, env, url) {
         }));
       }
       const outItems = items.length ? items : onRequest;
+      // The card for the corrected name, so the page can say what it understood without asking first.
+      const correctedOut = corrected && outItems.length ? corrected : null;
       // A counter, never the words: how often the shelf answers the voice, and how often it answers nothing.
       // That is what makes a "not found" explainable later without keeping anything the customer said.
       await countLive(env, outItems.length ? 'live-search' : 'live-search-miss');
       const who = await consoleOwner(req, env);
       env.__console = { tools: 'search_products:' + outItems.length, userId: who && who.userId, text: null };
-      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate) });
+      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), ...(correctedOut ? { corrected: correctedOut } : {}) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database
