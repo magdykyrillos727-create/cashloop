@@ -371,6 +371,17 @@ for (const ordered of [true,false]) {
   const during = await k.liveRunTool({name:'add_to_cart',args:{product_id:5, heard:'ضيفه'}}); await wait();
   check('nothing is added while the invoice is open with a confirmation prepared', during?.added === false && during?.status === 'invoice_open' && k.cart.i['3:5'] === 1);
  }
+ // The transcriber sometimes hands back a Latin spelling of an Arabic name. A Latin-only query that matches nothing is
+ // refused, not answered with a card that says the item does not exist.
+{
+ const k = makePage();
+ const base = k.fetch;
+ k.fetch = (u,o) => String(u).includes('/live/search') ? Promise.resolve(Response.json({items:[],ask_count:1})) : base(u,o);
+ const latin = await k.liveRunTool({name:'search_products',args:{q:'accelerar'}}); await wait();
+ check('a Latin-only query that matches nothing is refused instead of answered as not available', latin?.status==='latin_query_rejected' && !/مش لاقي/.test(textOf(k.__chat)), JSON.stringify(latin||{}).slice(0,80));
+ const arabic = await k.liveRunTool({name:'search_products',args:{q:'كلير اير'}}); await wait();
+ check('an Arabic miss is still answered as not available', arabic?.status!=='latin_query_rejected' && /مش لاقي/.test(textOf(k.__host)), JSON.stringify(arabic||{}).slice(0,60));
+}
  // One confirmation at a time: a second place_order while one is open neither prepares nor shows again.
  {
   const k = makePage({ordered:true}); k.cart.i['3:5'] = 1;

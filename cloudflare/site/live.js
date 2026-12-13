@@ -705,6 +705,14 @@
         result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
+      // A Latin-only query that found nothing is the transcriber's spelling of an Arabic name, not a product he asked for
+      // by that name. Searching it and answering «مش لاقي» blames the shelf for a transcription problem, so the call is
+      // refused and the model is told to ask him to repeat it, instead of a card that says the item does not exist.
+      const latinOnly = /[A-Za-z]/.test(requestQuery) && !/[\u0621-\u064A]/.test(requestQuery);
+      if (latinOnly && !(result.items || []).length) {
+        traceEvent('tool.refused', ['search_products', 'latin_no_match', requestQuery.slice(0, 40)]);
+        return { status: 'latin_query_rejected', say: 'الاسم وصلني بحروف إنجليزي ومفيش صنف بالحروف دي. اسأله يعيد الاسم بالعربي أو يتهجاه حرف حرف، ومتقولش إن الصنف مش موجود.' };
+      }
       liveState.hits = result.items.filter(it => !it.approximate); lastHits.clear();
       // A weight he said a moment ago still stands while he is choosing which row he meant: answering the
       // question with a brand name («ميزة») must not quietly turn a quarter kilo into a whole pack. It is
@@ -1301,25 +1309,30 @@
     buf.copyToChannel(f32, 0);
     const src = outCtx.createBufferSource();
     src.buffer = buf; src.connect(outputNode() || outCtx.destination);
+    // The scheduling base comes from the context's own clock at the moment of scheduling, never from a stored value or a
+    // performance.now() reading. His trace showed a first-chunk "lead" of -34923 ms because the base was still 0 when it
+    // was measured; both numbers are logged now so the arithmetic is visible.
+    if (playHead <= outCtx.currentTime) playHead = outCtx.currentTime + 0.10;
     if (t) {
       const p=t.pcm, lead=ms(playHead-outCtx.currentTime);
-      if (playHead) {
-        p.minLeadMs=p.minLeadMs===null ? lead : Math.min(p.minLeadMs,lead);
-        p.maxLeadMs=Math.max(p.maxLeadMs,lead);
-        if (lead<=0 && t.lastPacketInTurn) { p.underruns++; p.maxLateMs=Math.max(p.maxLateMs,-lead); }
-      }
+      p.minLeadMs=p.minLeadMs===null ? lead : Math.min(p.minLeadMs,lead);
+      p.maxLeadMs=Math.max(p.maxLeadMs,lead);
+      if (lead<=0 && t.lastPacketInTurn) { p.underruns++; p.maxLateMs=Math.max(p.maxLateMs,-lead); }
       const format = /rate=/.test(mime || '') ? String(rate) : rate+'d';
       const rateKey = format in p.rates || Object.keys(p.rates).length < 5 ? format : 'other';
       p.rates[rateKey]=(p.rates[rateKey]||0)+1; p.bytes+=bin.length;
-      if (p.scheduled===0) traceEvent('pcm.schedule', [f32.length,ms(buf.duration),lead]);
+      // samples, chunk ms, lead ms, ctx clock ms, play head ms, chunk rate: the six numbers that settle any scheduling
+      // question without a guess.
+      if (p.scheduled===0) traceEvent('pcm.schedule', [f32.length,ms(buf.duration),lead,ms(outCtx.currentTime),ms(playHead),rate]);
       t.lastPacketInTurn=true; p.scheduled++; p.scheduledMs+=ms(buf.duration); p.maxSources=Math.max(p.maxSources,playing.length+1);
     }
-    if (playHead <= outCtx.currentTime) playHead = outCtx.currentTime + 0.10;
-    // A queue more than a second and a half deep means the page fell behind (a stall, an interruption, a slow frame).
-    // Playing it all back to back is the stutter. The stale backlog is dropped and the live audio continues from now.
-    if (playHead - outCtx.currentTime > 1.5) {
-      if (t) { t.pcm.snaps = (t.pcm.snaps || 0) + 1; traceEvent('pcm.snap', ms(playHead - outCtx.currentTime)); }
-      stopPlayback('lag');
+    // A reply streams faster than it plays, so a deep queue is normal and it must be played in order, not cut. The only
+    // queue that is not a reply is one that keeps growing with the clock barely moving: 45 s of unplayed audio is a
+    // runaway, and only then is the backlog dropped. Cutting at 1.5 s cancelled 27 of his 42 chunks and chopped the
+    // speech he was hearing.
+    if (playHead - outCtx.currentTime > 45) {
+      if (t) { t.pcm.snaps = (t.pcm.snaps || 0) + 1; traceEvent('pcm.runaway', [ms(playHead - outCtx.currentTime), playing.length]); }
+      stopPlayback('runaway');
       playHead = outCtx.currentTime + 0.10;
     }
     src.start(playHead);
