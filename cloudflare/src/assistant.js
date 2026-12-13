@@ -217,12 +217,19 @@ async function looseSearch(env, q, limit = 6) {
     // Whatever the letters do, one of the words said must still be a word in the name, spelled normally.
     const shares = words(q).some((w) => w.length >= 3 && strictName.includes(w));
     return { r, score: shares ? score : 0 };
-  }).filter((x) => x.score > 0);
+  // A price on request is not a price: the main search never returns such a row, and this fallback must not
+  // either (it answered «بانسول فيال» with a row priced 0).
+  }).filter((x) => x.score > 0 && !x.r.price_on_request);
   scored.sort((a, b) => b.score - a.score || Number(a.r.price_cents) - Number(b.r.price_cents));
   return scored.slice(0, limit).map((x) => ({ ...x.r, loose: true }));
 }
 
-const norm = (s) => String(s || '')
+// ٣٠ and 30 are the same number: the phone keyboard, the recogniser and the shelf each write it one way or the
+// other (194 catalogue rows say ٣٠), so every comparison reads digits in one script.
+const foldDigits = (s) => String(s || '')
+  .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+  .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+const norm = (s) => foldDigits(s)
   .replace(/[\u064B-\u065F\u0640]/g, '')
   .replace(/[أإآٱ]/g, 'ا')
   .replace(/ى/g, 'ي')
@@ -248,17 +255,14 @@ const dropArticle = (w) => {
 // says رز: with nothing joining the two, «عايز رز» looked in the index under ر, found no ارز, read the whole
 // catalogue (18,000 rows) and still answered "not available" - for the most ordinary thing on the shelf.
 const COLLOQUIAL = { رز: 'ارز' };
-// ٣٠ and 30 are the same number: the shelf writes some names in Arabic-Indic digits and the customer types
-// Western ones. This folds them for comparing words only - the pack and strength parsers keep reading the name
-// as it is written, so nothing that already worked is re-read as a number.
-const foldDigits = (s) => String(s || '')
-  .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-  .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
-
 // The words of a sentence, with a decimal number kept whole: «7.5» is one number and never 7 and 5, which is
 // what let a search for «5 مجم» answer the 7.5 mg row. A dot that is not between two digits is still a break.
 const splitWords = (s) => foldDigits(norm(s)).split(/[^\p{L}\p{N}.]+/u).map((w) => w.replace(/^\.+|\.+$/g, '')).filter(Boolean);
-const words = (s) => splitWords(s).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS)).map((w) => { const d = dropArticle(w); return COLLOQUIAL[d] || COLLOQUIAL[w.replace(/^ال/, '')] || d; });
+const westernDigits = (s) => foldDigits(s);
+const arabicDigits = (s) => String(s || '').replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+// keepArticle returns the words with the article still on them, as they were said: «كالسيديب» is a drug whose
+// name begins with كال, and a prefix lookup of the stem «سيديب» can never reach it.
+const words = (s, keepArticle = false) => splitWords(s).filter((w) => w.length > 1 && !STOP.has(w) && !STOP.has(bare(w)) && !askVerb(w) && !(w in NUM_WORDS) && !(bare(w) in NUM_WORDS)).map((w) => { const d = dropArticle(w); return keepArticle ? (COLLOQUIAL[w] || w) : (COLLOQUIAL[d] || COLLOQUIAL[w.replace(/^ال/, '')] || d); });
 // A microphone that loses the rest of the sentence leaves a fragment, and a fragment is not a request.
 // "32" alone reached the matcher as a product (a 32 mg medicine) and as a quantity (32 of them), and
 // built an invoice of 3,840 جنيه out of one lost syllable. A number, a unit word or the word مقاس on its
@@ -314,6 +318,8 @@ function variants(tok) {
   const heads = { ا: ['ا', 'أ', 'إ', 'آ'], أ: ['أ', 'ا', 'إ', 'آ'], إ: ['إ', 'ا', 'أ', 'آ'], آ: ['آ', 'ا', 'أ', 'إ'] }[head] || [head];
   const tails = { ه: ['ه', 'ة'], ة: ['ة', 'ه'], ي: ['ي', 'ى'], ى: ['ى', 'ي'] }[tail] || [tail];
   for (const h of heads) for (const t of tails) out.add(h + tok.slice(1, -1) + t);
+  // The shelf may write the number in the other script: «30» is also «٣٠».
+  if (/[0-9]/.test(tok)) for (const v of [...out]) out.add(arabicDigits(v));
   for (const base of [...out]) {
     if (base === tok) continue;
     const bh = base[0], bt = base[base.length - 1];
@@ -883,7 +889,10 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   const sporty = /رياض|جري|كوتشي|سبورت|sport/.test(qn);
   const askedVariety = VARIETIES.filter((v) => qn.includes(v));
   const staples = toks.filter((t) => STAPLES.includes(t));
-  const dropAsVariant = (hay) => staples.length > 0 && VARIETIES.some((v) => !askedVariety.includes(v) && hay.includes(v));
+  // A plain staple ask is one whose product words are all staples. «زيت» is cooking oil; «مارشماللو زيت للشعر»
+  // and «مستخلص شوك الحليب» merely contain the word, and the staple rules were removing exactly those rows.
+  const plainStaple = staples.length > 0 && toks.filter((t) => !isNumberWord(t)).every((t) => STAPLES.includes(t));
+  const dropAsVariant = (hay) => plainStaple && VARIETIES.some((v) => !askedVariety.includes(v) && hay.includes(v));
 
   // The catalogue writes names with hamza and ة in the middle of words (\"الأزرق\", \"الألوان\"), and a
   // LIKE on the raw column can only be forgiving at the ends. So the column is read the way the tokens
@@ -1029,7 +1038,9 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   // A price-on-request row has no price to quote, and the assistant never quotes one it does not have. That is not
   // a reason to hide the product: it is found, said to be on request, and never billed. The flag decides, never a
   // zero in the price column. A complaint ask still never answers with a row that has no price to quote.
-  const usable = (r) => (!sym || (!r.price_on_request && (r.price_cents || 0) >= 100 && kidRow(r) === childAsk));
+  // A price on request is not a price and a row priced under a pound is not a shelf row: neither is ever a search
+  // result, whatever else the ask says. The symptom rule is the only part that depends on the ask.
+  const usable = (r) => !r.price_on_request && (r.price_cents || 0) >= 100 && (!sym || kidRow(r) === childAsk);
   // A raw ingredient is answered only by a row that is that ingredient - never by a restaurant dish,
   // a flavour, or a pack that mentions it.
   const rawOk = (r) => {
@@ -1045,10 +1056,17 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   // Milk at the pharmacy is infant or medical formula. A plain staple ask is never answered by it, unless
   // the customer says it is for a baby or a diet.
   const wantsFormula = askedVariety.length > 0 || /(بيبي|رضع|اطفال|مراحل|فورمولا|صيدليه|رجيم|ريجيم|انشور|بدياشور)/.test(qn);
-  const notFormula = (r) => !(staples.length && r.merchant_sector === 'pharmacy' && !wantsFormula);
+  const notFormula = (r) => !(plainStaple && r.merchant_sector === 'pharmacy' && !wantsFormula);
   const strengthWant = strengthAsk(seg, rows.results || []);
   const packWant = packIn(seg);
-  const clean = (rows.results || []).filter((r) => usable(r) && notFormula(r) && rawOk(r) && strengthOk(strengthWant, r) && packOk(packWant, r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
+  // A medicine's name can begin with what looks like an article plus a word: «فالتريكس» (فال + تريكس),
+  // «كالسيديب» (كال + سيديب). The word is searched without that prefix so «بالعسل» still finds honey, but for a
+  // medicine the prefix is part of the name: «فالتريكس» is not «تريكسام». A pharmacy row has to carry it as said.
+  const saidWithPrefix = spokenTokens(seg).filter((st) => st.length >= 5 && /^(بال|كال|فال)/.test(st) && !STOP.has(st));
+  const drugRowOf = (r) => r.merchant_sector === 'pharmacy' || r.category === 'أدوية';
+  const drugWordOk = (r) => !saidWithPrefix.length || !drugRowOf(r)
+    || saidWithPrefix.every((st) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(st));
+  const clean = (rows.results || []).filter((r) => usable(r) && notFormula(r) && rawOk(r) && drugWordOk(r) && strengthOk(strengthWant, r) && extraStrengthsOk(seg, r) && packOk(packWant, r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
 
   const scored = clean
     .filter((r) => !dropAsVariant(norm(`${r.name_ar || ''} ${r.name_en || ''}`)))
@@ -1097,6 +1115,10 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
         if (/(شيبسي|رقائق|بسكويت|مقرمش|شوكولات|كيك|حلوى|بونبون|لبان|مكرونه|معكرونه|شعيريه|نودلز|اندومي)/.test(hay)) score -= 4;
         if (STAPLES.some((st) => !staples.includes(st) && hay.includes(st))) score -= 3;
       }
+      // The name asked for whole is the product, and a word as it was SPOKEN beats the same word with a prefix cut
+      // off it: «كالسيديب» begins with «كال», which is not an article here.
+      if (norm(r.name_ar).trim() === qn.trim()) score += 6;
+      else if (spokenTokens(seg).some((st) => st.length >= 4 && !STOP.has(st) && hay.includes(st))) score += 2;
       // The name that starts with the word asked for is the thing itself: "أرز مصري" is rice, and
       // "معكرونة أرز" is pasta that mentions rice.
       if (toks.length && hay.startsWith(toks[0])) score += 2;
@@ -1313,23 +1335,26 @@ async function searchProducts(env, q, limit = 6) {
   // straight to the rows instead, where the number is compared as a number.
   // A strength is written glued in most names («5مجم»), and the index stores it as one word: asking it about
   // «مجم» on its own can only offer the rows that begin with those letters («مجموعة»), never the 5 mg tablets.
-  const glueToks = [];
-  {
-    const ws = splitWords(q);
+  // One candidate list per ask: a sentence's words must not narrow another sentence's shelf, and one list for
+  // «لبن وبيض وجبنة» ranked all three asks together and cut it at the first 300 ids. Each asked word is looked
+  // up as the stem the SQL searches (article cut) AND as it was said.
+  const siteIdsFor = async (part) => {
+    if (env.AI_SEARCH_INDEX !== '1' || /\d+[.,]\d+/.test(part)) return null;
+    const glueToks = [];
+    const ws = splitWords(part);
     for (let i = 0; i + 1 < ws.length; i++) {
       if (/^\d+(?:[.,]\d+)?$/.test(ws[i]) && /^(مجم|ملجم|مليلتر|مل|جم|كجم|كج|جرام|لتر|%|٪)$/.test(ws[i + 1])) glueToks.push(ws[i] + ws[i + 1]);
     }
-  }
-  // The glued form is asked first and kept first: «مجم» on its own is a prefix of «مجموعة», and a cap filled with
-  // household sets would hide every 5 mg tablet the index holds.
-  let siteIds = null;
-  if (env.AI_SEARCH_INDEX === '1' && !/\d+[.,]\d+/.test(q)) {
+    // The glued form is asked first and kept first: «مجم» on its own is a prefix of «مجموعة», and a cap filled
+    // with household sets would hide every 5 mg tablet the index holds.
+    const stems = words(part).map(bare), said = words(part, true).map(bare);
     const glueIds = glueToks.length ? await siteIndexIds(env, glueToks, 300) : null;
-    const wordIds = await siteIndexIds(env, words(q).map(bare), 300);
+    const wordIds = await siteIndexIds(env, stems.map((t, i) => (said[i] && said[i] !== t ? [t, said[i]] : t)), 300);
     const merged = [...new Set([...(glueIds || []), ...(wordIds || [])])];
-    siteIds = merged.length ? merged : null;
-  }
+    return merged.length ? merged : null;
+  };
   for (let i = 0; i < parts.length; i++) {
+    const siteIds = await siteIdsFor(parts[i]);
     // The candidate ids belong to the ask they came from: one sentence's words must not narrow another
     // sentence's shelf. «وحاجة ساقعة للعيال» is answered by the drinks shelf, and the milk and the eggs it
     // was said with are in no drink's name.
@@ -1360,19 +1385,31 @@ async function searchProducts(env, q, limit = 6) {
       out.push({ ...r, ask: i, want_qty: want.count || 1, want_grams: want.grams || null });
     }
   }
-  const capped = out.slice(0, cap);
+  // The cut is shared out per ask. A plain slice(0, cap) kept the first ask's rows and dropped every later ask:
+  // «لبن وبيض وجبنة» came back as six kinds of milk. Each ask keeps its best rows first, and what is left of
+  // the cap is filled in the order the rows were found.
+  const askCount = new Set(out.map((r) => r.ask)).size || 1;
+  const quota = Math.max(2, Math.floor(cap / askCount));
+  const perAsk = new Map();
+  const firstRows = [], restRows = [];
+  for (const r of out) {
+    const n = perAsk.get(r.ask) || 0;
+    if (n < quota) { firstRows.push(r); perAsk.set(r.ask, n + 1); } else restRows.push(r);
+  }
+  const capped = [...firstRows, ...restRows].slice(0, Math.max(cap, firstRows.length)).sort((a, b) => a.ask - b.ask);
   // The strength he named is the medicine's identity, and it is enforced once more here, over every row that
   // any search path contributed. Inside one path was not enough: the index handed back the 150 mg row for
   // "ارموويك 50" and the filter never saw the 50 mg row to keep it. A row that states another strength is
   // removed, never substituted.
   const want = strengthAsk(q, capped);
-  let kept = want ? capped.filter((r) => strengthOk(want, r)) : capped;
+  let kept = want ? capped.filter((r) => strengthOk(want, r) && extraStrengthsOk(q, r)) : capped;
   if (ambiguous) kept.ambiguous = ambiguous;
   // Nothing exact: look again with the loose letters. The strength guard runs over these rows too, so a
-  // near-miss spelling can never hand back a different strength of the same drug.
+  // near-miss spelling can never hand back a different strength of the same drug - and every strength the ask
+  // named is enforced here as well, not only in the exact pass.
   if (!kept.length) {
     const loose = await looseSearch(env, q, limit);
-    const keptLoose = want ? loose.filter((r) => strengthOk(want, r)) : loose;
+    const keptLoose = want ? loose.filter((r) => strengthOk(want, r) && extraStrengthsOk(q, r)) : loose;
     if (keptLoose.length) {
       if (ambiguous) keptLoose.ambiguous = ambiguous;
       return keptLoose;
@@ -1427,10 +1464,11 @@ function basketOf(hits) {
     let qty;
     if (h.want_grams && weighed && own == null) qty = h.want_grams / 1000;
     else if (h.want_grams && own != null) {
-      // Half a kilo of something priced per quarter-kilo is two of them. A size that is not a whole
-      // number of packs (3 kg asked, 700 ml pack) is a size to match, not a number to buy.
-      const ratio = h.want_grams / own;
-      qty = ratio >= 1 && ratio <= 4 && Math.abs(ratio - Math.round(ratio)) < 0.1 ? Math.round(ratio) : 1;
+      // Half a kilo of something priced per quarter-kilo is two of them, and a quarter kilo of a 1 kg pack is
+      // 0.25 of it at that row's price (his decision, 13 Dec): the weight he asked for is the quantity, as long
+      // as it lands on a number the cart can hold. Anything else is a size to match, not a number to buy.
+      const ratio = Math.round((h.want_grams / own) * 1000) / 1000;
+      qty = ratio >= 0.05 && ratio <= 4 ? ratio : 1;
     } else qty = h.want_qty || 1;
     // The number a customer said is a count, unless it is written on the product itself: "32" of a 32 mg
     // medicine is its strength, not thirty-two boxes, and that is the shape of the 3,840 جنيه invoice a
@@ -1500,6 +1538,40 @@ async function alternativesFor(env, query) {
     if (items.length) return { items: items.slice(0, 2) };
   }
   return null;
+}
+
+// A product the shelf carries but cannot quote: its price is "on request" (the pharmacist confirms it). The search
+// never returns such a row - the assistant must not say a price it does not have - so a customer who named one was
+// told «مفيش على الرف», which is false. This finds those rows so an answer can say «موجود وسعره عند الطلب».
+// It reads only through the static index's candidate ids and never walks the catalogue: with no candidates it
+// answers nothing rather than spend a whole-catalogue read.
+async function priceOnRequestMatches(env, q, limit = 3) {
+  const toks = words(q).filter((t) => !isNumberWord(t)).slice(0, 6);
+  if (!toks.length) return [];
+  const stems = toks.map(bare), said = words(q, true).filter((t) => !isNumberWord(t)).slice(0, 6).map(bare);
+  // The static index narrows the read when it is switched on. Without it the query is still bounded: only the
+  // rows priced on request are looked at, and only when a search has already found nothing.
+  const ids = env.AI_SEARCH_INDEX === '1'
+    ? await siteIndexIds(env, stems.map((t, i) => (said[i] && said[i] !== t ? [t, said[i]] : t)))
+    : null;
+  if (ids && !ids.length) return [];
+  // The column is read the way the words were folded (hamza, ة and ى), or a name that says «معبأة» never matches
+  // the «معباه» the customer's sentence folds to.
+  const normSql = (col) => `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(${col},'أ','ا'),'إ','ا'),'آ','ا'),'ٱ','ا'),'ى','ي'),'ة','ه')`;
+  const groups = toks.map((t) => '(' + variants(t).map(() => `(${normSql('p.name_ar')} LIKE ? OR ${normSql('p.name_en')} LIKE ?)`).join(' OR ') + ')');
+  const args = toks.flatMap((t) => variants(t).flatMap((v) => [`%${v}%`, `%${v}%`]));
+  try {
+    const r = await env.DB.prepare(
+      `SELECT p.id, p.name_ar, p.name_en, p.merchant_id, m.name AS merchant_name, m.sector AS merchant_sector
+         FROM products p JOIN merchants m ON m.id = p.merchant_id
+        WHERE p.price_on_request = 1 AND p.in_stock = 1 AND COALESCE(p.hidden,0)=0
+          AND ${groups.join(' AND ')}${ids ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''} LIMIT 20`
+    ).bind(...args, ...(ids ? [JSON.stringify(ids)] : [])).all();
+    const want = strengthAsk(q, r.results || []);
+    return (r.results || []).filter((x) => strengthOk(want, x)).slice(0, limit);
+  } catch (e) {
+    return [];
+  }
 }
 
 // One question at a time. A customer on a phone cannot answer two things at once, so a turn that ends up
@@ -2453,7 +2525,7 @@ function withStrength(text, from) {
 // comes as a 10-tablet pack and a 20-tablet pack, and "20 قرص" asked for the second one.
 const PACK_RE = /(\d+)\s*(كبسولات|كبسوله|كبسولة|كبسول|اقراص|أقراص|قرص|امبولات|أمبولات|امبول|أمبول|فيال|تحاميل|لبوس|اكياس|أكياس|فوار)/;
 function packIn(text) {
-  const m = String(text || '').match(PACK_RE);
+  const m = westernDigits(text).match(PACK_RE);
   return m && Number(m[1]) >= 10 ? Number(m[1]) : null;
 }
 function packOk(want, row) {
@@ -2463,56 +2535,71 @@ function packOk(want, row) {
 }
 // A strength is a number and its unit: "50 مجم", "500 مل", "1 جم". It is part of what a medicine is, so a row
 // that states a different strength of the same unit is a different product, not a substitute for it.
-const STRENGTH_RE = /(\d+(?:\.\d+)?)\s*(مجم|مل|جم|جرام|مج)/;
-function strengthIn(text) {
-const t = String(text || '');
-const m = t.match(STRENGTH_RE);
-if (m) {
-const unit = m[2] === 'مج' ? 'مجم' : m[2] === 'جرام' ? 'جم' : m[2];
-return { value: Number(m[1]), unit };
+// The units a strength is written in, folded to one spelling each. A percentage and a microgram are strengths
+// too: a 0.5% eye drop and a 5% one are different medicines, and the first version of this guard could not see
+// either, so it let one stand in for the other. The pattern carries no g flag: this regex is also used with
+// .test(), and a global regex remembers its last match, which made the next read of a name start mid-string.
+const STRENGTH_RE = /(\d+(?:\.\d+)?)\s*(مجم|ملجم|ملغم|ملغ|مليجرام|ملجرام|مج|mg|مكجم|ميكروجرام|mcg|مل|ملي|ml|جم|جرام|gm|g|%|٪)(?![\p{L}\p{N}])/iu;
+const STRENGTH_UNIT = { مجم: 'مجم', ملجم: 'مجم', ملغم: 'مجم', ملغ: 'مجم', ملجرام: 'مجم', مليجرام: 'مجم', مج: 'مجم', mg: 'مجم', مكجم: 'مكجم', ميكروجرام: 'مكجم', mcg: 'مكجم', مل: 'مل', ملي: 'مل', ml: 'مل', جم: 'جم', جرام: 'جم', gm: 'جم', g: 'جم', '%': '%', '٪': '%' };
+// Every strength a text states, in order: «20مجم/2مل» is two of them.
+function strengthsIn(text) {
+  const t = westernDigits(text).toLowerCase().replace(/[أإآ]/g, 'ا');
+  const out = [];
+  // A fresh global copy per read: the shared pattern above is also used with .test(), and a global regex that
+  // remembers its last match would skip the first strength of the next name.
+  const re = new RegExp(STRENGTH_RE.source, 'giu');
+  for (const m of t.matchAll(re)) out.push({ value: Number(m[1]), unit: STRENGTH_UNIT[m[2]] || m[2] });
+  return out;
 }
-// A strength said without its unit is still the strength: "ارموويك 50" is the 50 mg row, not fifty boxes.
-// It is the number that follows the drug's name, it is too big to be a count someone orders, and it is not
-// followed by a container word - "50 شريط" is fifty strips and stays a quantity.
-return null;
+function strengthIn(text) {
+  const all = strengthsIn(text);
+  return all.length ? all[0] : null;
 }
 // A strength said without its unit: "ارموويك 50". Only the catalogue can say whether that number is a
 // strength, so the number is handed over and the rows decide - a number no row carries as a dose is not a
 // strength, and a size in a clothing shop is never one.
 function bareStrengthIn(text) {
-const t = String(text || '');
-if (STRENGTH_RE.test(t)) return null;
-const bare = t.match(/([\p{L}]{3,})\s+(\d{2,4})(?![\d٠-٩])(?!\s*(?:شريط|علبة|علبه|كرتونة|باكيت|زجاجة|كيس|قطعة|مقاس))/u);
-if (!bare) return null;
-const v = Number(bare[2]);
-if (v > 20 && v <= 1000) return { value: v, unit: 'مجم', assumed: true };
-return null;
+  const t = westernDigits(text);
+  if (strengthsIn(t).length) return null;
+  const bare = t.match(/([\p{L}]{3,})\s+(\d{2,4})(?![\d٠-٩])(?!\s*(?:شريط|علبة|علبه|كرتونة|باكيت|زجاجة|كيس|قطعة|مقاس))/u);
+  if (!bare) return null;
+  const v = Number(bare[2]);
+  if (v > 20 && v <= 1000) return { value: v, unit: 'مجم', assumed: true };
+  return null;
 }
 // The strength to filter on: the one he said with a unit, or the bare number when the rows carry it as a
 // strength. Without rows, a bare number is nothing.
 function strengthAsk(text, rows) {
-const said = strengthIn(text);
-if (said) return said;
-const bare = bareStrengthIn(text);
-if (!bare) return null;
-return (rows || []).some((r) => strengthIsTheName(r, bare.value)) ? bare : null;
+  const said = strengthIn(text);
+  if (said) return said;
+  const bare = bareStrengthIn(text);
+  if (!bare) return null;
+  return (rows || []).some((r) => strengthIsTheName(r, bare.value)) ? bare : null;
 }
-function strengthOf(hay) {
-const m = String(hay || '').match(STRENGTH_RE);
-if (!m) return null;
-const unit = m[2] === 'مج' ? 'مجم' : m[2] === 'جرام' ? 'جم' : m[2];
-return { value: Number(m[1]), unit };
+function strengthOf(hay) { return strengthIn(hay); }
+// An ask can state more than one strength: «دكستروز 5% محلول 1000 مل» is a 5% solution AND a litre, and the row
+// with 5% in a 500 ml bag is another product. The first strength is decided by strengthOk above; each further one
+// is enforced when the row states a strength in that same unit (a row that says nothing in that unit is not
+// contradicted), so «20% ... 500 مل» no longer answers with the 250 ml bag.
+function extraStrengthsOk(text, row) {
+  const asked = strengthsIn(text).slice(1);
+  if (!asked.length) return true;
+  const has = strengthsIn(norm(`${row.name_ar || ''} ${row.name_en || ''}`));
+  return asked.every((w) => {
+    const sameUnit = has.filter((h) => h.unit === w.unit);
+    return !sameUnit.length || sameUnit.some((h) => h.value === w.value);
+  });
 }
-// A row that states no strength at all is not contradicted by the ask, so it stays: only a row that states a
-// different one is removed.
+// A row that states no strength at all is not contradicted by the ask, so it stays. A row that states strengths
+// has to state the one asked for: «فيزرت 100 مجم» is not «فيزرت 50 مجم», and not «فيزرت 150 مجم» either. All the
+// strengths in the name are read, not only the first, so «شراب 5 مل 100 مجم» still answers «100 مجم».
 function strengthOk(want, row) {
-if (!want) return true;
-const has = strengthOf(norm(`${row.name_ar || ''} ${row.name_en || ''}`));
-if (!has) return true;
-// When the unit was not said ("ارموويك 50") the number is what identifies the medicine, so a row of the same
-// number in another unit is not removed for the unit's sake.
-if (want.assumed) return has.value === want.value;
-return has.value === want.value && has.unit === want.unit;
+  if (!want) return true;
+  const has = strengthsIn(norm(`${row.name_ar || ''} ${row.name_en || ''}`));
+  if (!has.length) return true;
+  // When the unit was not said ("ارموويك 50") the number is what identifies the medicine.
+  if (want.assumed) return has.some((h) => h.value === want.value);
+  return has.some((h) => h.value === want.value && h.unit === want.unit);
 }
 
 const PACK_DESCRIPTORS = new Set(['مجم', 'مج', 'جم', 'جرام', 'مل', 'ملي', 'مللي', 'قرص', 'اقراص', 'أقراص', 'كبسول',
@@ -3691,6 +3778,18 @@ async function respondCore(env, q, pending, caller, appCart) {
   // actually said, says it is not there, and asks one short question he can answer. Never a bare مفيش, and
   // never "write the name more clearly" - that is the line he called a database.
   if (!basket) {
+    // Before saying it is not there: the shelf may carry it with a price the pharmacist confirms. His rule
+    // (13 Dec): «موجود بس سعره عند الطلب، الصيدلي بيأكده», and no price is ever invented for it.
+    const onReq = await priceOnRequestMatches(env, query, 2).catch(() => []);
+    if (onReq.length) {
+      const names = onReq.map((r) => r.name_ar).slice(0, 2).join(' و');
+      return {
+        mode: 'search', intent: 'search', on_request: names,
+        answer: `${names} موجود بس سعره عند الطلب، الصيدلي بيأكده. تحب أضيفه للسلة وأسأله؟`,
+        results: onReq.map((r) => ({ product_id: r.id, name: r.name_ar, price: null, price_on_request: 1, merchant_id: r.merchant_id, merchant_name: r.merchant_name })),
+        need: 'price_on_request', options: ['أيوه اسأل', 'لا شكراً'], pending: { need: 'price_on_request', ask: names },
+      };
+    }
     const what = itemWords(query).slice(0, 4).join(' ') || String(query).slice(0, 30);
     return questionOf(`مفيش ${what} عندنا. تحب أدورلك على حاجة تانية بتعمل نفس الشغل؟`, {
       need: 'product', options: ['أيوه دورلي', 'لا شكراً'], pending: { need: 'product', ask: query },
@@ -3830,4 +3929,4 @@ async function respondInner(env, q, pending, caller, appCart) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

@@ -354,7 +354,7 @@
         cards.scrollIntoView({block:'start',behavior:'instant'});
       }
     }
-    hint.textContent = spelling?.prompt || offerPrompt();
+    hint.textContent = spelling?.prompt || liveState.qtyQuestion || offerPrompt();
     resultHost.hidden = liveState.invoice || !resultBatches.length;
     invoiceNode?.remove(); invoiceNode = null;
     if (!liveState.invoice) return;
@@ -409,7 +409,7 @@
     const same = () => seq === quoteSeq && key === Q.key(checkoutCart(), false);
     let q = force ? null : Q.peek(items, false);
     if (showInvoice) {
-      ++searchSeq; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null;
+      ++searchSeq; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; liveState.qtyQuestion = null;
       liveState.invoice = true; liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
       stopPlayback('invoice'); pendingReply = ''; discardModelTurn = true; renderLive();
     }
@@ -525,17 +525,21 @@
       try {
         const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
-        result = r.ok ? {items:(j.items || []).filter(it => !it.approximate), correction:j.correction, askCount:j.ask_count} : {items:[],error:'search_failed',status:r.status};
+        result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, askCount:j.ask_count} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
-      liveState.hits = result.items; lastHits.clear();
+      liveState.hits = result.items.filter(it => !it.approximate); lastHits.clear();
       // A weight he said a moment ago still stands while he is choosing which row he meant: answering the
       // question with a brand name («ميزة») must not quietly turn a quarter kilo into a whole pack. It is
       // re-applied only to a row he was already shown for that same ask, and only until the offer is made.
       const askedGrams = liveState.hits.map(p=>p.requested_grams).find(g=>g>0) || null;
       if (!askedGrams && weightAsk) for (const it of liveState.hits) if (!it.requested_grams && weightAsk.ids.has(Number(it.product_id))) it.requested_grams = weightAsk.grams;
-      for (const it of liveState.hits) if (it.merchant_id != null && it.in_stock && it.price_egp != null && offerQuantity(it) != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
-      if (result.correction?.from === 'فيلكس' && result.correction?.to === 'فليكس') spelling={prompt:'ملقتش فيلكس، تقصد فليكس؟',ready:localDisplay};
+      for (const it of liveState.hits) if (!spelling && !result.qtyQuestion && it.merchant_id != null && it.in_stock && it.price_egp != null && offerQuantity(it) != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
+      if (result.correction?.from === 'فيلكس' && result.correction?.to === 'فليكس') spelling={prompt:'ملقتش فيلكس، تقصد فليكس؟',q:'فليكس بخاخ',ready:localDisplay};
+      // A near spelling of a drug name is offered as the storefront offers it: a «تقصد ده؟» card he answers, and
+      // never a substitution made for him. «مش هو» drops it, and nothing is added until he says yes.
+      const near = result.items.find(it => it.approximate);
+      if (!liveState.hits.length && near && !spelling) spelling = { prompt: `ملقتش «${String(heard || '').trim()}»، تقصد «${near.name}»؟`, q: near.name, ready: localDisplay };
       resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
       weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
       const groups = Array.from({length:Math.min(6, Math.max(0,Number(result.askCount)||0))}, () => []);
@@ -555,7 +559,9 @@
       offeredThisTurn = !localDisplay;
       renderLive(true);
       if (localDisplay && spelling) speakLocal(spelling.prompt, undefined, false);
-      if (localDisplay && !spelling) speakLocal(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
+      if (localDisplay && !spelling && result.qtyQuestion) speakLocal(result.qtyQuestion, undefined, false);
+      if (localDisplay && !spelling && !result.qtyQuestion && result.onRequest) speakLocal(`موجود بس سعره عند الطلب، الصيدلي بيأكده: ${liveState.hits.map(p=>p.name).join('، ')}`, undefined, false);
+      if (localDisplay && !spelling && !result.qtyQuestion && !result.onRequest) speakLocal(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
       return { ...result, items: result.items.map(({ merchant_id, ...rest }) => rest) };
     }
     if (fc.name === 'read_cart') return await readCart();
@@ -833,8 +839,8 @@
       if (display && !searched && !offeredThisTurn && !spelling) { pendingReply = ''; void runTool({name:'search_products',args:{q:raw}}, true); return; }
       if (spelling) {
         if (!spelling.ready) { spelling.ready=true; offeredThisTurn=false; pendingReply=''; speakLocal(spelling.prompt,undefined,false); return; }
-        if (/^(?:ايوه|اه|نعم|فليكس|ايوه فليكس)$/u.test(phrase)) { spelling=null; pendingReply=''; void runTool({name:'search_products',args:{q:'فليكس بخاخ'}},true); return; }
-        if (phrase) { spelling=null; renderLive(); return; }
+        if (/^(?:ايوه|اه|نعم|فليكس|ايوه فليكس)$/u.test(phrase)) { const ask = spelling.q; spelling=null; pendingReply=''; void runTool({name:'search_products',args:{q:ask}},true); return; }
+        if (phrase) { spelling=null; renderLive(); speakLocal('تمام، مش هضيفه.'); return; }
       }
       if (removalIntent(raw)) { pendingReply=''; removeFromSpeech(removalIntent(raw)); return; }
       if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = ''; speakLocal(reply); return; }

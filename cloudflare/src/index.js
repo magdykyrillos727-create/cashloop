@@ -2,7 +2,7 @@ import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
-import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
+import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 import { flush as cacheFlush } from './cache.js';
@@ -414,6 +414,23 @@ async function answerCashback(env, who, body, reply) {
 
 // Live pharmacy results are never substitutions. Check whole words, not name substrings,
 // and do not turn the shared matcher's nearest-word guesses into an offer.
+// A bare number in the ask: how many boxes or the dose? A unit word after it settles it, so only a number with
+// nothing after it counts. The owner's rule (13 Dec): ask «4 علب ولا 4 مجم؟» instead of guessing.
+const BARE_UNIT = /^(?:مجم|ملجم|ملغم|ملغ|مج|mg|مل|ملي|ml|جم|جرام|g|كجم|كج|كيلو|كيلوجرام|علبه|علبة|علب|كيس|اكياس|أكياس|شريط|شرايط|قرص|اقراص|أقراص|كبسوله|كبسولة|امبول|أمبول|فيال|قطعه|قطعة|%|٪)$/u;
+function bareNumberIn(q) {
+  const ws = String(q || '').split(/\s+/).filter(Boolean);
+  if (!ws.some((w) => /\p{L}/u.test(w))) return null;
+  for (let i = 0; i < ws.length; i++) {
+    const m = ws[i].match(/^(\d{1,4})$/);
+    if (!m) continue;
+    const next = ws[i + 1] || '';
+    if (BARE_UNIT.test(next) || BARE_UNIT.test(ws[i].slice(m[1].length))) continue;
+    const v = Number(m[1]);
+    if (v >= 1 && v <= 999) return v;
+  }
+  return null;
+}
+
 // Mass only, not volume, tablet count, or dose. Only positively identified grocery rows
 // can be split; the unit label wins when the catalogue sells by a smaller weight.
 function grocerySaleGrams(r) {
@@ -586,12 +603,30 @@ async function handle(req, env, url) {
         // The model may talk about it, but it may not add it without asking him first.
         approximate: r._approx ? { from: r._approx.from, to: r._approx.to } : null,
       }));
+      // A bare number after a name is either how many boxes or the dose («باريتافا 4»). The owner's rule, 13 Dec:
+      // ask one short question instead of guessing. It is only asked when the rows are drugs.
+      const bareQty = bareNumberIn(q);
+      const qtyQuestion = bareQty && items.length && items.every((i) => i.rx)
+        ? `تقصد ${bareQty} علب ولا ${bareQty} مجم؟` : null;
+      // He named something the shelf carries but cannot price. «مش موجود» would be false, so those rows come back
+      // with no price and the answer says the pharmacist confirms it (his instruction, 13 Dec).
+      let onRequest = [];
+      if (!items.length) {
+        const por = await priceOnRequestMatches(env, q, 3).catch(() => []);
+        onRequest = por.map((r) => ({
+          product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: null, requested_pack_qty: null,
+          requested_total_egp: null, requested_grams: null, merchant_id: r.merchant_id, name: r.name_ar,
+          name_en: r.name_en || '', price_egp: null, price_on_request: true, unit: '', shop: r.merchant_name || '',
+          image_url: null, cashback: null, in_stock: true, rx: false, approximate: null,
+        }));
+      }
+      const outItems = items.length ? items : onRequest;
       // A counter, never the words: how often the shelf answers the voice, and how often it answers nothing.
       // That is what makes a "not found" explainable later without keeping anything the customer said.
-      await countLive(env, items.length ? 'live-search' : 'live-search-miss');
+      await countLive(env, outItems.length ? 'live-search' : 'live-search-miss');
       const who = await consoleOwner(req, env);
-      env.__console = { tools: 'search_products:' + items.length, userId: who && who.userId, text: null };
-      return json({ q, ask_count: askedParts.length, count: items.length, items, loose, approximate: items.some((x) => x.approximate) });
+      env.__console = { tools: 'search_products:' + outItems.length, userId: who && who.userId, text: null };
+      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database
