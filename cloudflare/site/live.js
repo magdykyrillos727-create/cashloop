@@ -179,8 +179,8 @@
   const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.merchant_id}:${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
   const speakLocal = (text, done, bubble = true) => {
     const row = bubble ? line('bot', text) : null;
-    stopPlayback('app_speech'); modelMuted = true; appSpeaking = true;
-    const finish = (ok) => { appSpeaking = false; done?.(ok); };
+    stopPlayback('app_speech'); appSpeaking = true;
+    const finish = (ok) => { appSpeaking = false; muteUntil = Date.now() + 300; done?.(ok); };
     let settled = false;
     const device = () => {
       if (settled) return;
@@ -197,12 +197,12 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (!j || !j.audio) { traceEvent('speak.local', 'device_fallback'); device(); return; }
-        if (playSpoken(j.audio, device)) { traceEvent('speak.local', 'tts'); settled = true; finish(true); } else { traceEvent('speak.local', 'device_fallback'); device(); }
+        if (playSpoken(j.audio, device, () => finish(true))) { traceEvent('speak.local', 'tts'); settled = true; } else { traceEvent('speak.local', 'device_fallback'); device(); }
       })
       .catch(() => { traceEvent('speak.local', 'device_fallback'); device(); });
   };
   // Play a TTS line through the session's own audio context, the one the model's voice comes out of.
-  function playSpoken(b64, onFail) {
+  function playSpoken(b64, onFail, onEnded) {
     const ctx = outCtx;
     if (!ctx || ctx.state !== 'running' || typeof b64 !== 'string' || !b64) return false;
     try {
@@ -211,7 +211,9 @@
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       ctx.decodeAudioData(bytes.buffer.slice(0), (buf) => {
         const src = ctx.createBufferSource();
-        src.buffer = buf; src.connect(ctx.destination); src.start();
+        src.buffer = buf; src.connect(ctx.destination);
+        src.onended = () => onEnded?.();
+        src.start();
       }, () => onFail());
       return true;
     } catch (e) { return false; }
@@ -813,7 +815,7 @@
   let micGated = false, lastInputRate = null;
   // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
   // are dropped, so the two voices never play over each other.
-  let appSpeaking = false, modelMuted = false, muteUntil = 0;
+  let appSpeaking = false, muteUntil = 0;
   let appActedAt = 0;
   const appActedNow = () => Date.now() - appActedAt < 4000;
   const noteAppActed = () => { appActedAt = Date.now(); };
@@ -965,11 +967,15 @@
     const appOwnedTurn = checkout || discardModelTurn || showWords.test(phraseNow);
     const basketOpen = basketCommand;
     if (appOwnedTurn || basketOpen) {
-      if (!sc.turnComplete) {
+      // A half-arriving turn is held only when the page is certain it answers this one itself (a confirmation in
+      // flight, or a discarded turn). A basket command is answered when the turn completes, and the app's own line
+      // cuts the model's audio at that moment, so its packets are not thrown away while it is still speaking.
+      if (!sc.turnComplete && appOwnedTurn) {
         if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
         stopPlayback('app_control'); pendingReply = '';
         return;
       }
+      if (!sc.turnComplete) return;
       const answer = heard, state = checkout, phrase = normalizeVoice(answer), alreadyOpened = basketOpenedThisTurn; heard = ''; discardModelTurn = false; displaySearchStarted = false; basketOpenedThisTurn = false;
       let handled = true;
       if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
@@ -1023,10 +1029,8 @@
     }
     // PCM is independent of output transcription and turnComplete. Only app-owned turns
     // (offers, cashback replies, and the invoice) suppress provider audio.
-    if (modelMuted || appSpeaking || cashReply || spelling || offeredThisTurn || Date.now() < muteUntil) {
+    if (appSpeaking || cashReply || spelling || offeredThisTurn || Date.now() < muteUntil) {
       if (trace) { trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length; if (sc.turnComplete) trace.lastPacketInTurn=false; }
-      // The mute is lifted when the model's own turn ends, so it never outlives the sentence it was hiding.
-      if (sc.turnComplete) modelMuted = false;
       return;
     }
     pendingReply += String(sc.outputTranscription?.text || '');
