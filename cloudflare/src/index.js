@@ -595,7 +595,13 @@ async function handle(req, env, url) {
       // «كلير اير» finds the tablets and «كلير» alone never matches «بيوكلير».
       let exactPhrase = false;
       if ((!rows || !rows.length) && q.trim() && q.trim().split(/\s+/).length <= 4) {
-        const phrase = q.trim().replace(/\s+/g, ' ');
+        // A size or a unit is not part of the name: «كلير اير ١٠ مجرام» has to find «كلير اير 10 مجم». The units are
+        // dropped for the name lookup, and the number, when he said one, narrows to that variant instead of failing.
+        const UNIT = /^(?:\d+(?:[.,]\d+)?|مجم|ملجم|مليلتر|مل|جم|جرام|مجرام|كجم|كج|كيلو|لتر|%|٪|قرص|اقراص|أقراص|شريط|اشرطه|أشرطة|كبسوله|كبسولات|اكياس|أكياس|علبه|علبة|زجاجه|زجاجة|امبول|امبولات)$/u;
+        const words0 = q.trim().replace(/\s+/g, ' ').split(' ');
+        const strength = words0.find((w) => /^\d+(?:[.,]\d+)?$/.test(w)) || null;
+        const core = words0.filter((w) => !UNIT.test(w));
+        const phrase = (core.length ? core.join(' ') : words0.join(' ')).trim();
         const like = '%' + phrase + '%';
         const hits = await env.DB.prepare("SELECT p.*, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback"
           + " FROM products p JOIN merchants m ON m.id=p.merchant_id"
@@ -609,7 +615,11 @@ async function handle(req, env, url) {
           const toks = fold(name).split(/\s+/);
           return said.every((w) => toks.includes(w));
         };
-        const kept = (hits.results || []).filter((r) => standalone(r.name_ar) || standalone(r.name_en));
+        let kept = (hits.results || []).filter((r) => standalone(r.name_ar) || standalone(r.name_en));
+        if (kept.length && strength) {
+          const withStrength = kept.filter((r) => String(r.name_ar || '').includes(strength));
+          if (withStrength.length) kept = withStrength;
+        }
         if (kept.length) { rows = kept.slice(0, 6); exactPhrase = true; await countLive(env, 'live-search-exact-phrase'); }
       }
       // His words for a brand are not the shelf's spelling: «بخاخة فيليكس» missed the exact typo list above and came
@@ -1325,6 +1335,18 @@ const LIVE_TOOLS = [{
       heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها' },
     },
     required: ['product_id'],
+  },
+}, {
+  name: 'set_quantity', behavior: 'BLOCKING',
+  description: 'يخلي كمية صنف في السلة رقم معين (مثلا «خليهم شريطين» = 2). الصنف لازم يكون في السلة.',
+  parameters: {
+    type: 'OBJECT',
+    properties: {
+      product_id: { type: 'INTEGER', description: 'رقم المنتج اللي في السلة' },
+      qty: { type: 'INTEGER', description: 'الكمية المطلوبة بالظبط' },
+      heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها' },
+    },
+    required: ['qty'],
   },
 }, {
   name: 'remove_from_cart',

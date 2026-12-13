@@ -359,6 +359,16 @@ for (const ordered of [true,false]) {
   simulated(k,'لا'); await wait();
   check('a no after the order was placed changes nothing', count('/orders/confirm') === 1);
  }
+ // «خليهم شريطين» sets the line, it does not add a second one.
+ {
+  const k = makePage(); k.cart.i['1:15570'] = 1;
+  const one = JSON.stringify(k.cart.i);
+  simulated(k,'خليهم شريطين');
+  const set = await k.liveRunTool({name:'set_quantity',args:{product_id:15570, qty:2, heard:'خليهم شريطين'}}); await wait();
+  check('setting the quantity changes the existing line to two and adds no second row', set?.changed === true && set?.qty === 2 && k.cart.i['1:15570'] === 2 && Object.keys(k.cart.i).length === 1 && one !== JSON.stringify(k.cart.i));
+  const gone = await k.liveRunTool({name:'set_quantity',args:{product_id:9999, qty:3, heard:'خليهم تلاتة'}}); await wait();
+  check('setting a quantity for a product that is not in the cart changes nothing', gone?.changed === false && k.cart.i['1:15570'] === 2 && Object.keys(k.cart.i).length === 1);
+ }
  db.close();
 }
 console.log(out.join('\n'));

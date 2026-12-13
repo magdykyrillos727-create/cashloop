@@ -624,7 +624,9 @@
     // repeat the customer's words in the call; the page still checks them against the same anchored patterns, so it
     // is a second source for the same guard, never the model's permission to act on its own.
     const quoted = String(a.heard || '').trim();
-    const said = cleanMarkers(heard).trim() ? heard : quoted;
+    // The model's quote is the current sentence: it is fresher than `heard`, which now survives until the next
+    // utterance so a tool call that lands late still has his words.
+    const said = quoted || cleanMarkers(heard).trim();
     if (!cleanMarkers(heard).trim() && quoted) { if (trace) trace.heardFromModel = (trace.heardFromModel || 0) + 1; }
     if (fc.name === 'search_products') {
       const explicit = productDisplayRequest(heard);
@@ -776,6 +778,32 @@
       // moment instead of asking him again or reading the card back at him.
       if (r.added) muteUntil = Date.now() + 2500;
       return { status: r.added ? 'added' : 'not_added', added: r.added, qty: r.changed || 0, say: r.added ? 'اتضاف والتطبيق قال إيه اللي اتضاف. ممنوع تسأل تاني، وممنوع تعيد اسم الصنف أو تقرأ الكارت تاني، واقفل دورك من غير سؤال.' : undefined };
+    }
+    if (fc.name === 'set_quantity') {
+      // «خليهم شريطين» sets the line, it does not add a second one. Same state gate as everywhere else: the row has
+      // to be in the cart, and the page verifies the quantity it ended up with rather than trusting the sentence.
+      if (checkout?.committing) return { status: 'checkout_in_progress', changed: false };
+      const qty = Math.round(Number(a.qty));
+      if (!Number.isFinite(qty) || qty < 1 || qty > 20) return { status: 'bad_quantity', changed: false, say: 'الكمية لازم تكون من 1 لـ 20.' };
+      const c = localCart();
+      if (!c) return { status: 'no_cart', changed: false };
+      const lines = cartLines();
+      let row = null;
+      if (Number.isFinite(Number(a.product_id)) && Number(a.product_id)) row = lines.find((l) => Number(l.product_id) === Number(a.product_id));
+      // Only a call with no id at all may fall back to the single line; a wrong id is refused, never swapped.
+      if (!row && !Number(a.product_id) && lines.length === 1) row = lines[0];
+      if (!row) return { status: 'not_in_cart', changed: false, say: 'قول أنهي صنف بالاسم، وفيه أكتر من صنف في السلة.' };
+      const before = Number(c.i[row.key] || 0);
+      c.i[row.key] = qty;
+      refreshCartUi(); window.basketQuote.warm(checkoutCart(), false); renderLive();
+      const saved = localCart();
+      const now = Number(saved?.i?.[row.key] || 0);
+      toolActed = true; toolActedAt = Date.now(); modelExec('set_quantity');
+      const card = basketCards.get(row.key);
+      const label = (card && productWords(card).title) || (typeof localLine === 'function' ? localLine(row.key, qty)?.name : '') || 'الصنف';
+      line('note', `الكمية بقت: ${label} × ${qty}`);
+      if (liveState.invoice) void readCart(true, false, true);
+      return { status: now === qty ? 'quantity_set' : 'quantity_not_saved', qty: now, was: before, changed: now === qty };
     }
     if (fc.name === 'remove_from_cart') {
       if (checkout) return { status: 'checkout_in_progress', removed: false };
