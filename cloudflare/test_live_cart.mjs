@@ -272,6 +272,15 @@ for (const ordered of [true,false]) {
  simulated(k,'أكد الطلب');await wait();simulated(k,'أيوه');await wait();
  const orderedRice=db.prepare('SELECT qty,line_total_cents FROM order_items WHERE product_id=15557').get();
  check('same fraction and amount survive a frozen intent and local confirmed order', rowCount()===2 && orderedRice?.qty===0.25 && orderedRice?.line_total_cents===649);
+ db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(15558,1,'6224002536113','أرز مصري الضحى -1ك',3100,1)").run();
+ await k.liveRunTool({name:'search_products',args:{q:'ربع كيلو أرز'}});
+ simulated(k,'عايز ربع كيلو أرز'); await wait();
+ check('a weighted ask that matches two packs asks which one and adds nothing', /أنهي واحد/.test(textOf(k.__host)) && !Object.keys(k.cart.i).length);
+ await k.liveRunTool({name:'search_products',args:{q:'أرز الضحى'}}); await wait();
+ check('naming the brand keeps the quarter kilo instead of offering a whole pack', /أضيف ربع كيلو من أرز مصري الضحى/.test(textOf(k.__host)) && !Object.keys(k.cart.i).length);
+ simulated(k,'أرز الضحى'); await wait();
+ simulated(k,'أيوه ضيفه'); await wait();
+ check('the carried weight adds a quarter of the pack he chose', k.cart.i['1:15558']===0.25 && /ربع كيلو/.test(k.__spoken.at(-1)));
  db.close();
 }
 console.log(out.join('\n'));

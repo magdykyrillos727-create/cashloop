@@ -507,6 +507,11 @@
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
       liveState.hits = result.items; lastHits.clear();
+      // A weight he said a moment ago still stands while he is choosing which row he meant: answering the
+      // question with a brand name («ميزة») must not quietly turn a quarter kilo into a whole pack. It is
+      // re-applied only to a row he was already shown for that same ask, and only until the offer is made.
+      const askedGrams = liveState.hits.map(p=>p.requested_grams).find(g=>g>0) || null;
+      if (!askedGrams && weightAsk) for (const it of liveState.hits) if (!it.requested_grams && weightAsk.ids.has(Number(it.product_id))) it.requested_grams = weightAsk.grams;
       for (const it of liveState.hits) if (it.merchant_id != null && it.in_stock && it.price_egp != null && offerQuantity(it) != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
       if (result.correction?.from === 'فيلكس' && result.correction?.to === 'فليكس') spelling={prompt:'ملقتش فيلكس، تقصد فليكس؟',ready:localDisplay};
       resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
@@ -520,6 +525,11 @@
         if (new Set(ids).size === ids.length) offeredGroup = ids;
       }
       offered = !weightedOffer && lastHits.size === 1 && !(result.askCount > 1) ? [...lastHits.keys()][0] : null;
+      // The weight stays live only while the choice is still open. Once an offer names the weight, the offer
+      // itself carries it, and a new sentence starts from whatever he says next.
+      weightAsk = askedGrams && !offered && !offeredGroup.length
+        ? { grams: askedGrams, ids: new Set(liveState.hits.map(p=>Number(p.product_id))) }
+        : null;
       offeredThisTurn = !localDisplay;
       renderLive(true);
       if (localDisplay && spelling) speakLocal(spelling.prompt, undefined, false);
@@ -637,7 +647,7 @@
     if (m.serverContent) { onContent(m.serverContent); return; }
   }
 
-  let lastAddedKey = null, weightedOffer = false;
+  let lastAddedKey = null, weightedOffer = false, weightAsk = null;
   function removeFromSpeech(intent, silent = false) {
     const c = localCart();
     if (!c || !intent || checkout) return;
@@ -674,6 +684,7 @@
   function acceptOffer(ids) {
     const c = localCart();
     if (!c) return;
+    weightAsk = null;
     const changed = [];
     for (const pid of ids) {
       const mid = lastHits.get(pid), p = liveState.hits.find(p => Number(p.product_id) === pid && Number(p.merchant_id) === mid);
