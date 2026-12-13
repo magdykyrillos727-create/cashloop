@@ -11,6 +11,25 @@
   const MODEL = 'gemini-3.8-live';
 
   let ws = null, inCtx = null, outCtx = null, micNode = null, micStream = null, srcNode = null, zeroGain = null;
+  // On iOS Safari a page that holds the microphone is in play-and-record, where WebKit de-prioritises the AudioContext's
+  // own output: it goes to the earpiece, quiet, or nowhere, and there is no defaultToSpeaker switch on the web. A media
+  // element fed by a MediaStream from the same context is routed as media, so everything we play goes out through it.
+  let sinkEl = null, sinkDest = null;
+  function outputNode() {
+    const ctx = outCtx;
+    if (!ctx) return null;
+    if (!sinkDest) {
+      try {
+        sinkDest = ctx.createMediaStreamDestination();
+        sinkEl = document.createElement('audio');
+        sinkEl.playsInline = true; sinkEl.setAttribute('playsinline', ''); sinkEl.autoplay = true;
+        sinkEl.srcObject = sinkDest.stream; sinkEl.style.display = 'none';
+        (document.body || document.documentElement).appendChild(sinkEl);
+      } catch (e) { sinkDest = null; sinkEl = null; traceEvent('sink.fail', safeError(e)); }
+    }
+    if (sinkEl && sinkEl.paused) { try { void sinkEl.play()?.catch?.(() => {}); } catch (e) {} }
+    return sinkDest || ctx.destination;
+  }
   let playHead = 0, playing = [], acc = [], running = false, starting = false;
 
   // A small, session-local trace. No content is stored or sent. Only the user's Copy tap exports it.
@@ -87,7 +106,7 @@
   window.liveCopyAudioTrace = async function (button) {
     const t = trace;
     if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
-    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || lastInputRate, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, modelExec:t.modelExec, resume:t.resume, cuts:t.cuts, events:t.events};
+    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || lastInputRate, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, sink:sinkEl ? {paused:!!sinkEl.paused, muted:!!sinkEl.muted, volume:sinkEl.volume} : null, audioSession:(navigator.audioSession && navigator.audioSession.type) || null, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, modelExec:t.modelExec, resume:t.resume, cuts:t.cuts, events:t.events};
     const text = JSON.stringify(summary);
     try {
       await navigator.clipboard.writeText(text);
@@ -116,7 +135,7 @@
       gain.gain.setValueAtTime(0, start);
       gain.gain.linearRampToValueAtTime(.08, start+.02);
       gain.gain.linearRampToValueAtTime(0, start+.19);
-      oscillator.connect(gain); gain.connect(c.destination);
+      oscillator.connect(gain); gain.connect(outputNode() || c.destination);
       oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); traceEvent('tone.ended'); button.textContent='جرّب نغمة الصوت'; };
       oscillator.start(start); oscillator.stop(start+.2);
       traceEvent('tone.started');
@@ -1145,7 +1164,7 @@
     const buf = outCtx.createBuffer(1, f32.length, rate);
     buf.copyToChannel(f32, 0);
     const src = outCtx.createBufferSource();
-    src.buffer = buf; src.connect(outCtx.destination);
+    src.buffer = buf; src.connect(outputNode() || outCtx.destination);
     if (t) {
       const p=t.pcm, lead=ms(playHead-outCtx.currentTime);
       if (playHead) {
