@@ -731,7 +731,7 @@
       // not - but an add while an order is being confirmed is neither, so it waits.
       if (checkout) return { status: 'checkout_in_progress', added: false, say: 'في تأكيد شغال. استنى لما يخلص.' };
       let pid = Number(a.product_id);
-      const explicit = offerAccept.test(phraseNow) || pluralAnswer.test(phraseNow) || /(?:ضيف|هات|حط)/u.test(phraseNow);
+      const explicit = addIntent(phraseNow);
       if (pluralAnswer.test(phraseNow) && offeredGroup.length) {
         toolActed = true; toolActedAt = Date.now(); modelExec('add_to_cart');
         const r = acceptOffer(offeredGroup.slice());
@@ -995,6 +995,13 @@
   const pluralAnswer = /^(?:(?:ايوه|اه|تمام|ماشي) )?(?:ضيفهم|ضفهم|اضيفهم|اضفهم|ضيفهوم|ضفهم كلهم|ضيفهم كلهم|ضيف الاتنين|ضف الاتنين|ضيف دول|حطهم|حطهم في السله)(?: (?:في السله|للفاتوره|للسله))?$/u;
   const offerAnswer = { test: (x) => offerAccept.test(x) || offerReject.test(x) || pluralAnswer.test(x) };
   const isOfferAnswer = phrase => offerAnswer.test(phrase);
+  // «Add» spoken by the customer. A verb that merely appears somewhere in the sentence is not enough: a negation
+  // («ماتضيفش الرز»، «لا تضيف حاجة»، «مش عايز اضيف») or a question («هات سعر اللبن»، «هاتلي الكاش باك») must not fill
+  // the basket. The verb opens the sentence (after a yes or an «I want to»), and a negation or a question word
+  // anywhere vetoes it.
+  const addVerb = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|طيب|يلا) )?(?:(?:عايز|عاوز|ممكن|تقدر|اقدر) )?ت?(?:ضيف|اضيف|ضف|اضف|هات|حط|خد)(?:ه|ها|هم|هولي|لي)?(?: .+)?$/u;
+  const notAnAdd = /(?:^| )(?:لا|لأ|لاء|مش|بلاش|من غير)(?: |$)|(?:^| )(?:ما|م)ت?(?:ضيف|ضف|اضيف|اضف|حط|هات|خد)\S*ش(?: |$)|سعر|بكام|بكم|كاش ?باك|فين|وريني|ورني|اعرض|اشوف|هل |ليه|ايه |امتي/u;
+  const addIntent = (phrase) => !notAnAdd.test(phrase) && (offerAccept.test(phrase) || pluralAnswer.test(phrase) || addVerb.test(phrase));
   const removeCmd = /^(?:(?:لا|ايوه|ماشي|طيب) )?(?:(?:عايز|عاوز|ممكن|اقدر) )?(?:ا|ت)?(?:شيل|امسح|احذف|الغي)(ه|ها)?(?: (?:ال)?(.+?))?(?: (?:من|في) (?:ال)?(?:فاتوره|سله|طلب))?$/u;
   // -> null when it is not a removal; otherwise {target} ('' means "the one I just added").
   function removalIntent(text) {

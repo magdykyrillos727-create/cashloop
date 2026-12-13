@@ -4,7 +4,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(join(here, 'site/live.js'), 'utf8');
 const block = src.slice(src.indexOf('// <commands>'), src.indexOf('// </commands>'));
 const ctx = vm.createContext({ AI2: { name: 'ياسمين' } });
-const api = vm.runInContext(block + '\n({ normalizeVoice, showWords, confirmWords, offerAccept, offerReject, offerAnswer, removalIntent })', ctx);
+const api = vm.runInContext(block + '\n({ normalizeVoice, showWords, confirmWords, offerAccept, offerReject, offerAnswer, removalIntent, addIntent })', ctx);
 let pass = 0, fail = 0;
 const check = (label, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); ok ? pass++ : fail++; if (!ok) console.log('FAIL', label, 'got', JSON.stringify(got), 'want', JSON.stringify(want)); };
 const n = api.normalizeVoice;
@@ -29,4 +29,9 @@ for (const p of ['اكد الطلب','اكدها','اكده','أكّد','اكد'
   check('confirm: ' + p, api.confirmWords.test(n(p)), true);
 for (const p of ['تمام','ايوه','نعم','لا اكد','مش اكد','اكد الطلب لا','الطلب','اكلت','ضيفه','اكد الرز','شيل اكد'])      // never an order by itself
   check('not confirm: ' + p, api.confirmWords.test(n(p)), false);
+// What counts as «add» when the model calls add_to_cart: the verb opens the sentence; a negation or a question vetoes it.
+for (const p of ['ضيف رز','ايوه ضيفه','ضيفهولي','هات ربع كيلو جبنة','حط الرز','عايز اضيفه','ممكن تضيف الرز','ايوه ضيف ده للفاتورة','ضيفهم','ضيف عيش','ضيف مشمش'])
+  check('add: ' + p, api.addIntent(n(p)), true);
+for (const p of ['ماتضيفش الرز','متضيفش اللبن','لا تضيف حاجة','لا ضيفه','مش عايز اضيف','بلاش تضيف','هات سعر اللبن','هاتلي كاش باك الرز','هات بكام الرز','فين الرز','وريني اللبن','ايه اللي تضيفه','الرز غالي'])
+  check('not an add: ' + p, api.addIntent(n(p)), false);
 console.log(`${pass}/${pass + fail} passed`); process.exit(fail ? 1 : 0);
