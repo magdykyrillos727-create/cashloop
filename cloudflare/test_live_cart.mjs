@@ -263,6 +263,9 @@ for (const ordered of [true,false]) {
  simulated(k,'عايز ربع كيلو أرز مصري ميزة'); await wait();
  const rice=observed.at(-1).body.items.find(p=>p.product_id===15557);
  check('Worker reads 250g from the ask and 1kg from the grocery SKU', rice?.requested_grams===250 && rice?.sale_grams===1000);
+ check('Worker prices the asked weight, not the pack', rice?.requested_pack_qty===0.25 && rice?.requested_total_egp===6.49);
+ const cardPrice = (host) => { const walk = (n) => [n, ...n.children.flatMap(walk)]; return walk(host).filter(x => x && typeof x.className === 'string' && x.className.split(/\s+/).includes('lv-price')).at(-1)?.textContent; };
+ check('the card\'s main price is the quarter kilo price and the pack price is the small line', cardPrice(k.__host)==='6.49 ج' && /من عبوة 25.95 ج/.test(textOf(k.__host)));
  check('offer shows the fraction and line price before adding', /0.25/.test(textOf(k.__host)) && /6.49/.test(textOf(k.__host)) && !Object.keys(k.cart.i).length);
  simulated(k,'أيوه ضيفه'); await wait();
  check('quarter kilo persists as one quarter of the confirmed SKU and is spoken', k.cart.i['1:15557']===0.25 && /ربع كيلو من أرز مصري ميزة/.test(k.__spoken.at(-1)));

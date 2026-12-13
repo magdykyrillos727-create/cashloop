@@ -431,6 +431,15 @@ function grocerySaleGrams(r) {
   return read(r.unit) ?? read(r.name_ar) ?? read(r.name_en);
 }
 
+// The fraction of the pack a spoken weight buys. Mass only, a quantity the cart can hold, and nothing that
+// would round the customer's weight to a different one. site/live.js offerQuantity keeps the same rule.
+function packQtyOf(r) {
+  const grams = Number(r.want_grams), sale = grocerySaleGrams(r);
+  if (!Number.isFinite(grams) || grams <= 0 || !Number.isSafeInteger(sale) || sale <= 0) return null;
+  const scaled = (1000 * grams) / sale;
+  return Number.isInteger(scaled) && scaled >= 50 && scaled <= 20000 ? scaled / 1000 : null;
+}
+
 const liveWords = value => words(value).map(w => w.replace(/^ال(?=.{3})/u, ''));
 const liveGeneric = /^(?:بخاخ|بخاخه|اقراص|قرص|شراب|كريم|جل|حبوب|دواء|دوا|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|فيال|لبوس|فوار|جرعه|مجم|ملجم|مكجم|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|drops|injection)$/u;
 function livePharmacyMatch(r, query) {
@@ -557,6 +566,11 @@ async function handle(req, env, url) {
         ask_index: groupIndex(r),
         requested_qty: Number.isSafeInteger(r.want_qty) && r.want_qty > 0 ? r.want_qty : 1,
         sale_grams: grocerySaleGrams(r),
+        // The fraction of the pack the spoken weight buys, and what that fraction costs. The page adds this
+        // same fraction (site/live.js offerQuantity keeps the rule), so the card's price, the spoken price and
+        // the invoice line are one number, and the pack price stays a secondary detail.
+        requested_pack_qty: packQtyOf(r),
+        requested_total_egp: r.price_on_request || packQtyOf(r) == null ? null : Math.round(Number(r.price_cents || 0) * packQtyOf(r)) / 100,
         requested_grams: Number.isFinite(r.want_grams) && r.want_grams > 0 ? r.want_grams : null,
         merchant_id: r.merchant_id,
         name: r.name_ar,
@@ -1191,6 +1205,7 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
 - ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
+- لو العميل طلب وزن، السعر اللي تقوله هو requested_total_egp (نصيب الوزن من العبوة)، وprice_egp هو سعر العبوة الكاملة: متقولش سعر العبوة كأنه سعر اللي طلبه.
 - التطبيق يعرض نتيجة البحث ويسأل أضيفه؟ التطبيق بس بيضيف أو يشيل بعد كلام صريح من العميل، وهو اللي يقول إيه اللي اتضاف أو اتشال بعد ما يتأكد من السلة. متقولش أبداً إنك ضفت أو شلت حاجة.
 - لو العميل قال وريني السلة أو الفاتورة، التطبيق هيفتحها من الكلام الفعلي. نادِ show_invoice، واسكت طول ما السلة مفتوحة. لو سأل عن الكاش باك استخدم أدوات التطبيق للأرقام، من غير تخمين.
 - لو العميل طلب التأكيد بعد ما فتح السلة، نادِ place_order بس. التطبيق هو اللي يطلب موافقة صريحة تانية ويقول رقم الطلب الحقيقي لو اتسجل. اسكت خلال التأكيد؛ متقولش أبدا إن الطلب اتعمل أو اتدفع أو في الطريق.

@@ -316,8 +316,12 @@
       const unit = String(p.unit || '').trim();
       if (unit || pack) el('small', [...new Set([unit, pack].filter(Boolean))].join(' · '), 'lv-pack', detail);
       const price = p.price_egp == null ? null : Math.round(p.price_egp * 100);
-      if (p.requested_grams && offerQuantity(p) != null && price != null) el('small',`${massLabel(p.requested_grams)} · ${offerQuantity(p)} من الوحدة · ${pounds(Math.round(price * offerQuantity(p)))}`,'lv-pack',detail);
-      el('bdi', price == null || p.price_on_request ? 'السعر عند الطلب' : pounds(price), 'lv-price', detail);
+      // The card's price is the price of what he asked for: a quarter kilo of a 1 kg pack is 6.49, not 25.95.
+      // The pack price stays underneath as the unit he is buying a share of, so nothing is hidden from him.
+      const packQty = offerQuantity(p);
+      const askedCents = p.requested_grams && packQty != null && price != null ? Math.round(price * packQty) : null;
+      if (askedCents != null) el('small', `${massLabel(p.requested_grams)} · ${packQty} من عبوة ${pounds(price)}`, 'lv-pack', detail);
+      el('bdi', price == null || p.price_on_request ? 'السعر عند الطلب' : pounds(askedCents ?? price), 'lv-price', detail);
       if (p.cashback?.show_chip && p.cashback.cents > 0) el('small', `كاش باك ${pounds(p.cashback.cents)}`, 'lv-cashback lv-cashback-chip', detail);
       // The same add as saying «ضيف», for a phone that cannot hear the word or a room too loud to speak in.
       // It is still his own tap that adds: the card never adds on its own, and the button says what will go
