@@ -65,6 +65,17 @@
   function resumeOnReturn(event) {
     traceEvent(event.type, document.visibilityState || null);
     if (!running || document.visibilityState === 'hidden') return;
+    // iOS closes the microphone's audio context when the page is backgrounded, and a closed context never resumes:
+    // the capture has to be built again or the rest of the session is deaf (the 55-second silence in his trace).
+    if (!inCtx || inCtx.state === 'closed') {
+      try { micNode?.port && (micNode.port.onmessage = null); micNode?.disconnect(); } catch (e) {}
+      try { srcNode?.disconnect(); } catch (e) {}
+      micNode = null; srcNode = null; inCtx = null;
+      if (micStream) { try { micStream.getTracks().forEach((t) => t.stop()); } catch (e) {} micStream = null; }
+      traceEvent('mic.rebuild', null);
+      void startMic(primeAudio()).catch(() => {});
+      return;
+    }
     for (const [ctx, type] of [[outCtx, 'out'], [inCtx, 'in']]) {
       if (ctx?.state !== 'suspended' && ctx?.state !== 'interrupted') continue;
       try { void resumeAudio(ctx, type)?.catch(() => {}); } catch (e) { traceEvent(`${type}.resume.fail`, safeError(e)); }

@@ -1,0 +1,1215 @@
+import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
+import { staffRoute, staffWho } from './staff.js';
+import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
+import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './tts.js';
+import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words } from './assistant.js';
+import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
+import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
+import { flush as cacheFlush } from './cache.js';
+
+// Cashloop cart API on Cloudflare Workers + D1.
+// Scope of this file: the cart only. Order and wallet live in src/orders.js and
+// src/wallet.js. No handler here writes money or order state.
+
+const DELIVERY_FEE = 2000;   // the 20 EGP delivery line, same number the order charges
+const ALLOWED = ['https://cashloop.pages.dev', 'https://cashloop-checkout.pages.dev', 'http://localhost:8787', 'http://127.0.0.1:8787'];
+const cors = (req) => {
+  const o = req.headers.get('origin') || '';
+  const ok = ALLOWED.includes(o) || /^https:\/\/[a-z0-9-]+\.cashloop\.pages\.dev$/.test(o);
+  return {
+    'access-control-allow-origin': ok ? o : ALLOWED[0],
+    'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+    'access-control-allow-headers': 'content-type,x-user-id,x-device-id,authorization,x-staff-token',
+    'access-control-max-age': '86400',
+    vary: 'origin',
+  };
+};
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+
+const bad = (msg, status = 400) => json({ error: msg }, status);
+
+// Who is asking. A signed-in customer sends the session token the sign-in handed out; a guest sends
+// a device id. The token is the only thing trusted to name a user - a header that simply claims a
+// user id is not accepted, because anyone can type one. The cart is keyed by whichever is present,
+// and the device cart is adopted on sign-in, so nothing is lost by signing in later.
+async function identity(req, env) {
+  const token = tokenFrom(req);
+  const session = token ? await userForToken(env, token) : null;
+  const userId = session ? session.id : null;
+  const deviceId = req.headers.get('x-device-id') || null;
+  if (!userId && !deviceId) return null;
+  return { userId, deviceId, session };
+}
+
+// A confirmation belongs to the basket it was read back from. Any change to the basket - a line added, a
+// quantity changed, a line removed, a cart adopted after sign-in - expires every prepared order that customer
+// has, so an old token cannot place an order the screen is no longer showing.
+async function expireIntents(env, who) {
+  const userId = who.userId || ('guest:' + who.deviceId);
+  try {
+    await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE user_id=? AND status='prepared'").bind(userId).run();
+  } catch (e) { /* a database that cannot answer leaves the token to its own 15-minute expiry */ }
+}
+
+async function openCart(env, who, merchantId) {
+  // One open basket per customer, whatever the store. The basket belongs to the customer and can
+  // hold lines from several stores; the order path charges one delivery fee for the whole basket.
+  const row = who.userId
+    ? await env.DB.prepare(
+        "SELECT * FROM carts WHERE user_id=? AND status='open' ORDER BY created_at DESC LIMIT 1"
+      ).bind(who.userId).first()
+    : await env.DB.prepare(
+        "SELECT * FROM carts WHERE device_id=? AND status='open' ORDER BY created_at DESC LIMIT 1"
+      ).bind(who.deviceId).first();
+  if (row) return row;
+  const id = crypto.randomUUID();
+  await env.DB.prepare(
+    'INSERT INTO carts (id,user_id,device_id,merchant_id) VALUES (?,?,?,?)'
+  ).bind(id, who.userId, who.deviceId, merchantId).run();
+  return await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(id).first();
+}
+
+async function cartView(env, cartId) {
+  const items = await env.DB.prepare(
+    `SELECT ci.id, ci.product_id, ci.variant_id, ci.qty, ci.unit_price_cents,
+            p.merchant_id, m.name AS merchant_name, m.emoji AS merchant_emoji,
+            p.name_ar, p.name_en, p.image_url, p.emoji, p.unit,
+            p.price_cents AS current_price_cents, p.in_stock
+       FROM cart_items ci JOIN products p ON p.id = ci.product_id
+       JOIN merchants m ON m.id = p.merchant_id
+      WHERE ci.cart_id=? ORDER BY m.name, ci.added_at`
+  ).bind(cartId).all();
+  const rows = items.results || [];
+  let subtotal = 0;
+  let repriced = false;
+  for (const r of rows) {
+    subtotal += r.qty * r.unit_price_cents;
+    if (r.current_price_cents !== r.unit_price_cents) repriced = true;
+  }
+  return { cart_id: cartId, items: rows, subtotal_cents: subtotal, repriced, count: rows.length };
+}
+
+// POST /api/cart/items { merchant_id, product_id, variant_id?, qty? }
+// The unique index on (cart_id, product_id, variant_id) is what makes a double
+// tap harmless: the second insert adds to the same row instead of a new one.
+async function addItem(req, env, who) {
+  const b = await req.json().catch(() => null);
+  if (!b || !b.merchant_id || !b.product_id) return bad('merchant_id و product_id مطلوبين');
+  const qty = Math.max(1, Math.min(99, Number(b.qty) || 1));
+  const p = await env.DB.prepare(
+    'SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden FROM products WHERE id=?'
+  ).bind(b.product_id).first();
+  if (!p) return bad('المنتج مش موجود', 404);
+  // A hidden row is a duplicate the owner took off the shelf: it is not a product the buyer can add.
+  if (p.hidden) return bad('المنتج مش موجود', 404);
+  if (p.merchant_id !== Number(b.merchant_id)) return bad('المنتج مش تابع للمحل ده');
+  if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
+
+  const cart = await openCart(env, who, p.merchant_id);
+  let unit = p.price_cents;
+  if (b.variant_id) {
+    const v = await env.DB.prepare(
+      'SELECT id, price_cents, stock FROM product_variants WHERE id=? AND product_id=?'
+    ).bind(b.variant_id, p.id).first();
+    if (!v) return bad('المقاس مش موجود', 404);
+    if (v.stock < qty) return bad('الكمية المطلوبة مش متوفرة', 409);
+    unit = v.price_cents;
+  }
+  await env.DB.prepare(
+    `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+     VALUES (?,?,?,?,?)
+     ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+     DO UPDATE SET qty = MIN(99, cart_items.qty + excluded.qty), updated_at = datetime('now')`
+  ).bind(cart.id, p.id, b.variant_id || null, qty, unit).run();
+  await env.DB.prepare("UPDATE carts SET updated_at=datetime('now') WHERE id=?").bind(cart.id).run();
+  return json(await cartView(env, cart.id));
+}
+
+// PATCH /api/cart/items/:id { qty }  — qty 0 removes the line.
+// A line is only the caller's line if the cart it sits in is the caller's cart: the id is a small
+// number anyone can count up to, so the line is looked up through its cart and the caller, and
+// anything else answers 404 exactly like a line that does not exist.
+async function setQty(req, env, itemId, who) {
+  const b = await req.json().catch(() => null);
+  if (!b || b.qty === undefined) return bad('qty مطلوب');
+  const qty = Number(b.qty);
+  if (!Number.isInteger(qty) || qty < 0 || qty > 99) return bad('qty غير صالح');
+  const item = await env.DB.prepare(
+    `SELECT ci.cart_id, c.user_id, c.device_id
+       FROM cart_items ci JOIN carts c ON c.id = ci.cart_id
+      WHERE ci.id=?`
+  ).bind(itemId).first();
+  if (!item) return bad('السطر مش موجود', 404);
+  const mine = who.userId
+    ? String(item.user_id) === String(who.userId)
+    : (!!who.deviceId && !!item.device_id && String(item.device_id) === String(who.deviceId) && !item.user_id);
+  if (!mine) return bad('السطر مش موجود', 404);
+  if (qty === 0) {
+    await env.DB.prepare('DELETE FROM cart_items WHERE id=?').bind(itemId).run();
+  } else {
+    await env.DB.prepare("UPDATE cart_items SET qty=?, updated_at=datetime('now') WHERE id=?")
+      .bind(qty, itemId).run();
+  }
+  return json(await cartView(env, item.cart_id));
+}
+
+// GET /api/cart?merchant_id=N
+async function getCart(url, env, who) {
+  const merchantId = Number(url.searchParams.get('merchant_id'));
+  if (!merchantId) return bad('merchant_id مطلوب');
+  const cart = await openCart(env, who, merchantId);
+  return json(await cartView(env, cart.id));
+}
+
+// POST /api/cart/adopt — called after sign-in: the guest cart becomes the user's.
+async function adopt(req, env, who) {
+  if (!who.userId || !who.deviceId) return bad('user و device مطلوبين');
+  const guest = await env.DB.prepare(
+    "SELECT * FROM carts WHERE device_id=? AND status='open'"
+  ).bind(who.deviceId).all();
+  for (const g of guest.results || []) {
+    const mine = await env.DB.prepare(
+      "SELECT * FROM carts WHERE user_id=? AND merchant_id=? AND status='open'"
+    ).bind(who.userId, g.merchant_id).first();
+    if (mine) {
+      await env.DB.prepare(
+        `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+         SELECT ?, product_id, variant_id, qty, unit_price_cents FROM cart_items WHERE cart_id=?
+         ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+         DO UPDATE SET qty = MIN(99, cart_items.qty + excluded.qty)`
+      ).bind(mine.id, g.id).run();
+      await env.DB.prepare("UPDATE carts SET status='abandoned' WHERE id=?").bind(g.id).run();
+    } else {
+      await env.DB.prepare('UPDATE carts SET user_id=? WHERE id=?').bind(who.userId, g.id).run();
+    }
+  }
+  return json({ adopted: true });
+}
+
+// A preview Worker version can be given a canned model answer (VOICE_MOCK_JSON) so the whole client path can be
+// run without a model request. Production has no such variable, so the real model is always used there.
+const voiceCallerOf = (env) => env.__voiceCaller || (env.VOICE_MOCK_JSON ? async () => ({ text: env.VOICE_MOCK_JSON, usage: { prompt: 0, output: 0 } }) : undefined);
+// What one request costs the database, in the units D1 bills: statements run and rows read. The free
+// allowance is rows per day and the number was invisible - a turn could read the whole catalogue three
+// times and nobody could tell. The count rides back on the response so a conversation can be measured
+// instead of guessed. first() returns a row rather than a result, so it counts as the one row it asked for.
+function countingDb(env, c) {
+  if (!env || !env.DB) return env;
+  // Which statement spent the rows, for the one request that asks (x-d1-debug). Off by default: the plain
+  // two headers are the contract, the log is for measuring a turn while the cost is being worked on.
+  const rec = (sql, rows) => { if (c.debug) (c.log || (c.log = [])).push([String(sql || '').replace(/\s+/g, ' ').slice(0, 90), rows]); };
+  const note = (r, sql) => {
+    const m = r && r.meta;
+    if (m && typeof m.rows_read === 'number') { c.rows += m.rows_read; rec(sql, m.rows_read); } else rec(sql, 0);
+    return r;
+  };
+  const wrap = (s, sql) => ({
+    bind: (...a) => wrap(s.bind(...a), sql),
+    first: (...a) => { c.st++; return s.first(...a).then((r) => { if (r) { c.rows += 1; rec(sql, 1); } else rec(sql, 0); return r; }); },
+    all: (...a) => { c.st++; return s.all(...a).then((r) => note(r, sql)); },
+    run: (...a) => { c.st++; return s.run(...a).then((r) => note(r, sql)); },
+    raw: (...a) => { c.st++; rec(sql, 0); return s.raw(...a); },
+    // The statement underneath, so batch() can hand D1 the real prepared statements it expects.
+    stmt: s,
+    sql,
+  });
+  const DB = {
+    prepare: (sql) => wrap(env.DB.prepare(sql), sql),
+    batch: (stmts) => {
+      const list = (stmts || []).map((x) => (x && x.stmt) || x);
+      const sqls = (stmts || []).map((x) => (x && x.sql) || '');
+      c.st += list.length;
+      return env.DB.batch(list).then((rs) => (rs || []).map((r, i) => note(r, sqls[i])));
+    },
+    exec: (sql) => { c.st++; return env.DB.exec(sql); },
+    dump: () => env.DB.dump(),
+  };
+  return { ...env, DB };
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const started = Date.now();
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
+    const cost = { st: 0, rows: 0, debug: req.headers.get('x-d1-debug') === '1' };
+    let res, dbEnv = env;
+    try {
+      dbEnv = countingDb(env, cost);
+      res = await handle(req, dbEnv, url);
+    } catch (e) {
+      // The free row allowance is the one failure the app cannot fix by asking again in a second: D1 refuses
+      // every statement until midnight UTC, so the answer is a 503 the screen can read, not a stack trace
+      // that looks like a broken login. Everything else is still a real bug and is rethrown.
+      const msg = String((e && e.message) || e);
+      if (/exceeded D1's free tier/i.test(msg)) {
+        res = new Response(JSON.stringify({
+          error: 'الخدمة مش متاحة دلوقتي، جرب تاني بعد شوية',
+          code: 'SERVICE_UNAVAILABLE',
+          retry_after_utc: new Date(Date.now() + 86400000).toISOString().slice(0, 10) + 'T00:00:00Z',
+        }), { status: 503, headers: { 'content-type': 'application/json' } });
+      } else {
+        throw e;
+      }
+    }
+    const h = cors(req);
+    for (const k in h) res.headers.set(k, h[k]);
+    if (res.headers.has('server-timing')) {
+      res.headers.append('server-timing', `worker;dur=${Date.now() - started}`);
+      if (req.headers.get('origin') === h['access-control-allow-origin']) res.headers.set('timing-allow-origin', h['access-control-allow-origin']);
+    }
+    res.headers.set('x-d1-statements', String(cost.st));
+    res.headers.set('x-d1-rows', String(cost.rows));
+    // One ask that reads 50,000 rows is a sixth of the day's allowance. The header makes it visible on the
+    // request that spent it instead of in tomorrow's analytics.
+    if (cost.rows > 20000) res.headers.set('x-d1-heavy', '1');
+    // One row per request in the console, written after the answer: what it read, how long it took, and which
+    // tools it used. The sentence is kept only when the owner typed it; a spoken request keeps the tool names
+    // and the counts, never the words. waitUntil keeps the write off the response path.
+    try {
+      const kind = url.pathname === '/api/assistant' ? 'assistant'
+        : url.pathname.startsWith('/api/live/') ? 'live'
+        : url.pathname === '/api/assistant/voice' ? 'voice' : 'api';
+      const c = (dbEnv && dbEnv.__console) || {};
+      const entry = { kind, path: url.pathname.replace(/^\/api/, ''), rows: cost.rows, ms: Date.now() - started,
+        tools: c.tools || '', text: c.text == null ? null : c.text, userId: c.userId || null };
+      // Every request is logged, not only the assistant's: the owner asked to see what a search, a browse and a
+      // cart action each cost, and that answer needs one row per action. It is one row written and no read, so
+      // the log cannot become the cost it is measuring; the console's own pages are the one exception.
+      if (!url.pathname.startsWith('/api/console')) {
+        const write = logRequest(env, entry);
+        if (ctx && ctx.waitUntil) ctx.waitUntil(write); else await write;
+      }
+    } catch (e) {
+      // the console never costs a caller an answer
+    }
+    if (cost.debug && cost.log) {
+      res.headers.set('x-d1-log', Buffer.from(JSON.stringify(cost.log)).toString('base64'));
+      res.headers.set('access-control-expose-headers', 'x-d1-statements, x-d1-rows, x-d1-log');
+    }
+    return res;
+  },
+};
+
+async function quoteCart(env, who, items, useWallet) {
+  const ids = [...new Set(items.map(i => Number(i.product_id)).filter(Boolean))];
+  const rows = await env.DB.prepare(
+    `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.unit, p.image_url, p.price_cents, p.price_on_request, p.in_stock,
+            p.cashback_kind, p.cashback_value,
+            cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
+            COALESCE(p.hidden,0) AS hidden,
+            m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp, m.show_cashback
+       FROM products p JOIN merchants m ON m.id = p.merchant_id
+       LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
+      WHERE p.id IN (${ids.map(() => '?').join(',')})`
+  ).bind(...ids).all();
+  const by = new Map((rows.results || []).map(r => [r.id, r]));
+  // A card can sell the same dish as سنجل and as دابل, each with its own price. The quote charges the
+  // unit on the chip the customer picked, and says which unit that is, or the basket and the card
+  // disagree by the price of the difference.
+  const vids = [...new Set(items.map(i => Number(i.variant_id)).filter(Boolean))];
+  const vrows = vids.length ? ((await env.DB.prepare(
+    `SELECT id, product_id, price_cents, stock, size FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
+  ).bind(...vids).all()).results || []) : [];
+  const vby = new Map(vrows.map(v => [Number(v.id), v]));
+  const groups = new Map();
+  let por = 0;
+  // A line the quote cannot price is named in the answer, never dropped: a smaller total with no word about
+  // it is how a customer pays for a basket he did not build. The order path refuses the same lines outright,
+  // so the quote tells that truth before he gets that far.
+  const missing = [];
+  for (const it of items) {
+    const p = by.get(Number(it.product_id));
+    if (!p) { missing.push({ product_id: Number(it.product_id), reason: 'not_found' }); continue; }
+    if (p.hidden) { missing.push({ product_id: p.id, name: p.name_ar, reason: 'hidden' }); continue; }
+    if (!p.in_stock) { missing.push({ product_id: p.id, name: p.name_ar, reason: 'out_of_stock' }); continue; }
+    const qty = Math.max(0.05, Math.min(99, Number(it.qty) || 1));
+    if (p.price_on_request) por = 1;
+    const g = groups.get(p.merchant_id) || {
+      id: p.merchant_id, name: p.merchant_name, emoji: p.merchant_emoji, sector: p.sector,
+      pickup: p.pickup, cashback_bp: p.cashback_bp || 0, lines: [], gross: 0,
+    };
+    const v = it.variant_id ? vby.get(Number(it.variant_id)) : null;
+    if (it.variant_id && (!v || Number(v.product_id) !== Number(p.id) || Number(v.stock) < qty)) {
+      missing.push({ product_id: p.id, name: p.name_ar, reason: 'variant_unavailable' }); continue;
+    }
+    const unitPrice = (v && Number(v.product_id) === Number(p.id) && v.price_cents > 0) ? v.price_cents : p.price_cents;
+    const line = Math.round(unitPrice * Math.round(qty * 1000) / 1000);
+    g.gross += line;
+    g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, cashback_kind: p.cashback_kind || null, cashback_value: p.cashback_value == null ? null : Number(p.cashback_value),
+      cat_cashback_kind: p.cat_cashback_kind || null, cat_cashback_value: p.cat_cashback_value == null ? null : Number(p.cat_cashback_value),
+      name: (v && v.size) ? `${p.name_ar} ${v.size}` : p.name_ar,
+      name_en: p.name_en || '', image_url: p.image_url, cashback: p.price_on_request ? null : cashbackInfo(p, line, qty, true), price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
+    groups.set(p.merchant_id, g);
+  }
+  const stores = [...groups.values()].map(g => ({
+    id: g.id, name: g.name, emoji: g.emoji, sector: g.sector, pickup: g.pickup,
+    lines: g.lines, gross: g.gross, cash: g.gross,
+    cashback: Math.floor((g.lines.filter((l) => !l.cashback_kind && !l.cat_cashback_kind).reduce((a, l) => a + l.line, 0) * g.cashback_bp) / 10000)
+      + g.lines.filter((l) => l.cashback_kind || l.cat_cashback_kind).reduce((a, l) => a + lineCashbackCents({ ...l, line_total_cents: l.line }, g.cashback_bp), 0),
+  }));
+  const subtotal = stores.reduce((a, s) => a + s.gross, 0);
+  const allCollectOnly = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup === 1);
+  const uid = who.userId || ('guest:' + who.deviceId);
+  const balances = await env.DB.prepare(`SELECT
+    CASE WHEN ? THEN 0 ELSE (SELECT COALESCE(SUM(deliveries_left),0) FROM delivery_passes WHERE user_id=?) END AS left,
+    (SELECT COALESCE(SUM(amount_cents),0) FROM wallet_entries WHERE user_id=?) AS balance`)
+    .bind(allCollectOnly ? 1 : 0, uid, uid).first();
+  const left = balances?.left || 0;
+  const passActive = !allCollectOnly && left > 0;
+  const delivery = allCollectOnly ? 0 : (passActive ? 0 : DELIVERY_FEE);
+  const cashback = stores.reduce((a, s) => a + s.cashback, 0);
+  const total = subtotal + delivery;
+  const balance = balances?.balance || 0;
+  const walletAllowed = balance >= total && total > 0 ? 1 : 0;
+  const walletUsed = (useWallet && walletAllowed) ? total : 0;
+  return {
+    stores, subtotal,
+    delivery_fee: allCollectOnly ? 0 : DELIVERY_FEE, delivery_due: delivery, pass_active: passActive, remaining_deliveries: left,
+    wallet_allowed: walletAllowed, wallet_balance: balance, wallet_used: walletUsed,
+    cash_to_pay: total - walletUsed,
+    new_cashback: walletUsed > 0 ? Math.floor(cashback * (total - walletUsed) / total) : cashback, delivery_saving: passActive ? DELIVERY_FEE : 0,
+    has_price_on_request: !!por,
+    missing,
+  };
+}
+
+function cashbackInfo(row, gross, qty = 1, quotedLine = false) {
+  const kind = row.cashback_kind || row.cat_cashback_kind || 'percent';
+  const value = Number(row.cashback_kind ? row.cashback_value : row.cat_cashback_kind ? row.cat_cashback_value : row.cashback_bp) || 0;
+  const cents = lineCashbackCents({ ...row, qty, line_total_cents: gross }, row.cashback_bp);
+  const effectiveKind = value > 0 ? kind : 'percent';
+  const effectiveValue = value > 0 ? value : Number(row.cashback_bp) || 0;
+  return { cents, kind: effectiveKind, value: effectiveValue,
+    unit: effectiveKind === 'amount' ? 'piasters' : 'basis_points',
+    mode: quotedLine ? 'line' : 'cash_item', show_chip: Number(row.merchant_id) !== 3 && row.show_cashback !== 0 };
+}
+
+const cashMoney = (n) => (Number(n || 0) / 100).toFixed(2);
+async function answerCashback(env, who, body, reply) {
+  if (reply?.intent !== 'cashback') return reply;
+  const item = body.cashback_product;
+  if (Number.isSafeInteger(item?.product_id) && item.product_id > 0) {
+    const q = await quoteCart(env, who || {}, [{product_id: item.product_id, variant_id: item.variant_id || null, qty: 1}], false);
+    const l = q.stores[0]?.lines[0];
+    if (l?.cashback) {
+      const c = l.cashback;
+      const rate = c.kind === 'amount' ? `${cashMoney(c.value)} جنيه للوحدة` : `${c.value / 100}٪`;
+      return { ...reply, cashback: c.cents, answer: `${l.name}: الكاش باك ${rate}، يعني ${cashMoney(c.cents)} جنيه على سعر ${cashMoney(l.price)} جنيه لو الدفع كاش.` };
+    }
+    return { ...reply, answer: 'مش قادر أحسب الكاش باك للمنتج ده دلوقتي. اتأكد إنه متاح وسعره ظاهر.' };
+  }
+  if (Array.isArray(body.cart?.items) && body.cart.items.length && body.cart.items.length <= 40 && body.cart.items.every(l => Number(l?.product_id) > 0)) {
+    const q = await quoteCart(env, who || {}, body.cart.items, !!body.use_wallet);
+    if (q.missing.length || q.has_price_on_request) return { ...reply, answer: 'راجع الأصناف اللي مش متاحة أو سعرها عند الطلب عشان نعرف كاش باك السلة.' };
+    return { ...reply, cashback: q.new_cashback, answer: `الكاش باك على أصناف السلة كلها ${cashMoney(q.new_cashback)} جنيه، نفس المبلغ اللي في الفاتورة.` };
+  }
+  return reply;
+}
+
+async function handle(req, env, url) {
+  {
+    const path = url.pathname.replace(/^\/api/, '');
+    const who = await identity(req, env);
+    // Accounts and sessions. A session is a token on the user row in D1, so it outlives a Worker
+    // restart; the storefront sends it back as Authorization: Bearer or x-token.
+    if (path === '/auth/register' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await registerUser(env, { phone: b.phone, name: b.name, password: b.password });
+      if (r.error) return bad(r.error, r.code || 400);
+      if (who && who.deviceId) await adopt(req, env, { userId: r.user.id, deviceId: who.deviceId });
+      return json(r);
+    }
+    if (path === '/auth/login' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const r = await loginUser(env, { identifier: b.identifier || b.phone, password: b.password, deviceId: who && who.deviceId });
+      if (r.error) return bad(r.error, r.code || 400);
+      if (who && who.deviceId) await adopt(req, env, { userId: r.user.id, deviceId: who.deviceId });
+      return json(r);
+    }
+    if (path === '/auth/me' && req.method === 'GET') {
+      if (!who || !who.session) return bad('سجّل دخول الأول', 401);
+      return json({ user: publicUser(who.session) });
+    }
+    if (path === '/auth/logout' && req.method === 'POST') {
+      await logoutUser(env, tokenFrom(req));
+      return json({ ok: true });
+    }
+    // ── Live voice: a test page on the same link, with the model key never in the browser ──────────────
+    // The browser cannot hold the key, so the Worker mints a short-lived token that can start one session
+    // with one model and nothing else. These two routes exist for /live-test and are off unless
+    // LIVE_TEST is "1", the same way /tts is off unless TTS_ENABLED is.
+    if (path === '/live/models' && req.method === 'GET') {
+      if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      if (!(await liveOwner(req, env))) return bad('مش مسموح', 403);
+      const key = env.GEMINI_API_KEY;
+      if (!key) return json({ error: 'no key on the Worker' }, 503);
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+        headers: { 'x-goog-api-key': key },
+      });
+      const t = await r.text();
+      let body = null;
+      try { body = JSON.parse(t); } catch (e) { body = { raw: t.slice(0, 800) }; }
+      const live = ((body && body.models) || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes('bidiGenerateContent'))
+        .map((m) => ({ name: m.name, methods: m.supportedGenerationMethods }));
+      return json({ status: r.status, live_models: live, error: body && body.error ? body.error : undefined });
+    }
+    // The live page's only window on the catalogue: the model asks, the Worker searches the same rows the
+    // assistant searches, and the page never sees a price it could have made up.
+    if (path === '/live/search' && req.method === 'GET') {
+      if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      // The tool the live session calls. It takes the same rule as /live/token: any signed-in customer, and an
+      // anonymous request refused. It used to be the owner's allow-list, and opening the token route alone left
+      // every other customer's session with a search that answered 403 - which the model, having no rows, then
+      // reported as «مش موجود عندنا» for everything he said.
+      const caller = await identity(req, env);
+      if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
+      const rawQuery = String(url.searchParams.get('q') || '').trim().slice(0, 200);
+      const q = rawQuery
+        .replace(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+/u, '')
+        .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, '');
+      if (!q) return bad('السؤال ناقص', 400);
+      let rows = await searchProducts(env, q, 6);
+      // How people say a name and how the shelf spells it are not always the same word: he said «فيليكس» and
+      // the row is «فليكس». The long vowels are what move, so when the shelf answers nothing the same ask is
+      // tried once more with ي and و taken out of both sides. A second look, never a substitute: if this also
+      // finds nothing the answer stays "not available".
+      let loose = false;
+      if (!rows || !rows.length) {
+        // The same loose pass the assistant uses: it answers from the trigram index (migration 0022) instead of
+        // the LIKE over every product this route used to run. That LIKE was the last whole-catalogue read on the
+        // live path - one ask that missed cost ~18,000 rows - and it is gone rather than merely capped.
+        rows = await looseSearch(env, q, 6);
+        loose = (rows || []).length > 0;
+      }
+      const displayTerms = rawQuery !== q ? words(q) : [];
+      const items = (rows || []).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
+        // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
+        // the page having to guess which row it meant.
+        product_id: r.id,
+        merchant_id: r.merchant_id,
+        name: r.name_ar,
+        name_en: r.name_en || '',
+        price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
+        unit: r.unit || '',
+        shop: r.merchant_name || '',
+        image_url: r.image_url || null,
+        cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents),
+        in_stock: !!r.in_stock,
+        rx: !!r.rx,
+        // The word he said is not on the shelf and this row is the same word with the feminine ending cut off.
+        // The model may talk about it, but it may not add it without asking him first.
+        approximate: r._approx ? { from: r._approx.from, to: r._approx.to } : null,
+      }));
+      // A counter, never the words: how often the shelf answers the voice, and how often it answers nothing.
+      // That is what makes a "not found" explainable later without keeping anything the customer said.
+      await countLive(env, items.length ? 'live-search' : 'live-search-miss');
+      const who = await consoleOwner(req, env);
+      env.__console = { tools: 'search_products:' + items.length, userId: who && who.userId, text: null };
+      return json({ q, count: items.length, items, loose, approximate: items.some((x) => x.approximate) });
+    }
+    // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
+    // One load reads the log once. There is no polling and no timer: a console that watched the database
+    // would spend the allowance it exists to protect.
+    if (path === '/console' && req.method === 'GET') {
+      // The owner changed a setting and does not want to wait out the minute: this forgets the settings cache on
+      // every isolate at once, by moving a stamp they check. Nothing chargeable is cached, so nothing chargeable
+      // can go stale here either.
+      if (path === '/admin/cache/flush' && req.method === 'POST') {
+        if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
+        const stamp = await cacheFlush(env);
+        return json({ ok: true, flushed_at: stamp });
+      }
+      if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
+      if (!(await consoleReady(env))) {
+        return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">'
+          + '<body style="font:16px system-ui;padding:24px">الكونسول محتاج ميجريشن 0023 على الداتابيز. '
+          + 'لسه مااتطبّقش، فمفيش جدول يتسجل فيه.</body></html>',
+          { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+      await prune(env);
+      const t = await totals(env);
+      return new Response(consolePage(t), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    }
+    if (path === '/console/rows' && req.method === 'GET') {
+      if (!(await consoleOwner(req, env))) return bad('مش مسموح', 403);
+      const t = await totals(env);
+      return json({ totals: t, rows: await consoleRows(env, Number(url.searchParams.get('limit') || 200)) });
+    }
+    if (path === '/live/token' && req.method === 'POST') {
+      if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      // Any signed-in customer may open a live session, not only the owner's account. Authentication is still the
+      // gate - an anonymous request gets nothing - and the two counters below keep one person, or one busy day,
+      // from spending the whole allowance.
+      const who = await identity(req, env);
+      if (!who || !who.userId) return bad('لازم تسجّل دخول الأول', 401);
+      const key = env.GEMINI_API_KEY;
+      if (!key) return json({ error: 'no key on the Worker' }, 503);
+      // A test route that mints tokens is a route that spends quota, and the URL is public. A hard count
+      // per day keeps whoever finds it from eating the allowance the test needs.
+      const cap = Number(env.LIVE_TOKEN_CAP || 40);
+      if ((await liveTokensToday(env)) >= cap) return bad('تست اللايف خلص النهاردة', 429);
+      // A per-user ceiling on top of the daily total: one phone cannot take the whole day's sessions, so opening
+      // the route to every customer does not hand any single account the allowance.
+      const userCap = Number(env.LIVE_USER_CAP || 5);
+      if ((await liveTokensFor(env, who.userId)) >= userCap) {
+        return bad('وصلت لحد جلسات الصوت المسموح لك النهاردة، جرّب تاني بكره', 429);
+      }
+      const b = await req.json().catch(() => ({}));
+      const model = String(b.model || '').trim();
+      if (!model) return bad('model مطلوب', 400);
+      if (!/^(models\/)?[\w.\-]+$/.test(model)) return bad('model غلط', 400);
+      // One token, one session, a short life: a token that leaks cannot be reused and cannot be re-pointed
+      // at another model.
+      const now = Date.now();
+      // The REST field is bidiGenerateContentSetup (the SDK calls it liveConnectConstraints). With no
+      // fieldMask the whole session setup comes from here, so the browser cannot re-point the token at
+      // another model or ask for something this route did not allow.
+      const body = {
+        uses: 1,
+        expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
+        newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(),
+        bidiGenerateContentSetup: {
+          model: model.startsWith('models/') ? model : 'models/' + model,
+          generationConfig: { responseModalities: ['AUDIO'] },
+          sessionResumption: {},
+          // The rules live here, not in the page: a token that leaked would still be talking as Cashloop.
+          systemInstruction: { parts: [{ text: LIVE_SYSTEM }] },
+          tools: [{ functionDeclarations: LIVE_TOOLS }],
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+        },
+      };
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(body),
+      });
+      const t = await r.text();
+      if (!r.ok) return json({ error: 'token failed', status: r.status, body: t.slice(0, 400) }, 502);
+      let out = {};
+      try { out = JSON.parse(t); } catch (e) { return json({ error: 'bad json', body: t.slice(0, 300) }, 502); }
+      await noteLiveToken(env, who.userId);
+      return json({ token: out.name, expires: body.expireTime, model });
+    }
+    // Gemini TTS behind a flag. A route that spends quota is not something a deploy switches on by itself:
+    // with TTS_ENABLED unset it answers 404 exactly like a route that does not exist.
+    if (path === '/tts' && req.method === 'POST') {
+      if (env.TTS_ENABLED !== '1') return bad('مش موجود', 404);
+      const b = await req.json().catch(() => null);
+      // The answer's first sentence, not a page of text: a long body is a slow request and a long wait.
+      const text = String((b && b.text) || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+      if (!text) return bad('النص ناقص', 400);
+      // The app counts its own spoken answers and stops before Google does. Past the count the phone speaks
+      // with its own voice and the text is already on screen, so the customer loses the nicer voice, not the answer.
+      const cap = Number(env.TTS_DAILY_CAP || 60);
+      const used = await ttsCallsToday(env);
+      if (used >= cap) return bad('صوت النهاردة خلص', 429);
+      const t = await synthesize(env, { text, voice: (b && b.voice) || TTS_VOICE, style: (b && b.style) || TTS_STYLE });
+      if (t.error) return bad(t.error, t.code || 502);
+      await noteTtsCall(env);
+      return json(t);
+    }
+    // The assistant. Public, like the Node one: the catalogue search reads only public rows, and a
+    // customer who is not signed in can still ask what something costs.
+    if (path === '/assistant' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      const caller2 = await identity(req, env);
+      const r = await answerCashback(env, caller2, b, await assistantRespond(env, b.q || b.text, b.pending, { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId }, b.cart));
+      if (r && !r.error) env.__console = { tools: toolsFrom(r), userId: caller2 && caller2.userId,
+        text: isOwner(env, caller2) ? String(b.q || b.text || '') : null };
+      return r.error ? bad(r.error, r.code || 400) : json(r);
+    }
+    // The recording, not the phone's guess at it. A recogniser turns "يا كاشلوب" into "لك شروق" and the
+    // sentence is lost before any of this can help; the audio itself still carries the words. A failure
+    // here returns nothing and the app falls back to its own recogniser, so this is never a dead mic.
+    // The whole spoken flow in one call: hear the recording, match every spoken item against the index, decide
+    // each one, and price the invoice in code. It exists so the flow can be proved end to end on a real recording
+    // without spending a second model request on the reply.
+    if (path === '/voice/order' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b || !b.audio) return bad('التسجيل ناقص', 400);
+      const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, voiceCallerOf(env));
+      if (!ex) return bad('مقدرتش أسمع التسجيل', 502);
+      const out = { extraction: ex.items, usage: ex.usage };
+      Object.assign(out, await voiceOrder(env, ex, null, env.__voiceSearch));
+      return json(out);
+    }
+    if (path === '/stt' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b || !b.audio) return bad('التسجيل ناقص', 400);
+      const audio = String(b.audio);
+      if (audio.length > 2400000) return bad('التسجيل طويل', 413);
+      const r = await transcribeAudio(env, audio, b.mime || 'audio/webm');
+      const dbg = req.headers.get('x-debug') === '1';
+      return r ? json({ text: r.text, model: r.model, ...(dbg ? { usage: r.usage, hints: r.hints } : {}) }) : bad('مقدرتش أسمع التسجيل', 502);
+    }
+    // The voice screen's path, spoken or typed. It answers a sentence with the shelf's own lines and
+    // never places an order, so it is open to a guest: a customer who has not signed up yet must still
+    // be able to talk to her. It used to demand a session, which left the voice screen dead for every
+    // new customer - the basket is this browser's own, keyed by the device id, so nothing here needs
+    // an account. Signing in is what saves the order to a wallet, not what lets him ask a price.
+    // Temporary probe: which models this key can still call today, and what each one's free-tier daily limit
+    // is. Costs one tiny request per model. Gated on the debug header and removed once the limits are known.
+    // One model, one request, and only for whoever holds the probe key. It used to be open to anyone who
+    // sent a debug header, which let a stranger spend the shop's daily allowance six calls at a time.
+    if (path === '/_probe' && req.method === 'GET' && env.PROBE_KEY && req.headers.get('x-probe-key') === env.PROBE_KEY) {
+      const key = env.GEMINI_API_KEY;
+      const names = [(env.GEMINI_MODEL || 'gemini-3.6-flash').split(',')[0].trim()];
+      const out = [];
+      for (const n of names) {
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${n}:generateContent`, {
+            method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'قول تمام' }] }], generationConfig: { maxOutputTokens: 5, thinkingConfig: { thinkingBudget: 0 } } }),
+          });
+          const t = await r.text();
+          const limit = (t.match(/limit:\s*(\d+)/) || [])[1] || null;
+          const retry = (t.match(/retry in ([^."]+)/) || [])[1] || null;
+          out.push({ model: n, status: r.status, limit, retry, msg: r.ok ? 'ok' : t.slice(0, 140).replace(/\s+/g, ' ') });
+        } catch (e) { out.push({ model: n, status: 0, msg: String(e).slice(0, 80) }); }
+      }
+      return json({ env_model: env.GEMINI_MODEL || null, probe: out });
+    }
+    // Token counting, exact and free: countTokens bills nothing and reads no rows, so the price of a request
+    // can be measured instead of estimated. Gated on the debug header while it is being used for sizing.
+    if (path === '/_count' && req.method === 'POST' && req.headers.get('x-debug') === '1') {
+      const b = await req.json().catch(() => null);
+      if (!b || !b.text) return bad('text مطلوب', 400);
+      const model = (b.model || 'gemini-3.1-flash-lite').trim();
+      const body = b.system
+        ? { systemInstruction: { parts: [{ text: String(b.system) }] }, contents: [{ role: 'user', parts: [{ text: String(b.text) }] }] }
+        : { contents: [{ role: 'user', parts: [{ text: String(b.text) }] }] };
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:countTokens`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(body),
+      });
+      const t = await r.text();
+      if (!r.ok) return json({ error: `http ${r.status}`, body: t.slice(0, 300) });
+      return json({ model, ...JSON.parse(t) });
+    }
+    if (path === '/assistant/voice' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      if (!b) return bad('البيانات ناقصة', 400);
+      // The wallet balance and the delivery pass belong to whoever is asking, so the caller is resolved here
+      // and handed to the assistant: the invoice lines and the model's context use the same numbers.
+      const caller = await identity(req, env);
+      const who2 = { userId: caller && caller.userId, deviceId: caller && caller.deviceId };
+      // A recording goes through the voice flow: hear it once, decide every spoken item in code. Text keeps the
+      // text path. A failed hearing is an error the app can show, never a guessed order.
+      let r;
+      if (b.audio) {
+        const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, voiceCallerOf(env));
+        // The model is the optional ear, not the only one: when it is unavailable the app must say so plainly
+        // and send the customer to the phone's own recogniser or the keyboard. `code` is what the page reads;
+        // the status is 503 because the service is temporarily unable, not because the request was wrong.
+        if (!ex) return json({ error: 'الصوت مش متاح دلوقتي — اكتب طلبك وأنا أنفذه', code: 'stt_unavailable' }, 503);
+        // The words the customer said go through the same assistant the text path uses, so a spoken sentence
+        // reaches the tools: the search, the cart, the invoice, the alternatives and the shop's own facts. The
+        // deterministic spoken flow stays as the fallback if the assistant cannot answer.
+        r = await assistantRespond(env, ex.transcript, b.pending, who2, b.cart);
+        if (!r || r.error) r = await voiceOrder(env, ex, who2, env.__voiceSearch);
+        if (r && !r.error) { r.transcript = ex.transcript; r.store_hint = ex.store_hint; r.decisions = r.decisions || ex.items; }
+      } else {
+        r = await assistantRespond(env, b.text || b.q, b.pending, who2, b.cart);
+      }
+      // A spoken request leaves its tools and their counts in the console and nothing else: not the words the
+      // customer said, not the recording, not the rows it matched.
+      r = await answerCashback(env, who2, b, r);
+      if (r && !r.error) env.__console = { tools: toolsFrom(r), userId: who2.userId, text: null };
+      if (r.error) return bad(r.error, r.code || 400);
+      // A temporary window into what the model read, so the read can be seen on a live request instead of
+      // guessed at from the answer. Only when the caller asks for it.
+      if (req.headers.get('x-debug') === '1') return json(r);
+      if (r.model_json) delete r.model_json;
+      return json(r);
+    }
+    // Everything below this line names a caller: the basket, the wallet, the quote, the order being
+    // cancelled. A request with neither a session nor a device id has no caller, and must be told that
+    // instead of crashing on a null. Staff routes are the exception - they carry a staff token of their
+    // own - so they are let through to their own check, and the build and health answers stay public.
+    // Delivering is a shop's act, not the customer's: its own staff-token check is the door, so a
+    // merchant with no customer session must reach it instead of being turned away here.
+    const staffAct = path.startsWith('/staff/') || path.startsWith('/admin/') || /^\/orders\/\d+\/deliver$/.test(path);
+    if (!who && !staffAct && path !== '/version' && path !== '/health') {
+      return bad('محتاج تسجيل دخول أو device id', 401);
+    }
+
+    try {
+      if (path === '/cart' && req.method === 'GET') return await getCart(url, env, who);
+      if (path === '/cart/items' && req.method === 'POST') {
+        const r = await addItem(req, env, who);
+        await expireIntents(env, who);
+        return r;
+      }
+      if (path === '/cart/adopt' && req.method === 'POST') {
+        const r = await adopt(req, env, who);
+        await expireIntents(env, who);
+        return r;
+      }
+      const m = path.match(/^\/cart\/items\/(\d+)$/);
+      if (m && (req.method === 'PATCH' || req.method === 'DELETE')) {
+        if (req.method === 'DELETE') {
+          const b = new Request(req.url, { method: 'POST', body: JSON.stringify({ qty: 0 }), headers: req.headers });
+          const r = await setQty(b, env, Number(m[1]), who);
+          await expireIntents(env, who);
+          return r;
+        }
+        const r = await setQty(req, env, Number(m[1]), who);
+        await expireIntents(env, who);
+        return r;
+      }
+      // The quote the drawer shows before he confirms. It prices the basket from the shelf, adds the
+      // delivery line unless a pass covers it, and says how many deliveries are left - the same
+      // numbers the order charges, so the basket never reads one thing and the order another.
+      if (path === '/quote' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const items = (b && Array.isArray(b.items)) ? b.items : [];
+        if (!items.length) return bad('items مطلوبين');
+        const started = Date.now();
+        const res = json(await quoteCart(env, who, items, !!b.use_wallet));
+        res.headers.set('server-timing', `quote;dur=${Date.now() - started}`);
+        return res;
+      }
+      if (path === '/orders' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        if (!b || !b.cart_id) return bad('cart_id مطلوب');
+        const r = await placeOrder(env, {
+          userId: who.userId || ('guest:' + who.deviceId),
+          cartId: b.cart_id, merchantId: b.merchant_id ? Number(b.merchant_id) : null,
+          address: b.address || null, payment: b.payment || 'cash',
+        });
+        return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
+      }
+      // POST /api/orders/direct — the static storefront has no server cart of its own: it sends the lines it
+      // is showing and this places the order in the same request. idem_key makes a double tap harmless.
+      //
+      // The screen is the reference until the tap, and the server is the reference at the tap. The lines
+      // carry what the customer was shown (the unit price on the drawer), the basket is priced here from one
+      // read of the rows it names - never by walking the catalogue - the arithmetic is in memory, and the
+      // order is written only when the numbers still agree. No model, no second pass.
+      if (path === '/orders/direct' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        if (!b || !Array.isArray(b.items) || !b.items.length) return bad('items مطلوبين');
+        const userId = who.userId || ('guest:' + who.deviceId);
+        const idemKey = b.idem_key ? String(b.idem_key).slice(0, 64) : null;
+        if (b.shown_total && idemKey) {
+          const existing = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+          if (existing) return json({ order: existing, duplicate: true });
+        }
+        const lines = b.items.map((it) => ({
+          merchant_id: Number(it.merchant_id) || 0,
+          product_id: Number(it.product_id) || 0,
+          variant_id: it.variant_id ? Number(it.variant_id) : 0,
+          qty: Math.max(0.05, Math.min(99, Number(it.qty) || 1)),
+          // the price the drawer showed, when the page sent one
+          shown: (it.unit_price_cents === null || it.unit_price_cents === undefined || it.unit_price_cents === '')
+            ? null : Number(it.unit_price_cents),
+        })).filter((l) => l.product_id);
+        if (!lines.length) return bad('items مطلوبين');
+
+        // One read for the whole basket and one for its units: six lines are two queries, not twelve, and a
+        // basket that names nothing else reads nothing else.
+        const ids = [...new Set(lines.map((l) => l.product_id))];
+        const prodRows = await env.DB.prepare(
+          `SELECT id, merchant_id, price_cents, in_stock, COALESCE(hidden,0) AS hidden
+             FROM products WHERE id IN (${ids.map(() => '?').join(',')})`
+        ).bind(...ids).all();
+        const prods = new Map((prodRows.results || []).map((r) => [Number(r.id), r]));
+        const vids = [...new Set(lines.map((l) => l.variant_id).filter(Boolean))];
+        const vars = new Map();
+        if (vids.length) {
+          const vRows = await env.DB.prepare(
+            `SELECT id, product_id, price_cents, COALESCE(stock,0) AS stock
+               FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
+          ).bind(...vids).all();
+          for (const r of (vRows.results || [])) vars.set(Number(r.id), r);
+        }
+
+        const priced = [];
+        const moved = [];
+        for (const l of lines) {
+          const p = prods.get(l.product_id);
+          if (!p || p.hidden) return bad('المنتج مش موجود', 404);
+          if (!p.in_stock) return bad('المنتج مش متوفر دلوقتي', 409);
+          const v = l.variant_id ? vars.get(l.variant_id) : null;
+          if (l.variant_id && (!v || Number(v.product_id) !== p.id)) return bad('الوحدة مش موجودة', 404);
+          if (v && v.stock !== null && Number(v.stock) < 1) return bad('الوحدة مش متوفرة دلوقتي', 409);
+          const unit = (v && v.price_cents > 0) ? Number(v.price_cents) : Number(p.price_cents);
+          if (l.shown !== null && Number.isFinite(l.shown) && l.shown !== unit) {
+            moved.push({ product_id: l.product_id, variant_id: l.variant_id || null, shown: l.shown, now: unit });
+          }
+          priced.push({ ...l, unit });
+        }
+        // The shelf moved between the drawer opening and the tap. Nothing is written: the page shows the new
+        // numbers and the customer decides again. This is the only reason the tap can come back with "no".
+        if (moved.length) return json({ error: 'الأرقام اتغيرت', rule: 'price_changed', lines: moved }, 409);
+
+        const cart = await openCart(env, who, priced[0].merchant_id);
+        // What the basket held before this request. A wallet refusal leaves the basket as it was, so the
+        // customer can switch to cash and send the same lines again without them being counted twice.
+        const before = new Map();
+        const had = await env.DB.prepare('SELECT product_id, COALESCE(variant_id,0) AS vid, qty FROM cart_items WHERE cart_id=?').bind(cart.id).all();
+        for (const r of (had.results || [])) before.set(r.product_id + '|' + r.vid, r.qty);
+        // The lines sent here are the basket the customer is looking at, so they set the quantity rather than
+        // add to it, and they all go in one batch.
+        const writes = priced.map((l) => env.DB.prepare(
+          `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
+           VALUES (?,?,?,?,?)
+           ON CONFLICT(cart_id, product_id, IFNULL(variant_id,0))
+           DO UPDATE SET qty = MIN(99, excluded.qty), updated_at = datetime('now')`
+        ).bind(cart.id, l.product_id, l.variant_id || null, l.qty, l.unit));
+        await env.DB.batch(writes);
+        const r = await placeOrder(env, {
+          userId, cartId: cart.id, merchantId: null,
+          address: b.address || null, payment: b.payment || 'cash',
+          idemKey,
+          shownTotal: b.shown_total ? { ...b.shown_total, items: priced.map(l => ({product_id:l.product_id,variant_id:l.variant_id||null,qty:l.qty,unit_price_cents:l.unit})) } : null,
+        });
+        if (r.error && ['wallet_all_or_nothing','price_changed'].includes(r.rule)) {
+          const undo = [];
+          for (const l of priced) {
+            const q = before.get(l.product_id + '|' + (l.variant_id || 0));
+            if (q === undefined) undo.push(env.DB.prepare('DELETE FROM cart_items WHERE cart_id=? AND product_id=? AND IFNULL(variant_id,0)=?').bind(cart.id, l.product_id, l.variant_id || 0));
+            else undo.push(env.DB.prepare('UPDATE cart_items SET qty=? WHERE cart_id=? AND product_id=? AND IFNULL(variant_id,0)=?').bind(q, cart.id, l.product_id, l.variant_id || 0));
+          }
+          if (undo.length) await env.DB.batch(undo);
+        }
+        return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
+      }
+      // The screen was closed or went back without a tap: the token dies here, so a later stray request cannot
+      // place an order nobody is looking at. Idempotent, and it only touches this customer's own prepared row.
+      // Signed-in Live may prepare, never place, from a validated cash-on-delivery quote.
+      if (path === '/live/prepare-order' && req.method === 'POST') {
+        if (env.LIVE_TEST !== '1' || !who.userId) return bad('لازم تسجّل دخول الأول', 401);
+        const b = await req.json().catch(() => null);
+        const items = b?.items;
+        if (!Array.isArray(items) || !items.length || items.length > 12 || items.some(l => !l ||
+          !Number.isSafeInteger(l.product_id) || l.product_id < 1 || !Number.isFinite(l.qty) || l.qty < 0.05 || l.qty > 20 ||
+          (l.variant_id != null && (!Number.isSafeInteger(l.variant_id) || l.variant_id < 1)))) return bad('راجع أصناف وكميات السلة الأول');
+        if (new Set(items.map(l => `${l.product_id}:${l.variant_id || 0}`)).size !== items.length) return bad('راجع الأصناف المكررة في السلة');
+        const quote = await quoteCart(env, who, items, false);
+        if (quote.missing.length || quote.has_price_on_request) return json({ error: 'في أصناف مش متاحة أو سعرها عند الطلب. راجع السلة الأول.', rule: 'cart_changed' }, 409);
+        const lines = quote.stores.flatMap(st => st.lines);
+        if (lines.length !== items.length || lines.some(l => !Number.isSafeInteger(l.price) || l.price < 1)) return bad('راجع الأسعار في السلة الأول');
+        const address = typeof b.address === 'string' ? b.address.trim() : '';
+        if (!address || address.length > 500) return bad('اكتب عنوان التوصيل الأول');
+        const id = 'oi-' + crypto.randomUUID().replace(/-/g, '');
+        const snapshot = { payment: 'cash', address, items: lines.map(l => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty, unit_price_cents: l.price })) };
+        await env.DB.prepare(`INSERT INTO order_intents (id,user_id,items_json,subtotal_cents,delivery_cents,total_cents,expires_at)
+          VALUES (?,?,?,?,?,?,datetime('now','+2 minutes'))`).bind(id, who.userId, JSON.stringify(snapshot), quote.subtotal, quote.delivery_due, quote.cash_to_pay).run();
+        return json({ intent_id: id, payment: 'cash', quote });
+      }
+      if (path === '/orders/intent/cancel' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const cancelId = String((b && b.intent_id) || '').trim();
+        if (!cancelId) return bad('intent_id مطلوب');
+        const cancelUser = who.userId || ('guest:' + who.deviceId);
+        await env.DB.prepare("UPDATE order_intents SET status='cancelled' WHERE id=? AND user_id=? AND status='prepared'")
+          .bind(cancelId, cancelUser).run();
+        return json({ ok: true, cancelled: true, intent_id: cancelId });
+      }
+      // POST /api/orders/confirm - the only path that can turn a prepared intent into a real order.
+      //
+      // The assistant read the order back and the screen showed a confirm control; this is the tap. It re-prices
+      // the intent's lines from products before writing anything, so a shelf that moved since the read-back stops
+      // the order and shows the new numbers instead of charging a price nobody agreed to. The intent id is the
+      // idempotency key, so a double tap is one order, and an expired intent (15 minutes) has to be read back and
+      // confirmed again. A spoken "yes" never reaches here: only this request does.
+      if (path === '/orders/confirm' && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const intentId = String((b && b.intent_id) || '').trim();
+        if (!intentId) return bad('intent_id مطلوب');
+        const userId = who.userId || ('guest:' + who.deviceId);
+        const intent = await env.DB.prepare('SELECT * FROM order_intents WHERE id=?').bind(intentId).first();
+        if (!intent) return bad('الطلب مش موجود', 404);
+        if (intent.user_id !== userId) return json({ error: 'الطلب مش بتاعك', rule: 'not_yours' }, 403);
+        if (intent.status === 'placed') {
+          const o = intent.order_id
+            ? await env.DB.prepare('SELECT id, public_id, status, total_cents FROM orders WHERE id=? AND user_id=?').bind(intent.order_id, userId).first() : null;
+          if (!o || !o.public_id || !['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered'].includes(o.status)) {
+            return json({ error: 'مقدرناش نتأكد إن الطلب اتسجل. راجع طلباتك قبل ما تحاول تاني.', rule: 'order_unverified' }, 409);
+          }
+          return json({ ok: true, already: true, order: o, order_id: o.id, public_id: o.public_id, total_cents: o.total_cents });
+        }
+        if (intent.status !== 'prepared') return json({ error: 'الطلب ده اتلغى أو انتهت صلاحيته', rule: intent.status }, 409);
+        const expired = await env.DB.prepare("SELECT (datetime('now') > ?) AS old").bind(intent.expires_at).first();
+        if (expired && expired.old) {
+          await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=?").bind(intentId).run();
+          return json({ error: 'الفاتورة دي قديمة، راجع الطلب تاني', rule: 'expired' }, 410);
+        }
+        let snapshot;
+        try { snapshot = JSON.parse(intent.items_json); } catch {}
+        const want = snapshot && snapshot.items;
+        if (snapshot?.payment !== 'cash' || !Array.isArray(want) || !want.length ||
+            want.some(l => !Number.isSafeInteger(l.product_id) || l.product_id < 1 ||
+              (l.variant_id !== null && (!Number.isSafeInteger(l.variant_id) || l.variant_id < 1)) ||
+              !Number.isFinite(l.qty) || l.qty <= 0 || l.qty > 20 ||
+              !Number.isSafeInteger(l.unit_price_cents) || l.unit_price_cents < 1)) {
+          return json({ error: 'الفاتورة دي محتاجة مراجعة، افتح السلة تاني', rule: 'expired' }, 409);
+        }
+        const signature = (ls) => ls.map(l => `${Number(l.product_id)}:${Number(l.variant_id) || 0}:${Number(l.qty)}`).sort().join('|');
+        if (!Array.isArray(b.items) || b.items.some(l => !l || typeof l !== 'object') || signature(b.items) !== signature(want)) {
+          await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=? AND status='prepared'").bind(intentId).run();
+          return json({ error: 'السلة اتغيرت، راجع الفاتورة تاني', rule: 'cart_changed' }, 409);
+        }
+        if ((b.payment != null && b.payment !== snapshot.payment) || (snapshot.address && b.address !== snapshot.address)) {
+          await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=? AND status='prepared'").bind(intentId).run();
+          return json({ error: 'العنوان أو طريقة الدفع اتغيروا، راجع الفاتورة تاني', rule: 'price_changed' }, 409);
+        }
+        const r = await placeOrder(env, {
+          userId, address: b.address || null, payment: snapshot.payment, idemKey: 'intent:' + intentId,
+          frozen: { intentId, items: want, subtotal: intent.subtotal_cents, delivery: intent.delivery_cents, total: intent.total_cents },
+        });
+        if (r.error) {
+          if (['price_changed', 'stock', 'gone', 'cart_changed'].includes(r.rule)) {
+            await env.DB.prepare("UPDATE order_intents SET status='expired' WHERE id=? AND status='prepared'").bind(intentId).run();
+          }
+          return json({ error: r.error, rule: r.rule, lines: r.lines, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400);
+        }
+        if (!r.order || !r.order.id || !r.order.public_id || !['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered'].includes(r.order.status)) {
+          return json({ error: 'مقدرناش نتأكد إن الطلب اتسجل. راجع طلباتك قبل ما تحاول تاني.', rule: 'order_unverified' }, 409);
+        }
+        // The placement log: what was ordered, how much of it, and what it cost, on the same console row every
+        // other request writes. Payloads are a count and a total here, never a person's basket.
+        await logRequest(env, {
+          kind: 'order', path: '/orders/confirm', userId,
+          text: `intent ${intentId} order ${r.order.public_id} items ${(r.items || []).length} total ${r.order.total_cents}`,
+          tools: `confirm:${(r.items || []).length}`,
+        });
+        return json({ ...r, intent_id: intentId });
+      }
+      if (path === '/orders' && req.method === 'GET') {
+        const rows = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY placed_at DESC LIMIT 50')
+          .bind(who.userId || ('guest:' + who.deviceId)).all();
+        const list = rows.results || [];
+        // the customer's list shows what is in each order and which shop it came from
+        if (list.length) {
+          const ids = list.map(o => o.id);
+          const items = await env.DB.prepare(
+            `SELECT oi.order_id, oi.name_snapshot, oi.qty, oi.unit_price_cents, oi.line_total_cents,
+                    oi.merchant_id, m.name AS merchant_name, m.emoji
+               FROM order_items oi LEFT JOIN merchants m ON m.id = oi.merchant_id
+              WHERE oi.order_id IN (${ids.map(() => '?').join(',')})`
+          ).bind(...ids).all();
+          const by = new Map();
+          for (const it of (items.results || [])) {
+            if (!by.has(it.order_id)) by.set(it.order_id, []);
+            by.get(it.order_id).push(it);
+          }
+          for (const o of list) {
+            // the storefront shows "free (pass)" on a delivery the pass paid for
+            o.pass_used = !!o.pass_id;
+            o.items = by.get(o.id) || [];
+            o.merchant_name = o.items[0] ? o.items[0].merchant_name : '';
+            o.emoji = o.items[0] ? o.items[0].emoji : '🛒';
+          }
+        }
+        return json(list);
+      }
+      const oc = path.match(/^\/orders\/([A-Za-z0-9-]+)\/cancel$/);
+      if (oc && req.method === 'POST') {
+        const r = await cancelOrder(env, {
+          publicId: oc[1], userId: who.userId || ('guest:' + who.deviceId), actor: 'customer',
+        });
+        return r.error ? bad(r.error, r.code || 400) : json(r);
+      }
+      const od = path.match(/^\/orders\/(\d+)\/deliver$/);
+      if (od && req.method === 'POST') {
+        // Delivering is the only thing that puts cashback in a wallet, so it takes a staff token:
+        // before this, anyone who could reach the internet could deliver any order and mint wallet
+        // money for its customer. A merchant token may only deliver its own shop's orders.
+        const staff = await staffWho(req, env);
+        if (!staff) return bad('غير مصرح', 401);
+        const gate = await deliverGuard(env, Number(od[1]), staff);
+        if (gate.error) return bad(gate.error, gate.code || 400);
+        const r = await markDelivered(env, { orderId: Number(od[1]), actor: staff.label || staff.role });
+        return r.error ? json({ error: r.error, status: r.status, credited: r.credited }, r.code || 400) : json(r);
+      }
+      if (path === '/wallet' && req.method === 'GET') {
+        const uid = who.userId || ('guest:' + who.deviceId);
+        const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(uid).first();
+        const entries = await env.DB.prepare('SELECT id,order_id,type,amount_cents,created_at,note FROM wallet_entries WHERE user_id=? ORDER BY id DESC LIMIT 100').bind(uid).all();
+        return json({ balance_cents: bal ? bal.b : 0, entries: entries.results || [] });
+      }
+      // The customer's own pass: how many deliveries are left, and where they came from. Read-only -
+      // a pass is created by the admin when the transfer arrives, never from the app.
+      if (path === '/pass' && req.method === 'GET') {
+        const uid = who.userId || ('guest:' + who.deviceId);
+        return json({ deliveries_left: await passLeft(env, uid), passes: await passesFor(env, uid) });
+      }
+      if (path.startsWith('/staff/') || path.startsWith('/admin/')) {
+        return await staffRoute(req, env, url, path);
+      }
+      // What is live, and which commit it was built from. The commit is stamped in by ops/deploy.sh from
+      // git HEAD, so /api/version can be compared with the repo instead of trusted: ops/parity.sh does
+      // exactly that, and refuses to call a deploy good when the two disagree.
+      if (path === '/version' && req.method === 'GET') {
+        return json({
+          build: 'cf-guest-2026-12-08',
+          commit: env.BUILD_COMMIT || null,
+          routes: ['auth/register', 'auth/login', 'auth/me', 'assistant', 'assistant/voice'],
+        });
+      }
+      if (path === '/health') {
+        // No COUNT(*) here: counting products scans the whole table, and a health check that
+        // costs 50,000 row reads at target scale is a liability, not a check.
+        if (url.searchParams.get('count') === '1') {
+          const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM products').first();
+          return json({ ok: true, products: row.n });
+        }
+        return json({ ok: true });
+      }
+      return bad('مش موجود', 404);
+    } catch (e) {
+      return json({ error: 'خطأ في السيرفر', detail: String(e && e.message || e) }, 500);
+    }
+  }
+}
+
+// The live test page mints one short-lived token per session; the day's count is the guard.
+const liveDay = () => new Date().toISOString().slice(0, 10);
+
+async function liveTokensToday(env) {
+  try {
+    const row = await env.DB.prepare("SELECT calls FROM model_usage WHERE day = ? AND model = 'live-token' AND kind = 'live'")
+      .bind(liveDay()).first();
+    return row ? Number(row.calls) || 0 : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function noteLiveToken(env, userId) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO model_usage (day, model, kind, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, 'live-token', 'live', 1, 0, 0, 0)
+       ON CONFLICT(day, model, kind) DO UPDATE SET calls = calls + 1`
+    ).bind(liveDay()).run();
+  } catch (e) {
+    // A counter that cannot be written must not block the test page.
+  }
+  // The per-user counter, in the same settings table the model cool-down uses: one row per customer per day, no
+  // migration, and it is read only when a token is minted.
+  if (!userId) return;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO settings (key, value) VALUES (?, '1')
+       ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)`
+    ).bind(liveUserKey(userId)).run();
+  } catch (e) { /* the daily total still stands */ }
+}
+
+// How many live sessions this customer has opened today.
+async function liveTokensFor(env, userId) {
+  try {
+    const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(liveUserKey(userId)).first();
+    return row ? Number(row.value) || 0 : 0;
+  } catch (e) { return 0; }
+}
+
+function liveUserKey(userId) {
+  return 'live_sessions_' + String(userId).slice(0, 40) + '_' + liveDay();
+}
+
+// The live test speaks with the same rules as the app's assistant: a price only from the shelf, no
+// invented name, and "not available" instead of a substitute.
+const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني مزار. بتتكلم مصري، جملة أو جملتين قصيرين، من غير مقدمات.
+قواعد ثابتة:
+- لأي طلب منتج أو صورته نادِ search_products باسم المنتج فقط، من غير «فين» أو «وريني شكلها». أي اسم أو سعر لازم ييجي من نتيجة الأداة. لا تخترع أو تقرّب سعر.
+- لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
+- ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
+- التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
+- التطبيق يعرض نتيجة البحث ويسأل أضيفه؟ ما تضيفش من نفسك؛ التطبيق مستني رد جديد من العميل. لو العميل قال شيل، استخدم remove_from_cart على الصنف اللي سماه.
+- لو العميل قال وريني السلة أو الفاتورة، التطبيق هيفتحها من الكلام الفعلي. نادِ show_invoice، واسكت طول ما السلة مفتوحة. لو سأل عن الكاش باك استخدم أدوات التطبيق للأرقام، من غير تخمين.
+- لو العميل طلب التأكيد بعد ما فتح السلة، نادِ place_order بس. التطبيق هو اللي يطلب موافقة صريحة تانية ويقول رقم الطلب الحقيقي لو اتسجل. اسكت خلال التأكيد؛ متقولش أبدا إن الطلب اتعمل أو اتدفع أو في الطريق.
+- لو الكلام مش واضح، اسأل سؤال قصير واحد بدل ما تخمّن.
+- لو نتيجة search_products فيها approximate: يبقى الاسم اللي قاله مش موجود حرفيًا، والنتيجة دي أقرب حاجة بنفس الكلمة. قول له إنك ملقتش اللي قاله واسأله يأكد، وممنوع تضيفها للسلة قبل ما يقول أيوه.`;
+
+const LIVE_TOOLS = [{
+  name: 'search_products',
+  behavior: 'BLOCKING',
+  description: 'يدور على منتج في كتالوج كاش لوب ويرجّع الأسماء والأسعار الحقيقية. استخدمها قبل أي كلام عن منتج أو سعر.',
+  parameters: {
+    type: 'OBJECT',
+    properties: { q: { type: 'STRING', description: 'اسم المنتج كما قاله العميل، مع أي نوع أو حجم أو قوة مطلوبة، من غير جملة الطلب' } },
+    required: ['q'],
+  },
+}, {
+  name: 'add_to_cart',
+  behavior: 'BLOCKING',
+  description: 'يضيف منتج للسلة الحقيقية بتاعة التطبيق. لازم تكون جبت product_id من search_products الأول.',
+  parameters: {
+    type: 'OBJECT',
+    properties: {
+      product_id: { type: 'INTEGER', description: 'رقم المنتج اللي رجع من search_products' },
+      qty: { type: 'INTEGER', description: 'الكمية، الافتراضي 1' },
+    },
+    required: ['product_id'],
+  },
+}, {
+  name: 'remove_from_cart',
+  behavior: 'BLOCKING',
+  description: 'يشيل منتج من السلة الحقيقية.',
+  parameters: {
+    type: 'OBJECT',
+    properties: { product_id: { type: 'INTEGER', description: 'رقم المنتج' } },
+    required: ['product_id'],
+  },
+}, {
+  name: 'read_cart',
+  behavior: 'BLOCKING',
+  description: 'يقرا السلة الحالية: الأصناف والكميات والسعر والتوصيل والإجمالي.',
+  parameters: { type: 'OBJECT', properties: {} },
+}, {
+  name: 'show_invoice', behavior: 'BLOCKING', description: 'اعرض السلة فقط لما العميل يطلبها، من غير كلام.',
+  parameters: { type: 'OBJECT', properties: {} },
+}, {
+  name: 'place_order', behavior: 'BLOCKING', description: 'جهز الموافقة لما العميل يقول أكد الطلب وهو فاتح السلة. الطلب لا يتسجل من الأداة نفسها.',
+  parameters: { type: 'OBJECT', properties: {} },
+}, {
+  name: 'read_cashback', behavior: 'BLOCKING', description: 'اعرف مبلغ الكاش باك الحقيقي لصنف بحثت عنه أو للسلة كلها.',
+  parameters: { type: 'OBJECT', properties: { product_id: { type: 'INTEGER' } } },
+}];
+
+// Who may start a live session: the owner's own signed-in account, by id. Everyone else - signed in or
+// not - is refused, so the route is not a public tap into his quota.
+async function liveOwner(req, env) {
+  const who = await identity(req, env);
+  if (!who || !who.userId) return null;
+  const ids = String(env.LIVE_OWNER_IDS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return ids.includes(String(who.userId)) ? who : null;
+}
+
+// The console shows the owner his own assistant traffic, so it takes the same list as the live routes and
+// nothing else: a session that is not on it is shown nothing, not even an empty page.
+function isOwner(env, who) {
+  if (!who || !who.userId) return false;
+  const ids = String(env.LIVE_OWNER_IDS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return ids.includes(String(who.userId));
+}
+
+async function consoleOwner(req, env) {
+  const who = await identity(req, env);
+  return isOwner(env, who) ? who : null;
+}
+
+// Counters for the live path: a number per day, no query text, no transcript, nothing about a person.
+async function countLive(env, model) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO model_usage (day, model, kind, calls, prompt_tokens, output_tokens, total_tokens) VALUES (?, ?, 'live', 1, 0, 0, 0)
+       ON CONFLICT(day, model, kind) DO UPDATE SET calls = calls + 1`
+    ).bind(new Date().toISOString().slice(0, 10), model).run();
+  } catch (e) {
+    // A counter that cannot be written must not cost the customer an answer.
+  }
+}

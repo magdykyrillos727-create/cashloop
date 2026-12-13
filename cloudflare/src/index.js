@@ -683,7 +683,9 @@ async function handle(req, env, url) {
         newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(),
         bidiGenerateContentSetup: {
           model: model.startsWith('models/') ? model : 'models/' + model,
-          generationConfig: { responseModalities: ['AUDIO'] },
+          // AUDIO, and the voice he approved. Without speechConfig the session picks its own default voice, which
+          // is why the model's own turns did not sound like the assistant he chose.
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
           sessionResumption: {},
           // The rules live here, not in the page: a token that leaked would still be talking as Cashloop.
           systemInstruction: { parts: [{ text: LIVE_SYSTEM }] },

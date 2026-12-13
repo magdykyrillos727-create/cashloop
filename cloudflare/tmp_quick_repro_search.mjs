@@ -1,0 +1,3 @@
+import DB from 'better-sqlite3'; import {searchProducts,asksOf} from './src/assistant.js';
+const db=new DB('/tmp/audit022.db',{readonly:true}); let st=0; const wrap={prepare(sql){st++; let a=[]; const s=db.prepare(sql);return {bind(...v){a=v;return this},async all(){return {results:s.all(...a)}},async first(){return s.get(...a)||null}}}};
+for(const phrase of ['فليكس','فيلكس','فليكس بخاخ','فيلكس بخاخ','بخاخ فليكس','بخاخ فيلكس','flix','فليكسونيز']){try{const p=await searchProducts({DB:wrap,AI_SEARCH_INDEX:'1',SITE_ORIGIN:'https://cashloop.pages.dev'},phrase,6);console.log(phrase,JSON.stringify(asksOf(phrase)),p.map(x=>[x.id,x.name_ar,x._fix,x._approx,x.loose,x._score]));}catch(e){console.log(e.message)}}
