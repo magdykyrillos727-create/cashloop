@@ -335,6 +335,16 @@
       }
     };
   }
+  // He could not see «أكّد الطلب» below the fold and concluded there was no button at all. A fallback he cannot see is
+  // not a fallback, so the invoice brings its own buttons into the visible area, once per state.
+  let revealedFor = null;
+  function revealConfirm(host, button, key) {
+    if (revealedFor === key) return;
+    revealedFor = key;
+    // Synchronous, because the section is already in the document when its buttons are built: a timer would fire after
+    // the next render replaced them, and the scroll would land on a node nobody can see.
+    try { button?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+  }
   function closeInvoice() {
     if (checkout?.committing || checkout?.uncertain) return;
     checkout = null; ++quoteSeq; liveState.invoice = false; renderLive();
@@ -501,12 +511,17 @@
         yesBtn.disabled = noBtn.disabled = !!checkout.committing || !checkout.armed;
         yesBtn.onclick = () => { yesBtn.disabled = noBtn.disabled = true; void handleCheckoutAnswer('ايوه اكد', checkout); };
         noBtn.onclick = () => { yesBtn.disabled = noBtn.disabled = true; void handleCheckoutAnswer('لا', checkout); };
+        revealConfirm(inv, yesBtn, String(checkout.id));
       }
       else if (!q.missing?.length && !q.has_price_on_request) {
-        el('p', 'لو السلة تمام، قول أكد الطلب.', 'lv-confirm-hint', inv);
-        const go = el('button', 'أكّد الطلب', 'lv-add lv-confirm', inv);
-        go.type = 'button';
-        go.onclick = () => { go.disabled = true; void beginCheckout('اكد الطلب').then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } renderLive(); }); };
+        el('p', 'لو السلة تمام، قول أيوه وأنا أأكد الطلب. الدفع كاش عند الاستلام.', 'lv-confirm-hint', inv);
+        // The button is the fallback for a phone that did not hear him, and it does the same one step his voice does.
+        const go = el('button', 'أيوه، أكّد الطلب', 'lv-add lv-confirm', inv);
+        const noGo = el('button', 'لا، سيبه', 'lv-add lv-cancel', inv);
+        go.type = noGo.type = 'button';
+        go.onclick = () => { go.disabled = noGo.disabled = true; void confirmOneGo(); };
+        noGo.onclick = () => { go.disabled = noGo.disabled = true; cancelInvoice(); };
+        revealConfirm(inv, go, 'open');
       }
     }
     if (focusKey) {
@@ -590,6 +605,29 @@
       return { status: 'not_prepared', placed: false };
     }
   }
+  // One yes, one order. The frozen quote is prepared and submitted in the same step, so a single «أيوه» places it and
+  // a second yes while that runs does nothing. This is the voice path; the button below calls the same function for a
+  // phone that did not hear him.
+  let oneGo = false;
+  async function confirmOneGo() {
+    if (oneGo || checkout?.committing || checkout?.uncertain) return;
+    oneGo = true;
+    try {
+      if (!checkout) await beginCheckout('اكد الطلب');
+      // A confirmation the model asked for at the same moment is prepared a beat later: wait for it to arm instead of
+      // asking him to say yes twice.
+      for (let i = 0; i < 30 && checkout && !checkout.armed && !checkout.committing; i++) await new Promise((r) => setTimeout(r, 100));
+      if (checkout?.armed) await handleCheckoutAnswer('ايوه اكد', checkout);
+    } finally { oneGo = false; }
+  }
+  // «لا» on an open invoice closes it. Nothing is prepared, nothing is placed, and the cart stays as it is.
+  function cancelInvoice() {
+    if (checkout?.committing) return;
+    checkout = null; closeInvoice();
+    line('bot', 'تمام، قفلت الفاتورة. مفيش حاجة اتأكدت والسلة زي ما هي.');
+    renderLive();
+  }
+
   async function handleCheckoutAnswer(input, state) {
     if (!state.armed || state.committing || state.uncertain) return;
     const answer = normalizeVoice(input), yes = confirmWords.test(answer) || /^(?:ايوه|اه|نعم)$/u.test(answer);
@@ -752,6 +790,9 @@
       return { status: 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» بصوته. ممنوع تقول إن الطلب اتسجل.' };
     }
     if (fc.name === 'add_to_cart') {
+      // While the invoice is open the only two answers are confirm and cancel: an add now would change the total he is
+      // reading. The page's own +, − and delete buttons inside the invoice still work.
+      if (liveState.invoice) return { status: 'invoice_open', added: false, say: 'الفاتورة مفتوحة. اقفلها الأول لو عايز تضيف حاجة تانية، أو أكّد الطلب.' };
       // His rule: the app verifies the state, not the text. A wrong add is visible and undoable, a wrong order is
       // not - but an add while an order is being confirmed is neither, so it waits.
       if (checkout) return { status: 'checkout_in_progress', added: false, say: 'في تأكيد شغال. استنى لما يخلص.' };
@@ -795,6 +836,7 @@
     if (fc.name === 'set_quantity') {
       // «خليهم شريطين» sets the line, it does not add a second one. Same state gate as everywhere else: the row has
       // to be in the cart, and the page verifies the quantity it ended up with rather than trusting the sentence.
+      if (liveState.invoice) return { status: 'invoice_open', changed: false, say: 'الفاتورة مفتوحة. عدّل بالزرار اللي جوه الفاتورة، أو اقفلها الأول.' };
       if (checkout?.committing) return { status: 'checkout_in_progress', changed: false };
       const qty = Math.round(Number(a.qty));
       if (!Number.isFinite(qty) || qty < 1 || qty > 20) return { status: 'bad_quantity', changed: false, say: 'الكمية لازم تكون من 1 لـ 20.' };
@@ -819,6 +861,7 @@
       return { status: now === qty ? 'quantity_set' : 'quantity_not_saved', qty: now, was: before, changed: now === qty };
     }
     if (fc.name === 'remove_from_cart') {
+      if (liveState.invoice) return { status: 'invoice_open', removed: false, say: 'الفاتورة مفتوحة. امسح الصنف من جوه الفاتورة، أو اقفلها الأول.' };
       if (checkout) return { status: 'checkout_in_progress', removed: false };
       const intent = removalIntent(said);
       if (!intent) return { status: 'waiting_for_customer_words', removed: false, say: 'اسأله يشيل أنهي صنف بالاسم.' };
@@ -1111,9 +1154,14 @@
     if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
     if (sc.turnComplete) {
       turnOpen = false;
-      if (checkout?.armed && !checkout.committing) {
+      // Voice is how he confirms an order. While the invoice is open «أيوه» places it once (preparing and submitting in
+      // the same step) and «لا» closes it. The page submits, never the model, and a second yes cannot place again.
+      if (liveState.invoice && !checkout?.committing) {
         const phrase = normalizeVoice(heard);
-        if (confirmWords.test(phrase) || /^(?:ايوه|اه|نعم)$/u.test(phrase)) { const answer = heard; void handleCheckoutAnswer(answer, checkout); }
+        const yes = confirmWords.test(phrase) || /^(?:ايوه|اه|نعم)$/u.test(phrase);
+        const no = /^(?:لا|لأ|لاء|لأه|مش عايز|بلاش|سيبه|قفله|الغيه|الغى)$/u.test(phrase);
+        if (yes) { const answer = heard; if (checkout?.armed) void handleCheckoutAnswer(answer, checkout); else void confirmOneGo(); }
+        else if (no) { if (checkout) void handleCheckoutAnswer('لا', checkout); else cancelInvoice(); }
       }
     }
     if (checkout && checkout.committing) {

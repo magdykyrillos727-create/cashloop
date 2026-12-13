@@ -19,7 +19,9 @@ let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
 
 // ── a page, small enough to hold ────────────────────────────────────────────────────────────────────────
+let scrollLog = [];
 function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
+  scrollLog = [];
   const store = new Map();
   const calls = [];
   const sandbox = {};
@@ -37,10 +39,11 @@ function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
     appendChild(n) { if(n) { this.children.push(n); n.parentNode=this; } },
     insertBefore(n,b){this.children.splice(this.children.indexOf(b),0,n);n.parentNode=this;}, append() {},
     remove() { if(this.parentNode) this.parentNode.children=this.parentNode.children.filter(n=>n!==this); },
-    scrollIntoView(){}, getBoundingClientRect(){return {top:0};},
+    scrollIntoView(opts){ this.__scrolled = opts || true; scrollLog.push(String(this.textContent || '')); }, getBoundingClientRect(){return {top:0};},
     classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null,
     querySelectorAll(sel){return this.children.filter(n=>n.className.split(/\s+/).includes(sel.slice(1)));} });
   sandbox.innerHeight=844;
+  sandbox.__scrolls = scrollLog;
   const host = el(), chat = el();
   sandbox.document = {
     getElementById: (id) => id === 'lv-structured' ? host : id === 'ai2' ? chat : null,
@@ -133,8 +136,13 @@ const textOf = n => n.hidden ? '' : [n.textContent, ...n.children.map(textOf)].f
  vm.runInContext(`testContent({interrupted:true}); testContent({turnComplete:true})`,k);
  await wait();
  check('server interruption does not undo an opened basket', /الفاتورة/.test(textOf(k.__host)) && k.__spoken.length===said);
+ // While the invoice is open the only two answers are confirm and cancel: a removal by voice is refused and the
+ // invoice stays where it is. The delete button inside the invoice is the way to change a line there.
+ const removal = await k.liveRunTool({name:'remove_from_cart',args:{heard:'عايز اشيل البيض'}}); await wait();
+ check('a removal by voice while the invoice is open is refused and changes nothing', removal?.status==='invoice_open' && k.cart.i['1:6']===1 && k.cart.i['1:5']===1 && k.__spoken.length===said);
+ k.testCloseInvoice(); await wait();
  simulated(k,'عايز اشيل البيض'); await k.liveRunTool({name:'remove_from_cart',args:{heard:'عايز اشيل البيض'}}); await wait();
- check('named removal in the invoice updates the cart silently', !k.cart.i['1:6'] && k.cart.i['1:5']===1 && k.__spoken.length===said);
+ check('named removal after the invoice is closed updates the cart and says what changed', !k.cart.i['1:6'] && k.cart.i['1:5']===1 && k.__spoken.length>said);
  const alt=makePage(); alt.fetch=()=>Promise.resolve(Response.json({items:[first,{...second,ask_index:0}],ask_count:1}));
  await alt.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(alt,'لبن'); simulated(alt,'ضفهم');
  check('plural cannot add two alternatives for one ask', Object.keys(alt.cart.i).length===0);
@@ -156,25 +164,35 @@ for (const ordered of [true,false]) {
  simulated(k, 'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
  check('confirm outside the invoice sends no placement', !count('/live/prepare-order') && !count('/orders/confirm'));
  simulated(k, 'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
- check('the invoice carries the on-screen confirm button before anything is prepared', !!byText('lv-confirm','أكّد الطلب'));
+ check('the invoice carries the fallback confirm button before anything is prepared', !!byText('lv-confirm','أيوه، أكّد الطلب') && !!byText('lv-cancel','لا، سيبه'));
+ // A fallback he cannot see is not a fallback: the invoice scrolls its own buttons into the visible area.
+ await new Promise(r=>setTimeout(r,150));
+ check('the fallback button is brought into view when the invoice opens', k.__scrolls.includes('أيوه، أكّد الطلب'));
  check('invoice opens by request, with the quoted cashback amount in one row', /الفاتورة/.test(textOf(k.__host)) && textOf(k.__host).includes('1.70 ج') && !k.__spoken.length);
  simulated(k, 'صوت عابر'); await wait();
  check('stray sound leaves the invoice open and silent', /الفاتورة/.test(textOf(k.__host)) && !k.__spoken.length);
- simulated(k, 'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
- check('preparing at the end of the invoice never places', count('/live/prepare-order') === 1 && !count('/orders/confirm'));
  simulated(k, 'مش دلوقتي'); await wait();
- check('unclear answer does not place and leaves invoice open', !count('/orders/confirm') && /الفاتورة/.test(textOf(k.__host)));
- simulated(k, 'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait(); simulated(k, 'أيوه'); await wait();
- check('only a fresh yes submits the frozen cart once', count('/orders/confirm') === 1);
- if (ordered) check('only verified row number is spoken', k.__spoken.join(' ').includes('CL-LOCAL42') && !Object.keys(k.cart.i).length);
- else check('refusal does not speak success and keeps cart', !k.__spoken.length && k.cart.i['3:5'] === 1 && /السعر اتغير/.test(textOf(k.__chat)));
+ check('an unclear answer places nothing and leaves the invoice open', !count('/orders/confirm') && /الفاتورة/.test(textOf(k.__host)));
+ // His rule: the voice confirms the order, once. «أكد الطلب» with the invoice open prepares and submits in the same
+ // step, and nothing else can confirm it again.
+ simulated(k, 'أكد الطلب'); await wait();
+ check('one yes prepares and submits in the same step', count('/live/prepare-order') === 1 && count('/orders/confirm') === 1);
+ if (ordered) {
+  simulated(k, 'أيوه'); await wait();
+  check('a second yes cannot place a second order', count('/orders/confirm') === 1);
+  check('only verified row number is spoken', k.__spoken.join(' ').includes('CL-LOCAL42') && !Object.keys(k.cart.i).length);
+ } else {
+  check('a refused placement speaks no success and keeps the cart', !k.__spoken.length && k.cart.i['3:5'] === 1 && /السعر اتغير/.test(textOf(k.__chat)));
+ }
 }
 // Drawer controls edit the exact shared row and disarm its old frozen intent.
 {
  const k = makePage(); k.cart.i['3:5']=1;
  simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  const find = (node, label) => node['aria-label']?.startsWith(label) ? node : node.children.map(child=>find(child,label)).find(Boolean);
- simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+ // A confirmation the model prepares without a yes from him leaves the invoice armed and unplaced.
+ await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+ check('a prepared confirmation does not place by itself', !k.__calls.some(c=>c.url.endsWith('/orders/confirm')));
  find(k.__host,'زوّد الكمية').onclick();
  check('invoice plus edits the same saved cart, drops the prepared prompt and hides the old total', k.cart.i['3:5']===2 && JSON.parse(k.__store.get('cart')).i['3:5']===2 && !/أيوه أكد|54.00/.test(textOf(k.__host)));
  simulated(k,'أيوه'); await wait();
@@ -200,7 +218,7 @@ for (const ordered of [true,false]) {
  answer(Response.json({}, {status:503})); await wait();
  check('failure shows a real retry, not a total or confirmation', /جرّب تاني/.test(textOf(k.__host)) && !/الإجمالي:|قول أكد/.test(textOf(k.__host)));
  k.fetch=fetch; simulated(k,'جرب تاني'); await k.liveRunTool({name:'read_cart'}); await wait();
- check('retry reads the Worker quote and permits the first confirmation step', /54.00/.test(textOf(k.__host)) && /قول أكد/.test(textOf(k.__host)));
+ check('retry reads the Worker quote and permits the first confirmation step', /54.00/.test(textOf(k.__host)) && /قول أيوه/.test(textOf(k.__host)));
 }
 // One uninterrupted customer flow using the real Worker and database, with a simulated socket/phone.
 {
@@ -237,14 +255,14 @@ for (const ordered of [true,false]) {
  simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  check('warm quote was fetched once after the add and adds no request on open', prefetchCount===1 && observed.filter(r=>r.url.endsWith('/quote')).length===1);
  check('opens silently on request with exact real quote', k.__spoken.length===speechBefore && /الفاتورة/.test(textOf(k.__host)) && /96.00/.test(textOf(k.__host)) && /3.80/.test(textOf(k.__host)));
+ // His rule: the voice confirms the order, once. «أكد الطلب» with the invoice open prepares and submits in the same
+ // step, and the readback is the order's real public id.
  simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
- check('confirm request creates only the frozen intent and asks at end of invoice', rowCount()===0 && /أيوه أكد الطلب/.test(textOf(k.__host)));
- simulated(k,'أيوه'); await wait();
  const o=db.prepare('SELECT id, public_id, total_cents FROM orders').get();
  const item=db.prepare('SELECT product_id,qty FROM order_items WHERE order_id=?').get(o?.id||0);
- check('fresh yes creates one local order and speaks that exact readback', rowCount()===1 && o?.total_cents===9600 && item?.product_id===16811 && item.qty===1 && k.__spoken.at(-1)?.includes(o.public_id));
+ check('one spoken yes creates exactly one order and speaks that exact readback', rowCount()===1 && o?.total_cents===9600 && item?.product_id===16811 && item.qty===1 && k.__spoken.at(-1)?.includes(o.public_id));
  simulated(k,'أيوه'); await wait();
- check('repeated yes outside the finished invoice does not place again', rowCount()===1);
+ check('a repeated yes outside the finished invoice does not place again', rowCount()===1);
  const cardsBefore = k.__host.children.find(n=>n.className==='lv-result-history').children[0];
  simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  simulated(k,'صوت عابر'); await wait();
@@ -342,11 +360,16 @@ for (const ordered of [true,false]) {
  }
  {
   const k = makePage({ordered:true}); k.cart.i['3:5'] = 1;
+  const byText = (cls, text) => { const walk = (n) => [n, ...((n.children||[]).flatMap(walk))].filter(x => x && typeof x.className === 'string' && x.className.split(/\s+/).includes(cls)); return walk(k.__host).find(b => b.textContent === text); };
   await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
   simulated(k,'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
-  simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+  // A confirmation the model prepares without his yes: the invoice is armed and unplaced.
+  await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+  await new Promise(r=>setTimeout(r,150));
+  const preparedYes = byText('lv-confirm','أيوه، أكّد الطلب');
+  check('the prepared confirmation is scrolled into view with its two buttons', k.__scrolls.includes('أيوه، أكّد الطلب') && !!byText('lv-cancel','لا، سيبه'));
   const during = await k.liveRunTool({name:'add_to_cart',args:{product_id:5, heard:'ضيفه'}}); await wait();
-  check('nothing is added while a confirmation is in progress', during?.added === false && during?.status === 'checkout_in_progress' && k.cart.i['3:5'] === 1);
+  check('nothing is added while the invoice is open with a confirmation prepared', during?.added === false && during?.status === 'invoice_open' && k.cart.i['3:5'] === 1);
  }
  // One confirmation at a time: a second place_order while one is open neither prepares nor shows again.
  {
@@ -354,7 +377,7 @@ for (const ordered of [true,false]) {
   const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
   await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
   simulated(k,'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
-  simulated(k,'أكد الطلب'); const first = await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+  const first = await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
   const prep = count('/live/prepare-order');
   const second = await k.liveRunTool({name:'place_order',args:{heard:'Ayo.'}}); await wait();
   check('a second place_order while a confirmation is open is refused as pending', first?.status === 'confirm_shown' && second?.status === 'confirm_pending' && count('/live/prepare-order') === prep && !count('/orders/confirm'));
