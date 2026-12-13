@@ -204,6 +204,9 @@
     const row = bubble ? line('bot', text) : null;
     stopPlayback('app_speech'); appSpeaking = true;
     const finish = (ok) => { appSpeaking = false; muteUntil = Date.now() + 300; done?.(ok); };
+    // A voice that never reports the end of its line used to hold the model back for the rest of the session: this
+    // ends the hold whatever happens.
+    setTimeout(() => { if (appSpeaking) { traceEvent('speak.timeout', String(text || '').slice(0, 40)); finish(false); } }, 20000);
     let settled = false;
     const device = () => {
       if (settled) return;
@@ -217,12 +220,16 @@
     const say = String(text || '').trim();
     if (!say) return device();
     fetch(API + '/tts', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ text: say }) })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? r.json() : { error: 'status ' + r.status }))
       .then((j) => {
-        if (!j || !j.audio) { traceEvent('speak.local', 'device_fallback'); device(); return; }
-        if (playSpoken(j.audio, device, () => finish(true))) { traceEvent('speak.local', 'tts'); settled = true; } else { traceEvent('speak.local', 'device_fallback'); device(); }
+        if (!j || !j.audio) { traceEvent('speak.local', 'no_audio:' + String((j && j.error) || 'empty')); device(); return; }
+        if (playSpoken(j.audio, device, () => finish(true))) { traceEvent('speak.local', 'tts'); settled = true; return; }
+        // Second try on the plain destination, third the device voice, so an app line never comes out in the wrong
+        // voice because of a routing guess.
+        if (playSpoken(j.audio, device, () => finish(true), true)) { traceEvent('speak.local', 'tts_direct'); settled = true; return; }
+        traceEvent('speak.local', 'device_fallback'); device();
       })
-      .catch(() => { traceEvent('speak.local', 'device_fallback'); device(); });
+      .catch((e) => { traceEvent('speak.local', 'fetch_failed:' + safeError(e)); device(); });
     };
     if (!modelBusy()) { speakNow(); return; }
     const t0 = Date.now();
@@ -233,21 +240,23 @@
     waitQuiet();
   };
   // Play a TTS line through the session's own audio context, the one the model's voice comes out of.
-  function playSpoken(b64, onFail, onEnded) {
+  function playSpoken(b64, onFail, onEnded, direct) {
     const ctx = outCtx;
-    if (!ctx || ctx.state !== 'running' || typeof b64 !== 'string' || !b64) return false;
+    if (!ctx || ctx.state !== 'running' || typeof b64 !== 'string' || !b64) { traceEvent('speak.play', [ctx?.state || null, typeof b64, String(b64 || '').slice(0, 12)]); return false; }
     try {
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       ctx.decodeAudioData(bytes.buffer.slice(0), (buf) => {
         const src = ctx.createBufferSource();
-        src.buffer = buf; src.connect(ctx.destination);
+        src.buffer = buf;
+        // The app's own lines go out on the same route as the model's voice, the media element iOS will play.
+        src.connect(direct ? ctx.destination : (outputNode() || ctx.destination));
         src.onended = () => onEnded?.();
         src.start();
-      }, () => onFail());
+      }, () => onFail?.());
       return true;
-    } catch (e) { return false; }
+    } catch (e) { traceEvent('speak.play_fail', safeError(e)); return false; }
   }
   // Use the storefront's Arabic/Latin split; preserve the exact strength after the catalogue separator.
   function productWords(p) {
@@ -707,15 +716,27 @@
       // His rule: the app verifies the state, not the text. A wrong add is visible and undoable, a wrong order is
       // not - but an add while an order is being confirmed is neither, so it waits.
       if (checkout) return { status: 'checkout_in_progress', added: false, say: 'في تأكيد شغال. استنى لما يخلص.' };
-      const pid = Number(a.product_id);
+      let pid = Number(a.product_id);
       const explicit = offerAccept.test(phraseNow) || pluralAnswer.test(phraseNow) || /(?:ضيف|هات|حط)/u.test(phraseNow);
       if (!explicit) return { status: 'waiting_for_customer_answer', added: false, say: 'اعرض الصنف واسأل «أضيفه؟» بس. ممنوع تقول ضفت: الصنف مش في السلة لحد ما يقول ضيف.' };
+      // He asked for it out loud, so the row is resolved to something he was actually shown rather than refused: the
+      // id the model sent, else the card that is on offer, else the single row he was shown. Only a request for a
+      // product that is on no card at all is refused.
+      const shownIds = liveState.hits.map((x) => Number(x.product_id));
+      // No id at all: the card on offer is what he meant. A wrong id is refused, never swapped for another product.
+      if (!Number.isFinite(pid) || !pid) {
+        const fallback = (offered != null && (lastHits.has(offered) || shownIds.includes(Number(offered)))) ? Number(offered)
+          : lastHits.size === 1 ? Number([...lastHits.keys()][0])
+          : shownIds.length === 1 ? shownIds[0] : null;
+        if (fallback == null) return { status: 'not_offered', added: false, say: 'قول اسم الصنف اللي عايزه.' };
+        pid = fallback;
+      }
+      if (!lastHits.has(pid) && !shownIds.includes(pid)) return { status: 'not_offered', added: false, say: 'الصنف ده مش معروض دلوقتي. ابحث عنه الأول.' };
       const shown = liveState.hits.find(x => Number(x.product_id) === pid);
-      if (!lastHits.has(pid) && !shown) return { status: 'not_offered', added: false, say: 'الصنف ده مش معروض دلوقتي. ابحث عنه الأول.' };
-      // The state he asked for: it has to be a row he actually saw. If it is on screen but outside the in-stock map,
-      // it is put in that map from the row itself, so a correct add is not refused and does not loop the question.
       if (!lastHits.has(pid) && shown && shown.merchant_id != null) lastHits.set(pid, Number(shown.merchant_id));
-      if (appActedNow()) return { status: 'already_handled_by_app', added: false };
+      // Already in the cart from this same turn is done, not a second portion.
+      const mid = lastHits.get(pid), cNow = localCart();
+      if (mid != null && cNow && Number(cNow.i[mid + ':' + pid] || 0) > 0) return { status: 'already_in_cart', added: false };
       toolActed = true; toolActedAt = Date.now(); modelExec('add_to_cart');
       const row = liveState.hits.find(x => Number(x.product_id) === pid);
       const qty = row ? offerQuantity(row) : null;
@@ -827,6 +848,8 @@
       for (const fc of (m.toolCall.functionCalls || [])) {
         let out;
         try { out = await runTool(fc); } catch (e) { out = { error: 'tool_failed' }; try { console.error('[live] tool', fc.name, e); } catch (_) {} }
+        // What the tool answered, so a refusal is visible in the next diagnostic instead of guessed at.
+        traceEvent('tool.result', [fc.name, String((out && (out.status || out.error)) || 'ok')]);
         responses.push({ id: fc.id, name: fc.name, response: out });
       }
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
