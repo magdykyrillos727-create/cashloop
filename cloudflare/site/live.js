@@ -675,7 +675,11 @@
       const pid = Number(a.product_id);
       const explicit = offerAccept.test(phraseNow) || pluralAnswer.test(phraseNow) || /(?:ضيف|هات|حط)/u.test(phraseNow);
       if (!explicit) return { status: 'waiting_for_customer_answer', added: false, say: 'اعرض الصنف واسأل «أضيفه؟» بس. ممنوع تقول ضفت: الصنف مش في السلة لحد ما يقول ضيف.' };
-      if (!lastHits.has(pid)) return { status: 'not_offered', added: false, say: 'الصنف ده مش معروض دلوقتي. ابحث عنه الأول.' };
+      const shown = liveState.hits.find(x => Number(x.product_id) === pid);
+      if (!lastHits.has(pid) && !shown) return { status: 'not_offered', added: false, say: 'الصنف ده مش معروض دلوقتي. ابحث عنه الأول.' };
+      // The state he asked for: it has to be a row he actually saw. If it is on screen but outside the in-stock map,
+      // it is put in that map from the row itself, so a correct add is not refused and does not loop the question.
+      if (!lastHits.has(pid) && shown && shown.merchant_id != null) lastHits.set(pid, Number(shown.merchant_id));
       if (appActedNow()) return { status: 'already_handled_by_app', added: false };
       toolActed = true; toolActedAt = Date.now(); modelExec('add_to_cart');
       const row = liveState.hits.find(x => Number(x.product_id) === pid);

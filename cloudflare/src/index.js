@@ -567,6 +567,14 @@ async function handle(req, env, url) {
         rows = await looseSearch(env, q, 6);
         loose = (rows || []).length > 0;
       }
+      // His words for a brand are not the shelf's spelling: «بخاخة فيليكس» missed the exact typo list above and came
+      // back empty, so the model told him it does not exist seconds before it was added. Any miss that still names
+      // the brand gets the correction, never «not available».
+      const bare = q.replace(/^(?:بخاخة|بخاخه|بخاخ)\s+/u, '').replace(/\s+(?:بخاخة|بخاخه|بخاخ)$/u, '').trim();
+      if ((!rows || !rows.length) && /^(?:فيليكس|فيلكس)$/u.test(bare) && (await liveFlixRows(env, false)).length > 0) {
+        await countLive(env, 'live-search-correction');
+        return json({ q, count:0, items:[], correction:{from:'فيلكس',to:'فليكس'} });
+      }
       const displayTerms = rawQuery !== q ? words(q) : [];
       const askedParts = asksOf(q);
       const groupIndex = r => {
@@ -1236,6 +1244,7 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
 - ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
+- ممنوع تسأل «أضيفه للسلة؟» أو «أضيف ... للسلة؟»: الكارت هو اللي بيسأل، وانت بتقول اسم الصنف وسعره بس. لو العميل قال ضيف أو أيوه، نادي add_to_cart.
 - تأكيد الإضافة واحد بس: العميل يوافق مرة، والتطبيق يقول إيه اللي اتضاف. بعد ما add_to_cart ترجع added ممنوع تسأل سؤال تاني، وممنوع تعيد اسم الصنف أو تقرا الكارت تاني، وممنوع تطلب منه يأكد تاني. اقفل دورك من غير كلام.
 - لما تنادي add_to_cart أو remove_from_cart أو show_invoice أو place_order اكتب في heard كلام العميل بالحرف من آخر جملة قالها (مثلا: ايوه ضيفه، شيل الرز، وريني السلة، اكد الطلب). التطبيق بيطابق الكلام ده بنفسه ومش هيعمل حاجة لو مش نفس كلام العميل.
 - لو العميل طلب وزن، السعر اللي تقوله هو requested_total_egp (نصيب الوزن من العبوة)، وprice_egp هو سعر العبوة الكاملة: متقولش سعر العبوة كأنه سعر اللي طلبه.
