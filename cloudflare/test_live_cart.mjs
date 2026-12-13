@@ -342,6 +342,23 @@ for (const ordered of [true,false]) {
   const during = await k.liveRunTool({name:'add_to_cart',args:{product_id:5, heard:'ضيفه'}}); await wait();
   check('nothing is added while a confirmation is in progress', during?.added === false && during?.status === 'checkout_in_progress' && k.cart.i['3:5'] === 1);
  }
+ // One confirmation at a time: a second place_order while one is open neither prepares nor shows again.
+ {
+  const k = makePage({ordered:true}); k.cart.i['3:5'] = 1;
+  const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
+  await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
+  simulated(k,'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
+  simulated(k,'أكد الطلب'); const first = await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+  const prep = count('/live/prepare-order');
+  const second = await k.liveRunTool({name:'place_order',args:{heard:'Ayo.'}}); await wait();
+  check('a second place_order while a confirmation is open is refused as pending', first?.status === 'confirm_shown' && second?.status === 'confirm_pending' && count('/live/prepare-order') === prep && !count('/orders/confirm'));
+  simulated(k,'عندك ايه تاني'); await wait();
+  check('other speech while a confirmation is pending neither places nor cancels', !count('/orders/confirm') && /أيوه أكد الطلب/.test(textOf(k.__host)));
+  simulated(k,'ايوه'); await wait();
+  check('his yes confirms the pending order once', count('/orders/confirm') === 1);
+  simulated(k,'لا'); await wait();
+  check('a no after the order was placed changes nothing', count('/orders/confirm') === 1);
+ }
  db.close();
 }
 console.log(out.join('\n'));

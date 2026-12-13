@@ -83,7 +83,15 @@
   }
   function resumeOnReturn(event) {
     traceEvent(event.type, document.visibilityState || null);
-    if (!running || document.visibilityState === 'hidden') return;
+    if (document.visibilityState === 'hidden') return;
+    // A session that died while the page was away has to be built again, not merely resumed: his trace came back after
+    // nine minutes to a closed input and a socket nobody reopened.
+    if (!running || !ws || ws.readyState > 1) {
+      traceEvent('session.reconnect', [running, ws ? ws.readyState : null]);
+      teardown('reconnect');
+      void start(primeAudio()).catch(() => {});
+      return;
+    }
     // iOS closes the microphone's audio context when the page is backgrounded, and a closed context never resumes:
     // the capture has to be built again or the rest of the session is deaf (the 55-second silence in his trace).
     if (!inCtx || inCtx.state === 'closed') {
@@ -561,6 +569,9 @@
       const prep = await orderRequest('/live/prepare-order', { items, address });
       if (checkout !== state || sig !== cartSignature() || state.key !== window.basketQuote.key(checkoutCart(),false) || !prep.intent_id || !prep.quote?.stores?.length) throw new Error('السلة اتغيرت، اطلب الفاتورة تاني.');
       state.id = prep.intent_id; state.expires = Date.now() + 90_000;
+      // Armed here, at the moment the frozen total exists: the yes gate below reads this, and nothing can show a
+      // second confirmation for an order that is already prepared.
+      state.armed = true;
       liveState.quote = prep.quote; liveState.invoice = true;
       if (prep.quote.cash_to_pay !== shown.cash_to_pay || prep.quote.delivery_due !== shown.delivery_due || prep.quote.new_cashback !== shown.new_cashback) {
         line('bot', 'الأرقام اتغيرت. راجع الفاتورة الجديدة قبل ما تأكد.');
@@ -718,13 +729,12 @@
       // Preparing only. The page places the order, and only on his own explicit yes after the total is on screen.
       if (checkout?.committing) return { status: 'submitting', placed: false };
       if (!liveState.invoice) { try { void readCart(true)?.catch?.(() => {}); } catch (e) {} return { status: 'invoice_opened', placed: false, say: 'الفاتورة اتفتحت. استنى تأكيده.' }; }
-      if (!checkout?.armed) {
-        if (appActedNow()) return { status: 'already_handled_by_app', placed: false };
-        toolActed = true; toolActedAt = Date.now(); modelExec('place_order');
-        try { void beginCheckout(heard).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; renderLive(); } }).catch(() => {}); } catch (e) {}
-        return { status: 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» بصوته. ممنوع تقول إن الطلب اتسجل.' };
-      }
-      return { status: 'waiting_for_explicit_yes', placed: false };
+      // One confirmation at a time. If one is already prepared or being prepared, the only correct answer is to wait:
+      // calling place_order again must never freeze a second order or show a second confirmation.
+      if (checkout) return { status: 'confirm_pending', placed: false, say: 'التأكيد ظاهر. استنى «أيوه» أو «لا». ممنوع تنادي place_order تاني، وممنوع تقول إن الطلب اتسجل.' };
+      toolActed = true; toolActedAt = Date.now(); modelExec('place_order');
+      try { void beginCheckout(heard).then(() => { if (checkout?.id) { heard = ''; renderLive(); } }).catch(() => {}); } catch (e) {}
+      return { status: 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» بصوته. ممنوع تقول إن الطلب اتسجل.' };
     }
     if (fc.name === 'add_to_cart') {
       // His rule: the app verifies the state, not the text. A wrong add is visible and undoable, a wrong order is
@@ -841,6 +851,12 @@
         else if (code === 1007) problem('الجلسة اتقفلت: إعداد غير مدعوم - اضغط المايك تاني' + why);
         else if (code === 1006 && !wasUp) problem('الاتصال بالسيرفر ما اتفتحش (1006). غالباً التوكن مرفوض أو الشبكة بتمنع الاتصال' + why);
         else setState('الجلسة اتقفلت' + (code ? ' (' + code + ')' : '') + why);
+        // One bounded retry of a session the network or the provider dropped, so a blip does not end the conversation.
+        if ((code === 1006 || code === 1011) && reconnectTries < 2) {
+          reconnectTries++;
+          traceEvent('session.retry', reconnectTries);
+          setTimeout(() => { if (!running) void start(primeAudio()).catch(() => {}); }, 1500);
+        }
       };
       running = true;
       document.body.classList.add('lv-on');
@@ -885,7 +901,7 @@
   const noteAppFallback = () => { if (trace) trace.appFallback = (trace.appFallback || 0) + 1; };
   // The other direction of the same rule: if the page already answered this sentence, a tool call that lands a moment
   // later must not do it again.
-  let micGated = false, lastInputRate = null;
+  let micGated = false, lastInputRate = null, reconnectTries = 0;
   // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
   // are dropped, so the two voices never play over each other.
   let appSpeaking = false, muteUntil = 0, turnOpen = false;
