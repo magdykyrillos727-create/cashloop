@@ -1631,8 +1631,9 @@ async function modelBudget(env, model, kind) {
   // 0 the free-tier ceiling applies, which is what a project without billing actually has.
   const paid = (await settingNumber(env, 'model_paid_tier', 0)) === 1;
   // A runaway guard, not a quota model: the provider's 429 is what says the day's quota is spent, and it is
-  // handled as a quota (see withModelChain). A number of ours must never be what silences the app.
-  const limit = paid ? Infinity : await settingNumber(env, `model_daily_limit_${kind}`, 1000);
+  // handled as a quota (see withModelChain). A number of ours must never be what silences the app, so the
+  // ceiling is off unless someone sets one on purpose (model_daily_limit_<kind>).
+  const limit = paid ? Infinity : await settingNumber(env, `model_daily_limit_${kind}`, Infinity);
   try {
     const row = await env.DB.prepare('SELECT calls FROM model_usage WHERE day = ? AND model = ? AND kind = ?').bind(day, model, kind).first();
     // Only an answer counts. A refusal spends none of Google's allowance, so counting it here only taught

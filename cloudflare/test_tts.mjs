@@ -64,15 +64,13 @@ const fakeFetch = async (url, init) => {
 }
 
 {
-  // The app counts its own spoken answers: past the day's count the route refuses before Google does, so the
-  // phone falls back to its own voice instead of every reply paying for a refusal.
-  let spent = 0;
-  // Only a write to the day's model counter is a spend. The console logs one row per request, and counting that
-  // as a model call would make this test measure the logger instead of the route.
-  const full = { prepare: (sql) => ({ bind() { return this; }, first: async () => ({ calls: 60 }), all: async () => ({ results: [] }), run: async () => { if (/model_usage/i.test(sql)) spent++; return {}; } }) };
-  const env = { DB: full, GEMINI_API_KEY: 'k', TTS_ENABLED: '1', __ttsFetch: async () => { spent += 100; return { ok: true, status: 200, text: async () => '{}' }; } };
+  // No ceiling of ours on spoken answers any more: a spent counter must not refuse before Google does. When
+  // Google's own quota is gone the call fails on its own and the phone speaks with its own voice.
+  let called = 0;
+  const full = { prepare: () => ({ bind() { return this; }, first: async () => ({ calls: 60 }), all: async () => ({ results: [] }), run: async () => ({}) }) };
+  const env = { DB: full, GEMINI_API_KEY: 'k', TTS_ENABLED: '1', __ttsFetch: async () => { called++; return { ok: true, status: 200, text: async () => JSON.stringify({ steps: [{ content: [{ mime_type: 'audio/wav', data: 'QUJD' }] }] }) }; } };
   const r = await call(env, { text: 'اختبار' });
-  check("past the day's count the route refuses without calling the model", r.status === 429 && spent === 0, String(r.status) + '/' + spent);
+  check('a spent counter does not refuse before Google does', r.status !== 429 && called === 1, String(r.status) + '/' + called);
 }
 {
   // A spoken answer that worked is counted, so the count only moves on the calls that actually spent quota.

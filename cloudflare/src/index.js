@@ -1,7 +1,7 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
-import { synthesize, TTS_VOICE, TTS_STYLE, ttsCallsToday, noteTtsCall } from './tts.js';
+import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
 import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
@@ -624,22 +624,14 @@ async function handle(req, env, url) {
     if (path === '/live/token' && req.method === 'POST') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
       // Any signed-in customer may open a live session, not only the owner's account. Authentication is still the
-      // gate - an anonymous request gets nothing - and the two counters below keep one person, or one busy day,
-      // from spending the whole allowance.
+      // only gate - an anonymous request gets nothing - and there is no count of ours on top of it.
       const who = await identity(req, env);
       if (!who || !who.userId) return bad('لازم تسجّل دخول الأول', 401);
       const key = env.GEMINI_API_KEY;
       if (!key) return json({ error: 'no key on the Worker' }, 503);
-      // A test route that mints tokens is a route that spends quota, and the URL is public. A hard count
-      // per day keeps whoever finds it from eating the allowance the test needs.
-      const cap = Number(env.LIVE_TOKEN_CAP || 40);
-      if ((await liveTokensToday(env)) >= cap) return bad('تست اللايف خلص النهاردة', 429);
-      // A per-user ceiling on top of the daily total: one phone cannot take the whole day's sessions, so opening
-      // the route to every customer does not hand any single account the allowance.
-      const userCap = Number(env.LIVE_USER_CAP || 5);
-      if ((await liveTokensFor(env, who.userId)) >= userCap) {
-        return bad('وصلت لحد جلسات الصوت المسموح لك النهاردة، جرّب تاني بكره', 429);
-      }
+      // No ceiling of ours on this route. The owner is the only person testing, and a number we invented must
+      // never be what stops him: Google's own free-tier quota is the limit, and when it is spent the mint fails
+      // and the page says so in plain words. The count is still kept (noteLiveToken) so usage can be read back.
       const b = await req.json().catch(() => ({}));
       const model = String(b.model || '').trim();
       if (!model) return bad('model مطلوب', 400);
@@ -685,11 +677,9 @@ async function handle(req, env, url) {
       // The answer's first sentence, not a page of text: a long body is a slow request and a long wait.
       const text = String((b && b.text) || '').replace(/\s+/g, ' ').trim().slice(0, 600);
       if (!text) return bad('النص ناقص', 400);
-      // The app counts its own spoken answers and stops before Google does. Past the count the phone speaks
-      // with its own voice and the text is already on screen, so the customer loses the nicer voice, not the answer.
-      const cap = Number(env.TTS_DAILY_CAP || 60);
-      const used = await ttsCallsToday(env);
-      if (used >= cap) return bad('صوت النهاردة خلص', 429);
+      // The app used to count its own spoken answers and stop before Google does. That number was ours, not the
+      // provider's, so it is gone: when Google's own TTS quota is spent the call fails and the phone speaks with
+      // its own voice, which is the honest fallback rather than a limit invented here.
       const t = await synthesize(env, { text, voice: (b && b.voice) || TTS_VOICE, style: (b && b.style) || TTS_STYLE });
       if (t.error) return bad(t.error, t.code || 502);
       await noteTtsCall(env);
@@ -1152,18 +1142,9 @@ async function handle(req, env, url) {
   }
 }
 
-// The live test page mints one short-lived token per session; the day's count is the guard.
+// The live page mints one short-lived token per session. Only the count is kept (noteLiveToken), so the day's
+// usage can be read back; there is no ceiling of ours on how many sessions he opens.
 const liveDay = () => new Date().toISOString().slice(0, 10);
-
-async function liveTokensToday(env) {
-  try {
-    const row = await env.DB.prepare("SELECT calls FROM model_usage WHERE day = ? AND model = 'live-token' AND kind = 'live'")
-      .bind(liveDay()).first();
-    return row ? Number(row.calls) || 0 : 0;
-  } catch (e) {
-    return 0;
-  }
-}
 
 async function noteLiveToken(env, userId) {
   try {
@@ -1183,14 +1164,6 @@ async function noteLiveToken(env, userId) {
        ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)`
     ).bind(liveUserKey(userId)).run();
   } catch (e) { /* the daily total still stands */ }
-}
-
-// How many live sessions this customer has opened today.
-async function liveTokensFor(env, userId) {
-  try {
-    const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(liveUserKey(userId)).first();
-    return row ? Number(row.value) || 0 : 0;
-  } catch (e) { return 0; }
 }
 
 function liveUserKey(userId) {

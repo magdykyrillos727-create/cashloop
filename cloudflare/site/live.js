@@ -612,10 +612,15 @@
       } catch (e) { return abort('مش قادر أوصل للسيرفر. اتأكد من النت', e); }
       if (r.status === 401) return abort('لازم تسجّل دخول الأول');
       if (r.status === 403) return abort('الصوت الحقيقي متاح لحساب صاحب التطبيق بس. سجّل دخول بحساب صاحب التطبيق');
-      if (r.status === 429) return abort('خلص عدد جلسات الصوت المسموح النهاردة، جرّب بكره');
+      if (r.status === 429) return abort('جوجل رفض الجلسة: حصة الصوت المجانية خلصت. جرّب تاني بعد شوية أو كمّل بالكتابة');
       let tok = null;
       try { tok = await r.json(); } catch (e) {}
-      if (!r.ok || !tok || !tok.token) return abort('الجلسة ما جاتش (' + r.status + ')' + (tok && tok.error ? ': ' + tok.error : ''));
+      if (!r.ok || !tok || !tok.token) {
+        // Google's own quota, said plainly. There is no ceiling of ours on this route any more, so a refusal here
+        // is the provider saying the free allowance for the day is gone.
+        if (/RESOURCE_EXHAUSTED|quota|429/i.test(JSON.stringify(tok || ''))) return abort('حصة الصوت المجانية من جوجل خلصت دلوقتي. جرّب تاني بعد شوية أو كمّل بالكتابة');
+        return abort('الجلسة ما جاتش (' + r.status + ')' + (tok && tok.error ? ': ' + tok.error : ''));
+      }
 
       if (micFailed) return;            // the mic was refused while the token was coming: no session is opened for it
       setState('بفتح الاتصال…');
@@ -630,7 +635,7 @@
         traceEvent('socket.close', code || null);
         teardown('socket_close');
         releasePrimed();
-        if (code === 1011) problem('السيرفر قفل الجلسة (كوتا أو شبكة) - جرّب تاني بعد شوية' + why);
+        if (code === 1011) problem('السيرفر قفل الجلسة (حصة جوجل أو شبكة) - جرّب تاني بعد شوية' + why);
         else if (code === 1008) problem('الجلسة اتقفلت: التوكن انتهى أو مرفوض - اضغط المايك تاني' + why);
         else if (code === 1007) problem('الجلسة اتقفلت: إعداد غير مدعوم - اضغط المايك تاني' + why);
         else if (code === 1006 && !wasUp) problem('الاتصال بالسيرفر ما اتفتحش (1006). غالباً التوكن مرفوض أو الشبكة بتمنع الاتصال' + why);

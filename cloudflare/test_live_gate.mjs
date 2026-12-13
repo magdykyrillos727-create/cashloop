@@ -1,8 +1,9 @@
-// Who may open a live voice session, and how many each of them gets.
+// Who may open a live voice session, and that nothing of ours caps how many.
 //   node cloudflare/test_live_gate.mjs
 //
 // The rule: any signed-in customer may open a session - not only the owner's account - an anonymous request is
-// still refused, one customer cannot take the whole day's allowance, and the day has a ceiling of its own.
+// still refused, and there is no daily or per-customer ceiling of ours on top: Google's own free-tier quota is
+// the only limit, and the count is kept only so usage can be read back.
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +45,7 @@ globalThis.fetch = async (url, init) => {
 };
 
 const env = {
-  DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', LIVE_TOKEN_CAP: '40', LIVE_USER_CAP: '2',
+  DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key',
   LIVE_OWNER_IDS: 'u-owner',
 };
 const ask = async (token, body = { model: 'gemini-3.8-live' }) => {
@@ -70,28 +71,16 @@ try {
   const other = await ask('tok-customer');
   check('a customer who is not on the owner list gets one too', other.status === 200 && !!other.body.token, JSON.stringify(other.body).slice(0, 90));
 
-  const second = await ask('tok-customer');
-  check('the second session for that customer is allowed', second.status === 200);
-  const third = await ask('tok-customer');
-  check('the third hits the per-customer cap', third.status === 429, JSON.stringify(third.body));
-  check('and the cap message is in Arabic', /جلسات الصوت/.test(third.body.error || ''), third.body.error);
-
-  const ownerAgain = await ask('tok-owner');
-  check('one customer hitting the cap does not block another', ownerAgain.status === 200);
-
-  // the day's own ceiling, with a low number so the test can reach it
-  const tight = { ...env, LIVE_TOKEN_CAP: '4' };
-  const askTight = async (token) => {
-    const res = await worker.fetch(new Request('https://cashloop.test/api/live/token', {
-      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ model: 'gemini-3.8-live' }),
-    }), tight);
-    return { status: res.status, body: await res.json().catch(() => ({})) };
-  };
-  const a = await askTight('tok-customer');
-  const b = await askTight('tok-customer');
-  check('the daily ceiling answers 429 once it is reached', b.status === 429 || a.status === 429, `${a.status}/${b.status}`);
-  check('and says it in Arabic', /خلص|النهاردة/.test((a.body.error || '') + (b.body.error || '')), (a.body.error || '') + (b.body.error || ''));
+  // No ceiling of ours on the owner's account: many sessions in a row all mint, and the counters are only
+  // there to read usage back. Google's own quota is the only limit.
+  const many = [];
+  for (let i = 0; i < 8; i++) many.push((await ask('tok-customer')).status);
+  check('eight sessions in a row are all allowed', many.every((c) => c === 200), many.join(','));
+  const ownerMany = [];
+  for (let i = 0; i < 8; i++) ownerMany.push((await ask('tok-owner')).status);
+  check('the owner is not capped either', ownerMany.every((c) => c === 200), ownerMany.join(','));
+  const used = (await DB.prepare("SELECT value FROM settings WHERE key LIKE 'live_sessions_%'").all()).results;
+  check('usage is still counted for reading back', used.length >= 1 && Number(used[0].value) >= 8, JSON.stringify(used).slice(0, 120));
 } finally {
   globalThis.fetch = realFetch;
 }
