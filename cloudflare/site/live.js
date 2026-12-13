@@ -87,7 +87,7 @@
   window.liveCopyAudioTrace = async function (button) {
     const t = trace;
     if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
-    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, modelExec:t.modelExec, resume:t.resume, cuts:t.cuts, events:t.events};
+    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || lastInputRate, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, modelExec:t.modelExec, resume:t.resume, cuts:t.cuts, events:t.events};
     const text = JSON.stringify(summary);
     try {
       await navigator.clipboard.writeText(text);
@@ -804,7 +804,7 @@
   const noteAppFallback = () => { if (trace) trace.appFallback = (trace.appFallback || 0) + 1; };
   // The other direction of the same rule: if the page already answered this sentence, a tool call that lands a moment
   // later must not do it again.
-  let micGated = false;
+  let micGated = false, lastInputRate = null;
   // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
   // are dropped, so the two voices never play over each other.
   let appSpeaking = false, modelMuted = false, muteUntil = 0;
@@ -1047,6 +1047,7 @@
     try {
       micStream = await (mic || primeAudio());
       if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
+      lastInputRate = inCtx.sampleRate || lastInputRate;
       if (inCtx.state === 'suspended') await resumeAudio(inCtx, 'in');
     } catch (e) {
       const n = (e && e.name) || '';
