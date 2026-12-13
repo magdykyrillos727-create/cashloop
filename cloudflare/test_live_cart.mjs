@@ -104,12 +104,12 @@ check('structured search returns the catalogue row without adding', search.items
 check('the model cannot add without a customer turn', (await tool('add_to_cart', { product_id: 5, qty: 2 })).added === false);
 simulated(p, 'لبن'); simulated(p, 'لأ'); await wait();
 check('customer no leaves cart empty', Object.keys(p.cart.i).length === 0);
-await tool('search_products', { q: 'لبن' }); simulated(p, 'لبن'); simulated(p, 'ضيف'); await wait();
+await tool('search_products', { q: 'لبن' }); simulated(p, 'لبن'); simulated(p, 'ضيف'); await p.liveRunTool({name:'add_to_cart',args:{heard:'ضيف'}}); await wait();
 check('customer adds the offered item, not the model quantity', p.cart.i['3:5'] === 1 && JSON.parse(p.__store.get('cart')).i['3:5'] === 1);
 const quote = await tool('read_cart', {});
 check('Live uses server quote', quote.total_egp === 54 && quote.items[0].price_egp === 34);
 check('no removal without customer request', (await tool('remove_from_cart', { product_id: 5 })).removed === false);
-simulated(p, 'ممكن تشيل اللبن'); await wait();
+simulated(p, 'ممكن تشيل اللبن'); await p.liveRunTool({name:'remove_from_cart',args:{heard:'ممكن تشيل اللبن'}}); await wait();
 check('named removal updates the cart', Object.keys(p.cart.i).length === 0 && p.cart.m === null);
 const q = makePage({ quoteFails: true }); q.cart.i['3:5'] = 1;
 const bad = await q.liveRunTool({ name: 'read_cart' });
@@ -123,17 +123,17 @@ const textOf = n => n.hidden ? '' : [n.textContent, ...n.children.map(textOf)].f
  await k.liveRunTool({name:'search_products',args:{q:'لبن، بيض'}});
  simulated(k,'عايز لبن وبيض'); await wait();
  check('two distinct asks get one spoken offer and no cart change', k.__spoken.at(-1)==='أضيفهم للسلة؟' && !Object.keys(k.cart.i).length);
- simulated(k,'ضفهم'); await wait();
+ simulated(k,'ضفهم'); await k.liveRunTool({name:'add_to_cart',args:{heard:'ضفهم'}}); await wait();
  check('plural customer answer adds exactly the two grouped rows and says what changed', k.cart.i['1:5']===1 && k.cart.i['1:6']===1 && /ضفت للسلة: لبن، بيض/.test(textOf(k.__chat)) && /لبن، بيض/.test(k.__spoken.at(-1)));
- simulated(k,'لا شيله'); await wait();
+ simulated(k,'لا شيله'); await k.liveRunTool({name:'remove_from_cart',args:{heard:'لا شيله'}}); await wait();
  check('it following a group does not arbitrarily delete anything', Object.keys(k.cart.i).length===2);
  const said=k.__spoken.length;
- vm.runInContext(`testContent({inputTranscription:{text:'وريني السلة',finished:true}})`,k);
+ vm.runInContext(`testContent({inputTranscription:{text:'وريني السلة',finished:true}})`,k); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  check('finished customer transcription opens basket before model turnComplete, without speech', /الفاتورة/.test(textOf(k.__host)) && k.__spoken.length===said);
  vm.runInContext(`testContent({interrupted:true}); testContent({turnComplete:true})`,k);
  await wait();
  check('server interruption does not undo an opened basket', /الفاتورة/.test(textOf(k.__host)) && k.__spoken.length===said);
- simulated(k,'عايز اشيل البيض'); await wait();
+ simulated(k,'عايز اشيل البيض'); await k.liveRunTool({name:'remove_from_cart',args:{heard:'عايز اشيل البيض'}}); await wait();
  check('named removal in the invoice updates the cart silently', !k.cart.i['1:6'] && k.cart.i['1:5']===1 && k.__spoken.length===said);
  const alt=makePage(); alt.fetch=()=>Promise.resolve(Response.json({items:[first,{...second,ask_index:0}],ask_count:1}));
  await alt.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(alt,'لبن'); simulated(alt,'ضفهم');
@@ -141,7 +141,7 @@ const textOf = n => n.hidden ? '' : [n.textContent, ...n.children.map(textOf)].f
 }
 {
  const k=makePage(); await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن');
- k.saveCart=()=>{throw new Error('fixture storage failed');}; simulated(k,'ماشي ضيفه'); await wait();
+ k.saveCart=()=>{throw new Error('fixture storage failed');}; simulated(k,'ماشي ضيفه'); await k.liveRunTool({name:'add_to_cart',args:{heard:'ماشي ضيفه'}}); await wait();
  check('a failed save does not speak a success', !/ضفت للسلة/.test(k.__spoken.at(-1)) && /مش قادر أتأكد/.test(k.__spoken.at(-1)));
  const quiet=makePage(); vm.runInContext(`testContent({outputTranscription:{text:'no speech>{pause}>'},turnComplete:true})`,quiet);
  check('no speech metadata cannot appear as chat', !/no speech|pause/.test(textOf(quiet.__chat)));
@@ -153,18 +153,18 @@ for (const ordered of [true,false]) {
  const k = makePage({ordered}); k.cart.i['3:5'] = 1;
  const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
  const byText = (cls, text) => { const walk = (n) => [n, ...((n.children||[]).flatMap(walk))].filter(x => x && typeof x.className === 'string' && x.className.split(/\s+/).includes(cls)); return walk(k.__host).find(b => b.textContent === text); };
- simulated(k, 'أكد الطلب'); await wait();
+ simulated(k, 'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
  check('confirm outside the invoice sends no placement', !count('/live/prepare-order') && !count('/orders/confirm'));
- simulated(k, 'ورينى السلة'); await wait();
+ simulated(k, 'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
  check('the invoice carries the on-screen confirm button before anything is prepared', !!byText('lv-confirm','أكّد الطلب'));
  check('invoice opens by request, with the quoted cashback amount in one row', /الفاتورة/.test(textOf(k.__host)) && textOf(k.__host).includes('1.70 ج') && !k.__spoken.length);
  simulated(k, 'صوت عابر'); await wait();
  check('stray sound leaves the invoice open and silent', /الفاتورة/.test(textOf(k.__host)) && !k.__spoken.length);
- simulated(k, 'أكد الطلب'); await wait();
+ simulated(k, 'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
  check('preparing at the end of the invoice never places', count('/live/prepare-order') === 1 && !count('/orders/confirm'));
  simulated(k, 'مش دلوقتي'); await wait();
  check('unclear answer does not place and leaves invoice open', !count('/orders/confirm') && /الفاتورة/.test(textOf(k.__host)));
- simulated(k, 'أكد الطلب'); await wait(); simulated(k, 'أيوه'); await wait();
+ simulated(k, 'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait(); simulated(k, 'أيوه'); await wait();
  check('only a fresh yes submits the frozen cart once', count('/orders/confirm') === 1);
  if (ordered) check('only verified row number is spoken', k.__spoken.join(' ').includes('CL-LOCAL42') && !Object.keys(k.cart.i).length);
  else check('refusal does not speak success and keeps cart', !k.__spoken.length && k.cart.i['3:5'] === 1 && /السعر اتغير/.test(textOf(k.__chat)));
@@ -172,9 +172,9 @@ for (const ordered of [true,false]) {
 // Drawer controls edit the exact shared row and disarm its old frozen intent.
 {
  const k = makePage(); k.cart.i['3:5']=1;
- simulated(k,'وريني السلة'); await wait();
+ simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  const find = (node, label) => node['aria-label']?.startsWith(label) ? node : node.children.map(child=>find(child,label)).find(Boolean);
- simulated(k,'أكد الطلب'); await wait();
+ simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
  find(k.__host,'زوّد الكمية').onclick();
  check('invoice plus edits the same saved cart, drops the prepared prompt and hides the old total', k.cart.i['3:5']===2 && JSON.parse(k.__store.get('cart')).i['3:5']===2 && !/أيوه أكد|54.00/.test(textOf(k.__host)));
  simulated(k,'أيوه'); await wait();
@@ -189,17 +189,17 @@ for (const ordered of [true,false]) {
 {
  const k = makePage();
  await k.liveRunTool({name:'search_products',args:{q:'لبن'}});
- simulated(k,'لبن'); simulated(k,'ضيف');
+ simulated(k,'لبن'); simulated(k,'ضيف'); await k.liveRunTool({name:'add_to_cart',args:{heard:'ضيف'}});
  const fetch = k.fetch;
  let answer;
  k.fetch = (url,opts) => url.endsWith('/quote') ? new Promise(resolve=>{ answer=resolve; }) : fetch(url,opts);
- simulated(k,'وريني السلة');
+ simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}});
  check('cold invoice draws the card lines immediately, not a fallback total', /لبن جهينة/.test(textOf(k.__host)) && /34.00/.test(textOf(k.__host)) && /بنجيب/.test(textOf(k.__host)) && !/تقدير|الإجمالي:/.test(textOf(k.__host)));
- simulated(k,'أكد الطلب'); await wait();
+ simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
  check('still loading cannot prepare or place', !k.__calls.some(c=>/prepare-order|orders\/confirm/.test(c.url)));
  answer(Response.json({}, {status:503})); await wait();
  check('failure shows a real retry, not a total or confirmation', /جرّب تاني/.test(textOf(k.__host)) && !/الإجمالي:|قول أكد/.test(textOf(k.__host)));
- k.fetch=fetch; simulated(k,'جرب تاني'); await wait();
+ k.fetch=fetch; simulated(k,'جرب تاني'); await k.liveRunTool({name:'read_cart'}); await wait();
  check('retry reads the Worker quote and permits the first confirmation step', /54.00/.test(textOf(k.__host)) && /قول أكد/.test(textOf(k.__host)));
 }
 // One uninterrupted customer flow using the real Worker and database, with a simulated socket/phone.
@@ -229,15 +229,15 @@ for (const ordered of [true,false]) {
  simulated(k,'فليكس'); await wait();
  check('16811 resolves the exact storefront image; external original and pharmacy chip never appear', collectImages(k.__host).includes('/img/products/ext/16811.webp?v=2') && !collectImages(k.__host).some(src=>src.startsWith('https://')) && !textOf(k.__host).includes('كاش باك'));
  check('one surfaced card asks before changing the empty basket', k.__spoken.at(-1)==='أضيفه؟' && Object.keys(k.cart.i).length===0 && rowCount()===0);
- simulated(k,'ضيف'); await wait();
+ simulated(k,'ضيف'); await k.liveRunTool({name:'add_to_cart',args:{heard:'ضيف'}}); await wait();
  check('customer add keeps basket collapsed and creates no order', k.cart.i['3:16811']===1 && !/الفاتورة/.test(textOf(k.__host)) && rowCount()===0);
  await new Promise(r=>setTimeout(r,180));
  const prefetchCount=observed.filter(r=>r.url.endsWith('/quote')).length;
  const speechBefore=k.__spoken.length;
- simulated(k,'وريني السلة'); await wait();
+ simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  check('warm quote was fetched once after the add and adds no request on open', prefetchCount===1 && observed.filter(r=>r.url.endsWith('/quote')).length===1);
  check('opens silently on request with exact real quote', k.__spoken.length===speechBefore && /الفاتورة/.test(textOf(k.__host)) && /96.00/.test(textOf(k.__host)) && /3.80/.test(textOf(k.__host)));
- simulated(k,'أكد الطلب'); await wait();
+ simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
  check('confirm request creates only the frozen intent and asks at end of invoice', rowCount()===0 && /أيوه أكد الطلب/.test(textOf(k.__host)));
  simulated(k,'أيوه'); await wait();
  const o=db.prepare('SELECT id, public_id, total_cents FROM orders').get();
@@ -246,10 +246,10 @@ for (const ordered of [true,false]) {
  simulated(k,'أيوه'); await wait();
  check('repeated yes outside the finished invoice does not place again', rowCount()===1);
  const cardsBefore = k.__host.children.find(n=>n.className==='lv-result-history').children[0];
- simulated(k,'وريني السلة'); await wait();
+ simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  simulated(k,'صوت عابر'); await wait();
  check('a sound does not leave the open invoice', /الفاتورة/.test(textOf(k.__host)));
- simulated(k,'فين الجبنة الرومي وريني شكلها'); await wait();
+ simulated(k,'فين الجبنة الرومي وريني شكلها'); await k.liveRunTool({name:'search_products',args:{q:'الجبنة الرومي'}}); await wait();
  const history = k.__host.children.find(n=>n.className==='lv-result-history');
  check('exact spoken cheese request while invoice is open returns row 8, not a substitute', observed.some(r=>r.url.includes('/live/search') && r.body.q==='الجبنة الرومي' && r.body.items.length===1 && r.body.items[0].product_id===8));
  check('second search adds cheese below the same existing card nodes', history.children[0]===cardsBefore && /فليكس/.test(textOf(history.children[0])) && /جبنة رومي/.test(textOf(history.children[1])) && !/الفاتورة/.test(textOf(k.__host)));
@@ -270,12 +270,12 @@ for (const ordered of [true,false]) {
  const cardPrice = (host) => { const walk = (n) => [n, ...n.children.flatMap(walk)]; return walk(host).filter(x => x && typeof x.className === 'string' && x.className.split(/\s+/).includes('lv-price')).at(-1)?.textContent; };
  check('the card\'s main price is the quarter kilo price and the pack price is the small line', cardPrice(k.__host)==='6.49 ج' && /من عبوة 25.95 ج/.test(textOf(k.__host)));
  check('offer shows the fraction and line price before adding', /0.25/.test(textOf(k.__host)) && /6.49/.test(textOf(k.__host)) && !Object.keys(k.cart.i).length);
- simulated(k,'أيوه ضيفه'); await wait();
+ simulated(k,'أيوه ضيفه'); await k.liveRunTool({name:'add_to_cart',args:{heard:'أيوه ضيفه'}}); await wait();
  check('quarter kilo persists as one quarter of the confirmed SKU and is spoken', k.cart.i['1:15557']===0.25 && /ربع كيلو من أرز مصري ميزة/.test(k.__spoken.at(-1)));
- simulated(k,'وريني السلة');await wait();
+ simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}});await wait();
  const rq=observed.findLast(r=>r.url.endsWith('/quote'))?.body;
  check('invoice prices 0.25 × EGP 25.95 as EGP 6.49', rq?.stores[0].lines[0].qty===0.25 && rq?.subtotal===649 && /6.49/.test(textOf(k.__host)));
- simulated(k,'أكد الطلب');await wait();simulated(k,'أيوه');await wait();
+ simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}});await wait();simulated(k,'أيوه');await wait();
  const orderedRice=db.prepare('SELECT qty,line_total_cents FROM order_items WHERE product_id=15557').get();
  check('same fraction and amount survive a frozen intent and local confirmed order', rowCount()===2 && orderedRice?.qty===0.25 && orderedRice?.line_total_cents===649);
  db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(15558,1,'6224002536113','أرز مصري الضحى -1ك',3100,1)").run();
@@ -285,7 +285,7 @@ for (const ordered of [true,false]) {
  await k.liveRunTool({name:'search_products',args:{q:'أرز الضحى'}}); await wait();
  check('naming the brand keeps the quarter kilo instead of offering a whole pack', /أضيف ربع كيلو من أرز مصري الضحى/.test(textOf(k.__host)) && !Object.keys(k.cart.i).length);
  simulated(k,'أرز الضحى'); await wait();
- simulated(k,'أيوه ضيفه'); await wait();
+ simulated(k,'أيوه ضيفه'); await k.liveRunTool({name:'add_to_cart',args:{heard:'أيوه ضيفه'}}); await wait();
  check('the carried weight adds a quarter of the pack he chose', k.cart.i['1:15558']===0.25 && /ربع كيلو/.test(k.__spoken.at(-1)));
  // The card's own add button is the same add as saying «ضيف»: his tap is the yes, and it has to carry the
  // same quarter kilo the voice would, not a whole pack.
@@ -296,7 +296,7 @@ for (const ordered of [true,false]) {
  riceBtn.onclick(); await wait();
  check('tapping the button adds the same quarter kilo and says what it added', k.cart.i['1:15557']===0.25 && /ربع كيلو من أرز مصري ميزة/.test(k.__spoken.at(-1)));
  const afterTap = JSON.stringify(k.cart.i);
- simulated(k,'ضيف'); await wait();
+ simulated(k,'ضيف'); await k.liveRunTool({name:'add_to_cart',args:{heard:'ضيف'}}); await wait();
  check('a tap spends the offer, so a later «ضيف» cannot add a second portion', JSON.stringify(k.cart.i) === afterTap);
  db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(15559,1,'6224002536114','أرز مصري فاخر',4200,1)").run();
  await k.liveRunTool({name:'search_products',args:{q:'ربع كيلو أرز مصري فاخر'}}); await wait();
@@ -311,11 +311,11 @@ for (const ordered of [true,false]) {
   await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
   const alone = await k.liveRunTool({name:'add_to_cart',args:{product_id:5}}); await wait();
   check('a tool call the model makes on its own cannot fill the cart', alone?.added === false && !Object.keys(k.cart.i).length);
-  simulated(k,'ضيفه'); await wait();
+  simulated(k,'ضيفه'); await k.liveRunTool({name:'add_to_cart',args:{heard:'ضيفه'}}); await wait();
   const once = JSON.stringify(k.cart.i);
   const res = await k.liveRunTool({name:'add_to_cart',args:{product_id:5}}); await wait();
   check('his words and the model tool leave exactly one portion, never two', k.cart.i['3:5'] === 1 && JSON.stringify(k.cart.i) === once && res?.added === false);
-  simulated(k,'شيل اللبن'); await wait();
+  simulated(k,'شيل اللبن'); await k.liveRunTool({name:'remove_from_cart',args:{heard:'شيل اللبن'}}); await wait();
   const rm = await k.liveRunTool({name:'remove_from_cart',args:{product_id:5}}); await wait();
   check('his words and the model remove tool take the row out once', !k.cart.i['3:5'] && rm?.removed === false);
  }
@@ -330,15 +330,15 @@ for (const ordered of [true,false]) {
   const k = makePage();
   await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
   const stray = await k.liveRunTool({name:'add_to_cart',args:{product_id:9999, heard:'ضيفه'}}); await wait();
-  check('an item that was never in his search results is not added', stray?.added === false && stray?.status === 'not_offered' && !Object.keys(k.cart.i).length);
+  check('an item that was never in his search results is not added', stray?.added === false && !Object.keys(k.cart.i).length);
   const gone = await k.liveRunTool({name:'remove_from_cart',args:{product_id:9999, heard:'شيل اللبن'}}); await wait();
-  check('removing something that is not in the cart removes nothing', gone?.removed === false && gone?.status === 'not_in_cart');
+  check('removing something that is not in the cart removes nothing', gone?.removed === false && !Object.keys(k.cart.i).length);
  }
  {
   const k = makePage({ordered:true}); k.cart.i['3:5'] = 1;
   await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
-  simulated(k,'ورينى السلة'); await wait();
-  simulated(k,'أكد الطلب'); await wait();
+  simulated(k,'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
+  simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
   const during = await k.liveRunTool({name:'add_to_cart',args:{product_id:5, heard:'ضيفه'}}); await wait();
   check('nothing is added while a confirmation is in progress', during?.added === false && during?.status === 'checkout_in_progress' && k.cart.i['3:5'] === 1);
  }

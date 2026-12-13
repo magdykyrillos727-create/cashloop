@@ -206,7 +206,7 @@
     const finish = (ok) => { appSpeaking = false; muteUntil = Date.now() + 300; done?.(ok); };
     // A voice that never reports the end of its line used to hold the model back for the rest of the session: this
     // ends the hold whatever happens.
-    setTimeout(() => { if (appSpeaking) { traceEvent('speak.timeout', String(text || '').slice(0, 40)); finish(false); } }, 20000);
+    try { setTimeout(() => { if (appSpeaking) { traceEvent('speak.timeout', String(text || '').slice(0, 40)); finish(false); } }, 20000); } catch (e) {}
     let settled = false;
     const device = () => {
       if (settled) return;
@@ -547,8 +547,8 @@
   async function beginCheckout(input) {
     if (checkout) return { status: 'awaiting_customer', placed: false };
     if (!liveState.invoice || !document.getElementById('lv-structured')) return { status: 'show_basket_first', placed: false };
-    const request = normalizeVoice(input);
-    if (!confirmWords.test(request)) return { status: 'no_checkout_request', placed: false };
+    // Preparing is not spending: the model's place_order is the request now. The money gate is the submit below,
+    // which needs the armed invoice and his own explicit yes.
     const items = checkoutCart(), sig = cartSignature();
     if (!items.length) { line('bot', 'السلة فاضية. ضيف الأصناف الأول.'); return { status: 'empty', placed: false }; }
     const shown = liveState.quote;
@@ -617,11 +617,18 @@
     if (!cleanMarkers(heard).trim() && quoted) { if (trace) trace.heardFromModel = (trace.heardFromModel || 0) + 1; }
     if (fc.name === 'search_products') {
       const explicit = productDisplayRequest(heard);
-      if (spelling && !localDisplay) return {status:'waiting_for_spelling_confirmation',items:[]};
-      if (checkout || (liveState.invoice && !explicit) || ((offered || lastHits.size) && isOfferAnswer(normalizeVoice(heard)))) return { status: 'waiting_for_customer_answer' };
-      const query = String(explicit || (localDisplay ? productDisplayRequest(a.q) || a.q : a.q) || '').trim().slice(0,200);
+      // A stale spelling question must not swallow the next search: the model owns search now, so each call stands
+      // on its own and the question is re-raised only from the result in hand.
+      spelling = null;
+      // A search is the model's call and it stands on its own. It is only refused while an order is being written;
+      // if one was merely prepared, searching means he moved on, so it is dropped first.
+      if (checkout?.committing) return { status: 'waiting_for_customer_answer' };
+      if (checkout) { checkout = null; closeInvoice(); }
+      // The model owns the query now: what it sends is what is searched. His words are the fallback only when the
+      // call carries no query of its own, so a stale sentence cannot hijack the next search.
+      const query = String(a.q || explicit || (localDisplay ? productDisplayRequest(heard) : '') || '').trim().slice(0,200);
       const spokenTypo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(normalizeVoice(heard));
-      const requestQuery = String(explicit || spokenTypo ? heard : a.q || '').trim().slice(0,200);
+      const requestQuery = String(a.q || (spokenTypo ? heard : '') || explicit || '').trim().slice(0,200);
       if (!query) return { items: [] };
       if (explicit || spokenTypo) displaySearchStarted = true;
       if (liveState.invoice) closeInvoice();
@@ -649,6 +656,7 @@
       const near = result.items.find(it => it.approximate);
       if (!liveState.hits.length && near && !spelling) spelling = { prompt: `ملقتش «${String(heard || '').trim()}»، تقصد «${near.name}»؟`, q: near.name, ready: localDisplay };
       resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
+
       weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
       const groups = Array.from({length:Math.min(6, Math.max(0,Number(result.askCount)||0))}, () => []);
       for (const p of liveState.hits) if (Number.isInteger(p.ask_index) && groups[p.ask_index]) groups[p.ask_index].push(p);
@@ -666,13 +674,19 @@
         : null;
       offeredThisTurn = !localDisplay;
       renderLive(true);
+      // The page still speaks its own lines - the offer question, the spelling question, the cashback answer - but the
+      // decision to speak them comes from the tool that produced the result, never from matching his sentence.
+      if (!localDisplay && !spelling && (offered != null || offeredGroup.length)) speakLocal(offerPrompt(), undefined, false);
+      if (!localDisplay && spelling && !spelling.ready) { spelling.ready = true; speakLocal(spelling.prompt, undefined, false); }
+      if (cashReply) { const reply = cashReply; cashReply = null; speakLocal(reply); }
       if (localDisplay && spelling) speakLocal(spelling.prompt, undefined, false);
       if (localDisplay && !spelling && result.qtyQuestion) speakLocal(result.qtyQuestion, undefined, false);
       if (localDisplay && !spelling && !result.qtyQuestion && result.onRequest) speakLocal(`موجود بس سعره عند الطلب، الصيدلي بيأكده: ${liveState.hits.map(p=>p.name).join('، ')}`, undefined, false);
       if (localDisplay && !spelling && !result.qtyQuestion && !result.onRequest) speakLocal(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
       return { ...result, items: result.items.map(({ merchant_id, ...rest }) => rest) };
     }
-    if (fc.name === 'read_cart') return await readCart();
+    // A read the model asks for is a fresh read, and with the invoice on screen it is also the retry he asked for.
+    if (fc.name === 'read_cart') return await readCart(!!liveState.invoice, true);
     if (fc.name === 'read_cashback') {
       if (!/كاش\s*باك/u.test(normalizeVoice(heard))) return { status: 'waiting_for_customer_request' };
       if (!a.product_id && checkoutCart().length) {
@@ -718,6 +732,11 @@
       if (checkout) return { status: 'checkout_in_progress', added: false, say: 'في تأكيد شغال. استنى لما يخلص.' };
       let pid = Number(a.product_id);
       const explicit = offerAccept.test(phraseNow) || pluralAnswer.test(phraseNow) || /(?:ضيف|هات|حط)/u.test(phraseNow);
+      if (pluralAnswer.test(phraseNow) && offeredGroup.length) {
+        toolActed = true; toolActedAt = Date.now(); modelExec('add_to_cart');
+        const r = acceptOffer(offeredGroup.slice());
+        return { status: r.added ? 'added' : 'not_added', added: r.added, qty: r.changed || 0 };
+      }
       if (!explicit) return { status: 'waiting_for_customer_answer', added: false, say: 'اعرض الصنف واسأل «أضيفه؟» بس. ممنوع تقول ضفت: الصنف مش في السلة لحد ما يقول ضيف.' };
       // He asked for it out loud, so the row is resolved to something he was actually shown rather than refused: the
       // id the model sent, else the card that is on offer, else the single row he was shown. Only a request for a
@@ -756,7 +775,7 @@
       toolActed = true; toolActedAt = Date.now();
       const before = Object.keys(localCart()?.i || {}).length;
       modelExec('remove_from_cart');
-      removeFromSpeech(intent, false);
+      removeFromSpeech(intent, !!liveState.invoice);
       const removed = Object.keys(localCart()?.i || {}).length < before;
       if (removed && liveState.invoice) void readCart(true, false, true);   // the open invoice re-prices without the row
       return { status: removed ? 'removed' : 'not_in_cart', removed };
@@ -869,7 +888,7 @@
   let micGated = false, lastInputRate = null;
   // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
   // are dropped, so the two voices never play over each other.
-  let appSpeaking = false, muteUntil = 0;
+  let appSpeaking = false, muteUntil = 0, turnOpen = false;
   let appActedAt = 0;
   const appActedNow = () => Date.now() - appActedAt < 4000;
   const noteAppActed = () => { appActedAt = Date.now(); };
@@ -1005,85 +1024,28 @@
     .replace(/(?:&lt;|<)?\s*\b(?:no[ _-]*speech|noise|silence|music|unk)\b\s*(?:&gt;|>)?/gi,' ')
     .replace(/(?:&lt;|<)?\s*\{\s*pause\s*\}\s*(?:&gt;|>)?|<\s*pause\s*>/gi,'');
   function onContent(sc) {
-    heard += cleanMarkers(sc.inputTranscription?.text);
-    if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; if (!showWords.test(normalizeVoice(heard))) heard = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
-    if (!toolActedNow() && (sc.inputTranscription?.finished === true || (sc.inputTranscription?.finished == null && !!sc.inputTranscription?.text) || sc.turnComplete) && showWords.test(normalizeVoice(heard))) openBasketFromSpeech();
-    // A turn the app answers itself is dropped, and so is a half-heard turn while it is still arriving. An open
-    // basket used to drop every model turn as well, which made a session with the invoice on screen minutes of the
-    // app's voice with no model in it at all; a turn that is not one of the basket's own commands now reaches the model.
-    const phraseNow = normalizeVoice(heard);
-    // While the basket is on screen, only its own commands are the app's to answer. A real question asked with the
-    // invoice open is not suppressed at all: its audio streams from the provider and is played as it arrives.
-    const basketCommand = !checkout && !discardModelTurn && !!liveState.invoice && (
-      removalIntent(heard) || confirmWords.test(phraseNow) || showWords.test(phraseNow) ||
-      productDisplayRequest(heard) || /^(?:اقفل|قفل) (?:السله|الفاتوره)$/u.test(phraseNow) || /^(?:جرب تاني|حاول تاني)$/u.test(phraseNow)
-    );
-    const appOwnedTurn = checkout || discardModelTurn || showWords.test(phraseNow);
-    const basketOpen = basketCommand;
-    if (appOwnedTurn || basketOpen) {
-      // A half-arriving turn is held only when the page is certain it answers this one itself (a confirmation in
-      // flight, or a discarded turn). A basket command is answered when the turn completes, and the app's own line
-      // cuts the model's audio at that moment, so its packets are not thrown away while it is still speaking.
-      if (!sc.turnComplete && appOwnedTurn) {
-        if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
-        stopPlayback('app_control'); pendingReply = '';
-        return;
-      }
-      if (!sc.turnComplete) return;
-      const answer = heard, state = checkout, phrase = normalizeVoice(answer), alreadyOpened = basketOpenedThisTurn; heard = ''; discardModelTurn = false; displaySearchStarted = false; basketOpenedThisTurn = false;
-      let handled = true;
-      if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
-      else if (!state && liveState.invoice && liveState.error && /^(?:جرب تاني|حاول تاني)$/u.test(phrase)) { void readCart(true, true); }
-      else if (!toolActedNow() && !state && showWords.test(phrase) && !alreadyOpened) { noteAppActed(); openBasketFromSpeech(); basketOpenedThisTurn = false; }
-      else if (!toolActedNow() && !state && liveState.invoice && removalIntent(answer)) { noteAppActed(); removeFromSpeech(removalIntent(answer), true); }
-      else if (!toolActedNow() && !state && liveState.invoice && confirmWords.test(phrase)) {
-        noteAppActed();
-        void beginCheckout(answer).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; renderLive(); } });
-      } else if (!state && liveState.invoice && productDisplayRequest(answer)) {
-        closeInvoice(); void runTool({name:'search_products',args:{q:answer}}, true);
-      } else if (!state && liveState.invoice && /^(?:اقفل|قفل) (?:السله|الفاتوره)$/u.test(phrase)) {
-        closeInvoice();
-      } else handled = false;
-      if (handled) {
-        if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
-        stopPlayback('app_control'); pendingReply = '';
-        return;
-      }
-      heard = answer;
-    }
+    // Every utterance belongs to the model. The page does not decide a single command from the words any more: add,
+    // remove, show, confirm, reject and search are all the model's tool calls, checked against the real cart state.
+    // The one thing the page still reads for itself is his explicit yes at the end of an armed invoice, because that
+    // is the only place money moves and his rule is that the page submits it, never the model.
+    const t = cleanMarkers(sc.inputTranscription?.text);
+    if (t && !turnOpen) { heard = ''; turnOpen = true; }
+    heard += t;
+    if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
     if (sc.turnComplete) {
-      const raw = heard, phrase = normalizeVoice(raw), display = productDisplayRequest(raw), searched = displaySearchStarted;
-      heard = ''; displaySearchStarted = false;
-      if (display && !searched && !offeredThisTurn && !spelling) { pendingReply = ''; void runTool({name:'search_products',args:{q:raw}}, true); return; }
-      if (spelling) {
-        if (!spelling.ready) { spelling.ready=true; offeredThisTurn=false; pendingReply=''; speakLocal(spelling.prompt,undefined,false); return; }
-        if (/^(?:ايوه|اه|نعم|فليكس|ايوه فليكس)$/u.test(phrase)) { const ask = spelling.q; spelling=null; pendingReply=''; void runTool({name:'search_products',args:{q:ask}},true); return; }
-        if (phrase) { spelling=null; renderLive(); speakLocal('تمام، مش هضيفه.'); return; }
+      turnOpen = false;
+      if (checkout?.armed && !checkout.committing) {
+        const phrase = normalizeVoice(heard);
+        if (confirmWords.test(phrase) || /^(?:ايوه|اه|نعم)$/u.test(phrase)) { const answer = heard; void handleCheckoutAnswer(answer, checkout); }
       }
-      if (!toolActedNow() && removalIntent(raw)) { noteAppFallback(); noteAppActed(); pendingReply=''; removeFromSpeech(removalIntent(raw)); return; }
-      if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = ''; speakLocal(reply); return; }
-      if (offeredThisTurn) {
-        if (trace) trace.lastPacketInTurn=false;
-        offeredThisTurn = false; pendingReply = '';
-        speakLocal(offerPrompt() || (liveState.hits.length ? 'لقيت النتيجة على الشاشة، بس مش جاهزة للإضافة.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
-        return;
-      }
-      if (!toolActedNow() && (offered || offeredGroup.length || lastHits.size) && isOfferAnswer(phrase)) {
-        noteAppFallback(); noteAppActed();
-        const plural = pluralAnswer.test(phrase), ids = offeredGroup.length && (plural || /^(?:ايوه|اه|نعم)$/u.test(phrase)) ? offeredGroup : offered && !plural ? [offered] : [];
-        offered = null; offeredGroup = []; pendingReply = ''; renderLive();
-        if (!offerReject.test(phrase)) {
-          if (ids.length) acceptOffer(ids);
-          else speakLocal('ما ضفتش حاجة. قول اسم كل صنف عايزه أو اختار النوع الأول.');
-        }
-        return;
-      }
-      if (isOfferAnswer(phrase)) { pendingReply=''; if (!offerReject.test(phrase)) speakLocal('مضفتش حاجة. اختار الأصناف الأول.'); return; }
-      if (phrase) { offered = null; offeredGroup = []; weightedOffer=false; }
     }
-    // PCM is independent of output transcription and turnComplete. Only app-owned turns
-    // (offers, cashback replies, and the invoice) suppress provider audio.
-    if (appSpeaking || cashReply || spelling || offeredThisTurn || Date.now() < muteUntil) {
+    if (checkout && checkout.committing) {
+      if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
+      stopPlayback('app_control'); pendingReply = '';
+      return;
+    }
+    // Only the page's own voice holds the model back, and only for as long as that line lasts.
+    if (appSpeaking || Date.now() < muteUntil) {
       if (trace) { trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length; if (sc.turnComplete) trace.lastPacketInTurn=false; }
       return;
     }
