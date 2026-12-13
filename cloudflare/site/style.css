@@ -799,3 +799,7 @@ body:has(.v-control-dock) nav.tabs{display:none}
 .lv-add.lv-cancel{background:#eee;color:#444;margin-top:8px}
 .lv-add:disabled{opacity:.55}
 .lv-note{font-size:.85rem;color:#57313e;background:#f5e7eb;border-radius:10px;padding:6px 10px;margin:4px 0}
+
+/* The build he is running, printed at the very bottom of the page. The cart bar floats above the tabs, so the
+   stamp clears it instead of sitting behind it. */
+body.has-cart #buildstamp{margin-bottom:52px}
