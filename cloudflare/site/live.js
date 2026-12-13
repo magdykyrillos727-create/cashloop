@@ -179,12 +179,14 @@
   const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.merchant_id}:${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
   const speakLocal = (text, done, bubble = true) => {
     const row = bubble ? line('bot', text) : null;
+    stopPlayback('app_speech'); modelMuted = true; appSpeaking = true;
+    const finish = (ok) => { appSpeaking = false; done?.(ok); };
     let settled = false;
     const device = () => {
       if (settled) return;
       settled = true;
-      const silent = () => { if (!row && !liveState.invoice) line('bot', text); done?.(false); };
-      if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, (e) => { if (e?.error) silent(); else done?.(true); })) silent();
+      const silent = () => { if (!row && !liveState.invoice) line('bot', text); finish(false); };
+      if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, (e) => { if (e?.error) silent(); else finish(true); })) silent();
     };
     // The app's own lines are spoken in the assistant's own voice (Gemini TTS, Charon - the voice he approved), not
     // the phone's. The device voice stays as the fallback so a line is never silent; the model's audio is stopped
@@ -195,7 +197,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (!j || !j.audio) { traceEvent('speak.local', 'device_fallback'); device(); return; }
-        if (playSpoken(j.audio, device)) { traceEvent('speak.local', 'tts'); settled = true; done?.(true); } else { traceEvent('speak.local', 'device_fallback'); device(); }
+        if (playSpoken(j.audio, device)) { traceEvent('speak.local', 'tts'); settled = true; finish(true); } else { traceEvent('speak.local', 'device_fallback'); device(); }
       })
       .catch(() => { traceEvent('speak.local', 'device_fallback'); device(); });
   };
@@ -681,7 +683,10 @@
       const r = acceptOffer([pid]);
       // The small notification he asked for, in his shape: what went in, and how much of it.
       if (r.added && row) line('note', 'اتضاف: ' + productWords(row).title + ' × ' + (row.requested_grams ? massLabel(row.requested_grams) : (qty === 1 ? '1' : String(qty))));
-      return { status: r.added ? 'added' : 'not_added', added: r.added, qty: r.changed || 0 };
+      // His rule: one confirmation. The app has already said what went in, so the model's next turn is held for a
+      // moment instead of asking him again or reading the card back at him.
+      if (r.added) muteUntil = Date.now() + 2500;
+      return { status: r.added ? 'added' : 'not_added', added: r.added, qty: r.changed || 0, say: r.added ? 'اتضاف والتطبيق قال إيه اللي اتضاف. ممنوع تسأل تاني، وممنوع تعيد اسم الصنف أو تقرأ الكارت تاني، واقفل دورك من غير سؤال.' : undefined };
     }
     if (fc.name === 'remove_from_cart') {
       if (checkout) return { status: 'checkout_in_progress', removed: false };
@@ -800,6 +805,9 @@
   // The other direction of the same rule: if the page already answered this sentence, a tool call that lands a moment
   // later must not do it again.
   let micGated = false;
+  // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
+  // are dropped, so the two voices never play over each other.
+  let appSpeaking = false, modelMuted = false, muteUntil = 0;
   let appActedAt = 0;
   const appActedNow = () => Date.now() - appActedAt < 4000;
   const noteAppActed = () => { appActedAt = Date.now(); };
@@ -1009,8 +1017,10 @@
     }
     // PCM is independent of output transcription and turnComplete. Only app-owned turns
     // (offers, cashback replies, and the invoice) suppress provider audio.
-    if (offered || offeredGroup.length || removalIntent(heard) || isOfferAnswer(normalizeVoice(heard)) || spelling || cashReply || offeredThisTurn || productDisplayRequest(heard) || ((offered || lastHits.size) && isOfferAnswer(normalizeVoice(heard)))) {
+    if (modelMuted || appSpeaking || cashReply || spelling || offeredThisTurn || Date.now() < muteUntil) {
       if (trace) { trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length; if (sc.turnComplete) trace.lastPacketInTurn=false; }
+      // The mute is lifted when the model's own turn ends, so it never outlives the sentence it was hiding.
+      if (sc.turnComplete) modelMuted = false;
       return;
     }
     pendingReply += String(sc.outputTranscription?.text || '');
