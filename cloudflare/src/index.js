@@ -690,16 +690,37 @@ async function handle(req, env, url) {
           // The rules live here, not in the page: a token that leaked would still be talking as Cashloop.
           systemInstruction: { parts: [{ text: LIVE_SYSTEM }] },
           tools: [{ functionDeclarations: LIVE_TOOLS }],
+          // The provider's own speech detection, tuned for a phone on the loudspeaker: start of speech has to be
+          // confident before it counts (so the assistant's own voice coming back through the mic does not stop it),
+          // while a real voice still interrupts it (START_OF_ACTIVITY_INTERRUPTS keeps barge-in). Field names from
+          // https://ai.google.dev/api/live - BidiGenerateContentSetup.realtimeInputConfig.automaticActivityDetection.
+          realtimeInputConfig: {
+            automaticActivityDetection: {
+              startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
+              endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+              prefixPaddingMs: 200,
+              silenceDurationMs: 600,
+            },
+            activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
+          },
           inputAudioTranscription: {},
           outputAudioTranscription: {},
         },
       };
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+      const mint = (payload) => fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(body),
+        body: JSON.stringify(payload),
       });
-      const t = await r.text();
+      let r = await mint(body);
+      let t = await r.text();
+      // If the provider does not accept the speech-detection block, the session still has to open: the same token
+      // is minted once more without it rather than leaving him with a page that cannot connect.
+      if (!r.ok && r.status === 400 && /realtimeInputConfig|automaticActivityDetection|sensitivity/i.test(t)) {
+        delete body.bidiGenerateContentSetup.realtimeInputConfig;
+        r = await mint(body);
+        t = await r.text();
+      }
       if (!r.ok) return json({ error: 'token failed', status: r.status, body: t.slice(0, 400) }, 502);
       let out = {};
       try { out = JSON.parse(t); } catch (e) { return json({ error: 'bad json', body: t.slice(0, 300) }, 502); }

@@ -59,7 +59,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, echoFrames:0, appFallback:0, heardFromModel:0, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -87,7 +87,7 @@
   window.liveCopyAudioTrace = async function (button) {
     const t = trace;
     if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
-    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, resume:t.resume, cuts:t.cuts, events:t.events};
+    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, modelExec:t.modelExec, resume:t.resume, cuts:t.cuts, events:t.events};
     const text = JSON.stringify(summary);
     try {
       await navigator.clipboard.writeText(text);
@@ -646,10 +646,11 @@
     // guard on each: the customer's own words have to say it, so a tool call the model invents on its own can never
     // fill, empty or submit anything.
     const phraseNow = normalizeVoice(said);
+    const modelExec = (what) => { if (trace) trace.modelExec = (trace.modelExec || 0) + 1; traceEvent('model.exec', [what, String(said || '').slice(0, 120)]); };
     if (fc.name === 'show_invoice') {
       if (checkout) return { status: 'checkout_in_progress', opened: false };
       if (appActedNow()) return { status: 'already_handled_by_app', opened: true };
-      toolActed = true; toolActedAt = Date.now();
+      toolActed = true; toolActedAt = Date.now(); modelExec('show_invoice');
       try { void readCart(true)?.catch?.(() => {}); } catch (e) {}
       return { status: 'opening', opened: true, silent: true };
     }
@@ -659,20 +660,27 @@
       if (!liveState.invoice) { try { void readCart(true)?.catch?.(() => {}); } catch (e) {} return { status: 'invoice_opened', placed: false, say: 'الفاتورة اتفتحت. استنى تأكيده.' }; }
       if (!checkout?.armed) {
         if (appActedNow()) return { status: 'already_handled_by_app', placed: false };
-        toolActed = true; toolActedAt = Date.now();
+        toolActed = true; toolActedAt = Date.now(); modelExec('place_order');
         try { void beginCheckout(heard).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; renderLive(); } }).catch(() => {}); } catch (e) {}
         return { status: 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» بصوته. ممنوع تقول إن الطلب اتسجل.' };
       }
       return { status: 'waiting_for_explicit_yes', placed: false };
     }
     if (fc.name === 'add_to_cart') {
+      // His rule: the app verifies the state, not the text. A wrong add is visible and undoable, a wrong order is
+      // not - but an add while an order is being confirmed is neither, so it waits.
+      if (checkout) return { status: 'checkout_in_progress', added: false, say: 'في تأكيد شغال. استنى لما يخلص.' };
       const pid = Number(a.product_id);
       const explicit = offerAccept.test(phraseNow) || pluralAnswer.test(phraseNow) || /(?:ضيف|هات|حط)/u.test(phraseNow);
       if (!explicit) return { status: 'waiting_for_customer_answer', added: false, say: 'اعرض الصنف واسأل «أضيفه؟» بس. ممنوع تقول ضفت: الصنف مش في السلة لحد ما يقول ضيف.' };
       if (!lastHits.has(pid)) return { status: 'not_offered', added: false, say: 'الصنف ده مش معروض دلوقتي. ابحث عنه الأول.' };
       if (appActedNow()) return { status: 'already_handled_by_app', added: false };
-      toolActed = true; toolActedAt = Date.now();
+      toolActed = true; toolActedAt = Date.now(); modelExec('add_to_cart');
+      const row = liveState.hits.find(x => Number(x.product_id) === pid);
+      const qty = row ? offerQuantity(row) : null;
       const r = acceptOffer([pid]);
+      // The small notification he asked for, in his shape: what went in, and how much of it.
+      if (r.added && row) line('note', 'اتضاف: ' + productWords(row).title + ' × ' + (row.requested_grams ? massLabel(row.requested_grams) : (qty === 1 ? '1' : String(qty))));
       return { status: r.added ? 'added' : 'not_added', added: r.added, qty: r.changed || 0 };
     }
     if (fc.name === 'remove_from_cart') {
@@ -682,9 +690,11 @@
       if (appActedNow()) return { status: 'already_handled_by_app', removed: false };
       toolActed = true; toolActedAt = Date.now();
       const before = Object.keys(localCart()?.i || {}).length;
+      modelExec('remove_from_cart');
       removeFromSpeech(intent, false);
-      if (liveState.invoice) void readCart(true, false, true);   // the open invoice re-prices without the row
-      return { status: 'removal_attempted', removed: Object.keys(localCart()?.i || {}).length < before };
+      const removed = Object.keys(localCart()?.i || {}).length < before;
+      if (removed && liveState.invoice) void readCart(true, false, true);   // the open invoice re-prices without the row
+      return { status: removed ? 'removed' : 'not_in_cart', removed };
     }
     return { error: 'unknown_tool' };
   }

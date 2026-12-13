@@ -327,6 +327,23 @@ for (const ordered of [true,false]) {
   const po = await k.liveRunTool({name:'place_order',args:{}}); await wait();
   check('the model place_order prepares the invoice and never places an order', po?.placed === false && !count('/orders/confirm'));
  }
+ // His three rejection cases: the app verifies the state, not the text.
+ {
+  const k = makePage();
+  await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
+  const stray = await k.liveRunTool({name:'add_to_cart',args:{product_id:9999, heard:'ضيفه'}}); await wait();
+  check('an item that was never in his search results is not added', stray?.added === false && stray?.status === 'not_offered' && !Object.keys(k.cart.i).length);
+  const gone = await k.liveRunTool({name:'remove_from_cart',args:{product_id:9999, heard:'شيل اللبن'}}); await wait();
+  check('removing something that is not in the cart removes nothing', gone?.removed === false && gone?.status === 'not_in_cart');
+ }
+ {
+  const k = makePage({ordered:true}); k.cart.i['3:5'] = 1;
+  await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
+  simulated(k,'ورينى السلة'); await wait();
+  simulated(k,'أكد الطلب'); await wait();
+  const during = await k.liveRunTool({name:'add_to_cart',args:{product_id:5, heard:'ضيفه'}}); await wait();
+  check('nothing is added while a confirmation is in progress', during?.added === false && during?.status === 'checkout_in_progress' && k.cart.i['3:5'] === 1);
+ }
  db.close();
 }
 console.log(out.join('\n'));
