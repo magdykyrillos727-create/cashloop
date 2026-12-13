@@ -31,7 +31,8 @@ async function apiCall(p,o={},hdr={}){
 // screen, not a bare "خطأ" the customer cannot act on.
 if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code,rule:j.rule,lines:j.lines});return j}
 async function download(p,hdr,name){const r=await fetch('/api'+p,{headers:hdr});if(!r.ok)return toast('تعذر التنزيل');const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+// No service worker is deployed: /sw.js answers with the app shell, so registering it only ever failed with a
+// MIME error and left a console error on every load. The page carries per-file content hashes instead.
 
 // Arabic name is the primary line, the Latin name and strength a smaller second line.
 const ARABIC=/[\u0600-\u06FF]/;

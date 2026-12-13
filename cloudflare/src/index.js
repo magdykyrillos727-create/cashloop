@@ -412,6 +412,29 @@ async function answerCashback(env, who, body, reply) {
   return reply;
 }
 
+// Spoken Arabic puts a space where the shelf has none, and Arabic-Indic digits where the shelf has Latin ones:
+// «كلير اير ١٠ م جرام» is «كلير اير 10 مجم». Both forms are settled before any lookup and before the name it is
+// compared with, so a strength never decides whether a product that is on the shelf can be found.
+const ASK_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/gu;
+const ASK_UNIT = /^(?:\d+(?:[.,]\d+)?|مجم|ملجم|ملغم|ملغ|مج|mg|مل|ملي|ml|جم|جرام|غرام|مجرام|g|كجم|كج|كيلو|كيلوجرام|kg|لتر|l|علبه|علبة|علب|شريط|شرايط|اشرطه|أشرطة|قرص|اقراص|أقراص|كبسوله|كبسولة|كبسولات|امبول|أمبول|فيال|قطعه|قطعة|زجاجه|زجاجة|اكياس|أكياس|كيس|%|٪)$/u;
+// A unit written with a space inside it, joined the way the shelf writes it.
+const ASK_SPACED = [
+  [/مل\s+جم/gu, 'ملجم'], [/مل\s+جرام/gu, 'ملجم'], [/مل\s+غرام/gu, 'ملجم'],
+  [/م\s+جم/gu, 'مجم'], [/م\s+جرام/gu, 'مجم'], [/م\s+غرام/gu, 'مجم'],
+  [/ك\s+جم/gu, 'كجم'], [/ك\s+جرام/gu, 'كجم'],
+  [/ملي\s+لتر/gu, 'مل'],
+];
+// «١٠مجم» with no space is the same strength as «10 مجم»: a digit glued to a unit is split apart first.
+const ASK_GLUED = /(\d)(مجم|ملجم|ملغم|مج|جم|جرام|غرام|مل|كجم|كج|كيلو|لتر|mg|ml|kg|قرص|كبسوله|كبسولة|شريط|علبه|علبة)(?=\s|$)/gu;
+// «مج» alone is how he says مجم, and the shelf spells it out. The abbreviation is the same unit, not a name word.
+const ASK_ABBREV = { 'مج': 'مجم', 'ملجم': 'مجم', 'ملغم': 'مجم', 'ملغ': 'مجم', 'غرام': 'جرام' };
+function normalizeAsk(value) {
+  let v = String(value == null ? '' : value).replace(ASK_DIGITS, (d) => String(d.charCodeAt(0) % 16));
+  for (const [re, joined] of ASK_SPACED) v = v.replace(re, joined);
+  v = v.replace(ASK_GLUED, '$1 $2');
+  return v.split(' ').map((w) => ASK_ABBREV[w] || w).join(' ').replace(/\s+/gu, ' ').trim();
+}
+
 // Live pharmacy results are never substitutions. Check whole words, not name substrings,
 // and do not turn the shared matcher's nearest-word guesses into an offer.
 // A bare number in the ask: how many boxes or the dose? A unit word after it settles it, so only a number with
@@ -457,7 +480,8 @@ function packQtyOf(r) {
   return Number.isInteger(scaled) && scaled >= 50 && scaled <= 20000 ? scaled / 1000 : null;
 }
 
-const liveWords = value => words(value).map(w => w.replace(/^ال(?=.{3})/u, ''));
+// Both sides of every name compare go through the same normalisation: the ask and the shelf row.
+const liveWords = value => words(normalizeAsk(value)).map(w => w.replace(/^ال(?=.{3})/u, ''));
 const liveGeneric = /^(?:بخاخ|بخاخه|اقراص|قرص|شراب|كريم|جل|حبوب|دواء|دوا|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|فيال|لبوس|فوار|جرعه|مجم|ملجم|مكجم|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|drops|injection)$/u;
 function livePharmacyMatch(r, query) {
   if (r.merchant_sector !== 'pharmacy' && r.category !== 'أدوية' && !r.rx) return true;
@@ -541,7 +565,7 @@ async function handle(req, env, url) {
       const caller = await identity(req, env);
       if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
       const rawQuery = String(url.searchParams.get('q') || '').trim().slice(0, 200);
-      const q = rawQuery
+      const q = normalizeAsk(rawQuery)
         .replace(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+/u, '')
         .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, '');
       if (!q) return bad('السؤال ناقص', 400);
@@ -597,8 +621,8 @@ async function handle(req, env, url) {
       if ((!rows || !rows.length) && q.trim() && q.trim().split(/\s+/).length <= 4) {
         // A size or a unit is not part of the name: «كلير اير ١٠ مجرام» has to find «كلير اير 10 مجم». The units are
         // dropped for the name lookup, and the number, when he said one, narrows to that variant instead of failing.
-        const UNIT = /^(?:\d+(?:[.,]\d+)?|مجم|ملجم|مليلتر|مل|جم|جرام|مجرام|كجم|كج|كيلو|لتر|%|٪|قرص|اقراص|أقراص|شريط|اشرطه|أشرطة|كبسوله|كبسولات|اكياس|أكياس|علبه|علبة|زجاجه|زجاجة|امبول|امبولات)$/u;
-        const words0 = q.trim().replace(/\s+/g, ' ').split(' ');
+        const UNIT = ASK_UNIT;
+        const words0 = normalizeAsk(q).trim().replace(/\s+/g, ' ').split(' ');
         const strength = words0.find((w) => /^\d+(?:[.,]\d+)?$/.test(w)) || null;
         const core = words0.filter((w) => !UNIT.test(w));
         const phrase = (core.length ? core.join(' ') : words0.join(' ')).trim();
@@ -607,7 +631,7 @@ async function handle(req, env, url) {
           + " FROM products p JOIN merchants m ON m.id=p.merchant_id"
           + " WHERE p.in_stock=1 AND COALESCE(p.hidden,0)=0 AND m.sector='pharmacy' AND (p.name_ar LIKE ? OR p.name_en LIKE ?)"
           + " ORDER BY length(p.name_ar) LIMIT 8").bind(like, like).all();
-        const fold = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+        const fold = (x) => normalizeAsk(x).toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
         const said = phrase.split(' ').map(fold);
         // Every word of his phrase has to be a word of the name, not part of a longer one: «كلير» must not be
         // answered with «كليراديرم», and «كلير اير» must find the tablets.
@@ -630,7 +654,8 @@ async function handle(req, env, url) {
         const shelf = await liveFlixRows(env, false);
         if (shelf.length) { rows = shelf; corrected = { from: 'فيلكس', to: 'فليكس' }; await countLive(env, 'live-search-correction'); }
       }
-      const displayTerms = rawQuery !== q ? words(q) : [];
+      // A unit is not part of a name: the words kept for the name compare are the name's own words.
+      const displayTerms = rawQuery !== q ? words(q).filter((w) => !ASK_UNIT.test(w)) : [];
       const askedParts = asksOf(q);
       const groupIndex = r => {
         const part = askedParts[r.ask];

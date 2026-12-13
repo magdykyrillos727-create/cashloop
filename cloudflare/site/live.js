@@ -830,6 +830,9 @@
   }
   let micFailed = false;
   function abort(msg, err) {
+    // Which abort ended the session, in the trace: without this the next diagnostic shows an input that closed
+    // itself and nothing that says why.
+    traceEvent('abort', String(msg || '').slice(0, 90));
     problem(msg, err); releasePrimed();
     if (ws) { const w = ws; ws = null; try { w.onclose = null; w.close(); } catch (e) {} }
     teardown('abort');
@@ -842,13 +845,23 @@
     try {
       setState('بجهز الجلسة…');
       let r;
+      const tokenAsk = {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ model: MODEL }),
+      };
+      traceEvent('token.request');
+      const askedAt = wall();
       try {
-        r = await fetch(API + '/live/token', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ model: MODEL }),
-        });
-      } catch (e) { return abort('مش قادر أوصل للسيرفر. اتأكد من النت', e); }
+        r = await fetch(API + '/live/token', tokenAsk);
+      } catch (e) {
+        // A phone that drops the network for a second must not end the call before it starts. The same request is
+        // tried once more, and the trace names each attempt so a real outage is still visible.
+        traceEvent('token.fail', safeError(e));
+        try { r = await fetch(API + '/live/token', tokenAsk); }
+        catch (e2) { traceEvent('token.fail2', safeError(e2)); return abort('مش قادر أوصل للسيرفر. اتأكد من النت', e2); }
+      }
+      traceEvent('token.status', [r.status, Math.round(wall() - askedAt)]);
       if (r.status === 401) return abort('لازم تسجّل دخول الأول');
       if (r.status === 403) return abort('الصوت الحقيقي متاح لحساب صاحب التطبيق بس. سجّل دخول بحساب صاحب التطبيق');
       if (r.status === 429) return abort('جوجل رفض الجلسة: حصة الصوت المجانية خلصت. جرّب تاني بعد شوية أو كمّل بالكتابة');
@@ -1132,16 +1145,26 @@
     }
     try {
       srcNode = inCtx.createMediaStreamSource(micStream);
+      // The worklet is the better capture, but its module load can fail on iOS (a blob URL the page is not allowed to
+      // start, a context that is not really running). That failure used to abort the whole session and close the input
+      // a couple of seconds after the track appeared, which is his 2.3-second session. The script processor is the
+      // same capture: if the worklet does not load, it takes over instead of ending the call.
+      let worklet = false;
       if (inCtx.audioWorklet && typeof AudioWorkletNode === 'function') {
-        const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
-        await inCtx.audioWorklet.addModule(url);
-        micNode = new AudioWorkletNode(inCtx, 'cap');
-        micNode.port.onmessage = (e) => onFrames(e.data);
-      } else {
+        try {
+          const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+          await inCtx.audioWorklet.addModule(url);
+          micNode = new AudioWorkletNode(inCtx, 'cap');
+          micNode.port.onmessage = (e) => onFrames(e.data);
+          worklet = true;
+        } catch (e) { micNode = null; traceEvent('mic.worklet_fail', safeError(e)); }
+      }
+      if (!worklet) {
         // Older phones have no AudioWorklet; the script processor is the same capture, just older.
         micNode = inCtx.createScriptProcessor(4096, 1, 1);
         micNode.onaudioprocess = (e) => onFrames(new Float32Array(e.inputBuffer.getChannelData(0)));
       }
+      traceEvent('mic.capture', worklet ? 'worklet' : 'script');
       zeroGain = inCtx.createGain(); zeroGain.gain.value = 0;
       srcNode.connect(micNode); micNode.connect(zeroGain); zeroGain.connect(inCtx.destination);
     } catch (e) {

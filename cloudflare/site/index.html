@@ -1263,4 +1263,4 @@ async function route(keep){nav();cartBar();const hh=(location.hash||'#/');docume
 const __lz=new IntersectionObserver(es=>{for(const e of es){const v=e.target;if(e.isIntersecting&&v.dataset.src){v.src=v.dataset.src;v.removeAttribute('data-src');try{v.play()}catch(_){}__lz.unobserve(v)}}},{rootMargin:'150px'});
 window.lazyChar=()=>document.querySelectorAll('video[data-src]').forEach(v=>__lz.observe(v));
 addEventListener('hashchange',()=>{route();setTimeout(lazyChar,80);setTimeout(lazyChar,700)});route();setTimeout(lazyChar,80);setTimeout(lazyChar,700);
-</script></body></html>
+</script><div id="buildstamp" style="text-align:center;font:11px/1.6 system-ui;color:#9aa3b2;padding:6px 0 2px;direction:ltr">build <span data-build="__BUILD__">__BUILD__</span></div></body></html>

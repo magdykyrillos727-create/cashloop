@@ -42,14 +42,16 @@ say "worker commit: live ${LIVE_COMMIT:-none} / repo $HEAD_SHA"
 
 # 2. every served file against the file in the repo
 UNSTAMP='s/(["'"'"'])(\/[A-Za-z0-9_.-]+\.(js|css))\?v=[^"'"'"']*/\1\2?v=/g'
+# The build stamp is filled at deploy time (the commit being published), so both sides are compared with it blank.
+UNBUILD='s/data-build="[^"]*">[^<]*</data-build="B">B</g'
 
 check_file() { # path-in-repo  url  [strip]
   local f="$1" url="$2" strip="${3:-}"
   [ -f "$f" ] || { bad "$f is missing from the repo"; return; }
   local live repo
   if [ "$strip" = "strip" ]; then
-    repo=$(sed -E "$UNSTAMP" "$f" | md5sum | cut -d' ' -f1)
-    live=$(curl -s --max-time 20 "$url" | sed -E "$UNSTAMP" | md5sum | cut -d' ' -f1)
+    repo=$(sed -E "$UNSTAMP" "$f" | sed -E "$UNBUILD" | md5sum | cut -d' ' -f1)
+    live=$(curl -s --max-time 20 "$url" | sed -E "$UNSTAMP" | sed -E "$UNBUILD" | md5sum | cut -d' ' -f1)
   else
     repo=$(md5sum "$f" | cut -d' ' -f1)
     live=$(curl -s --max-time 20 "$url" | md5sum | cut -d' ' -f1)
@@ -60,7 +62,7 @@ check_file() { # path-in-repo  url  [strip]
   while [ "$live" != "$repo" ] && [ "$_n" -lt 4 ]; do
     sleep 3; _n=$((_n + 1))
     if [ "$strip" = "strip" ]; then
-      live=$(curl -s --max-time 20 "$url" | sed -E "$UNSTAMP" | md5sum | cut -d' ' -f1)
+      live=$(curl -s --max-time 20 "$url" | sed -E "$UNSTAMP" | sed -E "$UNBUILD" | md5sum | cut -d' ' -f1)
     else
       live=$(curl -s --max-time 20 "$url" | md5sum | cut -d' ' -f1)
     fi
