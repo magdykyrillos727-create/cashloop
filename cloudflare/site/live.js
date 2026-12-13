@@ -78,7 +78,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -86,6 +86,9 @@
     if (document.visibilityState === 'hidden') return;
     // A session that died while the page was away has to be built again, not merely resumed: his trace came back after
     // nine minutes to a closed input and a socket nobody reopened.
+    // A session that is still being built (the token request is in flight) is not a dead one: tearing it down here
+    // closed the input a couple of seconds after the mic appeared, with no socket to show for it.
+    if (starting) { traceEvent('session.starting', document.visibilityState || null); return; }
     if (!running || !ws || ws.readyState > 1) {
       traceEvent('session.reconnect', [running, ws ? ws.readyState : null]);
       teardown('reconnect');
@@ -635,6 +638,13 @@
       spelling = null;
       // A search is the model's call and it stands on its own. It is only refused while an order is being written;
       // if one was merely prepared, searching means he moved on, so it is dropped first.
+      // The invoice is the last screen before money. While it is open a search is refused outright: it used to
+      // close the invoice and start again, so the step he was standing on disappeared under him and the model
+      // answered a name the shelf does not have instead of confirming the order in front of him.
+      if (liveState.invoice) {
+        traceEvent('tool.refused', ['search_products', 'invoice_open']);
+        return { status: 'invoice_open', answer: 'الفاتورة مفتوحة على الشاشة. اقفلها الأول لو عايز تدور على حاجة تانية، أو أكّد الطلب.' };
+      }
       if (checkout?.committing) return { status: 'waiting_for_customer_answer' };
       if (checkout) { checkout = null; closeInvoice(); }
       // The model owns the query now: what it sends is what is searched. His words are the fallback only when the
@@ -642,6 +652,9 @@
       const query = String(a.q || explicit || (localDisplay ? productDisplayRequest(heard) : '') || '').trim().slice(0,200);
       const spokenTypo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(normalizeVoice(heard));
       const requestQuery = String(a.q || (spokenTypo ? heard : '') || explicit || '').trim().slice(0,200);
+      // What was searched and what the model says he said, side by side: a name the shelf does not have is either
+      // the transcriber's or the model's, and this is the pair that settles which.
+      traceEvent('search.q', [requestQuery.slice(0,40), cleanMarkers(heard).slice(0,40)]);
       if (!query) return { items: [] };
       if (explicit || spokenTypo) displaySearchStarted = true;
       if (liveState.invoice) closeInvoice();
@@ -835,7 +848,7 @@
     traceEvent('abort', String(msg || '').slice(0, 90));
     problem(msg, err); releasePrimed();
     if (ws) { const w = ws; ws = null; try { w.onclose = null; w.close(); } catch (e) {} }
-    teardown('abort');
+    teardown('abort', true);
   }
 
   async function start(mic) {
@@ -1136,7 +1149,7 @@
     if (micStream) return;
     try {
       micStream = await (mic || primeAudio());
-      if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!inCtx || inCtx.state === 'closed') inCtx = new (window.AudioContext || window.webkitAudioContext)();
       lastInputRate = inCtx.sampleRate || lastInputRate;
       if (inCtx.state === 'suspended') await resumeAudio(inCtx, 'in');
     } catch (e) {
@@ -1219,6 +1232,10 @@
     if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void resumeAudio(outCtx, 'out')?.catch(() => {});
     const rate = Number((/rate=(\d+)/.exec(mime || '') || [])[1] || 24000);
     const t = trace, now = t ? wall() : 0;
+    // iOS stops the output context for a call, a lock or an audio-session change. Scheduling into a frozen clock piles
+    // the whole reply up and plays it back as one burst when it resumes, which is the screech he hears. While it is
+    // not running, the audio is dropped instead of queued.
+    if (outCtx.state !== 'running') { if (t) t.pcm.dropped = (t.pcm.dropped || 0) + 1; return; }
     if (t) {
       const p=t.pcm;
       if (++p.received === 1) traceEvent('pcm.first', [outCtx.state, rate, /rate=/.test(mime || ''), outCtx.sampleRate]);
@@ -1250,6 +1267,13 @@
       t.lastPacketInTurn=true; p.scheduled++; p.scheduledMs+=ms(buf.duration); p.maxSources=Math.max(p.maxSources,playing.length+1);
     }
     if (playHead <= outCtx.currentTime) playHead = outCtx.currentTime + 0.10;
+    // A queue more than a second and a half deep means the page fell behind (a stall, an interruption, a slow frame).
+    // Playing it all back to back is the stutter. The stale backlog is dropped and the live audio continues from now.
+    if (playHead - outCtx.currentTime > 1.5) {
+      if (t) { t.pcm.snaps = (t.pcm.snaps || 0) + 1; traceEvent('pcm.snap', ms(playHead - outCtx.currentTime)); }
+      stopPlayback('lag');
+      playHead = outCtx.currentTime + 0.10;
+    }
     src.start(playHead);
     playHead += buf.duration;
     playing.push(src);
@@ -1267,12 +1291,15 @@
     playing = []; playHead = 0;
   }
 
-  function teardown(reason) {
+  // keepInput: the capture is torn down but the input AudioContext is left open. iOS only lets a context start inside
+  // his tap, so a failed session start must not throw away the one we already have: the next attempt (or the retry)
+  // reuses it instead of needing a new gesture, which is the difference between a hiccup and a dead call.
+  function teardown(reason, keepInput = false) {
     stopPlayback(reason);
     if (micNode) { try { micNode.port.onmessage = null; micNode.disconnect(); } catch (e) {} micNode = null; }
     if (srcNode) { try { srcNode.disconnect(); } catch (e) {} srcNode = null; }
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
-    if (inCtx) { try { inCtx.close(); } catch (e) {} inCtx = null; }
+    if (inCtx && !keepInput) { try { inCtx.close(); } catch (e) {} inCtx = null; }
     clearTimeout(setupTimer); clearTimeout(frameTimer);
     restoreCaptureSession();
     acc = []; running = false; starting = false; pendingReply = ''; heard = ''; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; basketOpenedThisTurn = false; if (!checkout?.committing) checkout = null;

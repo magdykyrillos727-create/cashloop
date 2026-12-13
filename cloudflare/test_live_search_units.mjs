@@ -45,15 +45,15 @@ const out = [];
 const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
 const ids = (r) => (r.body.items || []).map((i) => i.product_id);
 
-for (const q of ['كلير اير ١٠ م جرام', 'كلير اير 10 مجم', 'كلير اير ١٠ مج', 'كلير اير ١٠ م جم', 'كلير اير ١٠مجم', 'كلير اير 10ملجم', 'كلير اير']) {
+for (const q of ['كلير اير ١٠ م جرام', 'كلير اير 10 مجم', 'كلير اير ١٠ مج', 'كلير اير ١٠ م جم', 'كلير اير ١٠مجم', 'كلير اير 10ملجم', 'كلير اير عشرة م جرام', 'كلير اير عشره مجم', 'كلير اير ١٠ جرام', 'كلير اير']) {
   const r = await ask(q);
   check(`«${q}» finds the 10 mg row`, r.status === 200 && ids(r).includes(15539), `${r.body.count} rows: ${ids(r).join(',')}`);
 }
 const ten = await ask('كلير اير ١٠ م جرام');
 check('the 10 mg ask narrows to the 10 mg variant, not the 5 mg one', ids(ten).includes(15539) && !ids(ten).includes(16177), ids(ten).join(','));
 check('a strength ask never answers a different name', !ids(ten).includes(2201) && !ids(ten).includes(3548), ids(ten).join(','));
-const five = await ask('كلير اير ٥ مجم');
-check('the 5 mg ask narrows to the 5 mg variant', five.status === 200 && ids(five).includes(16177) && !ids(five).includes(15539), ids(five).join(','));
+const five = await ask('كلير اير خمسة مجم');
+check('the 5 mg ask said as a word narrows to the 5 mg variant', five.status === 200 && ids(five).includes(16177) && !ids(five).includes(15539), ids(five).join(','));
 const spaced = await ask('كليراديرم كريم');
 check('a name without a strength still matches its own row', spaced.status === 200 && ids(spaced).includes(2201), ids(spaced).join(','));
 

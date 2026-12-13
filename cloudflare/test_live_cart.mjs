@@ -87,7 +87,7 @@ function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
   sandbox.__calls = calls;
   sandbox.__store = store;
 
-  const src = readFileSync(join(here, 'site', 'live.js'), 'utf8').replace('  window.liveRunTool = runTool;', '  window.liveRunTool = runTool; window.testContent = onContent;');
+  const src = readFileSync(join(here, 'site', 'live.js'), 'utf8').replace('  window.liveRunTool = runTool;', '  window.liveRunTool = runTool; window.testContent = onContent; window.testCloseInvoice = closeInvoice;');
   vm.createContext(sandbox);
   vm.runInContext(readFileSync(join(here,'site','quote.js'),'utf8'), sandbox);
   vm.runInContext(src, sandbox, { filename: 'live.js' });
@@ -249,9 +249,15 @@ for (const ordered of [true,false]) {
  simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  simulated(k,'صوت عابر'); await wait();
  check('a sound does not leave the open invoice', /الفاتورة/.test(textOf(k.__host)));
- simulated(k,'فين الجبنة الرومي وريني شكلها'); await k.liveRunTool({name:'search_products',args:{q:'الجبنة الرومي'}}); await wait();
+ // The invoice is the last screen before money: while it is open a search is refused outright and the invoice stays
+ // where it is. It used to close the invoice and search, which dropped him out of the step he was standing on.
+ simulated(k,'فين الجبنة الرومي وريني شكلها');
+ const refusedSearch = await k.liveRunTool({name:'search_products',args:{q:'الجبنة الرومي'}}); await wait();
+ check('a search while the invoice is open is refused, and the invoice stays open', refusedSearch?.status==='invoice_open' && /الفاتورة/.test(textOf(k.__host)) && !observed.some(r=>String(r.url).includes('/live/search') && r.body.q==='الجبنة الرومي'), JSON.stringify(refusedSearch||{}).slice(0,80));
+ k.testCloseInvoice(); await wait();
+ await k.liveRunTool({name:'search_products',args:{q:'الجبنة الرومي'}}); await wait();
  const history = k.__host.children.find(n=>n.className==='lv-result-history');
- check('exact spoken cheese request while invoice is open returns row 8, not a substitute', observed.some(r=>r.url.includes('/live/search') && r.body.q==='الجبنة الرومي' && r.body.items.length===1 && r.body.items[0].product_id===8));
+ check('exact spoken cheese request after the invoice is closed returns row 8, not a substitute', observed.some(r=>r.url.includes('/live/search') && r.body.q==='الجبنة الرومي' && r.body.items.length===1 && r.body.items[0].product_id===8));
  check('second search adds cheese below the same existing card nodes', history.children[0]===cardsBefore && /فليكس/.test(textOf(history.children[0])) && /جبنة رومي/.test(textOf(history.children[1])) && !/الفاتورة/.test(textOf(k.__host)));
  await k.liveRunTool({name:'search_products',args:{q:'فين منتج غير موجودفوريفيكسا وريني شكلها'}});
  check('a miss adds an unavailable state without removing earlier results', history.children[0]===cardsBefore && /مش لاقي الصنف/.test(textOf(history)));
