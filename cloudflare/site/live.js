@@ -59,7 +59,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0}, echoFrames:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -87,7 +87,7 @@
   window.liveCopyAudioTrace = async function (button) {
     const t = trace;
     if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
-    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, resume:t.resume, cuts:t.cuts, events:t.events};
+    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || null, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, pcm:t.pcm, echoFrames:t.echoFrames, resume:t.resume, cuts:t.cuts, events:t.events};
     const text = JSON.stringify(summary);
     try {
       await navigator.clipboard.writeText(text);
@@ -861,8 +861,15 @@
     // A turn the app answers itself is dropped, and so is a half-heard turn while it is still arriving. An open
     // basket used to drop every model turn as well, which made a session with the invoice on screen minutes of the
     // app's voice with no model in it at all; a turn that is not one of the basket's own commands now reaches the model.
-    const appOwnedTurn = checkout || discardModelTurn || showWords.test(normalizeVoice(heard));
-    const basketOpen = !checkout && !discardModelTurn && !!liveState.invoice;
+    const phraseNow = normalizeVoice(heard);
+    // While the basket is on screen, only its own commands are the app's to answer. A real question asked with the
+    // invoice open is not suppressed at all: its audio streams from the provider and is played as it arrives.
+    const basketCommand = !checkout && !discardModelTurn && !!liveState.invoice && (
+      removalIntent(heard) || confirmWords.test(phraseNow) || showWords.test(phraseNow) ||
+      productDisplayRequest(heard) || /^(?:اقفل|قفل) (?:السله|الفاتوره)$/u.test(phraseNow) || /^(?:جرب تاني|حاول تاني)$/u.test(phraseNow)
+    );
+    const appOwnedTurn = checkout || discardModelTurn || showWords.test(phraseNow);
+    const basketOpen = basketCommand;
     if (appOwnedTurn || basketOpen) {
       if (!sc.turnComplete) {
         if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
@@ -981,7 +988,14 @@
     if (!inCtx || !ws || ws.readyState !== 1 || (checkout && checkout.committing)) { acc = []; return; }
     // Do not cut the speakers based on the raw microphone level. Speaker echo/noise can
     // cross it in one frame. The provider's interrupted event handles conversational barge-in.
-    for (let i = 0; i < f32.length; i++) acc.push(f32[i]);
+    // But on this phone the speaker's own voice does reach the microphone and the provider interrupted the model
+    // one second after it started talking: it was interrupting itself. While its audio is actually playing the
+    // capture is attenuated hard, so the echo falls under the provider's voice threshold while a real, near-field
+    // voice still crosses it. Full mute would take barge-in away altogether.
+    const speakingNow = playing.length > 0 || (outCtx && playHead > outCtx.currentTime);
+    if (speakingNow && trace) trace.echoFrames++;
+    const gain = speakingNow ? 0.15 : 1;
+    for (let i = 0; i < f32.length; i++) acc.push(f32[i] * gain);
     const ratio = inCtx.sampleRate / 16000;
     const need = Math.round(1600 * ratio);
     while (acc.length >= need) {
