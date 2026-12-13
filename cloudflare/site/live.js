@@ -168,9 +168,41 @@
   const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.merchant_id}:${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
   const speakLocal = (text, done, bubble = true) => {
     const row = bubble ? line('bot', text) : null;
-    const fallback = () => { if (!row && !liveState.invoice) line('bot',text); done?.(false); };
-    if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, e => { if(e?.error) fallback(); else done?.(); })) fallback();
+    let settled = false;
+    const device = () => {
+      if (settled) return;
+      settled = true;
+      const silent = () => { if (!row && !liveState.invoice) line('bot', text); done?.(false); };
+      if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, (e) => { if (e?.error) silent(); else done?.(true); })) silent();
+    };
+    // The app's own lines are spoken in the assistant's own voice (Gemini TTS, Charon - the voice he approved), not
+    // the phone's. The device voice stays as the fallback so a line is never silent; the model's audio is stopped
+    // before this runs, so the two voices never overlap.
+    const say = String(text || '').trim();
+    if (!say) return device();
+    fetch(API + '/tts', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ text: say }) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j || !j.audio) { device(); return; }
+        if (playSpoken(j.audio, device)) { settled = true; done?.(true); } else device();
+      })
+      .catch(() => device());
   };
+  // Play a TTS line through the session's own audio context, the one the model's voice comes out of.
+  function playSpoken(b64, onFail) {
+    const ctx = outCtx;
+    if (!ctx || ctx.state !== 'running' || typeof b64 !== 'string' || !b64) return false;
+    try {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      ctx.decodeAudioData(bytes.buffer.slice(0), (buf) => {
+        const src = ctx.createBufferSource();
+        src.buffer = buf; src.connect(ctx.destination); src.start();
+      }, () => onFail());
+      return true;
+    } catch (e) { return false; }
+  }
   // Use the storefront's Arabic/Latin split; preserve the exact strength after the catalogue separator.
   function productWords(p) {
     const [original, ...extra] = String(p.name || '').split('|');

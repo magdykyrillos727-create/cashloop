@@ -121,7 +121,7 @@ const textOf = n => n.hidden ? '' : [n.textContent, ...n.children.map(textOf)].f
  const k=makePage(); const base=k.fetch;
  k.fetch=(u,o)=>u.includes('/live/search') ? Promise.resolve(Response.json({items:[first,second],ask_count:2})) : base(u,o);
  await k.liveRunTool({name:'search_products',args:{q:'لبن، بيض'}});
- simulated(k,'عايز لبن وبيض');
+ simulated(k,'عايز لبن وبيض'); await wait();
  check('two distinct asks get one spoken offer and no cart change', k.__spoken.at(-1)==='أضيفهم للسلة؟' && !Object.keys(k.cart.i).length);
  simulated(k,'ضفهم'); await wait();
  check('plural customer answer adds exactly the two grouped rows and says what changed', k.cart.i['1:5']===1 && k.cart.i['1:6']===1 && /ضفت للسلة: لبن، بيض/.test(textOf(k.__chat)) && /لبن، بيض/.test(k.__spoken.at(-1)));
@@ -141,7 +141,7 @@ const textOf = n => n.hidden ? '' : [n.textContent, ...n.children.map(textOf)].f
 }
 {
  const k=makePage(); await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن');
- k.saveCart=()=>{throw new Error('fixture storage failed');}; simulated(k,'ماشي ضيفه');
+ k.saveCart=()=>{throw new Error('fixture storage failed');}; simulated(k,'ماشي ضيفه'); await wait();
  check('a failed save does not speak a success', !/ضفت للسلة/.test(k.__spoken.at(-1)) && /مش قادر أتأكد/.test(k.__spoken.at(-1)));
  const quiet=makePage(); vm.runInContext(`testContent({outputTranscription:{text:'no speech>{pause}>'},turnComplete:true})`,quiet);
  check('no speech metadata cannot appear as chat', !/no speech|pause/.test(textOf(quiet.__chat)));
@@ -213,6 +213,9 @@ for (const ordered of [true,false]) {
  db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock,image_url,category) VALUES(16811,3,'flix-test','فليكس بخاخ أنفي',7600,1,'https://external.invalid/flix.png','أدوية')").run();
  const observed = [];
  const k = makePage({liveFetch: async (url, opts) => {
+   // The app's own lines go to the real voice first; this fixture has no audio, so they fall back to the device
+   // voice the test records. The call itself is not a search and is not kept in `observed`.
+   if (String(url).endsWith('/tts')) return { ok: true, status: 200, json: async () => ({}) };
    if (url === '/api/p/3/16811') return Response.json({product:{id:16811,merchant_id:3,image_url:'/img/products/ext/16811.webp?v=2'}});
    const res = await worker.fetch(new Request(url,opts),{DB, LIVE_TEST:'1'});
    observed.push({url,status:res.status,body:await res.clone().json()});

@@ -1115,6 +1115,12 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
         if (/(شيبسي|رقائق|بسكويت|مقرمش|شوكولات|كيك|حلوى|بونبون|لبان|مكرونه|معكرونه|شعيريه|نودلز|اندومي)/.test(hay)) score -= 4;
         if (STAPLES.some((st) => !staples.includes(st) && hay.includes(st))) score -= 3;
       }
+      // A staple is the raw thing on a grocery shelf, not a plate of it. «ارز» at زينجر is a side of rice, and it
+      // outranked every kilo of rice at the hypermarket because its name is exactly the word asked for.
+      if (plainStaple) {
+        if (r.merchant_sector && !/^(hyper|grocery|supermarket)$/.test(r.merchant_sector)) score -= 8;
+        else score += 2;
+      }
       // The name asked for whole is the product, and a word as it was SPOKEN beats the same word with a prefix cut
       // off it: «كالسيديب» begins with «كال», which is not an article here.
       if (norm(r.name_ar).trim() === qn.trim()) score += 6;
