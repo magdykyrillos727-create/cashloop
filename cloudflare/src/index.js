@@ -525,10 +525,21 @@ async function handle(req, env, url) {
         loose = (rows || []).length > 0;
       }
       const displayTerms = rawQuery !== q ? words(q) : [];
+      const askedParts = asksOf(q);
+      const groupIndex = r => {
+        const part = askedParts[r.ask];
+        if (!Number.isInteger(r.ask) || !part || r._fix || r._approx || r.loose || r._relaxed) return null;
+        const terms = liveWords(part).filter(w => /\p{L}/u.test(w));
+        const name = liveWords(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
+        return terms.length && terms.every(w=>name.includes(w)) ? r.ask : null;
+      };
       const items = (rows || []).filter(row => exactFlix || exactFlixonase || livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
         product_id: r.id,
+        ask_index: groupIndex(r),
+        requested_qty: Number.isSafeInteger(r.want_qty) && r.want_qty > 0 ? r.want_qty : 1,
+        requested_grams: Number.isFinite(r.want_grams) && r.want_grams > 0 ? r.want_grams : null,
         merchant_id: r.merchant_id,
         name: r.name_ar,
         name_en: r.name_en || '',
@@ -548,7 +559,7 @@ async function handle(req, env, url) {
       await countLive(env, items.length ? 'live-search' : 'live-search-miss');
       const who = await consoleOwner(req, env);
       env.__console = { tools: 'search_products:' + items.length, userId: who && who.userId, text: null };
-      return json({ q, count: items.length, items, loose, approximate: items.some((x) => x.approximate) });
+      return json({ q, ask_count: askedParts.length, count: items.length, items, loose, approximate: items.some((x) => x.approximate) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database
@@ -1158,11 +1169,11 @@ function liveUserKey(userId) {
 // invented name, and "not available" instead of a substitute.
 const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني مزار. بتتكلم مصري، جملة أو جملتين قصيرين، من غير مقدمات.
 قواعد ثابتة:
-- لأي طلب منتج أو صورته نادِ search_products باسم المنتج فقط، من غير «فين» أو «وريني شكلها». أي اسم أو سعر لازم ييجي من نتيجة الأداة. لا تخترع أو تقرّب سعر.
+- لأي طلب منتج أو صورته نادِ search_products باسم المنتج فقط، من غير «فين» أو «وريني شكلها». لو العميل ذكر كذا صنف في نفس الجملة ابعت كل الأصناف في نفس نداء البحث، وافصل بينهم بفاصلة، وحافظ على النوع والتركيز والكمية اللي قالها. أي اسم أو سعر لازم ييجي من نتيجة الأداة. لا تخترع أو تقرّب سعر.
 - لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
 - ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
-- التطبيق يعرض نتيجة البحث ويسأل أضيفه؟ ما تضيفش من نفسك؛ التطبيق مستني رد جديد من العميل. لو العميل قال شيل، استخدم remove_from_cart على الصنف اللي سماه.
+- التطبيق يعرض نتيجة البحث ويسأل أضيفه؟ التطبيق بس بيضيف أو يشيل بعد كلام صريح من العميل، وهو اللي يقول إيه اللي اتضاف أو اتشال بعد ما يتأكد من السلة. متقولش أبداً إنك ضفت أو شلت حاجة.
 - لو العميل قال وريني السلة أو الفاتورة، التطبيق هيفتحها من الكلام الفعلي. نادِ show_invoice، واسكت طول ما السلة مفتوحة. لو سأل عن الكاش باك استخدم أدوات التطبيق للأرقام، من غير تخمين.
 - لو العميل طلب التأكيد بعد ما فتح السلة، نادِ place_order بس. التطبيق هو اللي يطلب موافقة صريحة تانية ويقول رقم الطلب الحقيقي لو اتسجل. اسكت خلال التأكيد؛ متقولش أبدا إن الطلب اتعمل أو اتدفع أو في الطريق.
 - لو الكلام مش واضح، اسأل سؤال قصير واحد بدل ما تخمّن.

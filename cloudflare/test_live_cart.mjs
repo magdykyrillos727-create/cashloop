@@ -108,14 +108,47 @@ await tool('search_products', { q: 'لبن' }); simulated(p, 'لبن'); simulate
 check('customer adds the offered item, not the model quantity', p.cart.i['3:5'] === 1 && JSON.parse(p.__store.get('cart')).i['3:5'] === 1);
 const quote = await tool('read_cart', {});
 check('Live uses server quote', quote.total_egp === 54 && quote.items[0].price_egp === 34);
-check('no removal without customer request', (await tool('remove_from_cart', { product_id: 5 })).error === 'customer_removal_required');
-vm.runInContext(`testContent({ inputTranscription: { text: 'شيل اللبن' } })`, p);
-await tool('remove_from_cart', { product_id: 5 });
+check('no removal without customer request', (await tool('remove_from_cart', { product_id: 5 })).removed === false);
+simulated(p, 'ممكن تشيل اللبن'); await wait();
 check('named removal updates the cart', Object.keys(p.cart.i).length === 0 && p.cart.m === null);
 const q = makePage({ quoteFails: true }); q.cart.i['3:5'] = 1;
 const bad = await q.liveRunTool({ name: 'read_cart' });
 check('a failed quote is not guessed', bad.error === 'quote_failed' && bad.status === 503);
 const textOf = n => n.hidden ? '' : [n.textContent, ...n.children.map(textOf)].flat().join(' ');
+{
+ const first={product_id:5,merchant_id:1,name:'لبن',price_egp:34,in_stock:true,ask_index:0};
+ const second={product_id:6,merchant_id:1,name:'بيض',price_egp:20,in_stock:true,ask_index:1};
+ const k=makePage(); const base=k.fetch;
+ k.fetch=(u,o)=>u.includes('/live/search') ? Promise.resolve(Response.json({items:[first,second],ask_count:2})) : base(u,o);
+ await k.liveRunTool({name:'search_products',args:{q:'لبن، بيض'}});
+ simulated(k,'عايز لبن وبيض');
+ check('two distinct asks get one spoken offer and no cart change', k.__spoken.at(-1)==='أضيفهم للسلة؟' && !Object.keys(k.cart.i).length);
+ simulated(k,'ضفهم'); await wait();
+ check('plural customer answer adds exactly the two grouped rows and says what changed', k.cart.i['1:5']===1 && k.cart.i['1:6']===1 && /ضفت للسلة: لبن، بيض/.test(textOf(k.__chat)) && /لبن، بيض/.test(k.__spoken.at(-1)));
+ simulated(k,'لا شيله'); await wait();
+ check('it following a group does not arbitrarily delete anything', Object.keys(k.cart.i).length===2);
+ const said=k.__spoken.length;
+ vm.runInContext(`testContent({inputTranscription:{text:'وريني السلة',finished:true}})`,k);
+ check('finished customer transcription opens basket before model turnComplete, without speech', /الفاتورة/.test(textOf(k.__host)) && k.__spoken.length===said);
+ vm.runInContext(`testContent({interrupted:true}); testContent({turnComplete:true})`,k);
+ await wait();
+ check('server interruption does not undo an opened basket', /الفاتورة/.test(textOf(k.__host)) && k.__spoken.length===said);
+ simulated(k,'عايز اشيل البيض'); await wait();
+ check('named removal in the invoice updates the cart silently', !k.cart.i['1:6'] && k.cart.i['1:5']===1 && k.__spoken.length===said);
+ const alt=makePage(); alt.fetch=()=>Promise.resolve(Response.json({items:[first,{...second,ask_index:0}],ask_count:1}));
+ await alt.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(alt,'لبن'); simulated(alt,'ضفهم');
+ check('plural cannot add two alternatives for one ask', Object.keys(alt.cart.i).length===0);
+}
+{
+ const k=makePage(); await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن');
+ k.saveCart=()=>{throw new Error('fixture storage failed');}; simulated(k,'ماشي ضيفه');
+ check('a failed save does not speak a success', !/ضفت للسلة/.test(k.__spoken.at(-1)) && /مش قادر أتأكد/.test(k.__spoken.at(-1)));
+ const quiet=makePage(); vm.runInContext(`testContent({outputTranscription:{text:'no speech>{pause}>'},turnComplete:true})`,quiet);
+ check('no speech metadata cannot appear as chat', !/no speech|pause/.test(textOf(quiet.__chat)));
+ const weighted=makePage(); weighted.fetch=()=>Promise.resolve(Response.json({ask_count:1,items:[{product_id:15557,merchant_id:1,name:'أرز مصري ميزة -1ك',price_egp:25.95,in_stock:true,requested_grams:250}]}));
+ await weighted.liveRunTool({name:'search_products',args:{q:'ربع كيلو رز ميزة'}}); simulated(weighted,'ربع كيلو رز ميزة');simulated(weighted,'اضفه');
+ check('requested quarter kilo cannot add one 1 kg packaged rice', !Object.keys(weighted.cart.i).length);
+}
 for (const ordered of [true,false]) {
  const k = makePage({ordered}); k.cart.i['3:5'] = 1;
  const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;

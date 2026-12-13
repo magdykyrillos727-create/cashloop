@@ -162,13 +162,14 @@
   const resultBatches = [];
   let resultHost = null, renderedBatches = 0, hint = null, invoiceNode = null, searchSeq = 0, displaySearchStarted = false;
   const basketCards = new Map();
-  let checkout = null, heard = '', quoteSeq = 0, offered = null, offeredThisTurn = false, cashReply = null, spelling = null;
+  let checkout = null, heard = '', quoteSeq = 0, offered = null, offeredThisTurn = false, cashReply = null, spelling = null, offeredGroup = [], basketOpenedThisTurn = false;
   const pounds = (c) => (Number(c || 0) / 100).toFixed(2) + ' ج';
   const checkoutCart = () => cartLines().map(({ key, ...l }) => l);
   const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.merchant_id}:${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
   const speakLocal = (text, done, bubble = true) => {
-    if (bubble) line('bot', text);
-    if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, done || (() => {}))) done?.(false);
+    const row = bubble ? line('bot', text) : null;
+    const fallback = () => { if (!row && !liveState.invoice) line('bot',text); done?.(false); };
+    if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, e => { if(e?.error) fallback(); else done?.(); })) fallback();
   };
   // Use the storefront's Arabic/Latin split; preserve the exact strength after the catalogue separator.
   function productWords(p) {
@@ -251,6 +252,7 @@
       .find(l => `${l.merchant_id}:${l.product_id}${l.variant_id ? ':' + l.variant_id : ''}` === key);
     if (row && qty > 0 && !basketCards.has(key)) basketCards.set(key, { ...row, price_egp: row.price / 100 });
     if (qty <= 0) { delete c.i[key]; basketCards.delete(key); } else c.i[key] = qty;
+    if (qty <= 0 && lastAddedKey === key) lastAddedKey = null;
     if (!Object.keys(c.i).length) c.m = null;
     checkout = null; heard = '';
     refreshCartUi();
@@ -329,7 +331,7 @@
         cards.scrollIntoView({block:'start',behavior:'instant'});
       }
     }
-    hint.textContent = spelling?.prompt || (offered ? 'أضيفه؟' : lastHits.size > 1 ? 'أنهي واحد تقصد؟ قول اسمه الأول.' : '');
+    hint.textContent = spelling?.prompt || offerPrompt();
     resultHost.hidden = liveState.invoice || !resultBatches.length;
     invoiceNode?.remove(); invoiceNode = null;
     if (!liveState.invoice) return;
@@ -384,7 +386,7 @@
     const same = () => seq === quoteSeq && key === Q.key(checkoutCart(), false);
     let q = force ? null : Q.peek(items, false);
     if (showInvoice) {
-      ++searchSeq; offered = null; offeredThisTurn = false; spelling = null;
+      ++searchSeq; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null;
       liveState.invoice = true; liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
       stopPlayback('invoice'); pendingReply = ''; discardModelTurn = true; renderLive();
     }
@@ -423,7 +425,7 @@
     if (checkout) return { status: 'awaiting_customer', placed: false };
     if (!liveState.invoice || !document.getElementById('lv-structured')) return { status: 'show_basket_first', placed: false };
     const request = normalizeVoice(input);
-    if (!/^(?:اكد|اكد الطلب|اكد الاوردر|اكد السله|تمام اكد|تمام اكد الطلب)$/u.test(request)) return { status: 'no_checkout_request', placed: false };
+    if (!confirmWords.test(request)) return { status: 'no_checkout_request', placed: false };
     const items = checkoutCart(), sig = cartSignature();
     if (!items.length) { line('bot', 'السلة فاضية. ضيف الأصناف الأول.'); return { status: 'empty', placed: false }; }
     const shown = liveState.quote;
@@ -453,7 +455,7 @@
   }
   async function handleCheckoutAnswer(input, state) {
     if (!state.armed || state.committing || state.uncertain) return;
-    const yes = /^(?:ايوه|اه|نعم|اكد|ايوه اكد|نعم اكد|ايوه اكد الطلب|اكد الطلب)$/u.test(normalizeVoice(input));
+    const answer = normalizeVoice(input), yes = confirmWords.test(answer) || /^(?:ايوه|اه|نعم)$/u.test(answer);
     if (!yes) {
       checkout = null;
       renderLive();
@@ -472,7 +474,7 @@
         throw new Error('مقدرناش نتأكد إن الطلب اتسجل. راجع طلباتك قبل ما تحاول تاني.');
       }
       const c = localCart();
-      if (c && state.sig === cartSignature()) { c.i = {}; c.m = null; refreshCartUi(); window.basketQuote.warm([], false); basketCards.clear(); liveState.quote = null; liveState.invoice = false; renderLive(); }
+      if (c && state.sig === cartSignature()) { lastAddedKey=null; c.i = {}; c.m = null; refreshCartUi(); window.basketQuote.warm([], false); basketCards.clear(); liveState.quote = null; liveState.invoice = false; renderLive(); }
       speakLocal(`تم الطلب، رقمه ${o.public_id}.`);
     } catch (e) {
       state.refresh = ['price_changed', 'expired', 'stock', 'gone'].includes(e.rule);
@@ -487,7 +489,7 @@
     if (fc.name === 'search_products') {
       const explicit = productDisplayRequest(heard);
       if (spelling && !localDisplay) return {status:'waiting_for_spelling_confirmation',items:[]};
-      if (checkout || (liveState.invoice && !explicit) || (offered && offerAnswer.test(normalizeVoice(heard)))) return { status: 'waiting_for_customer_answer' };
+      if (checkout || (liveState.invoice && !explicit) || ((offered || lastHits.size) && isOfferAnswer(normalizeVoice(heard)))) return { status: 'waiting_for_customer_answer' };
       const query = String(explicit || (localDisplay ? productDisplayRequest(a.q) || a.q : a.q) || '').trim().slice(0,200);
       const spokenTypo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(normalizeVoice(heard));
       const requestQuery = String(explicit || spokenTypo ? heard : a.q || '').trim().slice(0,200);
@@ -495,23 +497,32 @@
       if (explicit || spokenTypo) displaySearchStarted = true;
       if (liveState.invoice) closeInvoice();
       const seq = ++searchSeq;
-      offered = null; offeredThisTurn = false; lastHits.clear(); renderLive();
+      offered = null; offeredGroup = []; offeredThisTurn = false; weightedOffer=false; lastHits.clear(); renderLive();
       let result;
       try {
         const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
-        result = r.ok ? {items:(j.items || []).filter(it => !it.approximate), correction:j.correction} : {items:[],error:'search_failed',status:r.status};
+        result = r.ok ? {items:(j.items || []).filter(it => !it.approximate), correction:j.correction, askCount:j.ask_count} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
       liveState.hits = result.items; lastHits.clear();
       for (const it of liveState.hits) if (it.merchant_id != null && it.in_stock && it.price_egp != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
       if (result.correction?.from === 'فيلكس' && result.correction?.to === 'فليكس') spelling={prompt:'ملقتش فيلكس، تقصد فليكس؟',ready:localDisplay};
       resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
-      offered = lastHits.size === 1 ? [...lastHits.keys()][0] : null;
+      weightedOffer = liveState.hits.some(p=>p.requested_grams) || /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard);
+      const groups = Array.from({length:Math.min(6, Math.max(0,Number(result.askCount)||0))}, () => []);
+      for (const p of liveState.hits) if (Number.isInteger(p.ask_index) && groups[p.ask_index]) groups[p.ask_index].push(p);
+      // Two variants of one item are not two requested products. Only a complete,
+      // unambiguous match across distinct asks can be confirmed in one go.
+      if (!weightedOffer && groups.length > 1 && groups.length === result.askCount && groups.every(g => g.length === 1 && lastHits.has(Number(g[0].product_id)))) {
+        const ids = groups.map(g => Number(g[0].product_id));
+        if (new Set(ids).size === ids.length) offeredGroup = ids;
+      }
+      offered = !weightedOffer && lastHits.size === 1 && !(result.askCount > 1) ? [...lastHits.keys()][0] : null;
       offeredThisTurn = !localDisplay;
       renderLive(true);
       if (localDisplay && spelling) speakLocal(spelling.prompt, undefined, false);
-      if (localDisplay && offered) speakLocal('أضيفه؟', undefined, false);
+      if (localDisplay && !spelling) speakLocal(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
       return { ...result, items: result.items.map(({ merchant_id, ...rest }) => rest) };
     }
     if (fc.name === 'read_cart') return await readCart();
@@ -534,23 +545,7 @@
     if (fc.name === 'place_order') return { status: 'waiting_for_verified_invoice_request', placed: false };
     if ((checkout || liveState.invoice) && ['add_to_cart', 'remove_from_cart'].includes(fc.name)) return { error: 'checkout_pending' };
     if (fc.name === 'add_to_cart') return { status: 'waiting_for_customer_answer', added: false };
-    if (fc.name === 'remove_from_cart') {
-      if (!/^(?:شيل|امسح|احذف|الغ[يى])\s+\S/u.test(normalizeVoice(heard))) return { error: 'customer_removal_required' };
-      const c = localCart();
-      const pid = Number(a.product_id);
-      const wanted = normalizeVoice(heard).replace(/^(?:شيل|امسح|احذف|الغي)\s+(?:ال)?/u, '');
-      const current = window.basketQuote.peek(checkoutCart(), false);
-      const candidate = (current?.stores || []).flatMap(st => st.lines || []).find(l => l.product_id === pid) || [...basketCards.values()].find(l => Number(l.product_id) === pid);
-      if (!candidate || !normalizeVoice(candidate.name).replace(/^ال/u, '').startsWith(wanted)) return { error: 'item_not_resolved' };
-      const keys = c ? Object.keys(c.i).filter((k) => Number(String(k).split(':')[1]) === pid) : [];
-      if (keys.length > 1) return { error: 'choose_variant_first' };
-      if (!keys.length) return { error: 'not_in_cart' };
-      for (const k of keys) delete c.i[k];
-      if (!Object.keys(c.i).length) { c.m = null; }
-      for (const k of keys) basketCards.delete(k);
-      refreshCartUi(); window.basketQuote.warm(checkoutCart(), false); renderLive();
-      return { ok: true };
-    }
+    if (fc.name === 'remove_from_cart') return { status:'waiting_for_customer_words', removed:false };
     return { error: 'unknown_tool' };
   }
   window.liveRunTool = runTool;
@@ -641,20 +636,106 @@
     if (m.serverContent) { onContent(m.serverContent); return; }
   }
 
-  function acceptOffer(pid) {
-    const mid = lastHits.get(pid), c = localCart();
-    if (!mid || !c) return;
-    const key = mid + ':' + pid;
-    c.i[key] = Math.min(20, (Number(c.i[key]) || 0) + 1);
-    if (!c.m) c.m = mid;
-    const p = liveState.hits.find(p => Number(p.product_id) === pid && Number(p.merchant_id) === mid);
-    if (p) basketCards.set(key, p);
-    refreshCartUi(); window.basketQuote.warm(checkoutCart(), false); renderLive();
+  let lastAddedKey = null, weightedOffer = false;
+  function removeFromSpeech(intent, silent = false) {
+    const c = localCart();
+    if (!c || !intent || checkout) return;
+    const Q = window.basketQuote.peek(checkoutCart(), false);
+    const identify = s => normalizeVoice(s).split(' ').map(w=>w.replace(/^ال(?=.{2})/u,'')).join(' ');
+    const wanted = identify(intent.target);
+    const candidates = cartLines().map(l => {
+      const p = basketCards.get(l.key) || Q?.stores.find(st=>Number(st.id)===l.merchant_id)?.lines.find(x=>x.product_id===l.product_id && (x.variant_id||null)===l.variant_id);
+      return {...l, name:p ? productWords(p).title : (typeof localLine === 'function' ? localLine(l.key,l.qty).name : '')};
+    });
+    const matching = candidates.filter(l => {
+      if (!wanted) return l.key === lastAddedKey;
+      const name=identify(l.name);
+      return name===wanted || name.startsWith(wanted+' ');
+    });
+    if (matching.length !== 1) { if (!silent) speakLocal('مفيش صنف اتشال. قول اسم الصنف بالتحديد.'); return; }
+    const row=matching[0];
+    delete c.i[row.key]; basketCards.delete(row.key);
+    if (lastAddedKey===row.key) lastAddedKey=null;
+    if (!Object.keys(c.i).length) c.m=null;
+    refreshCartUi(); window.basketQuote.warm(checkoutCart(),false);
+    if (silent) void readCart(true,false,true);
+    else { renderLive(); speakLocal(`شلت من السلة: ${row.name || 'الصنف'}.`); }
   }
-  const showWords = /^(?:وريني|افتح|اعرض) (?:السله|الفاتوره)$/u;
-  const offerAnswer = /^(?:ايوه|اه|نعم|ضيف|ضيفه|ايوه ضيفه|ايوه ضيف|لا|لا شكرا)$/u;
-  const confirmWords = /^(?:اكد|اكد الطلب|اكد الاوردر|اكد السله|تمام اكد|تمام اكد الطلب)$/u;
-  const normalizeVoice = (s) => String(s || '').trim().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[.!؟،?]/g, '').replace(/\s+/g, ' ');
+  function acceptOffer(ids) {
+    const c = localCart();
+    if (!c) return;
+    const changed = [];
+    for (const pid of ids) {
+      const mid = lastHits.get(pid), p = liveState.hits.find(p => Number(p.product_id) === pid && Number(p.merchant_id) === mid);
+      if (!mid || !p) continue;
+      const key = mid + ':' + pid, before = Number(c.i[key]) || 0;
+      if (before >= 20) continue;
+      const qty = p.requested_qty ?? 1;
+      if (p.requested_grams || !Number.isSafeInteger(qty) || qty < 1 || before + qty > 20) continue;
+      c.i[key] = before + qty;
+      if (!c.m) c.m = mid;
+      basketCards.set(key, p);
+      changed.push({key,qty,expected:c.i[key],label:productWords(p).title});
+    }
+    refreshCartUi();
+    let saved;
+    try { saved=JSON.parse(localStorage.getItem('cart') || 'null'); } catch (_) {}
+    const confirmed = changed.filter(x=>saved?.i?.[x.key]===x.expected && localCart()?.i?.[x.key]===x.expected);
+    lastAddedKey=confirmed.length===1 && ids.length===1 ? confirmed[0].key : null;
+    window.basketQuote.warm(checkoutCart(), false); renderLive();
+    speakLocal(confirmed.length ? `ضفت للسلة: ${confirmed.map(x=>x.qty===1 ? x.label : `${x.qty} × ${x.label}`).join('، ')}.${confirmed.length!==ids.length ? ' في أصناف ما اتضافتش.' : ''}` : changed.length ? 'مش قادر أتأكد إن الأصناف اتحفظت في السلة. راجعها قبل ما تحاول تاني.' : 'مضفتش حاجة للسلة.');
+  }
+  function offerPrompt() {
+    if (weightedOffer) return 'الوزن اللي طلبته محتاج مراجعة. اختار العبوة أو الكمية الأول؛ مفيش حاجة اتضافت.';
+    if (offeredGroup.length) return 'أضيفهم للسلة؟';
+    if (offered) return 'أضيفه؟';
+    return lastHits.size ? 'أنهي واحد تقصد؟ قول اسمه الأول.' : '';
+  }
+  // <commands>
+  // What the customer says decides what the app does - add after an offer, remove, open the basket, confirm -
+  // never the model's tool call. So these have to understand how people really talk («ايوه ضيف ده للفاتورة»،
+  // «لا شيله»، «اكدها») and still be exact enough that a stray word cannot place or change an order: every
+  // pattern is anchored, a confirmation needs the word اكد itself, and a removal needs a verb plus a name
+  // (or «it», which means the item added last).
+  const normalizeVoice = (s) => {
+    const fold = (x) => String(x || '').normalize('NFKC').replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+      .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+    let t = fold(s).replace(/[.!؟،?,؛:]/g, ' ').replace(/\s+/g, ' ').trim();
+    const name = fold((typeof AI2 === 'object' && AI2 && AI2.name) || 'ياسمين').replace(/[.*+?^${}()|[\]\\]/g, '');
+    for (let i = 0; i < 3; i++) {
+      const before = t;
+      t = t.replace(new RegExp('(?:^| )(?:يا )?' + name + '(?= |$)'), ' ')
+        .replace(/ يا (?:باشا|برنس|ريس|حبيبي|استاذ|معلم|غالي)$/, '')
+        .replace(/ (?:بقي|لو سمحت|من فضلك|دلوقتي|الان|كمان|الله يخليك|ياريت)$/, '')
+        .replace(/^(?:ممكن|لو سمحت|من فضلك|طيب|خلاص|يلا|ها|بقي|يعني) (?=\S)/, '')
+        .replace(/\s+/g, ' ').trim();
+      if (t === before) break;
+    }
+    return t;
+  };
+  const basketNoun = '(?:ال)?(?:سله|فاتوره)';
+  const showWords = new RegExp('^(?:(?:وريني|ورني|افتح|اعرض|عرض|هات|عايز اشوف|عاوز اشوف|اشوف|عايز افتح) (?:ال)?(?:سله|فاتوره|طلب|اوردر)(?: بتاعي| بتاعتي)?|' + basketNoun + '|(?:ايه اللي|ايه الي|فيها ايه) (?:في )?' + basketNoun + ')$', 'u');
+  const confirmWords = /^(?:(?:ايوه|اه|نعم|تمام|ماشي|اوكي|طيب) )?اكد(?:ها|ه)?(?: (?:ال)?(?:طلب|اوردر|سله|فاتوره)| ده| دي)?$/u;
+  const offerReject = /^(?:لا|لأ|لاء|لا شكرا|لا مش (?:عايز|عاوز)(?:ه|ها)?|مش (?:عايز|عاوز)(?:ه|ها)?|مش محتاج(?:ه|ها)?)$/u;
+  const offerAccept = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|اوك|طيب) )?(?:(?:ضيف|اضيف|هات|خد|عايز|عاوز)(?:ه|ها|هولي|لي)?(?: (?:ده|دي))?(?: (?:لل|(?:في|علي) ال)(?:فاتوره|سله))?|ايوه|اه|نعم|ماشي|تمام|اوكي|اوك)$/u;
+  const pluralAnswer = /^(?:(?:ايوه|اه|تمام|ماشي) )?(?:ضيفهم|ضفهم|اضيفهم|اضفهم|ضيفهوم|ضفهم كلهم|ضيفهم كلهم|ضيف الاتنين|ضف الاتنين|ضيف دول|حطهم|حطهم في السله)(?: (?:في السله|للفاتوره|للسله))?$/u;
+  const offerAnswer = { test: (x) => offerAccept.test(x) || offerReject.test(x) || pluralAnswer.test(x) };
+  const isOfferAnswer = phrase => offerAnswer.test(phrase);
+  const removeCmd = /^(?:(?:لا|ايوه|ماشي|طيب) )?(?:(?:عايز|عاوز|ممكن|اقدر) )?(?:ا|ت)?(?:شيل|امسح|احذف|الغي)(ه|ها)?(?: (?:ال)?(.+?))?(?: (?:من|في) (?:ال)?(?:فاتوره|سله|طلب))?$/u;
+  // -> null when it is not a removal; otherwise {target} ('' means "the one I just added").
+  function removalIntent(text) {
+    const m = removeCmd.exec(normalizeVoice(text));
+    if (!m || (!m[1] && !m[2])) return null;
+    const target = (m[2] || '').trim();
+    return { target: /^(?:ده|دي|دول)$/u.test(target) ? '' : target };
+  }
+  // </commands>
+  function openBasketFromSpeech() {
+    if (checkout || basketOpenedThisTurn) return;
+    basketOpenedThisTurn = true;
+    window.speechSynthesis?.cancel(); stopPlayback('invoice'); void readCart(true);
+    document.getElementById('lv-structured')?.scrollIntoView?.({block:'start'});
+  }
   function productDisplayRequest(phrase) {
     const raw = String(phrase || '').trim().replace(/[.!؟،?]+$/u,'');
     if (showWords.test(normalizeVoice(raw))) return '';
@@ -662,17 +743,20 @@
     const target = m?.[1].replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))$/u,'').trim();
     return target && !/^(?:شكل(?:ها|ه)|صورت(?:ها|ه)|السله|الفاتوره|الطلب|الاوردر|طلبي|اوردر[يي])$/u.test(normalizeVoice(target)) ? target : '';
   }
+  const cleanMarkers = value => String(value || '').replace(/(?:&lt;|<)?\s*no[ _-]*speech\s*(?:&gt;|>)|(?:&lt;|<)?\s*\{\s*pause\s*\}\s*(?:&gt;|>)?|<\s*pause\s*>/gi,'');
   function onContent(sc) {
-    heard += String(sc.inputTranscription?.text || '');
-    if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; heard = ''; displaySearchStarted = false; return; }
+    heard += cleanMarkers(sc.inputTranscription?.text);
+    if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; if (!showWords.test(normalizeVoice(heard))) heard = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
+    if ((sc.inputTranscription?.finished === true || (sc.inputTranscription?.finished == null && !!sc.inputTranscription?.text) || sc.turnComplete) && showWords.test(normalizeVoice(heard))) openBasketFromSpeech();
     if (checkout || liveState.invoice || discardModelTurn || showWords.test(normalizeVoice(heard))) {
       if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
       stopPlayback('app_control'); pendingReply = '';
       if (!sc.turnComplete) return;
-      const answer = heard, state = checkout, phrase = normalizeVoice(answer); heard = ''; discardModelTurn = false; displaySearchStarted = false;
+      const answer = heard, state = checkout, phrase = normalizeVoice(answer), alreadyOpened = basketOpenedThisTurn; heard = ''; discardModelTurn = false; displaySearchStarted = false; basketOpenedThisTurn = false;
       if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
       else if (!state && liveState.invoice && liveState.error && /^(?:جرب تاني|حاول تاني)$/u.test(phrase)) { void readCart(true, true); }
-      else if (!state && showWords.test(phrase)) { offered = null; window.speechSynthesis?.cancel(); stopPlayback('invoice'); void readCart(true); }
+      else if (!state && showWords.test(phrase) && !alreadyOpened) { openBasketFromSpeech(); basketOpenedThisTurn = false; }
+      else if (!state && liveState.invoice && removalIntent(answer)) { removeFromSpeech(removalIntent(answer), true); }
       else if (!state && liveState.invoice && confirmWords.test(phrase)) {
         void beginCheckout(answer).then(() => { if (checkout?.id) { heard = ''; checkout.armed = true; } });
       } else if (!state && liveState.invoice && productDisplayRequest(answer)) {
@@ -691,24 +775,29 @@
         if (/^(?:ايوه|اه|نعم|فليكس|ايوه فليكس)$/u.test(phrase)) { spelling=null; pendingReply=''; void runTool({name:'search_products',args:{q:'فليكس بخاخ'}},true); return; }
         if (phrase) { spelling=null; renderLive(); return; }
       }
+      if (removalIntent(raw)) { pendingReply=''; removeFromSpeech(removalIntent(raw)); return; }
       if (cashReply) { const reply = cashReply; cashReply = null; pendingReply = ''; speakLocal(reply); return; }
       if (offeredThisTurn) {
         if (trace) trace.lastPacketInTurn=false;
         offeredThisTurn = false; pendingReply = '';
-        if (offered) speakLocal('أضيفه؟', undefined, false);
-        else if (lastHits.size > 1) speakLocal('أنهي واحد تقصد؟', undefined, false);
+        speakLocal(offerPrompt() || (liveState.hits.length ? 'لقيت النتيجة على الشاشة، بس مش جاهزة للإضافة.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
         return;
       }
-      if (offered && offerAnswer.test(phrase)) {
-        const pid = offered; offered = null; pendingReply = ''; renderLive();
-        if (!/^لا/u.test(phrase)) void acceptOffer(pid);
+      if ((offered || offeredGroup.length || lastHits.size) && isOfferAnswer(phrase)) {
+        const plural = pluralAnswer.test(phrase), ids = offeredGroup.length && (plural || /^(?:ايوه|اه|نعم)$/u.test(phrase)) ? offeredGroup : offered && !plural ? [offered] : [];
+        offered = null; offeredGroup = []; pendingReply = ''; renderLive();
+        if (!offerReject.test(phrase)) {
+          if (ids.length) acceptOffer(ids);
+          else speakLocal('ما ضفتش حاجة. قول اسم كل صنف عايزه أو اختار النوع الأول.');
+        }
         return;
       }
-      if (phrase) offered = null;
+      if (isOfferAnswer(phrase)) { pendingReply=''; if (!offerReject.test(phrase)) speakLocal('مضفتش حاجة. اختار الأصناف الأول.'); return; }
+      if (phrase) { offered = null; offeredGroup = []; weightedOffer=false; }
     }
     // PCM is independent of output transcription and turnComplete. Only app-owned turns
     // (offers, cashback replies, and the invoice) suppress provider audio.
-    if (spelling || cashReply || offeredThisTurn || productDisplayRequest(heard) || (offered && offerAnswer.test(normalizeVoice(heard)))) {
+    if (offered || offeredGroup.length || removalIntent(heard) || isOfferAnswer(normalizeVoice(heard)) || spelling || cashReply || offeredThisTurn || productDisplayRequest(heard) || ((offered || lastHits.size) && isOfferAnswer(normalizeVoice(heard)))) {
       if (trace) { trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length; if (sc.turnComplete) trace.lastPacketInTurn=false; }
       return;
     }
@@ -722,7 +811,8 @@
     }
     if (!sc.turnComplete) return;
     if (trace) trace.lastPacketInTurn=false;
-    if (pendingReply.trim()) line('bot', pendingReply);
+    const caption = cleanMarkers(pendingReply).trim();
+    if (caption && !/(?:ضفت|اضفت|اتضاف|اتشال|شلت).{0,100}(?:سله|سلة|فاتوره|فاتورة)|(?:تم|اتم) (?:الاضافه|الإضافة|الحذف)/u.test(normalizeVoice(caption))) line('bot', caption);
     pendingReply = '';
     setState('اتكلم عادي');
   }
@@ -854,7 +944,7 @@
     if (inCtx) { try { inCtx.close(); } catch (e) {} inCtx = null; }
     clearTimeout(setupTimer); clearTimeout(frameTimer);
     restoreCaptureSession();
-    acc = []; running = false; starting = false; pendingReply = ''; heard = ''; offered = null; offeredThisTurn = false; spelling = null; if (!checkout?.committing) checkout = null;
+    acc = []; running = false; starting = false; pendingReply = ''; heard = ''; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; basketOpenedThisTurn = false; if (!checkout?.committing) checkout = null;
     document.body.classList.remove('lv-on');
   }
 
@@ -907,7 +997,7 @@
       teardown('user_stop'); setState('اتقفل');
       return;
     }
-    if (!starting) beginTrace();
+    if (!starting) { beginTrace(); if (typeof ai2WarmVoice === 'function') ai2WarmVoice(); }
     setState('بجهز المايك…');
     micFailed = false;
     const mic = primeAudio();
