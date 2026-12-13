@@ -46,7 +46,7 @@ async function idxChar(mid, ch, fresh){
   const hex = ch.codePointAt(0).toString(16);
   try { return await j(`/data/idx/${mid}/${hex}.json`, fresh); } catch(e){ return null; }
 }
-async function searchIds(tokens, fresh){
+async function searchIds(tokens, fresh, mid){
   const man = await manifestP;
   const chars = [...new Set(tokens.map(t=>t[0]))];
   let acc = null;
@@ -55,7 +55,8 @@ async function searchIds(tokens, fresh){
     // searching "لبن" must find milk before "خبز لبناني".
     const exact = new Set(), pref = new Set();
     for(const m of man.merchants){
-      const mp = await idxChar(m.id, tok[0]);
+      if(mid && Number(m.id)!==Number(mid)) continue;
+      const mp = await idxChar(m.id, tok[0], fresh);
       if(!mp) continue;
       for(const k in mp){
         if(k===tok){ for(const id of mp[k]) exact.add(id); }
@@ -90,25 +91,26 @@ function rankFn(nq){
     return A[0]-B[0] || A[1]-B[1] || A[2]-B[2];
   };
 }
-async function doSearch(q){
+async function doSearch(q, mid){
   // Search answers or it says nothing was found - it never hands the screen an error. A shard that will not
   // load is asked for once more past every cache, and if it still will not come, the answer is an empty list
   // rather than a failure the customer has to read.
-  try { return await searchOnce(q, false); }
+  try { return await searchOnce(q, false, mid); }
   catch(e) {
-    try { return await searchOnce(q, true); } catch(_) { return { products: [], stores: [], soft: true }; }
+    try { return await searchOnce(q, true, mid); } catch(_) { return { products: [], stores: [], soft: true }; }
   }
 }
-async function searchOnce(q, fresh){
+async function searchOnce(q, fresh, mid){
   const man = await manifestP;
   const tokens = norm(q).split(' ').filter(t=>t.length>=1);
   const stores = man.merchants.filter(m=>norm(m.name).includes(norm(q)) || norm(m.sector_ar||'').includes(norm(q)));
   if(!tokens.length) return {products:[],stores};
-  const ids = await searchIds(tokens, fresh);
+  const ids = await searchIds(tokens, fresh, mid);
   // The results page shows a hundred and twenty at most. When the index holds more than that, say so
   // rather than printing a total we never counted: the number under the list must be a number we have.
   const CAP = 120;
-  let prods = await loadProds(ids, CAP, fresh);
+  const byId = Object.fromEntries(man.merchants.map(m=>[m.id,m]));
+  let prods = (await loadProds(ids, CAP, fresh)).filter(p=>wholeDrugWords(p,tokens,byId));
   const nq = norm(q);
   prods.sort(rankFn(nq));
   // Nothing exact: look once more with the loose letters, then keep only rows whose own loose name carries
@@ -117,28 +119,132 @@ async function searchOnce(q, fresh){
   if (!prods.length) {
     const lt = loose(q).split(' ').filter((t) => t.length >= 3);
     if (lt.length) {
-      const lids = await searchIds(lt, fresh);
+      const lids = await searchIds(lt, fresh, mid);
       const cand = await loadProds(lids, 60, fresh);
       const keep = cand.filter((p) => {
         const ln = loose(p.name_ar || p.name || '');
         return lt.some((t) => ln.indexOf(t) >= 0);
       });
       keep.sort(rankFn(lt[0]));
-      prods = keep.slice(0, CAP);
+      // The same fold that turns «فيلكس» into «فلكس» also turns it into «فليكس», so the fold on its own can
+      // never say which drug was meant. A medicine is therefore never handed over on the strength of a folded
+      // letter: the drugs this pass found are offered as a question below, and the shelf list stays empty.
+      prods = keep.filter(p => !isDrugRow(p, byId)).slice(0, CAP);
       wasLoose = prods.length > 0;
     }
   }
-  const byId = {}; man.merchants.forEach(m=>byId[m.id]=m);
   const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores,
     found: ids.length, capped: ids.length > CAP, loose: wasLoose};
-  // Nothing found is not the end of the sentence. If a spelling we wrote down is one letter away, offer it
-  // as a question. The list is ours and each entry belongs to one product, so the offer can only ever name
-  // a medicine we chose - the search itself still never guesses.
+  // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one
+  // letter moved, missing, doubled or added is looked up, and the row it finds is offered as a card with a
+  // question. The list itself stays empty - the customer answers, the shelf never picks for them.
   if(!out.products.length && !out.stores.length){
-    const sug = await suggestFor(q);
-    if(sug) out.suggest = sug;
+    const near = await nearFor(q, {fresh, byId, mid});
+    if(near) out.near = near;
   }
   return out;
+}
+// A medicine is a pharmacy row: the drug category the shelf uses, or any row of a pharmacy.
+const isDrugRow = (p, byId) => /أدوية|ادويه|دواء/.test(String((p && p.category) || ''))
+  || ((byId[p.merchant_id] || {}).sector === 'pharmacy');
+// The form words: «بخاخ» or «أقراص» alone says what shape the pack is, never which medicine it is, so they
+// are never the word a spelling correction is built on.
+const FORM_WORD = /^(?:بخاخ|بخاخه|بخاخات|اقراص|قرص|شراب|كريم|جل|حبوب|دوا|دواء|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|امبولات|فيال|لبوس|تحاميل|فوار|جرعه|مجم|ملجم|مكجم|ميكروجرام|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|capsules|drops|injection|eye|oral|mg|ml)$/u;
+function wholeDrugWords(p, tokens, shops){
+  if(!isDrugRow(p,shops) || !tokens.some(w=>w.length>=3&&!FORM_WORD.test(w)&&/\p{L}/u.test(w))) return true;
+  const name=norm(`${p.name_ar||p.name||''} ${p.name_en||''} ${p.unit||''}`).split(' ');
+  return tokens.every(w=>name.includes(w));
+}
+const VOWELS = ['ا', 'ي', 'و', 'ه'];
+const sameLetters = (a, b) => a.length === b.length && [...a].sort().join('') === [...b].sort().join('');
+// Every spelling of one word that is a single slip away from it: the same letters in a different order, one
+// letter written twice, one letter missing, one long vowel dropped. Nothing further: a correction is a
+// question about the word the customer typed, not a search of the whole catalogue for something similar.
+function oneEditWords(tok){
+  const L = [...tok], out = [];
+  if(L.length < 4) return out;
+  for(let i=1;i<L.length;i++) if(L[i]===L[i-1]) out.push(L.slice(0,i).join('') + L.slice(i+1).join(''));
+  for(let i=0;i<L.length-1;i++) if(L[i]!==L[i+1]) out.push(L.slice(0,i).join('') + L[i+1] + L[i] + L.slice(i+2).join(''));
+  for(let i=0;i<L.length;i++) out.push(L.slice(0,i).join('') + L.slice(i+1).join(''));
+  // A dropped long vowel is put back inside the word, never in front of it: the first letter is what the
+  // index is read by, and a guess that changes it costs the phone another index file for nothing.
+  for(const v of VOWELS) for(let i=1;i<=L.length;i++) if(L[i]!==v) out.push(L.slice(0,i).join('') + v + L.slice(i).join(''));
+  const uniq = [...new Set(out)].filter(w => w.length >= 3 && w !== tok);
+  return uniq.slice(0, 60);
+}
+// The whole word only, from the same per-shop index the search reads: a near miss is never a prefix guess.
+async function idsForWords(words, fresh, mid){
+  const man = await manifestP;
+  let acc = null;
+  for(const w of words){
+    const set = new Set();
+    for(const m of man.merchants){
+      if(mid && Number(m.id) !== mid) continue;
+      const mp = await idxChar(m.id, w[0], fresh);
+      const hit = mp && mp[w];
+      if(hit) for(const id of hit) set.add(id);
+    }
+    acc = acc === null ? set : new Set([...acc].filter(x => set.has(x)));
+    if(!acc.size) break;
+  }
+  return acc ? [...acc] : [];
+}
+const nearScoreCmp = (a, b) => { for(let i=0;i<a.length;i++){ if(a[i]!==b[i]) return a[i]-b[i]; } return 0; };
+// The row the customer probably meant, offered as a question. Three at most, and the shelf list itself is
+// still empty: the card asks, «مش هو» brings the next one, and nothing is added or opened from here.
+async function nearFor(q, opt){
+  const fresh = !!(opt && opt.fresh), byId = (opt && opt.byId) || {};
+  const mid = opt && opt.mid ? Number(opt.mid) : 0;
+  const tokens = norm(q).split(' ').filter(Boolean);
+  if(!tokens.length || tokens.length>6 || tokens.some(t=>t.length>32)) return null;
+  const flixTypo = tokens.some(t=>/^(?:فيلكس|فيليكس)$/u.test(t));
+  const validFlix = p => /(?:^| )flix nasal spray(?: |$)/.test(norm(p.name_en || ''));
+  const spots = tokens.map((t, i) => (t.length >= 4 && !FORM_WORD.test(t)) ? i : -1).filter(i => i >= 0).slice(0,3);
+  if(!spots.length) return null;
+  const seen = new Map();
+  const offer = (rows, spelling, tier, raw) => {
+    const want = norm(spelling).split(' ').filter(Boolean);
+    for(const p of rows){
+      if((mid && Number(p.merchant_id) !== mid) || p.hidden || !p.in_stock) continue;
+      if(flixTypo && !validFlix(p)) continue;
+      const words = norm(`${p.name_ar || p.name || ''} ${p.name_en || ''}`).split(' ').filter(Boolean);
+      if(!words.length) continue;
+      if(!raw && !want.every(w => words.includes(w))) continue;   // the row's own name must carry the word
+      const key = words.join(' ');
+      const head = words[0] === want[want.length-1];
+      // A name that reads «brand form …» is the product itself; one that carries the brand inside a longer
+      // name («فليكس فري مساج كريم») is a relative. The question asks about the nearest row first.
+      const formNext = head && words[1] && FORM_WORD.test(words[1]) ? 0 : 1;
+      const score = [tier, head ? 0 : 1, formNext, p.in_stock ? 0 : 1, key.length];
+      const prev = seen.get(key);
+      if(!prev || nearScoreCmp(score, prev.score) < 0) seen.set(key, {row: p, score, spelling});
+    }
+  };
+  // An alias must be an exact alias entry, never a fuzzy match against another alias.
+  const aliases = await aliasesP.catch(()=>[]);
+  for(const alias of aliases || []) if(norm(alias.a) === tokens.join(' ')) {
+    offer(await loadProds([alias.p],1,fresh), alias.a, -1, true);
+  }
+  for(const i of spots){
+    for(const alt of oneEditWords(tokens[i])){
+      const words = tokens.slice(); words[i] = alt;
+      const ids = await idsForWords(words, fresh, mid);
+      if(!ids.length) continue;
+      const rows = await loadProds(ids, 40, fresh);
+      offer(rows, words.join(' '), sameLetters(tokens[i], alt) ? 0 : 1, false);
+      // Enough to fill three cards: the rest of the variants would only cost the phone more index files.
+      if(seen.size >= 12) break;
+    }
+    if(seen.size >= 12) break;
+  }
+  const items = [...seen.values()].sort((a, b) => nearScoreCmp(a.score, b.score)).slice(0, 3).map(({ row, spelling }) => {
+    const c = fix(row);
+    c.merchant_name = (byId[row.merchant_id] || {}).name || '';
+    c.correction = spelling;   // the spelling this row was found under, so the page can show what it answered
+    return c;
+  });
+  if(!items.length) return null;
+  return { q: items[0].correction, typed: String(q), items };
 }
 // One edit per four letters, at most two: enough for a doubled letter or a swapped one, never enough to
 // turn one drug name into another.
@@ -206,7 +312,7 @@ async function shelf(mid, q, cat, grid, limit, offset, fresh){
         if(mp) for(const k in mp) if(k.startsWith(tok)) for(const id of mp[k]) set.add(id);
         acc = acc===null?set:new Set([...acc].filter(x=>set.has(x)));
       }
-      rows = await loadProds([...(acc||[])], 2000, fresh);
+      rows = (await loadProds([...(acc||[])], 2000, fresh)).filter(p=>wholeDrugWords(p,toks,{[m.id]:m}));
       rows.sort(rankFn(norm(q)));
     } else {
       for(let i=0;i<m.chunks;i++){
@@ -375,7 +481,7 @@ window.fetch = async function(u, o){
     if(path==='pass' && method==='GET') return resp(await worker('/api/pass'));
     if(path==='offers'||path==='orders'||path==='prescriptions') return resp([]);
     if(path==='consult/specialties') return resp([]);
-    if(path==='search') return resp(await doSearch(params.get('q')||''));
+    if(path==='search') return resp(await doSearch(params.get('q')||'', params.get('m')));
     const clean = v => { v = String(v||'').trim(); return (v==='undefined'||v==='null'||v==='all'||v==='false') ? '' : v; };
     const mm = path.match(/^merchants\/(\d+)$/);
     if(mm) return resp(await doShelf(+mm[1], clean(params.get('q')), clean(params.get('category')), clean(params.get('grid')),
