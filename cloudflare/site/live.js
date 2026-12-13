@@ -319,6 +319,24 @@
       if (p.requested_grams && offerQuantity(p) != null && price != null) el('small',`${massLabel(p.requested_grams)} · ${offerQuantity(p)} من الوحدة · ${pounds(Math.round(price * offerQuantity(p)))}`,'lv-pack',detail);
       el('bdi', price == null || p.price_on_request ? 'السعر عند الطلب' : pounds(price), 'lv-price', detail);
       if (p.cashback?.show_chip && p.cashback.cents > 0) el('small', `كاش باك ${pounds(p.cashback.cents)}`, 'lv-cashback lv-cashback-chip', detail);
+      // The same add as saying «ضيف», for a phone that cannot hear the word or a room too loud to speak in.
+      // It is still his own tap that adds: the card never adds on its own, and the button says what will go
+      // in before he presses it. A weight with no readable pack size has nothing honest to offer, so its
+      // button is dead rather than adding a whole pack.
+      if (!p.price_on_request) {
+        const addQty = offerQuantity(p), addLabel = addQty == null ? 'الوزن محتاج مراجعة' : p.requested_grams ? `أضف ${massLabel(p.requested_grams)}` : 'أضف للسلة';
+        const add = el('button', addLabel, 'lv-add', detail);
+        add.type = 'button';
+        if (addQty == null) add.disabled = true;
+        else add.onclick = () => {
+          const done = acceptOffer([Number(p.product_id)]);
+          // A card from an older search is no longer part of the live offer set, so the tap has nothing to add
+          // to. Say that instead of leaving a dead button that looks like it worked.
+          if (!done?.added) { speakLocal('الصنف ده مش في نتائج البحث الحالية. دوّر عليه تاني وأضفه.'); return; }
+          add.textContent = 'اتضاف ✓'; add.classList.add('lv-added');
+          setTimeout(() => { add.textContent = p.requested_grams ? `أضف ${massLabel(p.requested_grams)} كمان` : 'أضف واحد كمان'; add.classList.remove('lv-added'); }, 1400);
+        };
+      }
     };
     while (renderedBatches < resultBatches.length) {
       const batch = resultBatches[renderedBatches++];
@@ -555,7 +573,7 @@
     if (fc.name === 'show_invoice') return { status: liveState.invoice ? 'open' : 'waiting_for_customer_request', silent: true };
     if (fc.name === 'place_order') return { status: 'waiting_for_verified_invoice_request', placed: false };
     if ((checkout || liveState.invoice) && ['add_to_cart', 'remove_from_cart'].includes(fc.name)) return { error: 'checkout_pending' };
-    if (fc.name === 'add_to_cart') return { status: 'waiting_for_customer_answer', added: false };
+    if (fc.name === 'add_to_cart') return { status: 'waiting_for_customer_answer', added: false, say: 'اعرض الصنف واسأل «أضيفه؟» بس. ممنوع تقول ضفت أو اتضاف: الصنف مش في السلة لحد ما العميل يضغط الزرار أو يقول ضيف.' };
     if (fc.name === 'remove_from_cart') return { status:'waiting_for_customer_words', removed:false };
     return { error: 'unknown_tool' };
   }
@@ -685,6 +703,9 @@
     const c = localCart();
     if (!c) return;
     weightAsk = null;
+    // The offer is spent once it is answered, by a word or by the card's button: a «ضيف» after a tap must not
+    // add a second portion of the same item.
+    offered = null; offeredGroup = [];
     const changed = [];
     for (const pid of ids) {
       const mid = lastHits.get(pid), p = liveState.hits.find(p => Number(p.product_id) === pid && Number(p.merchant_id) === mid);
@@ -705,6 +726,7 @@
     lastAddedKey=confirmed.length===1 && ids.length===1 ? confirmed[0].key : null;
     window.basketQuote.warm(checkoutCart(), false); renderLive();
     speakLocal(confirmed.length ? `ضفت للسلة: ${confirmed.map(x=>x.mass ? `${massLabel(x.mass)} من ${x.label}` : x.qty===1 ? x.label : `${x.qty} × ${x.label}`).join('، ')}.${confirmed.length!==ids.length ? ' في أصناف ما اتضافتش.' : ''}` : changed.length ? 'مش قادر أتأكد إن الأصناف اتحفظت في السلة. راجعها قبل ما تحاول تاني.' : 'مضفتش حاجة للسلة.');
+    return { added: confirmed.length, changed: changed.length };
   }
   function offerPrompt() {
     if (weightedOffer) return 'الوزن اللي طلبته محتاج مراجعة. اختار العبوة أو الكمية الأول؛ مفيش حاجة اتضافت.';
@@ -768,7 +790,12 @@
     const target = m?.[1].replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))$/u,'').trim();
     return target && !/^(?:شكل(?:ها|ه)|صورت(?:ها|ه)|السله|الفاتوره|الطلب|الاوردر|طلبي|اوردر[يي])$/u.test(normalizeVoice(target)) ? target : '';
   }
-  const cleanMarkers = value => String(value || '').replace(/(?:&lt;|<)?\s*no[ _-]*speech\s*(?:&gt;|>)|(?:&lt;|<)?\s*\{\s*pause\s*\}\s*(?:&gt;|>)?|<\s*pause\s*>/gi,'');
+  // The transcriber writes «<no speech>», «{pause}» and «<noise>» for sound it could not read. They are not
+  // the customer's words: left in, they became rows on screen and sat in `heard`, so nothing he said next
+  // could match. Only the Latin markers are dropped; an Arabic word he really said is never touched.
+  const cleanMarkers = value => String(value || '')
+    .replace(/(?:&lt;|<)?\s*\b(?:no[ _-]*speech|noise|silence|music|unk)\b\s*(?:&gt;|>)?/gi,' ')
+    .replace(/(?:&lt;|<)?\s*\{\s*pause\s*\}\s*(?:&gt;|>)?|<\s*pause\s*>/gi,'');
   function onContent(sc) {
     heard += cleanMarkers(sc.inputTranscription?.text);
     if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; if (!showWords.test(normalizeVoice(heard))) heard = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }

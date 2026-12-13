@@ -788,3 +788,10 @@ body:has(.v-control-dock) nav.tabs{display:none}
 .lv-search-compact .lv-price{font-size:17px}
 .lv-search-compact .lv-card-detail{gap:2px}
 @media (prefers-reduced-motion:no-preference){.lv-enter{animation-duration:300ms}}
+
+/* Add button on a result card: the same add as saying «ضيف», still the customer's own tap. */
+.lv-add{margin-top:8px;width:100%;min-height:44px;border:0;border-radius:14px;background:#690e29;color:#fff;font-family:inherit;font:700 15px/1.1 inherit;cursor:pointer}
+.lv-add:active{transform:scale(.985)}
+.lv-add[disabled]{background:#efe6ea;color:#8d7681;cursor:default}
+.lv-add.lv-added{background:#1f7a4a}
+.lv-search-compact .lv-add{min-height:38px;font-size:13px}

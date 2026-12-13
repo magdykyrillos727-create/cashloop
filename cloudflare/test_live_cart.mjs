@@ -281,6 +281,25 @@ for (const ordered of [true,false]) {
  simulated(k,'أرز الضحى'); await wait();
  simulated(k,'أيوه ضيفه'); await wait();
  check('the carried weight adds a quarter of the pack he chose', k.cart.i['1:15558']===0.25 && /ربع كيلو/.test(k.__spoken.at(-1)));
+ // The card's own add button is the same add as saying «ضيف»: his tap is the yes, and it has to carry the
+ // same quarter kilo the voice would, not a whole pack.
+ const nodesWith = (n, cls) => [n, ...n.children.flatMap(c => nodesWith(c, cls))].filter(x => x && typeof x.className === 'string' && x.className.split(/\s+/).includes(cls));
+ await k.liveRunTool({name:'search_products',args:{q:'ربع كيلو أرز مصري ميزة'}}); await wait();
+ const riceBtn = nodesWith(k.__host,'lv-add').at(-1);
+ check('the card carries its own add button, labelled with the weight', !!riceBtn && riceBtn.textContent === 'أضف ربع كيلو' && typeof riceBtn.onclick === 'function');
+ riceBtn.onclick(); await wait();
+ check('tapping the button adds the same quarter kilo and says what it added', k.cart.i['1:15557']===0.25 && /ربع كيلو من أرز مصري ميزة/.test(k.__spoken.at(-1)));
+ const afterTap = JSON.stringify(k.cart.i);
+ simulated(k,'ضيف'); await wait();
+ check('a tap spends the offer, so a later «ضيف» cannot add a second portion', JSON.stringify(k.cart.i) === afterTap);
+ db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(15559,1,'6224002536114','أرز مصري فاخر',4200,1)").run();
+ await k.liveRunTool({name:'search_products',args:{q:'ربع كيلو أرز مصري فاخر'}}); await wait();
+ const blockedBtn = nodesWith(k.__host,'lv-add').at(-1);
+ check('a weight with no readable pack size shows a dead button, not a whole pack', blockedBtn?.disabled === true && blockedBtn.textContent === 'الوزن محتاج مراجعة' && typeof blockedBtn.onclick !== 'function' && !k.cart.i['1:15559']);
+ const noisy = makePage();
+ vm.runInContext("testContent({inputTranscription:{text:'<noise>'},turnComplete:true})", noisy);
+ vm.runInContext("testContent({inputTranscription:{text:'silence'},turnComplete:true})", noisy);
+ check('noise and silence markers never become the customer words', !/noise|silence|no speech|pause/.test(textOf(noisy.__chat)));
  db.close();
 }
 console.log(out.join('\n'));

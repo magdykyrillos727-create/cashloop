@@ -1209,7 +1209,7 @@ const LIVE_TOOLS = [{
 }, {
   name: 'add_to_cart',
   behavior: 'BLOCKING',
-  description: 'يضيف منتج للسلة الحقيقية بتاعة التطبيق. لازم تكون جبت product_id من search_products الأول.',
+  description: 'يعرض الصنف ويستنى موافقة العميل. مش بيضيف للسلة بنفسه: الإضافة بتحصل لما العميل يقول ضيف أو يضغط زرار الإضافة. لازم تكون جبت product_id من search_products الأول.',
   parameters: {
     type: 'OBJECT',
     properties: {
