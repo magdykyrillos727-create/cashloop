@@ -858,11 +858,19 @@
     heard += cleanMarkers(sc.inputTranscription?.text);
     if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; if (!showWords.test(normalizeVoice(heard))) heard = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
     if ((sc.inputTranscription?.finished === true || (sc.inputTranscription?.finished == null && !!sc.inputTranscription?.text) || sc.turnComplete) && showWords.test(normalizeVoice(heard))) openBasketFromSpeech();
-    if (checkout || liveState.invoice || discardModelTurn || showWords.test(normalizeVoice(heard))) {
-      if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
-      stopPlayback('app_control'); pendingReply = '';
-      if (!sc.turnComplete) return;
+    // A turn the app answers itself is dropped, and so is a half-heard turn while it is still arriving. An open
+    // basket used to drop every model turn as well, which made a session with the invoice on screen minutes of the
+    // app's voice with no model in it at all; a turn that is not one of the basket's own commands now reaches the model.
+    const appOwnedTurn = checkout || discardModelTurn || showWords.test(normalizeVoice(heard));
+    const basketOpen = !checkout && !discardModelTurn && !!liveState.invoice;
+    if (appOwnedTurn || basketOpen) {
+      if (!sc.turnComplete) {
+        if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
+        stopPlayback('app_control'); pendingReply = '';
+        return;
+      }
       const answer = heard, state = checkout, phrase = normalizeVoice(answer), alreadyOpened = basketOpenedThisTurn; heard = ''; discardModelTurn = false; displaySearchStarted = false; basketOpenedThisTurn = false;
+      let handled = true;
       if (state?.armed) { if (answer.trim()) void handleCheckoutAnswer(answer, state); }
       else if (!state && liveState.invoice && liveState.error && /^(?:جرب تاني|حاول تاني)$/u.test(phrase)) { void readCart(true, true); }
       else if (!state && showWords.test(phrase) && !alreadyOpened) { openBasketFromSpeech(); basketOpenedThisTurn = false; }
@@ -873,8 +881,13 @@
         closeInvoice(); void runTool({name:'search_products',args:{q:answer}}, true);
       } else if (!state && liveState.invoice && /^(?:اقفل|قفل) (?:السله|الفاتوره)$/u.test(phrase)) {
         closeInvoice();
+      } else handled = false;
+      if (handled) {
+        if (trace) trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length;
+        stopPlayback('app_control'); pendingReply = '';
+        return;
       }
-      return;
+      heard = answer;
     }
     if (sc.turnComplete) {
       const raw = heard, phrase = normalizeVoice(raw), display = productDisplayRequest(raw), searched = displaySearchStarted;
