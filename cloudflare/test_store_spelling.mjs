@@ -34,6 +34,7 @@ const ROWS = [
   { id: 102, merchant_id: 3, name_ar: 'فليكس فري مساج كريم 100جم', name_en: 'FLEXFREE MASSAGE CREAM 100 GM', category: 'أدوية', price: 15000, in_stock: 1, image_url: '/img/flixfree.webp' },
   { id: 103, merchant_id: 3, name_ar: 'فلكس جرين كريم 50 جم', name_en: 'FLEX GREEN CREAM 50 GM', category: 'أدوية', price: 3500, in_stock: 1, image_url: '/img/flexgreen.webp' },
   { id: 104, merchant_id: 3, name_ar: 'فليكسونيز مائي بخاخ للانف 50مكجم/جرعة سبراي', name_en: 'FLIXONASE 50 MCG NASAL SPRAY', category: 'أدوية', price: 13300, in_stock: 1, image_url: '/img/flixonase.webp' },
+  { id: 106, merchant_id: 3, name_ar: 'بيوريفامين أقراص 30 قرص', category:'أدوية', price:6300, in_stock:1, image_url:'/img/bioreva.webp' },
   { id: 105, merchant_id: 3, name_ar: 'بخاخ كابيكسي 250 مل', name_en: 'CAPEXY SPRAY 250 ML', category: 'أدوية', price: 9000, in_stock: 1, image_url: '/img/capexy.webp' },
   { id: 201, merchant_id: 1, name_ar: 'شيبسي غني بالكالسيوم 12 قطعة', name_en: 'CHIPS', category: 'وجبات خفيفة', price: 13800, in_stock: 1, image_url: '/img/chips.webp' },
   { id: 202, merchant_id: 1, name_ar: 'تيميز كورن فليكس 500 جم', name_en: 'TEMMYS CORN FLAKES', category: 'بقالة', price: 4445, in_stock: 1, image_url: '/img/flakes.webp' },
@@ -104,6 +105,8 @@ for (const [q, want] of [['فيلكس', 101], ['فيليكس', 101], ['فيلك�
   check(`«${q}» card carries photo, name, unit and price`, !!(items[0] && items[0].image_url && items[0].name_ar && items[0].price > 0), JSON.stringify(items[0] || {}));
   check(`«${q}» card carries the word it was found under`, !!(items[0] && /فليكس/.test(items[0].correction || '')), JSON.stringify(items[0] && items[0].correction));
 }
+const wrongLetter=await search('بيوريفاميم');
+check('one wrong letter is a suggestion, not a direct result', names(wrongLetter.body).length===0 && wrongLetter.body.near?.items[0]?.id===106, JSON.stringify(wrongLetter.body));
 // the row the folded-letter pass would have handed over is now only ever a question
 const typo = await search('فيلكس');
 check('«فيلكس» never answers «فلكس جرين» as a result', !names(typo.body).includes('فلكس جرين كريم 50 جم'), JSON.stringify(names(typo.body)));

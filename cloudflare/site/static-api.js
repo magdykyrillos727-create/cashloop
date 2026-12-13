@@ -156,6 +156,13 @@ function wholeDrugWords(p, tokens, shops){
   return tokens.every(w=>name.includes(w));
 }
 const VOWELS = ['ا', 'ي', 'و', 'ه'];
+const ALIKE = {
+  'ب': 'تثنمي', 'ت': 'بثنمي', 'ث': 'بتسص', 'ن': 'بتمي', 'م': 'بتن', 'ي': 'بتن',
+  'ج': 'حخه', 'ح': 'جخه', 'خ': 'جح', 'ه': 'ةهجح',
+  'د': 'ذض', 'ذ': 'دضز', 'ض': 'دذص',
+  'ر': 'ز', 'ز': 'رذ', 'س': 'شصث', 'ش': 'سص', 'ص': 'سشض',
+  'ط': 'تظ', 'ظ': 'طذ', 'ع': 'غ', 'غ': 'عق', 'ف': 'ق', 'ق': 'فغ',
+};
 const sameLetters = (a, b) => a.length === b.length && [...a].sort().join('') === [...b].sort().join('');
 // Every spelling of one word that is a single slip away from it: the same letters in a different order, one
 // letter written twice, one letter missing, one long vowel dropped. Nothing further: a correction is a
@@ -169,8 +176,10 @@ function oneEditWords(tok){
   // A dropped long vowel is put back inside the word, never in front of it: the first letter is what the
   // index is read by, and a guess that changes it costs the phone another index file for nothing.
   for(const v of VOWELS) for(let i=1;i<=L.length;i++) if(L[i]!==v) out.push(L.slice(0,i).join('') + v + L.slice(i).join(''));
+  // One wrong letter inside the word, as a lower-ranked preview, never an exact result.
+  for(let i=1;i<L.length;i++) for(const c of (ALIKE[L[i]] || '')) out.push(L.slice(0,i).join('') + c + L.slice(i+1).join(''));
   const uniq = [...new Set(out)].filter(w => w.length >= 3 && w !== tok);
-  return uniq.slice(0, 60);
+  return uniq.slice(0, 80);
 }
 // The whole word only, from the same per-shop index the search reads: a near miss is never a prefix guess.
 async function idsForWords(words, fresh, mid){
@@ -231,7 +240,7 @@ async function nearFor(q, opt){
       const ids = await idsForWords(words, fresh, mid);
       if(!ids.length) continue;
       const rows = await loadProds(ids, 40, fresh);
-      offer(rows, words.join(' '), sameLetters(tokens[i], alt) ? 0 : 1, false);
+      offer(rows, words.join(' '), sameLetters(tokens[i], alt) ? 0 : alt.length === tokens[i].length ? 2 : 1, false);
       // Enough to fill three cards: the rest of the variants would only cost the phone more index files.
       if(seen.size >= 12) break;
     }
