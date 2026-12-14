@@ -126,6 +126,33 @@ const feed = (g, level, frames) => { for (let i = 0; i < frames; i++) g.testFram
   check('and what he said is sent', wsSent.filter((d) => String(d).includes('realtimeInput')).length > 0, `${wsSent.length} messages sent`);
 }
 
+// 3b. A normal voice, not a shout: 0.33 over the same echo has to open it too.
+{
+  const { g } = await speaking();
+  feed(g, 0.224, 40);
+  feed(g, 0.33, 20);
+  const barge = events(g, 'mic.bargein');
+  check('a normal voice at 0.33 opens the gate over the echo', barge.length === 1, `${barge.length} barge-ins at ${barge.map((e) => e[3]).join(',')}`);
+}
+
+// 3c. An echo swell that lasts four frames is not a voice, even at the lower bar.
+{
+  const { g } = await speaking();
+  feed(g, 0.224, 40);
+  feed(g, 0.34, 4);
+  feed(g, 0.224, 40);
+  check('four loud frames of echo do not open it', events(g, 'mic.bargein').length === 0, `${events(g, 'mic.bargein').length} barge-ins`);
+}
+
+// 3d. A barge that only just clears the echo is counted, so a self-interruption cannot hide in the trace.
+{
+  const { g } = await speaking();
+  feed(g, 0.224, 40);
+  feed(g, 0.32, 20);
+  const pcmT = g.testTrace()?.pcm || {};
+  check('a marginal crossing is counted as an echo barge', (pcmT.bargeEcho || 0) >= 1, `bargeEcho ${pcmT.bargeEcho}, bargein ${pcmT.bargein}, echo ${pcmT.echoRms}`);
+}
+
 // 4. The gate must never lock itself shut: his voice arriving before the page has heard any echo at all.
 {
   const { g } = await speaking();

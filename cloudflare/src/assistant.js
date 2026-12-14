@@ -339,7 +339,32 @@ const SIZE_ALIASES = new Map([
   ['سنجل', 'سنجل'], ['سينجل', 'سنجل'], ['سنقل', 'سنجل'], ['سينغل', 'سنجل'], ['single', 'سنجل'],
   ['دابل', 'دابل'], ['دوبل', 'دابل'], ['دبل', 'دابل'], ['دوبل', 'دابل'], ['دوبلة', 'دابل'], ['double', 'دابل'],
   ['تريبل', 'تريبل'], ['تربل', 'تريبل'], ['تريبول', 'تريبل'], ['تريپل', 'تريبل'], ['triple', 'تريبل'],
+  // A pizza or a meal is sold in these, and the pizza shop's own rows say وسط and كبير. Without them the sizes
+  // were not read at all and the row kept whichever size came first in its name - «بيتزا فاهيتا» answered at the
+  // وسط price with the كبير nowhere in sight.
+  ['وسط', 'وسط'], ['متوسط', 'وسط'], ['ميديم', 'وسط'], ['ميدي', 'وسط'], ['medium', 'وسط'],
+  ['كبير', 'كبير'], ['كبيره', 'كبير'], ['لارج', 'كبير'], ['large', 'كبير'],
+  ['صغير', 'صغير'], ['صغيره', 'صغير'], ['سمول', 'صغير'], ['small', 'صغير'],
 ]);
+// A meal size and a shirt size are spelled the same and mean different things: S/M/L on a restaurant's dish is a
+// size, on a shirt it is a fit the shop confirms. The sector decides, never the word alone.
+const FOOD_SECTORS = new Set(['restaurant', 'restaurants', 'food', 'cafe', 'coffee', 'مطعم', 'مطاعم', 'كافيه']);
+const MEAL_SIZE_LATIN = /^(?:s|m|l|xl|xxl|sm|md|lg)$/i;
+const MEAL_SIZE_KEY = new Map([
+  ['صغير', 's'], ['سمول', 's'], ['s', 's'], ['small', 's'],
+  ['وسط', 'm'], ['متوسط', 'm'], ['ميديم', 'm'], ['ميدي', 'm'], ['m', 'm'], ['medium', 'm'],
+  ['كبير', 'l'], ['لارج', 'l'], ['l', 'l'], ['large', 'l'],
+  ['xl', 'xl'], ['xxl', 'xxl'],
+]);
+const sizeKeyOf = (v) => MEAL_SIZE_KEY.get(norm(String(v || ''))) || '';
+const isFoodSector = (sector) => FOOD_SECTORS.has(String(sector || '').trim().toLowerCase());
+// What counts as a size of the dish, for the dish in front of us.
+const isMealSize = (size, sector) => {
+  const n = norm(String(size || ''));
+  if (!n) return false;
+  if (SIZE_ALIASES.has(n) || unitOf(n)) return true;
+  return isFoodSector(sector) && MEAL_SIZE_LATIN.test(n);
+};
 function sizeAskedIn(text) {
   for (const t of norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean)) {
     const k = SIZE_ALIASES.get(t) || SIZE_ALIASES.get(bare(t)) || unitOf(t);
@@ -358,7 +383,11 @@ const UNIT_ALIASES = new Map([
 const unitOf = (t) => UNIT_ALIASES.get(t) || UNIT_ALIASES.get(bare(t)) || null;
 const sameSize = (a, b) => {
   const x = norm(String(a || '')), y = norm(String(b || ''));
-  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+  if (!x || !y) return false;
+  if (x === y || x.includes(y) || y.includes(x)) return true;
+  // «كبير» and «L» are the same size said two ways: the pizza shop writes L, he says كبير.
+  const kx = sizeKeyOf(x), ky = sizeKeyOf(y);
+  return !!kx && kx === ky;
 };
 // One query for the units of the rows the search already returned. Bounded to the candidates of this
 // one ask, so a search does not pay for the whole variants table.
@@ -1409,6 +1438,22 @@ async function searchProducts(env, q, limit = 6) {
   // removed, never substituted.
   const want = strengthAsk(q, capped);
   let kept = want ? capped.filter((r) => strengthOk(want, r) && extraStrengthsOk(q, r)) : capped;
+  // The sizes a dish is sold in, read here so every caller gets them - the assistant's own reply and the live
+  // page's card. One query for the rows in hand, and a size he named settles the price on the row itself; a dish
+  // with several sizes and no size named keeps its own price and carries the list for the card to offer.
+  if (kept.length) {
+    const vmap = await variantsFor(env, kept.map((r) => r.id));
+    const sizeWant = sizeAskedIn(q);
+    for (const r of kept) {
+      const vs = (vmap.get(Number(r.id)) || []).filter((v) => Number(v.price_cents) > 0);
+      if (!vs.length) continue;
+      r._variants = vs;
+      if (sizeWant) {
+        const v = vs.find((x) => sameSize(x.size, sizeWant.size));
+        if (v) { r.price_cents = Number(v.price_cents); r.variant_id = v.id; r.size = v.size; }
+      }
+    }
+  }
   if (ambiguous) kept.ambiguous = ambiguous;
   // Nothing exact: look again with the loose letters. The strength guard runs over these rows too, so a
   // near-miss spelling can never hand back a different strength of the same drug - and every strength the ask
@@ -3554,6 +3599,9 @@ async function respondCore(env, q, pending, caller, appCart) {
       for (const h of hits) {
         const vs = vmap.get(Number(h.id)) || [];
         if (!vs.length) { kept.push(h); continue; }
+        // Every priced unit of the row, for the card to offer as a choice. The price on the row stays the price of
+        // the size it names until one is chosen.
+        h._variants = vs.filter((x) => Number(x.price_cents) > 0);
         if (sizeWant) {
           const v = vs.find((x) => sameSize(x.size, sizeWant.size));
           if (!v) { sizeMissing.push({ name: h.name_ar, sizes: [...new Set(vs.map((x) => x.size).filter(Boolean))] }); continue; }
@@ -3564,7 +3612,7 @@ async function respondCore(env, q, pending, caller, appCart) {
         } else {
           // Only the sizes this file can read are a meal's sizes. A shirt's L, M and XL are a fit the shop
           // confirms, and a pack's weight is in its own name: neither is touched here.
-          const meal = vs.filter((x) => (SIZE_ALIASES.has(norm(String(x.size || ''))) || unitOf(norm(String(x.size || '')))) && Number(x.price_cents) > 0);
+          const meal = vs.filter((x) => isMealSize(x.size, h.merchant_sector) && Number(x.price_cents) > 0);
           if (meal.length > 1) { h._sizes = meal; kept.push(h); }
           else if (meal.length === 1) {
             h.price_cents = Number(meal[0].price_cents); h.variant_id = meal[0].id; h.size = meal[0].size;

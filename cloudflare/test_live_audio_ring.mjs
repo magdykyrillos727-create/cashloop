@@ -135,7 +135,7 @@ check('an empty ring renders silence and counts it', silent.every((v) => v === 0
   // A real voice near the phone is far louder than the echo, and it opens the gate again - and the frames from just
   // before it crossed are sent first, so the word is whole.
   for (let i = 0; i < 5; i++) g.testFrames(new Float32Array(128).fill(0.05)); // his first syllable, under the threshold
-  for (let i = 0; i < 8; i++) g.testFrames(new Float32Array(128).fill(0.5)); // the gate needs six frames to agree
+  for (let i = 0; i < 8; i++) g.testFrames(new Float32Array(128).fill(0.5)); // the gate needs five frames to agree
   const barged = (g.testTrace()?.events || []).some((e) => e[2] === 'mic.bargein');
   wsSent.length = 0;
   for (let i = 0; i < 13; i++) g.testFrames(new Float32Array(128).fill(0.5));

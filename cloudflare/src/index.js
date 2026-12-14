@@ -743,6 +743,14 @@ async function handle(req, env, url) {
         name_en: r.name_en || '',
         price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
         unit: r.unit || '',
+        // The size he chose, when the dish has more than one, and every size it has so the card can offer them as
+        // taps. The size decides the price, so it is never guessed here: an unchosen dish carries its own price and
+        // an empty list only when there is nothing to choose.
+        variant_id: r.variant_id || null,
+        size: r.size || null,
+        variants: Array.isArray(r._variants) && r._variants.length > 1
+          ? r._variants.map((v) => ({ variant_id: v.id, size: v.size || '', price_egp: Math.round(Number(v.price_cents)) / 100, in_stock: (Number(v.stock) || 0) > 0 }))
+          : [],
         shop: r.merchant_name || '',
         image_url: r.image_url || null,
         cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents),
@@ -1437,6 +1445,7 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - تأكيد الإضافة واحد بس: العميل يوافق مرة، والتطبيق يقول إيه اللي اتضاف. بعد ما add_to_cart ترجع added ممنوع تسأل سؤال تاني، وممنوع تعيد اسم الصنف أو تقرا الكارت تاني، وممنوع تطلب منه يأكد تاني. اقفل دورك من غير كلام.
 - لما تنادي add_to_cart أو remove_from_cart أو show_invoice أو place_order اكتب في heard كلام العميل بالحرف من آخر جملة قالها (مثلا: ايوه ضيفه، شيل الرز، وريني السلة، اكد الطلب). التطبيق بيطابق الكلام ده بنفسه ومش هيعمل حاجة لو مش نفس كلام العميل.
 - الوحدات بالكلام الكامل: «مجم» تتقال «ملي جرام» و«مل» تتقال «ملي». ممنوع تقول «مجرام» خالص، لا في جرعة ولا وانت بتقرا اسم منتج فيه «مجم».
+- لو الصنف رجع فيه variants أكتر من حجم (وسط/كبير أو S/M/L) والعميل مقلش حجم: اسأله تحب أنهي حجم بالأسعار اللي في variants، ومتضيفش حاجة. لو قال الحجم ابعت variant_id بتاعه في add_to_cart. ممنوع تختار حجم بداله.
 - لو العميل طلب وزن، السعر اللي تقوله هو requested_total_egp (نصيب الوزن من العبوة)، وprice_egp هو سعر العبوة الكاملة: متقولش سعر العبوة كأنه سعر اللي طلبه.
 - التطبيق يعرض نتيجة البحث ويسأل أضيفه؟ التطبيق بس بيضيف أو يشيل بعد كلام صريح من العميل. إيه اللي اتضاف أو اتشال بييجي لك جاهز في رسالة [[قول_حرفيا]]: قولها زي ما هي. من غير الرسالة دي متقولش أبداً إنك ضفت أو شلت حاجة.
 - لو الفاتورة مفتوحة على الشاشة: ممنوع تنادي search_products أو تضيف أو تغير كمية. الفاتورة آخر خطوة قبل الفلوس: يا تأكيد يا إلغاء، ولو الأداة رجّعت invoice_open قول له يقفلها الأول.
@@ -1466,6 +1475,7 @@ const LIVE_TOOLS = [{
     properties: {
       product_id: { type: 'INTEGER', description: 'رقم المنتج اللي رجع من search_products' },
       qty: { type: 'INTEGER', description: 'الكمية، الافتراضي 1' },
+      variant_id: { type: 'INTEGER', description: 'رقم الحجم من variants اللي رجع من search_products، لما الصنف فيه أكتر من حجم (وسط/كبير أو S/M/L) والعميل قال الحجم' },
       heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها' },
     },
     required: ['product_id'],

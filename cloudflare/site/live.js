@@ -539,32 +539,63 @@
       el('h3', title, 'lv-name', detail);
       if (latin) { const label = el('small', latin, 'lv-latin', detail); label.dir = 'ltr'; }
       const unit = String(p.unit || '').trim();
-      if (unit || pack) el('small', [...new Set([unit, pack].filter(Boolean))].join(' · '), 'lv-pack', detail);
+      const unitNode = unit || pack ? el('small', [...new Set([unit, pack].filter(Boolean))].join(' · '), 'lv-pack', detail) : null;
       const price = p.price_egp == null ? null : Math.round(p.price_egp * 100);
       // The card's price is the price of what he asked for: a quarter kilo of a 1 kg pack is 6.49, not 25.95.
       // The pack price stays underneath as the unit he is buying a share of, so nothing is hidden from him.
       const packQty = offerQuantity(p);
       const askedCents = p.requested_grams && packQty != null && price != null ? Math.round(price * packQty) : null;
       if (askedCents != null) el('small', `${massLabel(p.requested_grams)} · ${packQty} من عبوة ${pounds(price)}`, 'lv-pack', detail);
-      el('bdi', price == null || p.price_on_request ? 'السعر عند الطلب' : pounds(askedCents ?? price), 'lv-price', detail);
+      const priceNode = el('bdi', price == null || p.price_on_request ? 'السعر عند الطلب' : pounds(askedCents ?? price), 'lv-price', detail);
+      // A dish sold in more than one size: the sizes are taps on the card and the price follows the tap. Nothing is
+      // added until one is picked, because the size is the price - «وسط» at 160 and «كبير» at 190 are the same dish.
+      let chosen = p.variant_id ? { variant_id: p.variant_id, size: p.size || '', price_egp: p.price_egp } : null;
+      const sizes = Array.isArray(p.variants) ? p.variants.filter((v) => v && v.variant_id) : [];
+      let sizeRow = null;
+      if (!chosen && sizes.length > 1) {
+        sizeRow = el('div', '', 'lv-sizes', detail);
+        el('small', 'اختار الحجم', 'lv-sizes-label', sizeRow);
+        const chips = el('div', '', 'lv-size-row', sizeRow);
+        for (const v of sizes) {
+          const chip = el('button', v.size || 'حجم', 'lv-size', chips);
+          chip.type = 'button';
+          if (!v.in_stock) chip.disabled = true;
+          chip.onclick = () => {
+            chosen = v;
+            for (const c of Array.from(sizeRow.querySelectorAll('.lv-size') || [])) c.classList.remove('on');
+            chip.classList.add('on');
+            // The line under the name says the size he picked, not the one the row happens to be filed under.
+            if (unitNode) unitNode.textContent = [v.size, pack].filter(Boolean).join(' · ');
+            priceNode.textContent = pounds(Math.round(Number(v.price_egp) * 100));
+            if (addBtn) { addBtn.disabled = false; addBtn.textContent = 'أضف ' + (v.size || ''); }
+          };
+        }
+      }
       if (p.cashback?.show_chip && p.cashback.cents > 0) el('small', `كاش باك ${pounds(p.cashback.cents)}`, 'lv-cashback lv-cashback-chip', detail);
       // The same add as saying «ضيف», for a phone that cannot hear the word or a room too loud to speak in.
       // It is still his own tap that adds: the card never adds on its own, and the button says what will go
       // in before he presses it. A weight with no readable pack size has nothing honest to offer, so its
       // button is dead rather than adding a whole pack.
+      let addBtn = null;
       if (!p.price_on_request) {
-        const addQty = offerQuantity(p), addLabel = addQty == null ? 'الوزن محتاج مراجعة' : p.requested_grams ? `أضف ${massLabel(p.requested_grams)}` : 'أضف للسلة';
-        const add = el('button', addLabel, 'lv-add', detail);
+        const addQty = offerQuantity(p), addLabel = sizeRow ? 'اختار الحجم' : addQty == null ? 'الوزن محتاج مراجعة' : p.requested_grams ? `أضف ${massLabel(p.requested_grams)}` : 'أضف للسلة';
+        const add = addBtn = el('button', addLabel, 'lv-add', detail);
         add.type = 'button';
         if (addQty == null) add.disabled = true;
-        else add.onclick = () => {
-          const done = acceptOffer([Number(p.product_id)]);
+        else {
+          // With more than one size the button waits for a tap on a size, and says so; the tap on the size is
+          // what prices it, so an add before that would be the app choosing for him.
+          add.disabled = !!sizeRow;
+          add.onclick = () => {
+          if (sizeRow && !chosen) { announce('اختار الحجم الأول.'); return; }
+          const done = acceptOffer([Number(p.product_id)], chosen?.variant_id || null, chosen);
           // A card from an older search is no longer part of the live offer set, so the tap has nothing to add
           // to. Say that instead of leaving a dead button that looks like it worked.
           if (!done?.added) { announce('الصنف ده مش في نتائج البحث الحالية. دوّر عليه تاني وأضفه.'); return; }
           add.textContent = 'اتضاف ✓'; add.classList.add('lv-added');
           setTimeout(() => { add.textContent = p.requested_grams ? `أضف ${massLabel(p.requested_grams)} كمان` : 'أضف واحد كمان'; add.classList.remove('lv-added'); }, 1400);
-        };
+          };
+        }
       }
     };
     while (renderedBatches < resultBatches.length) {
@@ -1012,10 +1043,20 @@
       if (mid != null && cNow && Number(cNow.i[mid + ':' + pid] || 0) > 0) return { status: 'already_in_cart', added: false };
       toolActed = true; toolActedAt = Date.now(); modelExec('add_to_cart');
       const row = liveState.hits.find(x => Number(x.product_id) === pid);
+      // The size the model heard, when the dish has sizes. A size the dish does not have is refused, never swapped
+      // for one it does - the same rule as a medicine: the app does not pick for him.
+      const wantVariant = Number(a.variant_id) || null;
+      const sizesOf = row && Array.isArray(row.variants) ? row.variants.filter((v) => v && v.variant_id) : [];
+      const picked = wantVariant ? sizesOf.find((v) => Number(v.variant_id) === wantVariant) : null;
+      if (wantVariant && !picked) return { status: 'size_not_found', added: false, say: `الصنف ده مش فيه الحجم ده. الأحجام: ${sizesOf.map((v) => v.size).filter(Boolean).join('، ') || 'مفيش'}. اسأله يختار واحد منهم.` };
+      if (!picked && sizesOf.length > 1) {
+        // Several sizes and none named: ask, and add nothing. The card on the screen carries the same taps.
+        return { status: 'size_required', added: false, sizes: sizesOf.map((v) => ({ variant_id: v.variant_id, size: v.size, price_egp: v.price_egp })), say: `فيه ${sizesOf.map((v) => `${v.size} بـ${pounds(Math.round(Number(v.price_egp) * 100))}`).join('، ')}. اسأله تحب أنهي حجم، ومتضيفش حاجة قبل ما يقول.` };
+      }
       const qty = row ? offerQuantity(row) : null;
-      const r = acceptOffer([pid]);
+      const r = acceptOffer([pid], picked ? Number(picked.variant_id) : null, picked);
       // The small notification he asked for, in his shape: what went in, and how much of it.
-      if (r.added && row) line('note', 'اتضاف: ' + productWords(row).title + ' × ' + (row.requested_grams ? massLabel(row.requested_grams) : (qty === 1 ? '1' : String(qty))));
+      if (r.added && row) line('note', 'اتضاف: ' + productWords(row).title + (picked ? ` (${picked.size})` : '') + ' × ' + (row.requested_grams ? massLabel(row.requested_grams) : (qty === 1 ? '1' : String(qty))));
       // His rule: one confirmation. The app has already said what went in, so the model's next turn is held for a
       // moment instead of asking him again or reading the card back at him.
       return { status: r.added ? 'added' : 'not_added', added: r.added, qty: r.changed || 0, say: r.added ? 'اتضاف والتطبيق قال إيه اللي اتضاف. ممنوع تسأل تاني، وممنوع تعيد اسم الصنف أو تقرأ الكارت تاني، واقفل دورك من غير سؤال.' : undefined };
@@ -1207,7 +1248,11 @@
   // where the assistant's own voice opened the gate twice and the model interrupted itself. The first 250 ms of each
   // thing the model says is its echo, not him: that is where the level is measured, and the bar for the rest of that
   // utterance comes from it. A level above 0.35 in that window is too loud to be echo and counts as a voice at once.
-  const BARGE_FLOOR = 0.15, BARGE_ECHO_MULT = 1.8, BARGE_CEIL = 0.7, BARGE_FRAMES = 6;
+  // 1.4x the echo, not 1.8x: at his number (echo 0.224) the bar was 0.403, and a normal voice close to the phone is
+  // 0.3-0.5, so he could not cut in at all. 1.4 puts it at 0.314 and still above the echo, held for five frames.
+  // Anything that opens the gate at less than 1.6x the echo is counted in the trace as bargeEcho, so the next
+  // trace says whether the assistant interrupted itself instead of leaving us to guess.
+  const BARGE_FLOOR = 0.15, BARGE_ECHO_MULT = 1.4, BARGE_CEIL = 0.7, BARGE_FRAMES = 5;
   const BARGE_CALIB_FRAMES = 31, BARGE_ECHO_CAP = 0.35;
   let echoRms = 0, calibFrames = 0;
   const PREROLL_FRAMES = 30; // 30 x 128 samples at 16 kHz = 240 ms, the prefix the provider pads with anyway
@@ -1254,7 +1299,7 @@
   function massLabel(grams) {
     return grams===250 ? 'ربع كيلو' : grams===500 ? 'نص كيلو' : grams===1000 ? 'كيلو' : `${grams} جرام`;
   }
-  function acceptOffer(ids) {
+  function acceptOffer(ids, variantId = null, variant = null) {
     const c = localCart();
     if (!c) return;
     weightAsk = null;
@@ -1265,14 +1310,18 @@
     for (const pid of ids) {
       const mid = lastHits.get(pid), p = liveState.hits.find(p => Number(p.product_id) === pid && Number(p.merchant_id) === mid);
       if (!mid || !p) continue;
-      const key = mid + ':' + pid, before = Number(c.i[key]) || 0;
+      // One line per size: وسط and كبير of the same pizza are two different things to buy, and the cart, the
+      // signature and the invoice all key on the size as well as the dish.
+      const key = mid + ':' + pid + (variantId ? ':' + variantId : ''), before = Number(c.i[key]) || 0;
       if (before >= 20) continue;
       const qty = offerQuantity(p);
       if (!Number.isFinite(qty) || qty < .05 || before+qty>20) continue;
       c.i[key] = Math.round((before + qty)*1000)/1000;
       if (!c.m) c.m = mid;
-      basketCards.set(key, p);
-      changed.push({key,qty,expected:c.i[key],label:productWords(p).title,mass:p.requested_grams||null});
+      const lineProduct = variant ? { ...p, variant_id: variant.variant_id, size: variant.size, unit: variant.size || p.unit, price_egp: variant.price_egp, variants: [] } : p;
+      basketCards.set(key, lineProduct);
+      const sizeLabel = variant && variant.size ? ` (${variant.size})` : '';
+      changed.push({key,qty,expected:c.i[key],label:productWords(p).title + sizeLabel,mass:p.requested_grams||null});
     }
     refreshCartUi();
     let saved;
@@ -1397,8 +1446,11 @@
           // The words have to have been spoken to an invoice that already existed: a turn that began before the
           // invoice was on the screen cannot confirm it, however the transcription lands - and that holds whether the
           // invoice is armed yet or not.
-          const invoiceSince = liveState.invoiceAt || checkout?.armedAt || 0;
-          const tooEarly = !!invoiceSince && turnStartedAt > 0 && turnStartedAt < invoiceSince;
+          // Once the invoice is armed, the clock that matters is the arming, not the moment it appeared: a turn that
+          // began while the total was still being prepared answered a different screen. Same millisecond counts as
+          // too early - money that moves on a coincidence is money that moved by accident.
+          const invoiceSince = checkout?.armedAt || liveState.invoiceAt || 0;
+          const tooEarly = !!invoiceSince && turnStartedAt > 0 && turnStartedAt <= invoiceSince;
           if (modelTalking || echoOfModel || tooEarly) {
             traceEvent('yes.ignored', modelTalking ? 'model_audio' : echoOfModel ? 'echo_of_model' : 'before_armed');
           } else {
@@ -1522,7 +1574,13 @@
       bargeLoud = counts ? bargeLoud + 1 : 0;
       if (bargeLoud >= BARGE_FRAMES) {
         bargedIn = true; justBargedIn = true; micGated = false;
-        if (trace) { trace.pcm.bargein = (trace.pcm.bargein || 0) + 1; trace.pcm.bargeAt = Math.round(bargeAt * 1000) / 1000; }
+        if (trace) {
+          trace.pcm.bargein = (trace.pcm.bargein || 0) + 1;
+          trace.pcm.bargeAt = Math.round(bargeAt * 1000) / 1000;
+          // A crossing this close to the echo is what a self-interruption looks like: counted, named, and left in the
+          // trace so the threshold is set from what the phone did, not from what we hoped.
+          if (rms < echoRms * 1.6) trace.pcm.bargeEcho = (trace.pcm.bargeEcho || 0) + 1;
+        }
         traceEvent('mic.bargein', Math.round(rms * 1000) / 1000);
       }
     }
@@ -1749,6 +1807,12 @@
 /* Two microphones side by side on one screen is a question he should not have to ask: while the live session is open,
    the storefront's own recogniser button steps aside and the assistant owns the microphone. */
 .lv-on .v-mic,.lv-on .v-mic2{display:none!important}
+.lv-sizes{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}
+.lv-sizes-label{font-size:12px;color:#6a5a5f}
+.lv-size-row{display:flex;flex-wrap:wrap;gap:6px}
+.lv-size{padding:7px 16px;border:1.5px solid #d9c6cc;border-radius:999px;background:#fff;font:inherit;font-size:13px;color:#391020;cursor:pointer}
+.lv-size.on{border-color:#7a1229;background:#7a1229;color:#fff}
+.lv-size:disabled{opacity:.45;cursor:default}
 .lv-addr-bar{position:fixed;z-index:26;left:0;right:0;bottom:var(--voice-dock-height,calc(178px + env(safe-area-inset-bottom,0px)));max-width:520px;margin:auto;padding:8px 12px 10px;background:#fffdfd;border-top:2px solid #e53935;box-shadow:0 -6px 24px #3910201f}
 .lv-addr-bar b{display:block;font-size:13px;color:#b3261e;margin-bottom:5px}
 .lv-addr-bar .lv-addr-input{width:100%;box-sizing:border-box;padding:11px 12px;border:1.5px solid #e53935;border-radius:10px;font:inherit;background:#fff}
