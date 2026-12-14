@@ -839,8 +839,12 @@ async function handle(req, env, url) {
             },
             activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
           },
-          inputAudioTranscription: {},
-          outputAudioTranscription: {},
+          // Where the listening language actually lives. speechConfig.languageCode is the language of the spoken answer;
+          // the transcription has its own hint, and an empty one means automatic detection - which heard Egyptian
+          // Arabic and wrote Spanish («aclarar», «merienda», «¿Cuál era mi factura?»). Both directions are pinned to
+          // ar-EG now, from https://ai.google.dev/api/live (AudioTranscriptionConfig.languageCodes).
+          inputAudioTranscription: { languageCodes: ['ar-EG'] },
+          outputAudioTranscription: { languageCodes: ['ar-EG'] },
         },
       };
       const mint = (payload) => fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
@@ -859,8 +863,12 @@ async function handle(req, env, url) {
       }
       // A model that refuses the language hint still has to open a session: the same token is minted once more without
       // it, rather than leaving him with a page that cannot connect.
-      if (!r.ok && r.status === 400 && /languageCode|language/i.test(t)) {
+      if (!r.ok && r.status === 400 && /languageCode|language|transcription/i.test(t)) {
+        // A model that refuses any language hint still has to open a session: the same token is minted once more with
+        // the hints removed, rather than leaving him with a page that cannot connect.
         delete body.bidiGenerateContentSetup.generationConfig.speechConfig.languageCode;
+        delete body.bidiGenerateContentSetup.inputAudioTranscription;
+        delete body.bidiGenerateContentSetup.outputAudioTranscription;
         r = await mint(body);
         t = await r.text();
       }

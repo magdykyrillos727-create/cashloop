@@ -58,6 +58,7 @@ check('the session opens', r.status === 200, `status ${r.status}`);
 check('it listens in Egyptian Arabic', setup.generationConfig?.speechConfig?.languageCode === 'ar-EG', JSON.stringify(setup.generationConfig?.speechConfig?.languageCode));
 check('the approved voice is kept', !!setup.generationConfig?.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName, 'voice set');
 check('the transcription is on for both directions', 'inputAudioTranscription' in setup && 'outputAudioTranscription' in setup);
+check('the listening language is pinned to Egyptian Arabic, not left to detection', JSON.stringify(setup.inputAudioTranscription?.languageCodes) === JSON.stringify(['ar-EG']) && JSON.stringify(setup.outputAudioTranscription?.languageCodes) === JSON.stringify(['ar-EG']), JSON.stringify(setup.inputAudioTranscription));
 check('the browser cannot choose the model', setup.model === 'models/gemini-3.8-live', setup.model);
 
 // A provider that refuses the language hint must not leave him with a page that cannot connect.
@@ -66,7 +67,7 @@ stub((n) => (n === 1
   ? new Response('{"error":{"message":"languageCode is not supported for this model"}}', { status: 400 })
   : new Response(JSON.stringify({ name: 'auth_tokens/t2' }), { status: 200 })));
 r = await token();
-check('a refused language hint retries without it instead of failing the session', r.status === 200 && minted.length === 2 && !('languageCode' in (minted[1].bidiGenerateContentSetup.generationConfig.speechConfig || {})), `status ${r.status}, ${minted.length} mints`);
+check('a refused language hint retries without it instead of failing the session', r.status === 200 && minted.length === 2 && !('languageCode' in (minted[1].bidiGenerateContentSetup.generationConfig.speechConfig || {})) && !('inputAudioTranscription' in minted[1].bidiGenerateContentSetup), `status ${r.status}, ${minted.length} mints`);
 
 // ── the quote, in one round trip ─────────────────────────────────────────────────────────────────────
 batchCalls = 0;
