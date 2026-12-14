@@ -56,7 +56,7 @@ function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
   sandbox.WebSocket = function () {};
   // The page's own basket, as index.html declares it, plus the three functions the tools call.
   sandbox.cart = JSON.parse(store.get('cart') || '{"m":null,"i":{}}');
-  sandbox.saveCart = () => store.set('cart', JSON.stringify(sandbox.cart));
+  sandbox.saveCart = () => { store.set('cart', JSON.stringify(sandbox.cart)); sandbox.localStorage.setItem('cart', JSON.stringify(sandbox.cart)); };
   sandbox.cartBar = () => { sandbox.__barCalls = (sandbox.__barCalls || 0) + 1; };
   sandbox.cartRedraw = async () => { sandbox.__redrawCalls = (sandbox.__redrawCalls || 0) + 1; };
 

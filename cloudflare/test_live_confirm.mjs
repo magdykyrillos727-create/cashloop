@@ -40,7 +40,7 @@ function makePage({ quoteFails = false, prepareFails = false, hasPriceOnRequest 
   sandbox.navigator = { userActivation: { isActive: true }, mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } };
   sandbox.WebSocket = function () {};
   sandbox.cart = { m: null, i: {} };
-  sandbox.saveCart = () => store.set('cart', JSON.stringify(sandbox.cart));
+  sandbox.saveCart = () => { store.set('cart', JSON.stringify(sandbox.cart)); sandbox.localStorage.setItem('cart', JSON.stringify(sandbox.cart)); };
   sandbox.cartBar = () => {}; sandbox.cartRedraw = async () => {};
   sandbox.__host = host; sandbox.__chat = chat; sandbox.__spoken = spoken; sandbox.__calls = calls;
   sandbox.fetch = async (url, opts = {}) => {
