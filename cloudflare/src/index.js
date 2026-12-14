@@ -412,6 +412,17 @@ async function quoteCart(env, who, items, useWallet) {
   };
 }
 
+// The consonants of a name, for a word the transcriber spelled the way it sounded: the vowels, the hamza forms and the
+// doubled letters are dropped, so «كيلر اي ار» and «كلير اير» are the same «كلرر». Suggestions only - a row found this
+// way is never a candidate the page can add.
+function phoneticSkeleton(x) {
+  return String(x || '').normalize('NFKC')
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[اوي]/g, '').replace(/(.)\1+/g, '$1')
+    .replace(/[^\u0621-\u064A0-9]/g, '');
+}
+
 function cashbackInfo(row, gross, qty = 1, quotedLine = false) {
   const kind = row.cashback_kind || row.cat_cashback_kind || 'percent';
   const value = Number(row.cashback_kind ? row.cashback_value : row.cat_cashback_kind ? row.cat_cashback_value : row.cashback_bp) || 0;
@@ -707,7 +718,7 @@ async function handle(req, env, url) {
         return terms.length && terms.every(w=>name.includes(w)) ? r.ask : null;
       };
       const exactHit = exactFlix || exactFlixonase || !!corrected || multiReading || exactPhrase;
-      const items = (rows || []).filter(row => exactHit || livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
+      let items = (rows || []).filter(row => exactHit || livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
         product_id: r.id,
@@ -742,6 +753,32 @@ async function handle(req, env, url) {
       // He named something the shelf carries but cannot price. «مش موجود» would be false, so those rows come back
       // with no price and the answer says the pharmacist confirms it (his instruction, 13 Dec).
       let onRequest = [];
+      if (!items.length) {
+        // Nothing matched a word of the shelf. Before answering «not available», the consonants of the phrase are
+        // looked for: an Arabic name the transcriber spelled by ear still finds its own medicine, and it comes back
+        // marked approximate so the page offers it as «تقصد ...؟» and never adds it by itself.
+        const qs = phoneticSkeleton(q);
+        if (qs.length >= 4 && /[\u0621-\u064A]/.test(q)) {
+          const cand = await env.DB.prepare("SELECT p.*, m.name AS merchant_name, m.cashback_bp, m.show_cashback"
+            + " FROM products p JOIN merchants m ON m.id=p.merchant_id"
+            + " WHERE p.in_stock=1 AND COALESCE(p.hidden,0)=0 AND m.sector='pharmacy' AND p.name_ar LIKE ?"
+            + " ORDER BY length(p.name_ar) LIMIT 600").bind(qs[0] + '%').all();
+          const heard = (cand.results || []).filter((r) => phoneticSkeleton(r.name_ar).startsWith(qs)).slice(0, 6);
+          if (heard.length) {
+            items = heard.map((r) => ({
+              product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: grocerySaleGrams(r),
+              requested_pack_qty: packQtyOf(r), requested_grams: null,
+              requested_total_egp: r.price_on_request || packQtyOf(r) == null ? null : Math.round(Number(r.price_cents || 0) * packQtyOf(r)) / 100,
+              merchant_id: r.merchant_id, name: r.name_ar, name_en: r.name_en || '',
+              price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
+              unit: r.unit || '', shop: r.merchant_name || '', image_url: r.image_url || null,
+              cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents), in_stock: !!r.in_stock, rx: !!r.rx,
+              approximate: true,
+            }));
+            await countLive(env, 'live-search-phonetic');
+          }
+        }
+      }
       if (!items.length) {
         const por = await priceOnRequestMatches(env, q, 3).catch(() => []);
         onRequest = por.map((r) => ({

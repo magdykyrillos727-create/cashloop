@@ -592,7 +592,7 @@
     let q = force ? null : Q.peek(items, false);
     if (showInvoice) {
       ++searchSeq; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; liveState.qtyQuestion = null;
-      liveState.invoice = true; liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
+      liveState.invoice = true; liveState.invoiceAt = Date.now(); liveState.quote = q; liveState.quoteKey = key; liveState.error = '';
       stopPlayback('invoice'); pendingReply = ''; discardModelTurn = true; renderLive();
     }
     try {
@@ -672,7 +672,7 @@
       // Armed here, at the moment the frozen total exists: the yes gate below reads this, and nothing can show a
       // second confirmation for an order that is already prepared.
       state.armed = true; state.armedAt = Date.now();
-      liveState.quote = prep.quote; liveState.invoice = true;
+      liveState.quote = prep.quote; liveState.invoice = true; liveState.invoiceAt = Date.now();
       if (prep.quote.cash_to_pay !== shown.cash_to_pay || prep.quote.delivery_due !== shown.delivery_due || prep.quote.new_cashback !== shown.new_cashback) {
         line('bot', 'الأرقام اتغيرت. راجع الفاتورة الجديدة قبل ما تأكد.');
       }
@@ -1311,9 +1311,11 @@
           const modelTalking = (!!outCtx && ((ringPlayedUntil > 0 && ringPlayedUntil + 0.35 > outCtx.currentTime) || (playHead > 0 && playHead + 0.35 > outCtx.currentTime) || playing.length > 0))
             || (lastBotAudioAt > 0 && Date.now() - lastBotAudioAt < 400);
           const echoOfModel = !!lastBotText && lastBotText.includes(phrase) && Date.now() - lastBotTextAt < 15000;
-          // The words have to have been spoken to an invoice that already existed: a turn that began before it was
-          // armed cannot confirm it, however the transcription lands.
-          const tooEarly = !!checkout?.armed && checkout.armedAt && turnStartedAt > 0 && turnStartedAt < checkout.armedAt;
+          // The words have to have been spoken to an invoice that already existed: a turn that began before the
+          // invoice was on the screen cannot confirm it, however the transcription lands - and that holds whether the
+          // invoice is armed yet or not.
+          const invoiceSince = liveState.invoiceAt || checkout?.armedAt || 0;
+          const tooEarly = !!invoiceSince && turnStartedAt > 0 && turnStartedAt < invoiceSince;
           if (modelTalking || echoOfModel || tooEarly) {
             traceEvent('yes.ignored', modelTalking ? 'model_audio' : echoOfModel ? 'echo_of_model' : 'before_armed');
           } else {
