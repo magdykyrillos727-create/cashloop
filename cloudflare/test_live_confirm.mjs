@@ -25,7 +25,7 @@ function makePage({ quoteFails = false, prepareFails = false, hasPriceOnRequest 
   // for both shapes.
   sandbox.localStorage = { getItem(k) { return k in this ? String(this[k]) : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; } };
   const spoken = []; sandbox.ai2SpeakDevice = (text, done) => { spoken.push(text); done?.(); return true; };
-  sandbox.addr = addr;
+  if (addr) sandbox.localStorage.addr = addr;
   const el = () => ({ parentNode: null, setAttribute() {}, getAttribute() { return null; }, children: [], replaceChildren() { this.children = []; }, textContent: '', innerHTML: '', className: '', style: { setProperty() {} }, scrollTop: 0, scrollHeight: 0,
     appendChild(n) { if (n) { this.children.push(n); n.parentNode = this; } }, insertBefore(n, b) { this.children.push(n); }, append() {},
     remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((x) => x !== this); },
@@ -33,7 +33,9 @@ function makePage({ quoteFails = false, prepareFails = false, hasPriceOnRequest 
     querySelector: () => null, querySelectorAll() { return []; } });
   sandbox.innerHeight = 844;
   const host = el(), chat = el();
-  sandbox.document = { getElementById: (id) => (id === 'lv-structured' ? host : id === 'ai2' ? chat : null), createElement: () => el(), head: { appendChild() {} }, body: { appendChild() {} }, querySelector: () => null, visibilityState: 'visible', addEventListener() {} };
+  const drawerAddr = el(); drawerAddr.value = '';
+  sandbox.__drawerAddr = drawerAddr;
+  sandbox.document = { getElementById: (id) => (id === 'lv-structured' ? host : id === 'ai2' ? chat : id === 'addr' ? drawerAddr : null), createElement: () => el(), head: { appendChild() {} }, body: { children: [], appendChild(n) { if (n) { this.children.push(n); n.parentNode = this; } } }, querySelector: () => null, visibilityState: 'visible', addEventListener() {} };
   sandbox.location = { hash: '', search: '' };
   sandbox.navigator = { userActivation: { isActive: true }, mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } };
   sandbox.WebSocket = function () {};
@@ -93,8 +95,7 @@ async function openInvoice(opts) {
   check('an armed invoice tells him what to say, once', said(k).length === before + 1 && /الفاتورة جاهزة، قول أيوه/.test(said(k).at(-1) || ''), `${said(k).length - before} new lines: ${said(k).at(-1)}`);
 }
 {
-  const k = await openInvoice();
-  k.addr = '';
+  const k = await openInvoice({ addr: '' });
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
   await wait();
   check('a missing address is spoken, not swallowed', /عنوان التوصيل/.test(said(k).at(-1) || ''), said(k).at(-1));
@@ -135,13 +136,13 @@ async function openInvoice(opts) {
 // ── the address, where he is ────────────────────────────────────────────────────────────────────────
 {
   const k = await openInvoice({ addr: '' });
-  const input = () => k.__host ? (function find(n) { if (!n) return null; if (n.id === 'lv-addr') return n; for (const c of (n.children || [])) { const hit = find(c); if (hit) return hit; } return null; })(k.__host) : null;
+  const input = () => (typeof k.liveAddressField === 'function' ? k.liveAddressField() : null);
   const box = input();
   check('the invoice carries an address field when none is set', !!box, box ? 'input present' : 'no input');
   if (box) {
     box.value = '٥ شارع الجمهورية، المنيا';
     box.oninput();
-    check('typing it writes the same address the drawer writes', k.addr === box.value && k.localStorage.getItem('addr') === box.value, `addr=${JSON.stringify(k.addr)} value=${JSON.stringify(box.value)} ls=${JSON.stringify(k.localStorage.getItem('addr'))} hasOninput=${typeof box.oninput}`);
+    check('typing it writes the same address the drawer writes', k.localStorage.getItem('addr') === box.value, `value=${JSON.stringify(box.value)} ls=${JSON.stringify(k.localStorage.getItem('addr'))} hasOninput=${typeof box.oninput}`);
   }
   const before = said(k).length;
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
@@ -165,6 +166,30 @@ async function openInvoice(opts) {
   check('the app never asks the TTS route for audio', k.__calls.filter((c) => /\/tts$/.test(String(c.url))).length === 0, `${k.__calls.filter((c) => /\/tts$/.test(String(c.url))).length} TTS calls`);
   check('and it never speaks with the phone voice either', k.__spoken.length === 0, k.__spoken.join(' | '));
   check('the missing-address line is written on the screen', /عنوان التوصيل/.test(textOf(k.__chat)), textOf(k.__chat).slice(-90));
+}
+
+// ── the field is on the screen he is looking at, and the line is said by the model ──────────────────
+{
+  const k = await openInvoice({ addr: '' });
+  const bar = k.liveAddressField ? k.liveAddressField() : null;
+  check('with no address the field sits in a bar of its own, outside the invoice drawer', !!bar && bar.parentNode && bar.parentNode.className === 'lv-addr-bar', bar ? `parent ${bar.parentNode && bar.parentNode.className}` : 'no field');
+  check('and the bar is on the page, above the composer', !!bar && bar.parentNode && bar.parentNode.parentNode === k.document.body, bar && bar.parentNode ? String(bar.parentNode.parentNode && bar.parentNode.parentNode.tagName) : 'none');
+  const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
+  await wait();
+  check('a blocked address still prepares nothing', blockedEvents(k).includes('address_required') && k.__calls.filter((c) => String(c.url).endsWith('/live/prepare-order')).length === 0, `${blockedEvents(k).join(',')} / ${k.__calls.filter((c) => String(c.url).endsWith('/live/prepare-order')).length} prepare calls`);
+  const spokenLine = /عنوان التوصيل/.test(k.liveLastModelSay ? k.liveLastModelSay() : '');
+  check('the app writes the missing-address line and hands the same words to the model', spokenLine, k.liveLastModelSay ? k.liveLastModelSay() : 'nothing');
+  check('and the app still makes no sound of its own', k.__spoken.length === 0 && k.__calls.filter((c) => /\/tts$/.test(String(c.url))).length === 0, `${k.__spoken.length} spoken, ${k.__calls.filter((c) => /\/tts$/.test(String(c.url))).length} tts`);
+  bar.value = '٥ شارع الجمهورية، المنيا';
+  bar.oninput();
+  check('typing it takes the bar away', !k.liveAddressField(), k.liveAddressField() ? 'still there' : 'gone');
+  const before = prepared(k);
+  const r2 = await k.liveRunTool({ name: 'place_order', args: { heard: 'أكد الطلب' } });
+  await wait(); await wait();
+  const blockedAfter = blockedEvents(k).filter((x) => x === 'address_required').length;
+  check('and the same place_order now passes without address_required', blockedAfter === 1 && prepared(k) - before === 1, `${blockedAfter} address blocks in the session, ${prepared(k) - before} confirm calls`);
+  const body = k.__calls.filter((c) => String(c.url).endsWith('/live/prepare-order')).pop();
+  check('the address that was typed is the address sent with the order', !!body && JSON.parse(body.opts.body).address === '٥ شارع الجمهورية، المنيا', body ? JSON.parse(body.opts.body).address : 'no prepare call');
 }
 
 // ── the phrasings the model actually quotes ─────────────────────────────────────────────────────────

@@ -115,9 +115,10 @@ const sent = wsSent.filter((d) => typeof d === 'string' && d.includes('realtimeI
 const i16 = (v) => Math.round(v * 32767);
 const fedFromOnset = VOICE_FRAMES * 128;
 const preroll = 30 * 128;
-// Two of the three frames that cross the threshold are already inside the pre-roll: the third is the one that
-// opens the gate, and it goes out through the normal path.
-const onsetInSent = preroll - 2 * 128;
+// The gate needs six frames to agree, so the first five of them are already inside the pre-roll: the sixth is the one
+// that opens the gate, and it goes out through the normal path.
+const VOICE_FRAMES_IN_PREROLL = 5;
+const onsetInSent = preroll - VOICE_FRAMES_IN_PREROLL * 128;
 
 check('the first sample sent is the echo from before he spoke, not his voice', sent.length > 0 && Math.abs(sent[0] - i16(ECHO)) <= 1, `first sample ${sent[0]}, echo is ${i16(ECHO)}, voice is ${i16(VOICE)}`);
 check('the 240 ms from before the gate opened is sent first', sent.length >= preroll && Math.abs(sent[preroll - 1] - i16(VOICE)) <= 1, `sample ${preroll - 1} is ${sent[preroll - 1]}`);
@@ -129,6 +130,14 @@ let mismatches = 0;
 for (let i = 0; i < Math.min(fromOnset.length, fedFromOnset); i++) if (Math.abs(fromOnset[i] - i16(VOICE)) > 1) mismatches++;
 check('every sample he spoke after the gate opened is sent, unchanged', mismatches === 0 && fromOnset.length >= fedFromOnset - 1600, `${fromOnset.length} samples sent from the onset, ${fedFromOnset} spoken, ${mismatches} mismatched`);
 check('nothing before the pre-roll window leaks in', Math.abs(sent[0] - i16(ECHO)) <= 1 && sent.length <= preroll + fedFromOnset, `${sent.length} samples sent in total`);
+
+// The app has no voice of its own: the line it writes is handed to the model, word for word, on the open socket.
+{
+  const said = 'اكتب عنوان التوصيل من السلة الأول، وبعدها أأكد الطلب.';
+  g.liveSayModel ? g.liveSayModel(said) : null;
+  const sent = wsSent.filter((d) => typeof d === 'string' && d.includes('clientContent'));
+  check('the app hands its line to the model instead of speaking it', sent.length === 1 && sent[0].includes(said) && sent[0].includes('قول_حرفيا'), sent[0] ? sent[0].slice(0, 90) : 'nothing sent');
+}
 
 console.log(out.join('\n'));
 console.log(`\nnumbers: echo frames fed ${ECHO_FRAMES}, voice frames fed ${VOICE_FRAMES} (${fedFromOnset} samples), pre-roll ${preroll} samples, sent ${sent.length} samples, from the onset ${fromOnset.length}, mismatches ${mismatches}`);

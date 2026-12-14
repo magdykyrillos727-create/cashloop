@@ -289,6 +289,7 @@
   }
   const liveState = { hits: [], quote: null, quoteKey: null, invoice: false, error: '' };
   let lastModelQuery = '';
+  let latinAsks = 0;
   let discardModelTurn = false;
   const resultBatches = [];
   let resultHost = null, renderedBatches = 0, hint = null, invoiceNode = null, searchSeq = 0, displaySearchStarted = false;
@@ -300,6 +301,23 @@
   // The assistant's voice is the model's voice, and nothing else. Every line the app used to say out loud - a missing
   // address, an empty basket, a changed price, the confirmation prompt - is written on the screen instead, and the app
   // never opens its own mouth: no TTS request, no phone voice, no second voice cutting across the model.
+  // The app has no voice of its own any more: every line it writes is also handed to the model to say, word for word.
+  // One sentence, one voice - the model's - and the same text on the screen, so nothing is said twice and nothing he
+  // reads is missing from what he hears.
+  let lastModelSay = '';
+  const modelSay = (text) => {
+    const say = String(text || '').trim();
+    if (!say) return false;
+    lastModelSay = say;
+    if (!ws || ws.readyState !== 1) { traceEvent('say.model', ['not_open', say.slice(0, 40)]); return false; }
+    try {
+      ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[[قول_حرفيا]] ' + say }] }], turnComplete: true } }));
+      traceEvent('say.model', say.slice(0, 40));
+      return true;
+    } catch (e) { traceEvent('say.model', ['failed', say.slice(0, 40)]); return false; }
+  };
+  window.liveLastModelSay = () => lastModelSay;
+  window.liveSayModel = modelSay;
   const announce = (text, done, bubble = true) => {
     const say = String(text || '').trim();
     if (say) {
@@ -307,6 +325,9 @@
       // see is a message he does not have.
       line(bubble ? 'bot' : 'note', say);
       traceEvent('app.say', say.slice(0, 40));
+      // A card prompt is the card's own line and the model already speaks around it; the app's own statements are the
+      // ones the model has to say out loud.
+      if (bubble) modelSay(say);
     }
     try { done?.(true); } catch (e) {}
   };
@@ -341,16 +362,59 @@
   // The invoice used to print the address only after the order was prepared, and the only field that could set one was
   // in the cart drawer - so from the assistant's own invoice the order could never be confirmed by a guest who had
   // never typed it. This is the same value, the same storage key and the same rule as the drawer's field.
+  let addr = '';
+  try { addr = String(localStorage.addr || ''); } catch (e) {}
+  // What is in the field on the screen wins over the copy kept in memory: he types, the field is the truth, and a
+  // re-render that replaced the input must not leave the page preparing an order for the address from before.
+  // One address, read from wherever it is on the screen. The invoice's own field is not a second copy: the storefront's
+  // cart drawer writes the same value into its own field and into localStorage, so the checkout reads the field that is
+  // on screen - the invoice's bar first, then the drawer's - and only then the copy kept in memory or in storage.
+  function currentAddress() {
+    for (const id of ['lv-addr', 'addr']) {
+      const node = document.getElementById(id);
+      const typed = node && typeof node.value === 'string' ? node.value.trim() : '';
+      if (typed) return typed;
+    }
+    const kept = typeof addr === 'string' ? addr.trim() : '';
+    if (kept) return kept;
+    try { return String(localStorage.addr || '').trim(); } catch (e) { return ''; }
+  }
+  // The field itself. It used to live only inside the invoice drawer, under the total: his phone showed the drawer cut
+  // off at the bottom edge, the app said «اكتب عنوان التوصيل» and the field was nowhere he could see. While the
+  // address is missing the input sits in a bar pinned above the composer, over the conversation, and it goes away the
+  // moment there is an address.
+  let addrBar = null, addrInput = null;
+  function addressBar() {
+    const need = !!liveState.invoice && !currentAddress();
+    if (!need) {
+      if (addrBar) { try { addrBar.remove(); } catch (e) {} addrBar = null; addrInput = null; }
+      return;
+    }
+    if (addrBar) return;
+    const bar = el('div', '', 'lv-addr-bar', document.body);
+    el('b', 'عنوان التوصيل مطلوب', '', bar);
+    const input = el('input', '', 'lv-addr-input', bar);
+    input.id = 'lv-addr';
+    input.type = 'text';
+    input.setAttribute?.('inputmode', 'text');
+    input.placeholder = 'الشارع، العلامة المميزة، أقرب حاجة معروفة';
+    input.value = '';
+    input.oninput = () => {
+      addr = input.value;
+      try { localStorage.addr = addr; } catch (e) {}
+      if (addr.trim()) { addressBar(); renderLive(); }
+    };
+    addrBar = bar; addrInput = input;
+  }
+  // Kept for the storefront's own cart, and for a test to find the field the same way a thumb would.
+  window.liveAddressField = () => addrInput;
+  window.liveAddressFocus = () => { addressBar(); try { addrInput?.focus?.({ preventScroll: true }); } catch (e) {} };
   function addressField(into) {
+    const value = currentAddress();
+    if (!value) return; // the bar above the composer owns the empty field
     const box = el('div', '', 'lv-addr-box', into);
     el('b', 'عنوان التوصيل', '', box);
-    const value = typeof addr === 'string' ? addr.trim() : '';
-    if (value) { el('div', value, 'lv-addr-known', box); return; }
-    const input = el('input', '', 'lv-addr-input', box);
-    input.id = 'lv-addr';
-    input.type = 'text'; input.placeholder = 'الشارع، العلامة المميزة';
-    input.value = '';
-    input.oninput = () => { addr = input.value; try { localStorage.addr = addr; } catch (e) {} };
+    el('div', value, 'lv-addr-known', box);
   }
   const el = (tag, text, css, into) => {
     const n = document.createElement(tag);
@@ -520,6 +584,7 @@
     hint.textContent = spelling?.prompt || liveState.qtyQuestion || offerPrompt();
     resultHost.hidden = liveState.invoice || !resultBatches.length;
     invoiceNode?.remove(); invoiceNode = null;
+    addressBar();
     if (!liveState.invoice) return;
     const section = invoiceNode = el('section', '', 'lv-card-list lv-invoice', host);
     el('h2', 'الفاتورة', 'lv-invoice-title', section);
@@ -637,7 +702,15 @@
         saidBlocks.add(reason);
         announce(say);
       }
-      if (reason === 'address_required') { try { document.getElementById('lv-addr')?.focus?.({ preventScroll: false }); } catch (e) {} }
+      if (reason === 'address_required') {
+        // The field was on the screen and he never saw it: the invoice is long, and on his phone the box sat under the
+        // fold. It is brought to the middle of the screen and marked, and it keeps the keyboard open for him.
+        addressBar();
+        const field = addrInput || document.getElementById('lv-addr');
+        try { field?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+        try { field?.focus?.({ preventScroll: true }); } catch (e) {}
+        try { field?.parentNode?.classList?.add('need'); } catch (e) {}
+      }
       return { status: reason, placed: false, blocked: reason, say };
     };
     if (checkout) { traceEvent('checkout.already', checkout.armed ? 'armed' : 'preparing'); return { status: 'awaiting_customer', placed: false }; }
@@ -662,7 +735,7 @@
       }
       return prepBlocked('quote_refresh', 'الأسعار بتتحدث. استنى لحظة، وبعدها قول أكد الطلب تاني.');
     }
-    const address = typeof addr === 'string' ? addr.trim() : '';
+    const address = currentAddress();
     if (!address) return prepBlocked('address_required', 'اكتب عنوان التوصيل من السلة الأول، وبعدها أأكد الطلب.');
     const state = checkout = { sig, address, key:liveState.quoteKey, armed: false, expires: 0 };
     try {
@@ -722,7 +795,7 @@
       line('bot', 'الطلب لسه مش متسجل. لو عايز تأكد، قول أكد الطلب تاني.');
       return;
     }
-    if (!liveState.invoice || !document.getElementById('lv-structured') || state.expires < Date.now() || state.sig !== cartSignature() || state.key !== window.basketQuote.key(checkoutCart(), false) || state.address !== (typeof addr === 'string' ? addr.trim() : '')) {
+    if (!liveState.invoice || !document.getElementById('lv-structured') || state.expires < Date.now() || state.sig !== cartSignature() || state.key !== window.basketQuote.key(checkoutCart(), false) || state.address !== currentAddress()) {
       checkout = null;
       renderLive(); line('bot', 'السلة أو العنوان اتغيروا أو الفاتورة قديمة. اطلب الفاتورة تاني قبل التأكيد.'); return;
     }
@@ -796,8 +869,12 @@
       // refused and the model is told to ask him to repeat it, instead of a card that says the item does not exist.
       const latinOnly = /[A-Za-z]/.test(requestQuery) && !/[\u0621-\u064A]/.test(requestQuery);
       if (latinOnly && !(result.items || []).length) {
-        traceEvent('tool.refused', ['search_products', 'latin_no_match', requestQuery.slice(0, 40)]);
-        return { status: 'latin_query_rejected', say: 'الاسم وصلني بحروف إنجليزي ومفيش صنف بالحروف دي. اسأله يعيد الاسم بالعربي أو يتهجاه حرف حرف، ومتقولش إن الصنف مش موجود.' };
+        // Asked twice at most, then dropped. The question is honest - a Latin spelling of an Arabic name is not a
+        // product he asked for - but asked on every utterance it becomes the only thing the assistant ever says.
+        latinAsks = (latinAsks || 0) + 1;
+        traceEvent('tool.refused', ['search_products', 'latin_no_match', requestQuery.slice(0, 40), latinAsks]);
+        if (latinAsks > 2) return { status: 'latin_query_rejected', say: 'متعيدش السؤال ده تاني في الجلسة دي. قول له مرة واحدة: «مش لاقي الاسم ده، اكتبه في الشات أو قوله تاني» وخلاص.' };
+        return { status: 'latin_query_rejected', ask_repeat: latinAsks, say: 'الاسم وصلني بحروف إنجليزي ومفيش صنف بالحروف دي. اسأله يعيد الاسم بالعربي أو يتهجاه حرف حرف، ومتقولش إن الصنف مش موجود.' };
       }
       liveState.hits = result.items.filter(it => !it.approximate); lastHits.clear();
       // A weight he said a moment ago still stands while he is choosing which row he meant: answering the
@@ -877,11 +954,11 @@
     }
     if (fc.name === 'place_order') {
       // Preparing only. The page places the order, and only on his own explicit yes after the total is on screen.
-      if (checkout?.committing) return { status: 'submitting', placed: false };
-      if (!liveState.invoice) { try { void readCart(true)?.catch?.(() => {}); } catch (e) {} return { status: 'invoice_opened', placed: false, say: 'الفاتورة اتفتحت. استنى تأكيده.' }; }
+      if (checkout?.committing) { traceEvent('tool.refused', ['place_order', 'submitting']); return { status: 'submitting', placed: false }; }
+      if (!liveState.invoice) { traceEvent('tool.refused', ['place_order', 'invoice_was_closed']); try { void readCart(true)?.catch?.(() => {}); } catch (e) {} return { status: 'invoice_opened', placed: false, say: 'الفاتورة اتفتحت. استنى تأكيده.' }; }
       // One confirmation at a time. If one is already prepared or being prepared, the only correct answer is to wait:
       // calling place_order again must never freeze a second order or show a second confirmation.
-      if (checkout) return { status: 'confirm_pending', placed: false, say: 'التأكيد ظاهر. استنى «أيوه» أو «لا». ممنوع تنادي place_order تاني، وممنوع تقول إن الطلب اتسجل.' };
+      if (checkout) { traceEvent('tool.refused', ['place_order', checkout.armed ? 'already_armed' : 'already_preparing']); return { status: 'confirm_pending', placed: false, say: 'التأكيد ظاهر. استنى «أيوه» أو «لا». ممنوع تنادي place_order تاني، وممنوع تقول إن الطلب اتسجل.' }; }
       toolActed = true; toolActedAt = Date.now(); modelExec('place_order');
       // His sentence is the confirmation when it is a yes: «أكد الطلب» or «ابعت» or «خلاص» prepares and submits in one
       // step. The words come from the model's quote of what he said, because `heard` is cleared as the invoice arms.
@@ -1126,10 +1203,18 @@
   };
   // The gate: while the model speaks the mic carries silence, not a quiet copy of the speaker. A real voice near the
   // phone is far louder than the echo, so a level above the echo opens it again and barge-in still works.
-  // echoPeak from his own trace is 0.093, so the barge threshold sits well above it: the assistant's own voice must not
-  // open the gate. The frames from just before he crosses it are kept, because a word whose first syllable is dropped is
-  // what came back spelled as «Ausklären» - the transcriber never heard the beginning.
-  const BARGE_RMS = 0.16, BARGE_FRAMES = 3;
+  // The bar is measured, not guessed. A fixed 0.16 was set from echoPeak 0.093 and his next trace came back at 0.224,
+  // where the assistant's own voice opened the gate twice and the model interrupted itself. So the page keeps its own
+  // reading of the echo while the gate is shut - every frame that does not open the gate is, by definition, the echo -
+  // and the bar is that level times a margin, held for longer than any echo swell. The frames from just before he
+  // crosses it are kept, because a word whose first syllable is dropped is what came back spelled as «Ausklären» -
+  // the transcriber never heard the beginning.
+  // The first 250 ms of each thing the model says is its echo, not him: that is where the level is measured, and the bar
+  // for the rest of that utterance comes from it. A level above 0.35 in that window is too loud to be echo and is
+  // treated as a voice straight away, so a barge-in at the very start is not swallowed by the calibration.
+  const BARGE_FLOOR = 0.15, BARGE_ECHO_MULT = 1.8, BARGE_CEIL = 0.7, BARGE_FRAMES = 6;
+  const BARGE_CALIB_FRAMES = 31, BARGE_ECHO_CAP = 0.35;
+  let echoRms = 0, calibFrames = 0;
   const PREROLL_FRAMES = 30; // 30 x 128 samples at 16 kHz = 240 ms, the prefix the provider pads with anyway
   let bargeLoud = 0, bargedIn = false, preRoll = [], justBargedIn = false;
   // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
@@ -1299,6 +1384,7 @@
     if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
     if (sc.turnComplete) {
       turnOpen = false;
+      traceEvent('turn.end', [normalizeVoice(heard).slice(0, 60), liveState.invoice ? 1 : 0, checkout?.armed ? 1 : 0, isConfirm(normalizeVoice(heard)) ? 1 : 0]);
       // Voice is how he confirms an order. While the invoice is open «أيوه» places it once (preparing and submitting in
       // the same step) and «لا» closes it. The page submits, never the model, and a second yes cannot place again.
       if (liveState.invoice && !checkout?.committing) {
@@ -1418,14 +1504,30 @@
     // what decides whether a real voice has arrived; echoPeak records it so the threshold is set from the phone, not a
     // guess.
     const gate = speakingNow && !bargedIn;
-    if (gate !== micGated) { micGated = gate; traceEvent('mic.gated', gate); }
+    if (gate !== micGated) { micGated = gate; if (gate) { echoRms = 0; calibFrames = 0; } traceEvent('mic.gated', gate); }
     if (gate) {
       let sum = 0;
       for (let i = 0; i < f32.length; i++) sum += f32[i] * f32[i];
       const rms = Math.sqrt(sum / (f32.length || 1));
-      if (trace) { trace.echoFrames++; if (rms > (trace.pcm.echoPeak || 0)) trace.pcm.echoPeak = Math.round(rms * 1000) / 1000; }
-      bargeLoud = rms >= BARGE_RMS ? bargeLoud + 1 : 0;
-      if (bargeLoud >= BARGE_FRAMES) { bargedIn = true; justBargedIn = true; micGated = false; if (trace) trace.pcm.bargein = (trace.pcm.bargein || 0) + 1; traceEvent('mic.bargein', Math.round(rms * 1000) / 1000); }
+      const calibrating = calibFrames < BARGE_CALIB_FRAMES;
+      if (calibrating && rms <= BARGE_ECHO_CAP) { calibFrames++; if (rms > echoRms) echoRms = rms; }
+      else if (calibrating) calibFrames++;
+      const bargeAt = Math.min(BARGE_CEIL, Math.max(BARGE_FLOOR, echoRms * BARGE_ECHO_MULT));
+      if (trace) {
+        trace.echoFrames++;
+        if (rms > (trace.pcm.echoPeak || 0)) trace.pcm.echoPeak = Math.round(rms * 1000) / 1000;
+        trace.pcm.echoRms = Math.round(echoRms * 1000) / 1000;
+        trace.pcm.bargeAt = Math.round(bargeAt * 1000) / 1000;
+      }
+      // A frame that is loud enough to be a voice, in the calibration window or after it, is a barge candidate; the
+      // echo below the cap is measured, never counted.
+      const counts = calibrating ? rms > BARGE_ECHO_CAP : rms >= bargeAt;
+      bargeLoud = counts ? bargeLoud + 1 : 0;
+      if (bargeLoud >= BARGE_FRAMES) {
+        bargedIn = true; justBargedIn = true; micGated = false;
+        if (trace) { trace.pcm.bargein = (trace.pcm.bargein || 0) + 1; trace.pcm.bargeAt = Math.round(bargeAt * 1000) / 1000; }
+        traceEvent('mic.bargein', Math.round(rms * 1000) / 1000);
+      }
     }
     // Nothing goes out while the model speaks, and the last 240 ms stay in hand: when he talks over it, the gate opens
     // and those frames are sent first, so the provider gets the whole word instead of its second half.
@@ -1650,6 +1752,10 @@
 /* Two microphones side by side on one screen is a question he should not have to ask: while the live session is open,
    the storefront's own recogniser button steps aside and the assistant owns the microphone. */
 .lv-on .v-mic,.lv-on .v-mic2{display:none!important}
+.lv-addr-bar{position:fixed;z-index:26;left:0;right:0;bottom:var(--voice-dock-height,calc(178px + env(safe-area-inset-bottom,0px)));max-width:520px;margin:auto;padding:8px 12px 10px;background:#fffdfd;border-top:2px solid #e53935;box-shadow:0 -6px 24px #3910201f}
+.lv-addr-bar b{display:block;font-size:13px;color:#b3261e;margin-bottom:5px}
+.lv-addr-bar .lv-addr-input{width:100%;box-sizing:border-box;padding:11px 12px;border:1.5px solid #e53935;border-radius:10px;font:inherit;background:#fff}
+.lv-addr-bar.need{border-top-color:#b3261e}
 .lv-addr-box{margin:8px 0;padding:8px 10px;border:1px solid #e3e7ee;border-radius:10px}
 .lv-addr-box b{display:block;font-size:13px;margin-bottom:4px}
 .lv-addr-input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfd6e2;border-radius:8px;font:inherit}
