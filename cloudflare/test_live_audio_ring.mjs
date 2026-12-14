@@ -131,14 +131,19 @@ check('an empty ring renders silence and counts it', silent.every((v) => v === 0
   wsSent.length = 0;
   for (let i = 0; i < 13; i++) g.testFrames(new Float32Array(128).fill(0.03));
   const quiet = pcmSent();
-  check('while the model speaks the provider receives silence, not the speaker', quiet.length > 0 && quiet.every((c) => c.every((v) => v === 0)), `${quiet.length} chunks, ${quiet.map((c) => c.filter((v) => v !== 0).length).join('/')} non-zero samples`);
-  // A real voice near the phone is far louder than the echo, and it opens the gate again.
+  check('while the model speaks the provider receives nothing, not the speaker', quiet.length === 0, `${quiet.length} chunks sent`);
+  // A real voice near the phone is far louder than the echo, and it opens the gate again - and the frames from just
+  // before it crossed are sent first, so the word is whole.
+  for (let i = 0; i < 5; i++) g.testFrames(new Float32Array(128).fill(0.05)); // his first syllable, under the threshold
   for (let i = 0; i < 3; i++) g.testFrames(new Float32Array(128).fill(0.5));
   const barged = (g.testTrace()?.events || []).some((e) => e[2] === 'mic.bargein');
   wsSent.length = 0;
   for (let i = 0; i < 13; i++) g.testFrames(new Float32Array(128).fill(0.5));
   const loud = pcmSent();
   check('a real voice interrupts it and its audio is sent', barged && loud.length > 0 && loud.some((c) => c.some((v) => v !== 0)), `bargein ${barged}, ${loud.length} chunks sent`);
+  // The first samples out are the quiet ones from before the threshold was crossed: the start of the word survives.
+  const firstChunk = loud[0] || new Int16Array(0);
+  check('the 240 ms before barge-in is sent first, so the word is not cut', firstChunk.length > 0 && firstChunk.every((v) => v !== 0) && loud.some((c) => c.some((v) => Math.abs(v) > 10000)), `first chunk ${firstChunk.length} samples, all non-zero: ${firstChunk.every((v) => v !== 0)}`);
   ctx.currentTime = 30; // well past the last written sample
   wsSent.length = 0;
   for (let i = 0; i < 13; i++) g.testFrames(new Float32Array(128).fill(0.03));

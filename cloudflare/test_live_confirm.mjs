@@ -64,6 +64,9 @@ function makePage({ quoteFails = false, prepareFails = false, hasPriceOnRequest 
   return sandbox;
 }
 const wait = () => new Promise((r) => setTimeout(r, 0));
+// The app's own lines are written on the screen now; it never speaks.
+const said = (p) => (p.__chat && p.__chat.children ? p.__chat.children.map((n) => String(n.textContent || '')) : []);
+const textOf = (n) => (!n ? '' : [n.textContent, ...(n.children || []).map(textOf)].flat().join(' '));
 const simulated = (p, text) => vm.runInContext(`testContent({ inputTranscription: { text: ${JSON.stringify(text)} }, turnComplete: true })`, p);
 const blockedEvents = (p) => (p.testTrace()?.events || []).filter((e) => e[2] === 'checkout.blocked').map((e) => e[3][0]);
 const prepared = (p) => p.__calls.filter((c) => c.url.endsWith('/orders/confirm')).length;
@@ -83,25 +86,25 @@ async function openInvoice(opts) {
 // ── every way the preparation can stop has to be said out loud, and traced ───────────────────────────
 {
   const k = await openInvoice();
-  const before = k.__spoken.length;
+  const before = said(k).length;
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
   await wait();
   check('an armed invoice with a quote prepares', r?.status === 'confirm_shown' && blockedEvents(k).length === 0, `status ${r?.status}`);
-  check('an armed invoice tells him what to say, once', k.__spoken.length === before + 1 && /الفاتورة جاهزة، قول أيوه/.test(k.__spoken.at(-1) || ''), `${k.__spoken.length - before} new lines: ${k.__spoken.at(-1)}`);
+  check('an armed invoice tells him what to say, once', said(k).length === before + 1 && /الفاتورة جاهزة، قول أيوه/.test(said(k).at(-1) || ''), `${said(k).length - before} new lines: ${said(k).at(-1)}`);
 }
 {
   const k = await openInvoice();
   k.addr = '';
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
   await wait();
-  check('a missing address is spoken, not swallowed', /عنوان التوصيل/.test(k.__spoken.at(-1) || ''), k.__spoken.at(-1));
+  check('a missing address is spoken, not swallowed', /عنوان التوصيل/.test(said(k).at(-1) || ''), said(k).at(-1));
   check('a missing address is in the trace', blockedEvents(k).includes('address_required'));
 }
 {
   const k = await openInvoice({ hasPriceOnRequest: true });
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
   await wait();
-  check('a price on request is spoken, not swallowed', /أسعار السلة/.test(k.__spoken.at(-1) || ''), k.__spoken.at(-1));
+  check('a price on request is spoken, not swallowed', /أسعار السلة/.test(said(k).at(-1) || ''), said(k).at(-1));
   check('a price on request is in the trace', blockedEvents(k).includes('quote_required'));
 }
 {
@@ -109,7 +112,7 @@ async function openInvoice(opts) {
   k.cart.i = {}; k.saveCart();
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
   await wait();
-  check('an empty basket is spoken, not swallowed', /السلة فاضية/.test(k.__spoken.at(-1) || ''), k.__spoken.at(-1));
+  check('an empty basket is spoken, not swallowed', /السلة فاضية/.test(said(k).at(-1) || ''), said(k).at(-1));
 }
 {
   const k = makePage();
@@ -124,7 +127,7 @@ async function openInvoice(opts) {
   const k = await openInvoice({ prepareFails: true });
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
   await wait();
-  check('a failed preparation is spoken with its reason', /مش متاحة|مقدرتش/.test(k.__spoken.at(-1) || ''), k.__spoken.at(-1));
+  check('a failed preparation is spoken with its reason', /مش متاحة|مقدرتش/.test(said(k).at(-1) || ''), said(k).at(-1));
   check('a failed preparation is in the trace', blockedEvents(k).includes('prepare_failed'));
   check('a failed preparation places nothing', prepared(k) === 0);
 }
@@ -140,18 +143,28 @@ async function openInvoice(opts) {
     box.oninput();
     check('typing it writes the same address the drawer writes', k.addr === box.value && k.localStorage.getItem('addr') === box.value, `addr=${JSON.stringify(k.addr)} value=${JSON.stringify(box.value)} ls=${JSON.stringify(k.localStorage.getItem('addr'))} hasOninput=${typeof box.oninput}`);
   }
-  const before = k.__spoken.length;
+  const before = said(k).length;
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
   await wait();
   check('with the address typed in the invoice the order prepares', r?.status === 'confirm_shown' && !blockedEvents(k).includes('address_required'), `status ${r?.status}`);
-  check('and nothing had to be said about a missing address', k.__spoken.length === before + 1 && /الفاتورة جاهزة/.test(k.__spoken.at(-1) || ''), k.__spoken.at(-1));
+  check('and nothing had to be said about a missing address', said(k).length === before + 1 && /الفاتورة جاهزة/.test(said(k).at(-1) || ''), said(k).at(-1));
 }
 {
   const k = await openInvoice({ addr: '' });
   for (let i = 0; i < 4; i++) { await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } }); await wait(); }
-  const said = k.__spoken.filter((t) => /عنوان التوصيل/.test(t)).length;
-  check('the missing-address sentence is said once, not once per attempt', said === 1, `${said} spoken lines over 4 attempts`);
+  const addressLines = said(k).filter((t) => /عنوان التوصيل/.test(t)).length;
+  check('the missing-address sentence is written once, not once per attempt', addressLines === 1, `${addressLines} lines over 4 attempts`);
   check('and the attempts are still traced', blockedEvents(k).filter((r) => r === 'address_required').length === 4, blockedEvents(k).join(','));
+}
+
+// ── the app does not speak ─────────────────────────────────────────────────────────────────────────
+{
+  const k = await openInvoice({ addr: '' });
+  await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
+  await wait(); await wait();
+  check('the app never asks the TTS route for audio', k.__calls.filter((c) => /\/tts$/.test(String(c.url))).length === 0, `${k.__calls.filter((c) => /\/tts$/.test(String(c.url))).length} TTS calls`);
+  check('and it never speaks with the phone voice either', k.__spoken.length === 0, k.__spoken.join(' | '));
+  check('the missing-address line is written on the screen', /عنوان التوصيل/.test(textOf(k.__chat)), textOf(k.__chat).slice(-90));
 }
 
 // ── the phrasings the model actually quotes ─────────────────────────────────────────────────────────

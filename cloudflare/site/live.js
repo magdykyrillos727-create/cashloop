@@ -296,75 +296,19 @@
   const pounds = (c) => (Number(c || 0) / 100).toFixed(2) + ' ج';
   const checkoutCart = () => cartLines().map(({ key, ...l }) => l);
   const cartSignature = () => JSON.stringify(checkoutCart().map(l => `${l.merchant_id}:${l.product_id}:${l.variant_id || 0}:${l.qty}`).sort());
-  const speakLocal = (text, done, bubble = true) => {
-    // One voice at a time, and the model's sentence is not cut in half: if its audio is still playing, the app waits
-    // for it to finish (up to 5s) and then speaks. Cutting mid-sentence is what left 18-second holes in the session.
-    const modelBusy = () => playing.length > 0 || (outCtx && playHead > outCtx.currentTime);
-    const speakNow = () => {
-    const row = bubble ? line('bot', text) : null;
-    stopPlayback('app_speech'); appSpeaking = true;
-    const finish = (ok) => { appSpeaking = false; muteUntil = Date.now() + 300; done?.(ok); };
-    // A voice that never reports the end of its line used to hold the model back for the rest of the session: this
-    // ends the hold whatever happens.
-    try { setTimeout(() => { if (appSpeaking) { traceEvent('speak.timeout', String(text || '').slice(0, 40)); finish(false); } }, 20000); } catch (e) {}
-    let settled = false;
-    const device = () => {
-      if (settled) return;
-      settled = true;
-      const silent = () => { if (!row && !liveState.invoice) line('bot', text); finish(false); };
-      if (typeof ai2SpeakDevice !== 'function' || !ai2SpeakDevice(text, (e) => { if (e?.error) silent(); else finish(true); })) silent();
-    };
-    // The app's own lines are spoken in the assistant's own voice (Gemini TTS, Charon - the voice he approved), not
-    // the phone's. The device voice stays as the fallback so a line is never silent; the model's audio is stopped
-    // before this runs, so the two voices never overlap.
+  // The assistant's voice is the model's voice, and nothing else. Every line the app used to say out loud - a missing
+  // address, an empty basket, a changed price, the confirmation prompt - is written on the screen instead, and the app
+  // never opens its own mouth: no TTS request, no phone voice, no second voice cutting across the model.
+  const announce = (text, done, bubble = true) => {
     const say = String(text || '').trim();
-    if (!say) return device();
-    fetch(API + '/tts', { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify({ text: say }) })
-      .then((r) => (r.ok ? r.json() : { error: 'status ' + r.status }))
-      .then((j) => {
-        if (!j || !j.audio) { traceEvent('speak.local', 'no_audio:' + String((j && j.error) || 'empty')); device(); return; }
-        if (playSpoken(j.audio, device, () => finish(true))) { traceEvent('speak.local', 'tts'); settled = true; return; }
-        // Second try on the plain destination, third the device voice, so an app line never comes out in the wrong
-        // voice because of a routing guess.
-        if (playSpoken(j.audio, device, () => finish(true), true)) { traceEvent('speak.local', 'tts_direct'); settled = true; return; }
-        traceEvent('speak.local', 'device_fallback'); device();
-      })
-      .catch((e) => { traceEvent('speak.local', 'fetch_failed:' + safeError(e)); device(); });
-    };
-    if (!modelBusy()) { speakNow(); return; }
-    const t0 = Date.now();
-    const waitQuiet = () => {
-      if (!modelBusy() || Date.now() - t0 > 5000) { speakNow(); return; }
-      setTimeout(waitQuiet, 120);
-    };
-    waitQuiet();
+    if (say) {
+      // Everything the app used to say is written, including the lines that were only spoken before: a message he cannot
+      // see is a message he does not have.
+      line(bubble ? 'bot' : 'note', say);
+      traceEvent('app.say', say.slice(0, 40));
+    }
+    try { done?.(true); } catch (e) {}
   };
-  // Play a TTS line through the session's own audio context, the one the model's voice comes out of.
-  function playSpoken(b64, onFail, onEnded, direct) {
-    const ctx = outCtx;
-    if (!ctx || ctx.state !== 'running' || typeof b64 !== 'string' || !b64) { traceEvent('speak.play', [ctx?.state || null, typeof b64, String(b64 || '').slice(0, 12)]); return false; }
-    try {
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      ctx.decodeAudioData(bytes.buffer.slice(0), (buf) => {
-        // The app's line is written into the same ring, so both voices share one clock and one route.
-        if (ringNode && !playing.length) {
-          try {
-            const ch = buf.getChannelData(0);
-            if (ringWrite(new Float32Array(ch))) { setTimeout(() => onEnded?.(), Math.max(50, buf.duration * 1000)); return; }
-          } catch (e) {}
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        // The app's own lines go out on the same route as the model's voice, the media element iOS will play.
-        src.connect(direct ? ctx.destination : (outputNode() || ctx.destination));
-        src.onended = () => onEnded?.();
-        src.start();
-      }, () => onFail?.());
-      return true;
-    } catch (e) { traceEvent('speak.play_fail', safeError(e)); return false; }
-  }
   // Use the storefront's Arabic/Latin split; preserve the exact strength after the catalogue separator.
   function productWords(p) {
     const [original, ...extra] = String(p.name || '').split('|');
@@ -554,7 +498,7 @@
           const done = acceptOffer([Number(p.product_id)]);
           // A card from an older search is no longer part of the live offer set, so the tap has nothing to add
           // to. Say that instead of leaving a dead button that looks like it worked.
-          if (!done?.added) { speakLocal('الصنف ده مش في نتائج البحث الحالية. دوّر عليه تاني وأضفه.'); return; }
+          if (!done?.added) { announce('الصنف ده مش في نتائج البحث الحالية. دوّر عليه تاني وأضفه.'); return; }
           add.textContent = 'اتضاف ✓'; add.classList.add('lv-added');
           setTimeout(() => { add.textContent = p.requested_grams ? `أضف ${massLabel(p.requested_grams)} كمان` : 'أضف واحد كمان'; add.classList.remove('lv-added'); }, 1400);
         };
@@ -690,7 +634,7 @@
       // which reads like the app is broken. After the first time the page points at the step instead of talking.
       if (say && !saidBlocks.has(reason)) {
         saidBlocks.add(reason);
-        line('bot', say); speakLocal(say);
+        announce(say);
       }
       if (reason === 'address_required') { try { document.getElementById('lv-addr')?.focus?.({ preventScroll: false }); } catch (e) {} }
       return { status: reason, placed: false, blocked: reason, say };
@@ -739,7 +683,7 @@
       if (checkout === state) checkout = null;
       traceEvent('checkout.blocked', ['prepare_failed', String((e && e.message) || '').slice(0, 60)]);
       line('bot', e.message);
-      speakLocal(String((e && e.message) || 'مقدرتش أجهز الفاتورة.').slice(0, 120));
+      announce(String((e && e.message) || 'مقدرتش أجهز الفاتورة.').slice(0, 120));
       if (e.rule === 'cart_changed') void readCart(true, true);
       return { status: 'not_prepared', placed: false };
     }
@@ -790,7 +734,7 @@
       }
       const c = localCart();
       if (c && state.sig === cartSignature()) { lastAddedKey=null; c.i = {}; c.m = null; refreshCartUi(); window.basketQuote.warm([], false); basketCards.clear(); liveState.quote = null; liveState.invoice = false; renderLive(); }
-      speakLocal(`تم الطلب، رقمه ${o.public_id}.`);
+      announce(`تم الطلب، رقمه ${o.public_id}.`);
     } catch (e) {
       state.refresh = ['price_changed', 'expired', 'stock', 'gone'].includes(e.rule);
       state.uncertain = !e.status || e.status >= 500 || e.rule === 'order_unverified';
@@ -889,13 +833,13 @@
       renderLive(true);
       // The page still speaks its own lines - the offer question, the spelling question, the cashback answer - but the
       // decision to speak them comes from the tool that produced the result, never from matching his sentence.
-      if (!localDisplay && !spelling && (offered != null || offeredGroup.length)) speakLocal(offerPrompt(), undefined, false);
-      if (!localDisplay && spelling && !spelling.ready) { spelling.ready = true; speakLocal(spelling.prompt, undefined, false); }
-      if (cashReply) { const reply = cashReply; cashReply = null; speakLocal(reply); }
-      if (localDisplay && spelling) speakLocal(spelling.prompt, undefined, false);
-      if (localDisplay && !spelling && result.qtyQuestion) speakLocal(result.qtyQuestion, undefined, false);
-      if (localDisplay && !spelling && !result.qtyQuestion && result.onRequest) speakLocal(`موجود بس سعره عند الطلب، الصيدلي بيأكده: ${liveState.hits.map(p=>p.name).join('، ')}`, undefined, false);
-      if (localDisplay && !spelling && !result.qtyQuestion && !result.onRequest) speakLocal(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
+      if (!localDisplay && !spelling && (offered != null || offeredGroup.length)) announce(offerPrompt(), undefined, false);
+      if (!localDisplay && spelling && !spelling.ready) { spelling.ready = true; announce(spelling.prompt, undefined, false); }
+      if (cashReply) { const reply = cashReply; cashReply = null; announce(reply); }
+      if (localDisplay && spelling) announce(spelling.prompt, undefined, false);
+      if (localDisplay && !spelling && result.qtyQuestion) announce(result.qtyQuestion, undefined, false);
+      if (localDisplay && !spelling && !result.qtyQuestion && result.onRequest) announce(`موجود بس سعره عند الطلب، الصيدلي بيأكده: ${liveState.hits.map(p=>p.name).join('، ')}`, undefined, false);
+      if (localDisplay && !spelling && !result.qtyQuestion && !result.onRequest) announce(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
       return { ...result, items: result.items.map(({ merchant_id, ...rest }) => rest) };
     }
     // A read the model asks for is a fresh read, and with the invoice on screen it is also the retry he asked for.
@@ -948,7 +892,7 @@
           if (asked && checkout.armed) { await handleCheckoutAnswer('ايوه اكد', checkout); return; }
           renderLive();
           // The invoice is armed and nothing has told him what to do: the app says it, once, in its own voice.
-          speakLocal('الفاتورة جاهزة، قول أيوه وأنا أأكد الطلب.');
+          announce('الفاتورة جاهزة، قول أيوه وأنا أأكد الطلب.');
         }).catch(() => {});
       } catch (e) {}
       // `prepared` is the honest part of this answer: the status is decided before the preparation can finish, so the
@@ -996,7 +940,6 @@
       if (r.added && row) line('note', 'اتضاف: ' + productWords(row).title + ' × ' + (row.requested_grams ? massLabel(row.requested_grams) : (qty === 1 ? '1' : String(qty))));
       // His rule: one confirmation. The app has already said what went in, so the model's next turn is held for a
       // moment instead of asking him again or reading the card back at him.
-      if (r.added) muteUntil = Date.now() + 2500;
       return { status: r.added ? 'added' : 'not_added', added: r.added, qty: r.changed || 0, say: r.added ? 'اتضاف والتطبيق قال إيه اللي اتضاف. ممنوع تسأل تاني، وممنوع تعيد اسم الصنف أو تقرأ الكارت تاني، واقفل دورك من غير سؤال.' : undefined };
     }
     if (fc.name === 'set_quantity') {
@@ -1179,11 +1122,15 @@
   };
   // The gate: while the model speaks the mic carries silence, not a quiet copy of the speaker. A real voice near the
   // phone is far louder than the echo, so a level above the echo opens it again and barge-in still works.
-  const BARGE_RMS = 0.08, BARGE_FRAMES = 3;
-  let bargeLoud = 0, bargedIn = false;
+  // echoPeak from his own trace is 0.093, so the barge threshold sits well above it: the assistant's own voice must not
+  // open the gate. The frames from just before he crosses it are kept, because a word whose first syllable is dropped is
+  // what came back spelled as «Ausklären» - the transcriber never heard the beginning.
+  const BARGE_RMS = 0.16, BARGE_FRAMES = 3;
+  const PREROLL_FRAMES = 30; // 30 x 128 samples at 16 kHz = 240 ms, the prefix the provider pads with anyway
+  let bargeLoud = 0, bargedIn = false, preRoll = [], justBargedIn = false;
   // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
   // are dropped, so the two voices never play over each other.
-  let appSpeaking = false, muteUntil = 0, turnOpen = false;
+  let turnOpen = false;
   let appActedAt = 0;
   const appActedNow = () => Date.now() - appActedAt < 4000;
   const noteAppActed = () => { appActedAt = Date.now(); };
@@ -1202,14 +1149,14 @@
       const name=identify(l.name);
       return name===wanted || name.startsWith(wanted+' ');
     });
-    if (matching.length !== 1) { if (!silent) speakLocal('مفيش صنف اتشال. قول اسم الصنف بالتحديد.'); return; }
+    if (matching.length !== 1) { if (!silent) announce('مفيش صنف اتشال. قول اسم الصنف بالتحديد.'); return; }
     const row=matching[0];
     delete c.i[row.key]; basketCards.delete(row.key);
     if (lastAddedKey===row.key) lastAddedKey=null;
     if (!Object.keys(c.i).length) c.m=null;
     refreshCartUi(); window.basketQuote.warm(checkoutCart(),false);
     if (silent) void readCart(true,false,true);
-    else { renderLive(); speakLocal(`شلت من السلة: ${row.name || 'الصنف'}.`); }
+    else { renderLive(); announce(`شلت من السلة: ${row.name || 'الصنف'}.`); }
   }
   function offerQuantity(p) {
     if (!p.requested_grams) return p.requested_qty ?? 1;
@@ -1246,7 +1193,7 @@
     const confirmed = changed.filter(x=>saved?.i?.[x.key]===x.expected && localCart()?.i?.[x.key]===x.expected);
     lastAddedKey=confirmed.length===1 && ids.length===1 ? confirmed[0].key : null;
     window.basketQuote.warm(checkoutCart(), false); renderLive();
-    speakLocal(confirmed.length ? `ضفت للسلة: ${confirmed.map(x=>x.mass ? `${massLabel(x.mass)} من ${x.label}` : x.qty===1 ? x.label : `${x.qty} × ${x.label}`).join('، ')}.${confirmed.length!==ids.length ? ' في أصناف ما اتضافتش.' : ''}` : changed.length ? 'مش قادر أتأكد إن الأصناف اتحفظت في السلة. راجعها قبل ما تحاول تاني.' : 'مضفتش حاجة للسلة.');
+    announce(confirmed.length ? `ضفت للسلة: ${confirmed.map(x=>x.mass ? `${massLabel(x.mass)} من ${x.label}` : x.qty===1 ? x.label : `${x.qty} × ${x.label}`).join('، ')}.${confirmed.length!==ids.length ? ' في أصناف ما اتضافتش.' : ''}` : changed.length ? 'مش قادر أتأكد إن الأصناف اتحفظت في السلة. راجعها قبل ما تحاول تاني.' : 'مضفتش حاجة للسلة.');
     return { added: confirmed.length, changed: changed.length };
   }
   function offerPrompt() {
@@ -1360,11 +1307,6 @@
       stopPlayback('app_control'); pendingReply = '';
       return;
     }
-    // Only the page's own voice holds the model back, and only for as long as that line lasts.
-    if (appSpeaking || Date.now() < muteUntil) {
-      if (trace) { trace.pcm.suppressed += (sc.modelTurn?.parts || []).filter(p => p.inlineData?.data).length; if (sc.turnComplete) trace.lastPacketInTurn=false; }
-      return;
-    }
     pendingReply += String(sc.outputTranscription?.text || '');
     for (const p of sc.modelTurn?.parts || []) {
       if (!sc.outputTranscription?.text && p.text) pendingReply += p.text;
@@ -1439,8 +1381,12 @@
     // voice still crosses it. Full mute would take barge-in away altogether.
     // Three clocks now say "the model is talking": the BufferSource queue, the app's own voice, and the ring, whose end
     // time the page tracks itself because nothing else in the page can see it.
-    const speakingNow = playing.length > 0 || (outCtx && (playHead + 0.35 > outCtx.currentTime || ringPlayedUntil + 0.35 > outCtx.currentTime)) || !!window.speechSynthesis?.speaking;
-    if (!speakingNow) { bargedIn = false; bargeLoud = 0; }
+    // A zero play head means nothing has been scheduled yet, not that a chunk is playing: read as "playing", it muted
+    // the microphone for the first third of a second of every session.
+    const speakingNow = playing.length > 0
+      || (outCtx && ((playHead > 0 && playHead + 0.35 > outCtx.currentTime) || (ringPlayedUntil > 0 && ringPlayedUntil + 0.35 > outCtx.currentTime)))
+      || !!window.speechSynthesis?.speaking;
+    if (!speakingNow) { bargedIn = false; bargeLoud = 0; preRoll = []; }
     // While the model speaks, the capture carries silence instead of a copy of the speaker at 0.4: the transcriber was
     // hearing the assistant, and its own voice is what came back spelled in Latin letters. The level of the raw frame is
     // what decides whether a real voice has arrived; echoPeak records it so the threshold is set from the phone, not a
@@ -1453,10 +1399,17 @@
       const rms = Math.sqrt(sum / (f32.length || 1));
       if (trace) { trace.echoFrames++; if (rms > (trace.pcm.echoPeak || 0)) trace.pcm.echoPeak = Math.round(rms * 1000) / 1000; }
       bargeLoud = rms >= BARGE_RMS ? bargeLoud + 1 : 0;
-      if (bargeLoud >= BARGE_FRAMES) { bargedIn = true; micGated = false; if (trace) trace.pcm.bargein = (trace.pcm.bargein || 0) + 1; traceEvent('mic.bargein', Math.round(rms * 1000) / 1000); }
+      if (bargeLoud >= BARGE_FRAMES) { bargedIn = true; justBargedIn = true; micGated = false; if (trace) trace.pcm.bargein = (trace.pcm.bargein || 0) + 1; traceEvent('mic.bargein', Math.round(rms * 1000) / 1000); }
     }
-    const mute = speakingNow && !bargedIn;
-    for (let i = 0; i < f32.length; i++) acc.push(mute ? 0 : f32[i]);
+    // Nothing goes out while the model speaks, and the last 240 ms stay in hand: when he talks over it, the gate opens
+    // and those frames are sent first, so the provider gets the whole word instead of its second half.
+    if (speakingNow && !bargedIn) {
+      preRoll.push(Float32Array.from(f32));
+      if (preRoll.length > PREROLL_FRAMES) preRoll.shift();
+      return;
+    }
+    if (justBargedIn) { justBargedIn = false; for (const frame of preRoll) for (let i = 0; i < frame.length; i++) acc.push(frame[i]); preRoll = []; }
+    for (let i = 0; i < f32.length; i++) acc.push(f32[i]);
     const ratio = inCtx.sampleRate / 16000;
     const need = Math.round(1600 * ratio);
     while (acc.length >= need) {
