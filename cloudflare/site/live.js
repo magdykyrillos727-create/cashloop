@@ -278,6 +278,10 @@
     try { if (typeof saveCart === 'function') saveCart(); } catch (e) {}
     try { if (typeof cartBar === 'function') cartBar(); } catch (e) {}
     try { if (location.hash.indexOf('cart') >= 0 && typeof cartRedraw === 'function') cartRedraw(); } catch (e) {}
+    // The live screen's own basket bar is painted here and not only from renderLive: an add that lands while the
+    // panel is being rebuilt (a route render replaces #lv-structured) used to write «ضفت للسلة» and leave the bar
+    // saying 0 صنف. The count comes from the cart that was just written, so it cannot be stale.
+    try { renderBasketBar(); } catch (e) {}
   }
   function cartLines() {
     const c = localCart();
@@ -427,6 +431,8 @@
     clearTimeout(barTimer);
     const lines = checkoutCart(), q = window.basketQuote.peek(lines, false);
     const count = lines.length;
+    // What the bar is about to say, and what it is counting: the number in the trace is the one on the screen.
+    if (trace) traceEvent('cart.count', [count, lines.map((l) => l.key).join(',')]);
     const button = dock.querySelector('button') || el('button', '', 'lv-basket-button', dock);
     button.type = 'button';
     button.setAttribute('aria-expanded', String(liveState.invoice));

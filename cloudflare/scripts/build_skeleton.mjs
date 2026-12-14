@@ -1,0 +1,88 @@
+// The consonant skeleton of every name, written into product_skel.
+//
+//   node scripts/build_skeleton.mjs --db /tmp/x.db          fill a local database
+//   node scripts/build_skeleton.mjs --db /tmp/x.db --sql out.sql   write the INSERTs for D1
+//
+// The folding is defined once, in skel(), and the Worker uses the same one for the query it is given.
+import Database from 'better-sqlite3';
+import { readFileSync, writeFileSync } from 'node:fs';
+
+// The letters that carry a name: short vowels, hamza forms, ى/ة and diacritics folded away, anything that is not an
+// Arabic letter or a digit dropped. No duplicate collapsing: both sides of a comparison run this, so the same word
+// always produces the same key.
+export function skel(x) {
+  return String(x || '').normalize('NFKC').toLowerCase()
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[اوي]/g, '')
+    .replace(/[^\u0621-\u064A0-9]/g, '');
+}
+export const wordsOf = (name) => String(name || '').split(/[^\u0621-\u064A0-9]+/u).filter(Boolean);
+// Every word, and every run of two or three words: «كلير اير» is two words of «كلير اير 10 مجم 7 أقراص» and it is
+// the whole ask «كيلر اي ار». The window is stored with its place (start * 10 + length) so a row can say which
+// words of its name were the match.
+export function skeletonRows(name) {
+  // A one-letter skeleton is kept in the run, not stored on its own: «اير» is «ر», and «كلير اير» is only «كلرر»
+  // when that ر is counted.
+  const ws = wordsOf(name).map(skel);
+  const out = [];
+  for (let i = 0; i < ws.length; i++) {
+    let acc = '';
+    for (let k = 0; k < 3 && i + k < ws.length; k++) {
+      acc += ws[i + k];
+      if (acc.length >= 2) out.push([acc, i * 10 + (k + 1)]);
+    }
+  }
+  return out;
+}
+
+const isCli = (() => { try { return String(process.argv[1] || '').endsWith('build_skeleton.mjs'); } catch (e) { return false; } })();
+const args = isCli ? process.argv.slice(2) : [];
+if (!isCli) { /* imported: the folding above is the whole export */ }
+const dbPath = isCli ? args[args.indexOf('--db') + 1] : null;
+const jsonIn = isCli && args.includes('--from-json') ? args[args.indexOf('--from-json') + 1] : null;
+const sqlOut = args.includes('--sql') ? args[args.indexOf('--sql') + 1] : null;
+if (isCli && !dbPath && !jsonIn) { console.error('usage: build_skeleton.mjs --db FILE [--sql OUT] | --from-json rows.json --sql OUT'); process.exit(2); }
+if (isCli && jsonIn) {
+  // The live database is the source of truth: the deploy dumps its rows and this writes the INSERTs back.
+  const parsed = JSON.parse(readFileSync(jsonIn, 'utf8'));
+  const list = Array.isArray(parsed) ? parsed : (parsed[0] && parsed[0].results) || [];
+  const inserts = [];
+  const seen = new Set();
+  for (const r of list) {
+    for (const name of [r.name_ar, r.name_en]) {
+      for (const [s2, i] of skeletonRows(name)) {
+        const k = s2 + '|' + r.id + '|' + i;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        inserts.push(`INSERT OR REPLACE INTO product_skel(skel,product_id,word_no) VALUES('${s2.replace(/'/g, "''")}',${r.id},${i});`);
+      }
+    }
+  }
+  const outFile = args.includes('--sql') ? args[args.indexOf('--sql') + 1] : 'skeleton.sql';
+  writeFileSync(outFile, inserts.join('\n') + '\n');
+  console.log(`${list.length} products, ${seen.size} skeleton rows -> ${outFile}`);
+  process.exit(0);
+}
+if (isCli) {
+const db = new Database(dbPath);
+const rows = db.prepare('SELECT id, name_ar, name_en FROM products').all();
+const inserts = [];
+const stmt = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, word_no) VALUES (?,?,?)');
+const seen = new Set();
+db.exec('BEGIN');
+for (const r of rows) {
+  for (const name of [r.name_ar, r.name_en]) {
+    for (const [s, i] of skeletonRows(name)) {
+      const k = s + '|' + r.id + '|' + i;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (sqlOut) inserts.push(`INSERT OR REPLACE INTO product_skel(skel,product_id,word_no) VALUES('${s.replace(/'/g, "''")}',${r.id},${i});`);
+      else stmt.run(s, r.id, i);
+    }
+  }
+}
+db.exec('COMMIT');
+if (sqlOut) { writeFileSync(sqlOut, inserts.join('\n') + '\n'); console.log(`${inserts.length} rows -> ${sqlOut}`); }
+else console.log(`${rows.length} products, ${seen.size} skeleton rows`);
+}

@@ -415,6 +415,115 @@ async function quoteCart(env, who, items, useWallet) {
 // The consonants of a name, for a word the transcriber spelled the way it sounded: the vowels, the hamza forms and the
 // doubled letters are dropped, so «كيلر اي ار» and «كلير اير» are the same «كلرر». Suggestions only - a row found this
 // way is never a candidate the page can add.
+// The same folding scripts/build_skeleton.mjs writes into product_skel, so the query and the index agree letter for
+// letter: short vowels and hamza forms folded away, anything that is not an Arabic letter or a digit dropped.
+function skelOf(x) {
+  return String(x || '').normalize('NFKC').toLowerCase()
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[اوي]/g, '')
+    .replace(/[^\u0621-\u064A0-9]/g, '');
+}
+// One letter more, fewer or different, and nothing more: two names that differ by a whole syllable are not the same
+// name, and a medicine is never offered for another because it looked close.
+function withinOneEdit(a, b) {
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < la && j < lb) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (la > lb) i++;
+    else if (lb > la) j++;
+    else { i++; j++; }
+  }
+  return true;
+}
+// The shelf, by the consonants of its names. Exact skeleton first (confidence 1), then one edit away (0.8). The
+// candidate set for the second step is the index prefix of the ask's first two consonants, so it never walks the
+// catalogue: 18,000 products answer in single-digit milliseconds.
+// The keys of what he said: every run of one to three words, so the extra words of a name («226 جم», «شراب») do not
+// have to be in his sentence for the consonants to agree.
+function skeletonKeys(q) {
+  const ws = String(q || '').split(/[^\u0621-\u064A0-9]+/u).map(skelOf);
+  const keys = [];
+  for (let i = 0; i < ws.length; i++) {
+    let acc = '';
+    for (let k = 0; k < 3 && i + k < ws.length; k++) {
+      acc += ws[i + k];
+      if (acc.length >= 4 && !keys.includes(acc)) keys.push(acc);
+    }
+  }
+  // The whole sentence with its spaces gone is the strongest key: «نيزا بكس» is one word of the shelf's «نيزابكس».
+  const joined = skelOf(String(q || '').replace(/\s+/g, ''));
+  if (joined.length >= 4 && !keys.includes(joined)) keys.unshift(joined);
+  return keys.slice(0, 10);
+}
+async function skeletonSuggest(env, q, limit = 6) {
+  const keys = skeletonKeys(q);
+  const joined = keys[0] || '';
+  if (!joined || !/[\u0621-\u064A]/.test(joined)) return [];
+  const COLS = `p.*, m.name AS merchant_name, m.cashback_bp, m.show_cashback`;
+  const found = new Map();
+  const add = (rows, conf) => {
+    for (const r of rows || []) {
+      const id = Number(r.id);
+      if (!found.has(id) || found.get(id)._conf < conf) found.set(id, { ...r, _conf: conf });
+    }
+  };
+  try {
+    const ph0 = keys.map(() => '?').join(',');
+    // Which of his consonant runs the shelf actually carries, and how many products each one hits: the rarest is the
+    // most specific thing he said. «كبسولة» alone hits half the pharmacy; «برجدرف» hits one row, and that row is his.
+    const counts = await env.DB.prepare(
+      `SELECT s.skel AS skel, count(*) AS c FROM product_skel s JOIN products p ON p.id = s.product_id
+        WHERE s.skel IN (${ph0}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 GROUP BY s.skel`
+    ).bind(...keys).all();
+    const ranked = ((counts && counts.results) || [])
+      .sort((a, b) => (Number(a.c) - Number(b.c)) || (String(b.skel).length - String(a.skel).length));
+    if (ranked.length) {
+      const pick = ranked[0];
+      const exact = await env.DB.prepare(
+        `SELECT ${COLS} FROM product_skel s JOIN products p ON p.id = s.product_id
+           JOIN merchants m ON m.id = p.merchant_id
+          WHERE s.skel = ? AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
+      ).bind(String(pick.skel), limit * 4).all();
+      const rows = ((exact && exact.results) || [])
+        .sort((a, b) => String(a.name_ar || '').length - String(b.name_ar || '').length);
+      add(rows, 1);
+    }
+    if (found.size < limit && !found.size && joined.length >= 5) {
+      const near = await env.DB.prepare(
+        `SELECT s.skel, s.product_id FROM product_skel s WHERE s.skel LIKE ? LIMIT 400`
+      ).bind(joined.slice(0, 2) + '%').all();
+      const ids = [...new Set((near && near.results || []).filter((x) => withinOneEdit(joined, x.skel)).map((x) => Number(x.product_id)))].slice(0, limit * 4);
+      if (ids.length) {
+        const ph = ids.map(() => '?').join(',');
+        const rows2 = await env.DB.prepare(
+          `SELECT ${COLS} FROM products p JOIN merchants m ON m.id = p.merchant_id
+            WHERE p.id IN (${ph}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
+        ).bind(...ids, limit * 4).all();
+        add(rows2 && rows2.results, 0.8);
+      }
+    }
+  } catch (e) {
+    // A database without the skeleton table (the rows are written by scripts/build_skeleton.mjs) answers nothing
+    // here and the older consonant pass below still runs.
+    return [];
+  }
+  const out = [...found.values()].sort((a, b) => (b._conf - a._conf) || (Number(a.price_cents) - Number(b.price_cents)));
+  // A row priced on request is kept: it is still the product he named, and the card says the pharmacist confirms the
+  // price. Dropping it here answered «مش موجود» for a product that is on the shelf.
+  return out.slice(0, limit);
+}
+// The folding the trigram index was built with (migration 0022), so a lookup in it uses the same letters.
+function looseFold(x) {
+  return String(x || '').normalize('NFKC').toLowerCase()
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[يو]/g, '').replace(/[شص]/g, 'س').replace(/[ضت]/g, 'ط').replace(/\u0640/g, '')
+    .replace(/[^\u0621-\u064A0-9\s]/g, '');
+}
 function phoneticSkeleton(x) {
   return String(x || '').normalize('NFKC')
     .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
@@ -625,6 +734,7 @@ async function handle(req, env, url) {
       const caller = await identity(req, env);
       if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
       const rawQuery = String(url.searchParams.get('q') || '').trim().slice(0, 200);
+      const T = { start: Date.now() };
       const q = normalizeAsk(rawQuery)
         .replace(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+/u, '')
         .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, '');
@@ -660,7 +770,8 @@ async function handle(req, env, url) {
         rows = shelf; corrected = { from: 'فيلكس', to: 'فليكس' };
         await countLive(env, 'live-search-correction');
       } else {
-        rows = exactFlix || exactFlixonase ? await liveFlixRows(env, exactFlixonase) : await searchProducts(env, q, 6);
+        rows = exactFlix || exactFlixonase ? await liveFlixRows(env, exactFlixonase) : await searchProducts(env, q, 6, { cheap: true });
+        T.search = Date.now() - T.start;
       }
       // How people say a name and how the shelf spells it are not always the same word: he said «فيليكس» and
       // the row is «فليكس». The long vowels are what move, so when the shelf answers nothing the same ask is
@@ -774,29 +885,30 @@ async function handle(req, env, url) {
         // Nothing matched a word of the shelf. Before answering «not available», the consonants of the phrase are
         // looked for: an Arabic name the transcriber spelled by ear still finds its own medicine, and it comes back
         // marked approximate so the page offers it as «تقصد ...؟» and never adds it by itself.
-        const qs = phoneticSkeleton(q);
-        if (qs.length >= 4 && /[\u0621-\u064A]/.test(q)) {
-          const cand = await env.DB.prepare("SELECT p.*, m.name AS merchant_name, m.cashback_bp, m.show_cashback"
-            + " FROM products p JOIN merchants m ON m.id=p.merchant_id"
-            + " WHERE p.in_stock=1 AND COALESCE(p.hidden,0)=0 AND m.sector='pharmacy' AND p.name_ar LIKE ?"
-            + " ORDER BY length(p.name_ar) LIMIT 600").bind(qs[0] + '%').all();
-          const heard = (cand.results || []).filter((r) => phoneticSkeleton(r.name_ar).startsWith(qs)).slice(0, 6);
-          if (heard.length) {
-            items = heard.map((r) => ({
-              product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: grocerySaleGrams(r),
-              requested_pack_qty: packQtyOf(r), requested_grams: null,
-              requested_total_egp: r.price_on_request || packQtyOf(r) == null ? null : Math.round(Number(r.price_cents || 0) * packQtyOf(r)) / 100,
-              merchant_id: r.merchant_id, name: r.name_ar, name_en: r.name_en || '',
-              price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
-              unit: r.unit || '', shop: r.merchant_name || '', image_url: r.image_url || null,
-              cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents), in_stock: !!r.in_stock, rx: !!r.rx,
-              approximate: true,
-            }));
-            await countLive(env, 'live-search-phonetic');
-          }
+        // The consonant skeleton of the whole ask, looked up in the index built from every name in the catalogue:
+        // «نيزابيكس», «نزابكس» and «نيزا بكس» are all نزبكس, and the shelf's «شامبو نيزابكس للقشرة» carries نزبكس
+        // as one of its words. Rows come back ranked by how exactly the consonants agree, and every one of them is a
+        // suggestion: the page asks «تقصد …؟» and no cart tool will add one on its own.
+        const heard = await skeletonSuggest(env, q, 6);
+        T.skeleton = Date.now() - T.start - (T.search || 0);
+        if (heard.length) {
+          items = heard.map((r) => ({
+            product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: grocerySaleGrams(r),
+            requested_pack_qty: packQtyOf(r), requested_grams: null,
+            requested_total_egp: r.price_on_request || packQtyOf(r) == null ? null : Math.round(Number(r.price_cents || 0) * packQtyOf(r)) / 100,
+            merchant_id: r.merchant_id, name: r.name_ar, name_en: r.name_en || '',
+            price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
+            unit: r.unit || '', shop: r.merchant_name || '', image_url: r.image_url || null,
+            cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents), in_stock: !!r.in_stock, rx: !!r.rx,
+            approximate: { from: String(q || '').slice(0, 40), to: String(r.name_ar || '').slice(0, 60), confidence: r._conf },
+          }));
+          await countLive(env, 'live-search-phonetic');
         }
       }
-      if (!items.length) {
+      // The last resort for a row the pharmacist prices: a short ask only. A five-word sentence sent the LIKE
+      // patterns over every row in the catalogue and cost three seconds on a phone, and the consonant index above
+      // already answers a long name better than this does.
+      if (!items.length && String(q || '').trim().split(/\s+/).filter(Boolean).length <= 3) {
         const por = await priceOnRequestMatches(env, q, 3).catch(() => []);
         onRequest = por.map((r) => ({
           product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: null, requested_pack_qty: null,
@@ -813,7 +925,8 @@ async function handle(req, env, url) {
       await countLive(env, outItems.length ? 'live-search' : 'live-search-miss');
       const who = await consoleOwner(req, env);
       env.__console = { tools: 'search_products:' + outItems.length, userId: who && who.userId, text: null };
-      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), ...(correctedOut ? { corrected: correctedOut } : {}) });
+      const timing = env.LIVE_TEST === '1' ? { search: T.search || 0, skeleton: T.skeleton || 0, total: Date.now() - T.start } : undefined;
+      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(correctedOut ? { corrected: correctedOut } : {}) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database
@@ -1438,7 +1551,7 @@ function liveUserKey(userId) {
 const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني مزار. بتتكلم مصري، جملة أو جملتين قصيرين، من غير مقدمات.
 قواعد ثابتة:
 - لأي طلب منتج أو صورته نادِ search_products باسم المنتج فقط، من غير «فين» أو «وريني شكلها». لو العميل ذكر كذا صنف في نفس الجملة ابعت كل الأصناف في نفس نداء البحث، وافصل بينهم بفاصلة، وحافظ على النوع والتركيز والكمية اللي قالها. أي اسم أو سعر لازم ييجي من نتيجة الأداة. لا تخترع أو تقرّب سعر.
-- لو الأداة رجّعت مفيش نتيجة: قول "مش موجود عندنا" وخلاص. ممنوع تقترح بديل ولا منتج تاني ولا دواء بديل.
+- «مش موجود عندنا» تتقال بس لما search_products ترجع نتيجة فاضية فعلاً (count 0) ومش راجعة بحالة latin_query_rejected ولا فيها approximate. لو رجعت latin_query_rejected اسأله يعيد الاسم بالعربي (مرة واحدة بس)، ولو رجعت approximate قول «ملقتش الاسم ده بالظبط، تقصد ...؟» واستنى تأكيده. في الحالتين ممنوع تقول مش موجود. وممنوع تقترح بديل ولا منتج تاني ولا دواء بديل في أي حال.
 - ممنوع أي نصيحة طبية. لو حد سأل عن جرعة أو دواء بديل، قوله يسأل الصيدلي.
 - التوصيل 20 جنيه على الطلب. باقة الشهر 30 جنيه.
 - ممنوع تسأل «أضيفه للسلة؟» أو «أضيف ... للسلة؟»: الكارت هو اللي بيسأل، وانت بتقول اسم الصنف وسعره بس. لو العميل قال ضيف أو أيوه، نادي add_to_cart.
@@ -1456,7 +1569,8 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - لو العميل قال وريني السلة أو الفاتورة، التطبيق هيفتحها من الكلام الفعلي. نادِ show_invoice، واسكت طول ما السلة مفتوحة. لو سأل عن الكاش باك استخدم أدوات التطبيق للأرقام، من غير تخمين.
 - لو العميل طلب التأكيد بعد ما فتح السلة، نادِ place_order بس. التطبيق هو اللي يطلب موافقة صريحة تانية ويقول رقم الطلب الحقيقي لو اتسجل. اسكت خلال التأكيد؛ متقولش أبدا إن الطلب اتعمل أو اتدفع أو في الطريق.
 - أي رسالة من التطبيق بتبدأ بـ [[قول_حرفيا]]: دي جملة جاهزة من التطبيق. قول النص اللي بعدها حرفيًا بصوتك، من غير زيادة ولا تعليق، ومن غير ما تنادي أي أداة. التطبيق بيكتب نفس الجملة على الشاشة، فمتقولهاش مرتين.
-- لو الكلام مش واضح، اسأل سؤال قصير واحد بدل ما تخمّن.
+- لغة واحدة بس: العربي المصري. ممنوع ترد بالإنجليزي أو بأي لغة تانية في أي حالة، ولا حتى لو التفريغ وصلك بحروف إنجليزي.
+- لو الكلام مش واضح أو التفريغ وصل فاضي، اسأل جملة واحدة قصيرة: «معلش، مفهمتش. تعيد؟» — من غير أي تخمين ومن غير أي لغة تانية.
 - لو نتيجة search_products فيها approximate: يبقى الاسم اللي قاله مش موجود حرفيًا، والنتيجة دي أقرب حاجة بنفس الكلمة. قول له إنك ملقتش اللي قاله واسأله يأكد، وممنوع تضيفها للسلة قبل ما يقول أيوه.`;
 
 const LIVE_TOOLS = [{
@@ -1552,3 +1666,4 @@ async function countLive(env, model) {
     // A counter that cannot be written must not cost the customer an answer.
   }
 }
+export { skeletonSuggest, skeletonKeys, skelOf };

@@ -56,11 +56,20 @@ deploy_worker() { npx -y wrangler@3.114.0 deploy --var BUILD_COMMIT:"$SHA"; }
 run_tests() { node run_tests.mjs || die "the test suite failed - nothing was deployed"; }
 case "${1:-}" in
   migrate) need_token; check_scopes; python3 migrate.py --remote ;;
+  # The consonant index: one row per word (and per run of words) of every name, written by the same folding the
+  # Worker uses for the query. Read the rows from the live database, write the INSERTs back, in two statements.
+  skeletons)
+    need_token; check_scopes
+    npx -y wrangler@3.114.0 d1 execute "$DB" --remote --json \
+      --command "SELECT id, name_ar, name_en FROM products" > /tmp/skeleton-rows.json
+    node scripts/build_skeleton.mjs --from-json /tmp/skeleton-rows.json --sql /tmp/skeleton.sql
+    npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=/tmp/skeleton.sql
+    ;;
   seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
-  worker)  require_pushed; run_tests; need_token; deploy_worker; ./ops/parity.sh ;;
+  worker)  require_pushed; run_tests; need_token; bash "$0" skeletons; deploy_worker; ./ops/parity.sh ;;
   # The storefront and the Worker carry the same commit stamp: a change to a stylesheet moves HEAD too, and
   # a live Worker still reporting yesterday's commit would make parity a lie. The Worker deploy is seconds.
-  pages)   require_pushed; run_tests; need_token; deploy_worker; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
+  pages)   require_pushed; run_tests; need_token; bash "$0" skeletons; deploy_worker; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
   # The app shell only, when the change touches the page and not the catalogue. Rebuilding the catalogue needs
   # the database, and a shell fix should not have to wait for that: the data already in site/out is the
   # catalogue that is live, and it is republished untouched. The push check, the suite and the commit stamp

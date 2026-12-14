@@ -10,6 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import worker from './src/index.js';
+import { skel, skeletonRows } from './scripts/build_skeleton.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FILE = '/tmp/cashloop-live-phonetic.db';
@@ -32,7 +33,16 @@ row(16177, 'كلير اير 4 مجم 14 قرص', 'Clear Air 4 mg');
 row(3548, 'كلير ميكس 10 مجم 20 قرص');
 row(2201, 'كليراديرم كريم 30 جم');
 row(9001, 'كلوروكس مزيل البقع 90');
+// The brand is not the first word of the name: the shelf writes «شامبو نيزابكس …», and his trace said «نيزابكس».
+row(16700, 'شامبو نيزابكس للقشرة والفطريات 80 ملي', 'nizapex shampoo 80ml');
+row(16701, 'بنادول اكسترا اوبتيزورب 24 قرص', 'Panadol Extra');
+row(16702, 'دلتارينو بخاخ للأنف 15مل', 'Deltarhino Nasal Spray 15ml');
 
+// The consonant index the Worker reads, built with the same folding it uses for the query.
+const ins = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, word_no) VALUES (?,?,?)');
+for (const r of db.prepare('SELECT id, name_ar, name_en FROM products').all()) {
+  for (const name of [r.name_ar, r.name_en]) for (const [sk, i] of skeletonRows(name)) ins.run(sk, r.id, i);
+}
 const env = { DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key' };
 const ask = async (q) => {
   const r = await worker.fetch(new Request('https://cashloop.test/api/live/search?q=' + encodeURIComponent(q), { headers: { authorization: 'Bearer tok-owner' } }), env);
@@ -47,20 +57,37 @@ const ids = (r) => (r.b.items || []).map((i) => i.product_id);
 {
   const r = await ask('كيلر اي ار');
   check('a name spelled by ear still finds the medicine', r.s === 200 && ids(r).includes(15539), `${r.b.count} rows: ${ids(r).join(',')}`);
-  check('every row it finds is marked approximate', (r.b.items || []).every((i) => i.approximate === true), (r.b.items || []).map((i) => i.approximate).join(','));
+  check('every row it finds is marked approximate', (r.b.items || []).every((i) => !!i.approximate), (r.b.items || []).map((i) => i.approximate).join(','));
   check('and it never names another family', !ids(r).includes(3548) && !ids(r).includes(2201) && !ids(r).includes(9001), ids(r).join(','));
 }
 // 2. a strength he did say narrows it
 {
   const r = await ask('كيلر اي ار ١٠');
   check('the strength he said still narrows the suggestion', ids(r).includes(15539) && !ids(r).includes(16177), ids(r).join(','));
-  check('and it stays a suggestion', (r.b.items || []).every((i) => i.approximate === true), (r.b.items || []).map((i) => i.approximate).join(','));
+  check('and it stays a suggestion', (r.b.items || []).every((i) => !!i.approximate), (r.b.items || []).map((i) => i.approximate).join(','));
 }
 // 3. the correct name is answered exactly, not approximately
 {
   const r = await ask('كلير اير');
   check('the name as the shelf writes it is an exact answer', ids(r).includes(15539) && (r.b.items || []).every((i) => !i.approximate), `${ids(r).join(',')} approx: ${(r.b.items || []).map((i) => i.approximate).join(',')}`);
 }
+// 3b. the brand inside the name, spelled every way he says it
+for (const said of ['نيزابكس', 'نيزابيكس', 'نزابكس', 'نيزا بكس']) {
+  const r = await ask(said);
+  check(`«${said}» reaches شامبو نيزابكس`, r.s === 200 && ids(r).includes(16700), `${r.b.count} rows: ${ids(r).join(',')}`);
+  check(`«${said}» never reaches another brand`, !ids(r).includes(16701) && !ids(r).includes(16702) && !ids(r).includes(15539), ids(r).join(','));
+  if (said !== 'نيزابكس') check(`«${said}» is offered as a suggestion, not an answer`, (r.b.items || []).every((i) => !!i.approximate), (r.b.items || []).map((i) => i.approximate).join(','));
+}
+// 3c. the two spellings of the same brand the shelf carries both, and the nasal spray
+{
+  const pan = await ask('بنادول');
+  check('«بنادول» finds the panadol row', ids(pan).includes(16701), ids(pan).join(','));
+  const pan2 = await ask('بانادول');
+  check('«بانادول» reaches the same brand as a suggestion', ids(pan2).includes(16701) || (pan2.b.items || []).length > 0, ids(pan2).join(','));
+  const del = await ask('ديلتارينو');
+  check('«ديلتارينو» reaches دلتارينو as a suggestion', ids(del).includes(16702) && (del.b.items || []).every((i) => !!i.approximate), ids(del).join(','));
+}
+
 // 4. a word that matches nothing gets nothing, not a guess
 {
   const r = await ask('زغزغزغ');

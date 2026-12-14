@@ -768,7 +768,11 @@ export function dailyScanCap(env) {
   const v = env && env.FULL_SCAN_CAP_PER_DAY !== undefined ? Number(env.FULL_SCAN_CAP_PER_DAY) : 60;
   return Number.isFinite(v) && v >= 0 ? v : 60;
 }
+// Set while the voice route is searching: a whole-catalogue read costs seconds, and the voice has the consonant
+// index to answer a miss instead. One request is one call stack, so a flag is enough to keep the read out of it.
+let CHEAP_SEARCH = false;
 export async function reserveFullScan(env, key) {
+  if (CHEAP_SEARCH) return false;
   if (!fullScanAllowed(env, key)) return false;
   const cap = dailyScanCap(env);
   if (cap === 0) return false;
@@ -1352,7 +1356,15 @@ function asksOf(q) {
   return out;
 }
 
-async function searchProducts(env, q, limit = 6) {
+async function searchProducts(env, q, limit = 6, opts = {}) {
+  if (opts.cheap) CHEAP_SEARCH = true;
+  try {
+    return await searchProductsInner(env, q, limit, opts);
+  } finally {
+    CHEAP_SEARCH = false;
+  }
+}
+async function searchProductsInner(env, q, limit = 6, opts = {}) {
   // An ask is a thing the customer wants, so the sentence is split where they pause and where they say
   // "and": "لبن وبيض وجبنة رومي" is three asks, and only then can each one be answered, or honestly
   // reported as not there.
@@ -1402,7 +1414,9 @@ async function searchProducts(env, q, limit = 6) {
     // LIKE does, so an empty result from it is the answer, not a reason to read the catalogue again.
     // The two whole-catalogue fallbacks below are the same call; it runs once per ask, not once per reason.
     let fullRes = null;
-    const fullRead = async () => (fullRes = fullRes || await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null));
+    // A whole-catalogue read costs a second and a half on a miss. The voice route asks for a cheap search instead and
+    // answers a miss from the consonant index, which is a lookup; the assistant's own path keeps the full read.
+    const fullRead = async () => (opts.cheap ? [] : (fullRes = fullRes || await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null)));
     if (!res.length && ids && !found.exact) res = await fullRead();
     // A strength said without its unit is decided by the rows, and the index can narrow the search to another
     // strength before the rows are seen: "ارموويك 50" came back as the 150 mg row that way. When no row in
@@ -1458,7 +1472,9 @@ async function searchProducts(env, q, limit = 6) {
   // Nothing exact: look again with the loose letters. The strength guard runs over these rows too, so a
   // near-miss spelling can never hand back a different strength of the same drug - and every strength the ask
   // named is enforced here as well, not only in the exact pass.
-  if (!kept.length) {
+  if (!kept.length && !opts.cheap) {
+    // The loose pass is a LIKE over the folded name of every row, which is a second and a half on a long ask. The
+    // voice route skips it: a miss there is answered from the consonant index, which is a lookup.
     const loose = await looseSearch(env, q, limit);
     const keptLoose = want ? loose.filter((r) => strengthOk(want, r) && extraStrengthsOk(q, r)) : loose;
     if (keptLoose.length) {
