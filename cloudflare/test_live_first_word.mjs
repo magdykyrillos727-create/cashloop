@@ -115,9 +115,10 @@ const sent = wsSent.filter((d) => typeof d === 'string' && d.includes('realtimeI
 const i16 = (v) => Math.round(v * 32767);
 const fedFromOnset = VOICE_FRAMES * 128;
 const preroll = 30 * 128;
-// Two of the three frames that cross the threshold are already inside the pre-roll: the third is the one that
-// opens the gate, and it goes out through the normal path.
-const onsetInSent = preroll - 2 * 128;
+// The gate needs six frames to agree, so the first five of them are already inside the pre-roll: the sixth is the one
+// that opens the gate, and it goes out through the normal path.
+const VOICE_FRAMES_IN_PREROLL = 5;
+const onsetInSent = preroll - VOICE_FRAMES_IN_PREROLL * 128;
 
 check('the first sample sent is the echo from before he spoke, not his voice', sent.length > 0 && Math.abs(sent[0] - i16(ECHO)) <= 1, `first sample ${sent[0]}, echo is ${i16(ECHO)}, voice is ${i16(VOICE)}`);
 check('the 240 ms from before the gate opened is sent first', sent.length >= preroll && Math.abs(sent[preroll - 1] - i16(VOICE)) <= 1, `sample ${preroll - 1} is ${sent[preroll - 1]}`);

@@ -34,7 +34,7 @@ function makePage({ quoteFails = false, ordered = true, liveFetch } = {}) {
     removeItem: (k) => store.delete(k),
   };
   const spoken = []; sandbox.ai2SpeakDevice = (text, done) => { spoken.push(text); done?.(); return true; };
-  sandbox.addr = 'عنوان الاختبار';
+  sandbox.localStorage.addr = 'عنوان الاختبار';
   const el = () => ({ parentNode:null, setAttribute(key,value){this[key]=value;}, getAttribute(key) { return this[key] || null; }, children: [], replaceChildren(){ this.children=[]; }, textContent: '', innerHTML: '', className: '', style: {setProperty(){}}, scrollTop: 0, scrollHeight: 0,
     appendChild(n) { if(n) { this.children.push(n); n.parentNode=this; } },
     insertBefore(n,b){this.children.splice(this.children.indexOf(b),0,n);n.parentNode=this;}, append() {},

@@ -123,7 +123,7 @@ check('an empty ring renders silence and counts it', silent.every((v) => v === 0
     const i16 = new Int16Array(b.buffer, b.byteOffset, b.byteLength / 2);
     return i16;
   });
-  // 0.03 is what the speaker puts back through the microphone; the barge threshold is 0.08.
+  // 0.03 is what the speaker puts back through the microphone; with that echo the barge bar is the 0.15 floor.
   g.testFrames(new Float32Array(128).fill(0.03));
   const first = gatedEvents();
   check('the gate closes while the ring is playing', first.length === 1 && first[0][3] === true, JSON.stringify(first.map((e) => e[3])));
@@ -135,7 +135,7 @@ check('an empty ring renders silence and counts it', silent.every((v) => v === 0
   // A real voice near the phone is far louder than the echo, and it opens the gate again - and the frames from just
   // before it crossed are sent first, so the word is whole.
   for (let i = 0; i < 5; i++) g.testFrames(new Float32Array(128).fill(0.05)); // his first syllable, under the threshold
-  for (let i = 0; i < 3; i++) g.testFrames(new Float32Array(128).fill(0.5));
+  for (let i = 0; i < 8; i++) g.testFrames(new Float32Array(128).fill(0.5)); // the gate needs six frames to agree
   const barged = (g.testTrace()?.events || []).some((e) => e[2] === 'mic.bargein');
   wsSent.length = 0;
   for (let i = 0; i < 13; i++) g.testFrames(new Float32Array(128).fill(0.5));

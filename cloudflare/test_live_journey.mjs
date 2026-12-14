@@ -23,7 +23,7 @@ function makePage({ quoteFails = false, prepareFails = false, hasPriceOnRequest 
   // for both shapes.
   sandbox.localStorage = { getItem(k) { return k in this ? String(this[k]) : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; } };
   const spoken = []; sandbox.ai2SpeakDevice = (text, done) => { spoken.push(text); done?.(); return true; };
-  sandbox.addr = addr;
+  if (addr) sandbox.localStorage.addr = addr;
   const el = () => ({ parentNode: null, setAttribute() {}, getAttribute() { return null; }, children: [], replaceChildren() { this.children = []; }, textContent: '', innerHTML: '', className: '', style: { setProperty() {} }, scrollTop: 0, scrollHeight: 0,
     appendChild(n) { if (n) { this.children.push(n); n.parentNode = this; } }, insertBefore(n, b) { this.children.push(n); }, append() {},
     remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((x) => x !== this); },
@@ -104,11 +104,11 @@ check('4. the missing address is written once, and nothing is spoken', blockedLi
 check('4. nothing was placed', confirmCalls(k) === 0);
 
 // 5. he types it in the invoice itself
-const input = findById(k.__host, 'lv-addr');
+const input = typeof k.liveAddressField === 'function' ? k.liveAddressField() : findById(k.__host, 'lv-addr');
 check('5. the invoice carries the address field', !!input, input ? 'input present' : 'missing');
 input.value = '٥ شارع الجمهورية، المنيا';
 input.oninput();
-check('5. the address is stored where the drawer reads it', k.addr === input.value && k.localStorage.getItem('addr') === input.value, k.localStorage.getItem('addr'));
+check('5. the address is stored where the drawer reads it', k.localStorage.getItem('addr') === input.value, k.localStorage.getItem('addr'));
 
 // 6. one word confirms it
 simulated(k, 'أيوه');
