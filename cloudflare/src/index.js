@@ -752,6 +752,8 @@ async function handle(req, env, url) {
           ? r._variants.map((v) => ({ variant_id: v.id, size: v.size || '', price_egp: Math.round(Number(v.price_cents)) / 100, in_stock: (Number(v.stock) || 0) > 0 }))
           : [],
         shop: r.merchant_name || '',
+        sector: r.merchant_sector || '',
+        emoji: r.emoji || '',
         image_url: r.image_url || null,
         cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents),
         in_stock: !!r.in_stock,

@@ -520,11 +520,28 @@
     const card = (into, p, index, animate) => {
       const tile = el('article', '', `lv-card${animate ? ' lv-enter' : ''}`, into);
       if (animate) tile.style.setProperty('--lv-delay', `${Math.min(index, 4) * 30}ms`);
-      const fallback = Number(p.merchant_id) === 3 ? '/img/fb-pharmacy.svg' : '/img/fb-hyper.svg';
+      // The picture that stands in when a row has none, by the kind of shop it is: a plate for a restaurant, a hanger
+      // for clothes, and the pharmacy or the hypermarket for the other two. A pizza used to get the hypermarket bag.
+      const sector = String(p.sector || '').toLowerCase();
+      const fallback = sector === 'pharmacy' || Number(p.merchant_id) === 3 ? '/img/fb-pharmacy.svg'
+        : sector === 'restaurant' ? '/img/fb-rest.svg'
+        : sector === 'clothes' ? '/img/fb-clothes.svg'
+        : '/img/fb-hyper.svg';
       const photo = el('div', '', 'lv-photo', tile);
       const img = el('img', '', 'lv-product-img', photo);
       img.alt = ''; img.loading = 'lazy';
-      const showFallback = () => { photo.classList.add('lv-no-photo'); img.onerror = null; img.src = fallback; img.className = 'lv-product-img lv-placeholder'; };
+      // If even the stand-in cannot be fetched, the tile keeps the shop's own emoji on a brand tint instead of the
+      // browser's broken-image icon: a card with no picture is fine, a card with a torn picture is not.
+      const showEmoji = () => {
+        img.remove?.(); photo.classList.add('lv-no-photo');
+        if (!photo.__emoji) photo.__emoji = el('span', String(p.emoji || '🛍️'), 'lv-photo-emoji', photo);
+      };
+      const showFallback = () => {
+        photo.classList.add('lv-no-photo');
+        img.onerror = showEmoji;
+        img.src = fallback;
+        img.className = 'lv-product-img lv-placeholder';
+      };
       const showAsset = src => { img.onload = () => photo.classList.remove('lv-no-photo'); img.onerror = showFallback; img.className = 'lv-product-img'; img.src = src; };
       const lookup = () => storefrontImage(Number(p.merchant_id), Number(p.product_id)).then(src => {
         if (src && img.getAttribute('src') !== src) showAsset(src);
@@ -1807,6 +1824,7 @@
 /* Two microphones side by side on one screen is a question he should not have to ask: while the live session is open,
    the storefront's own recogniser button steps aside and the assistant owns the microphone. */
 .lv-on .v-mic,.lv-on .v-mic2{display:none!important}
+.lv-photo-emoji{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:34px;background:#f7eef0}
 .lv-sizes{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}
 .lv-sizes-label{font-size:12px;color:#6a5a5f}
 .lv-size-row{display:flex;flex-wrap:wrap;gap:6px}
