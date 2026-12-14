@@ -44,11 +44,11 @@ function make() {
     }
     connect(n) { this.connected = n; } disconnect() {}
   };
-  Object.assign(sandbox, { performance, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, URL: { createObjectURL: () => 'blob:x' }, Blob, btoa, atob, Uint8Array, Int16Array, Float32Array, Promise, JSON, Math, Object, Array, String, Number, Error, RegExp, Date,
+  Object.assign(sandbox, { performance, setTimeout, clearTimeout, setInterval, clearInterval, URL: { createObjectURL: () => 'blob:x' }, Blob, btoa, atob, Uint8Array, Int16Array, Float32Array, Promise, JSON, Math, Object, Array, String, Number, Error, RegExp, Date,
     localStorage: { getItem: () => null, setItem() {} }, location: { search: '', hash: '' },
     fetch: async () => ({ ok: true, status: 200, json: async () => ({ token: 't' }) }),
     addEventListener() {},
-    document: { visibilityState: 'visible', addEventListener() {}, getElementById: () => ({ textContent: '' }), createElement: () => ({ style: {}, setAttribute() {}, srcObject: null, paused: true, play() { this.paused = false; return Promise.resolve(); } }), head: { appendChild() {} }, body: { appendChild() {}, classList: { add() {}, remove() {} } } },
+    document: { visibilityState: 'visible', addEventListener() {}, getElementById: () => ({ textContent: '', className: '', scrollTop: 0, scrollHeight: 0, appendChild() {}, querySelector: () => null }), createElement: () => ({ style: {}, setAttribute() {}, srcObject: null, paused: true, play() { this.paused = false; return Promise.resolve(); } }), head: { appendChild() {} }, body: { appendChild() {}, classList: { add() {}, remove() {} } } },
     navigator: { userActivation: { isActive: true }, mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }], getAudioTracks: () => [{ muted: false, getSettings: () => ({}) }] }) } },
     WebSocket: class { constructor() { this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 0); } send() {} close() {} },
   });
@@ -109,12 +109,40 @@ const underBefore = node.__proc.under;
 const silent = drain(node, 512);
 check('an empty ring renders silence and counts it', silent.every((v) => v === 0) && node.__proc.under - underBefore === 512, `under +${node.__proc.under - underBefore} for 512 frames`);
 
-// A cancel empties the ring: after it, nothing of the old utterance is left to play.
+// The mic gate: while the ring is playing, the capture is attenuated, and it opens again a beat after the last sample.
+// The page cannot see the ring's own clock, so it keeps its own reading of when the audio it wrote will be heard.
+{
+  const gatedEvents = () => (g.testTrace()?.events || []).filter((e) => e[2] === 'mic.gated');
+  g.testFrames(new Float32Array(4096));
+  const first = gatedEvents();
+  check('the mic is attenuated while the ring is playing', first.length === 1 && first[0][3] === true, `${first.length} gate events, ${JSON.stringify(first.map((e) => e[3]))}`);
+  ctx.currentTime = 30; // well past the last written sample
+  g.testFrames(new Float32Array(4096));
+  const second = gatedEvents();
+  check('and it opens again a beat after the last sample', second.length === 2 && second[1][3] === false, JSON.stringify(second.map((e) => e[3])));
+}
+
+// The counters that say the ring was actually played, not just fed: the old trace could show silence on a ring that
+// was playing the whole time, because every counter it had described the BufferSource path.
+{
+  await tick(600); // let the depth/played report come back
+  const pcm = g.testTrace()?.pcm || {};
+  check('the trace counts what was written into the ring', (pcm.ringWrittenMs || 0) > 0, `${pcm.ringWrittenMs} ms written`);
+  check('and what came out of it', (pcm.ringPlayedMs || 0) > 0, `${pcm.ringPlayedMs} ms played`);
+}
+
+// The provider interrupted: on this phone that is usually its own speaker reaching the mic, so the sentence it was
+// saying keeps playing instead of vanishing mid-word.
 g.testContent({ modelTurn: { parts: [{ inlineData: { data: pcm(4800), mimeType: 'audio/pcm;rate=24000' } }] } });
-const before = node.__proc.ring.length;
 g.testContent({ interrupted: true });
+const kept = drain(node, 512);
+check('a provider interrupt keeps what is already in the ring', kept.some((v) => v !== 0), `${kept.filter((v) => v !== 0).length} of 512 frames still playing`);
+
+// Stopping the session does empty it: nothing of the old utterance survives a real end.
+g.testContent({ modelTurn: { parts: [{ inlineData: { data: pcm(4800), mimeType: 'audio/pcm;rate=24000' } }] } });
+g.liveVoiceToggle();
 const after = drain(node, 1024);
-check('a cancel clears the ring instead of letting the old utterance play on', after.every((v) => v === 0), `ring ${before} frames, then silence`);
+check('stopping the session clears the ring', after.every((v) => v === 0), 'silence after the session closed');
 
 // The route switch reconnects the same node, so one build serves both routes.
 g.liveAudioRoute('direct');

@@ -44,17 +44,24 @@
   // so there is one clock and one owner of it. The old path, one BufferSource per chunk, is kept only for a browser
   // with no AudioWorklet. Two routes out of the ring: 'direct' straight to ctx.destination, and 'element' through a
   // MediaStreamDestination and a hidden <audio>, which is the only route iOS treats as media while the mic is open.
-  const RING_WORKLET = "class Ring extends AudioWorkletProcessor{constructor(){super();this.ring=new Float32Array(0);this.r=0;this.w=0;this.under=0;this.port.onmessage=(e)=>{const d=e.data||{};if(d.ring){this.ring=new Float32Array(d.ring);this.r=0;this.w=0;}else if(d.write&&this.ring.length){const a=d.write;for(let i=0;i<a.length;i++){this.ring[this.w]=a[i];this.w=(this.w+1)%this.ring.length;}if(this.w===this.r)this.r=(this.r+1)%this.ring.length;}else if(d.clear){this.r=this.w;this.under=0;}else if(d.ask){this.port.postMessage({depth:(this.w-this.r+this.ring.length)%this.ring.length,under:this.under});this.under=0;}};}process(i,o){const out=o[0]&&o[0][0];if(!out)return true;if(!this.ring.length){out.fill(0);return true;}let avail=(this.w-this.r+this.ring.length)%this.ring.length;for(let i2=0;i2<out.length;i2++){if(avail>0){out[i2]=this.ring[this.r];this.r=(this.r+1)%this.ring.length;avail--;}else{out[i2]=0;this.under++;}}return true;}}registerProcessor('ring',Ring);";
+  const RING_WORKLET = "class Ring extends AudioWorkletProcessor{constructor(){super();this.ring=new Float32Array(0);this.r=0;this.w=0;this.under=0;this.played=0;this.port.onmessage=(e)=>{const d=e.data||{};if(d.ring){this.ring=new Float32Array(d.ring);this.r=0;this.w=0;}else if(d.write&&this.ring.length){const a=d.write;for(let i=0;i<a.length;i++){this.ring[this.w]=a[i];this.w=(this.w+1)%this.ring.length;}if(this.w===this.r)this.r=(this.r+1)%this.ring.length;}else if(d.clear){this.r=this.w;this.under=0;}else if(d.ask){this.port.postMessage({depth:(this.w-this.r+this.ring.length)%this.ring.length,under:this.under,played:this.played});this.under=0;}};}process(i,o){const out=o[0]&&o[0][0];if(!out)return true;if(!this.ring.length){out.fill(0);return true;}let avail=(this.w-this.r+this.ring.length)%this.ring.length;for(let i2=0;i2<out.length;i2++){if(avail>0){out[i2]=this.ring[this.r];this.r=(this.r+1)%this.ring.length;avail--;this.played++;}else{out[i2]=0;this.under++;}}return true;}}registerProcessor('ring',Ring);";
   const RING_SECONDS = 8;
   let ringNode = null, ringRate = 0, ringDepth = 0, ringUnder = 0, ringTimer = null;
-  let route = (() => { try { const m = /[?&]route=(direct|element)/.exec(String(location.search || '')); const v = (m && m[1]) || localStorage.getItem('cl_audio_route'); return v === 'direct' ? 'direct' : 'element'; } catch (e) { return 'element'; } })();
+  // What the ring has been given and what it has actually played, in frames and in ms: the old counters only ever spoke
+  // about the BufferSource path, so a trace could show silence on a ring that was playing the whole time.
+  let ringPlayed = 0, ringPlayedSeen = 0, ringPlayedUntil = 0;
+  // A route left in localStorage from an earlier test was still silencing the phone days later, and nothing on screen
+  // said which one was active. The choice now lasts one session: the address bar or the console, then it is gone.
+  const routeFromUrl = (() => { try { const m = /[?&]route=(direct|element)/.exec(String(location.search || '')); return (m && m[1]) || null; } catch (e) { return null; } })();
+  let route = routeFromUrl === 'direct' ? 'direct' : 'element';
+  const routeName = () => (route === 'direct' ? 'المسار المباشر' : 'مسار الوسيط');
   // The route is his to try on his phone, from the address bar or from the console: liveAudioRoute('direct'|'element').
   window.liveAudioRoute = function (next) {
     if (next === 'direct' || next === 'element') {
       route = next;
-      try { localStorage.setItem('cl_audio_route', next); } catch (e) {}
       if (ringNode) { try { ringNode.disconnect(); } catch (e) {} connectRing(); }
       traceEvent('audio.route', next);
+      line('bot', 'الصوت بقى على ' + routeName() + '.');
     }
     return route;
   };
@@ -73,21 +80,31 @@
       if (!node.port || typeof node.port.postMessage !== 'function') return null;
       ringNode = node;
       ringRate = outCtx.sampleRate;
-      ringNode.port.onmessage = (e) => { const d = e.data || {}; ringDepth = d.depth || 0; ringUnder = d.under || 0; };
+      ringNode.port.onmessage = (e) => { const d = e.data || {}; ringDepth = d.depth || 0; ringUnder = d.under || 0; ringPlayed = d.played || 0; };
       ringNode.port.postMessage({ ring: Math.max(1, Math.round(ringRate * RING_SECONDS)) });
       connectRing();
       traceEvent('ring.ready', [route, ringRate]);
       clearInterval(ringTimer);
       ringTimer = setInterval(() => {
         try { ringNode?.port.postMessage({ ask: 1 }); } catch (e) { return; }
-        if (trace) { trace.pcm.ringDepth = ringDepth; trace.pcm.ringUnder = (trace.pcm.ringUnder || 0) + ringUnder; ringUnder = 0; }
+        if (trace) {
+          trace.pcm.ringDepth = ringDepth; trace.pcm.ringUnder = (trace.pcm.ringUnder || 0) + ringUnder; ringUnder = 0;
+          const delta = Math.max(0, ringPlayed - ringPlayedSeen); ringPlayedSeen = ringPlayed;
+          trace.pcm.ringPlayedMs = Math.round((trace.pcm.ringPlayedMs || 0) + (delta / (ringRate || 24000)) * 1000);
+        }
       }, 500);
       return ringNode;
     } catch (e) { traceEvent('ring.fail', safeError(e)); ringNode = null; return null; }
   }
   function ringWrite(f32) {
     if (!ringNode) return false;
-    try { ringNode.port.postMessage({ write: f32 }); return true; } catch (e) { return false; }
+    try { ringNode.port.postMessage({ write: f32 }); } catch (e) { return false; }
+    // The ring plays off its own clock, so the page has to keep its own reading of when the last written sample will
+    // have been heard. Without it the mic gate below believed nothing was ever playing.
+    const rate = ringRate || outCtx?.sampleRate || 24000;
+    ringPlayedUntil = Math.max(outCtx ? outCtx.currentTime : 0, ringPlayedUntil) + f32.length / rate;
+    if (trace) trace.pcm.ringWrittenMs = Math.round((trace.pcm.ringWrittenMs || 0) + (f32.length / rate) * 1000);
+    return true;
   }
   function ringClear() { try { ringNode?.port.postMessage({ clear: 1 }); } catch (e) {} }
   let playHead = 0, playing = [], acc = [], running = false, starting = false;
@@ -141,7 +158,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0,ringDepth:0,ringUnder:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0,ringDepth:0,ringUnder:0,ringWrittenMs:0,ringPlayedMs:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -268,6 +285,7 @@
     });
   }
   const liveState = { hits: [], quote: null, quoteKey: null, invoice: false, error: '' };
+  let lastModelQuery = '';
   let discardModelTurn = false;
   const resultBatches = [];
   let resultHost = null, renderedBatches = 0, hint = null, invoiceNode = null, searchSeq = 0, displaySearchStarted = false;
@@ -647,17 +665,37 @@
     return j;
   }
   async function beginCheckout(input) {
-    if (checkout) return { status: 'awaiting_customer', placed: false };
-    if (!liveState.invoice || !document.getElementById('lv-structured')) return { status: 'show_basket_first', placed: false };
+    // Every way out of this function used to be able to return in total silence: no line, no voice, no trace. He said
+    // «أيوه» and nothing at all happened, with nothing in the trace to say why. A block is now always spoken.
+    const prepBlocked = (reason, say) => {
+      traceEvent('checkout.blocked', [reason, liveState.invoice ? 1 : 0, liveState.quote ? 1 : 0, document.getElementById('lv-structured') ? 1 : 0]);
+      if (say) { line('bot', say); speakLocal(say); }
+      return { status: reason, placed: false, blocked: reason, say };
+    };
+    if (checkout) { traceEvent('checkout.already', checkout.armed ? 'armed' : 'preparing'); return { status: 'awaiting_customer', placed: false }; }
+    if (!liveState.invoice || !document.getElementById('lv-structured')) {
+      try { void readCart(true); } catch (e) {}
+      return prepBlocked('show_basket_first', 'بجهز الفاتورة دلوقتي. قول أكد الطلب تاني بعد لحظة.');
+    }
     // Preparing is not spending: the model's place_order is the request now. The money gate is the submit below,
     // which needs the armed invoice and his own explicit yes.
     const items = checkoutCart(), sig = cartSignature();
-    if (!items.length) { line('bot', 'السلة فاضية. ضيف الأصناف الأول.'); return { status: 'empty', placed: false }; }
+    if (!items.length) return prepBlocked('empty', 'السلة فاضية. ضيف الأصناف الأول.');
     const shown = liveState.quote;
-    if (!shown || shown.missing?.length || shown.has_price_on_request) return { status: 'quote_required', placed: false };
-    if (liveState.quoteKey !== window.basketQuote.key(items, false) || !window.basketQuote.peek(items, false)) { void readCart(true, true); return { status: 'quote_refresh', placed: false }; }
+    if (!shown || shown.missing?.length || shown.has_price_on_request) {
+      try { void readCart(true, true); } catch (e) {}
+      return prepBlocked('quote_required', 'محتاج أجيب أسعار السلة الأول. بجيبها دلوقتي، قول أكد الطلب تاني بعد لحظة.');
+    }
+    if (liveState.quoteKey !== window.basketQuote.key(items, false) || !window.basketQuote.peek(items, false)) {
+      // One retry, once the prices have landed, instead of dropping the request he just made.
+      if (!prepRetry) {
+        prepRetry = 1;
+        void (async () => { try { await readCart(true, true); } catch (e) {} if (!checkout && liveState.invoice) { prepRetry = 0; try { await beginCheckout(input); } catch (e) {} } })();
+      }
+      return prepBlocked('quote_refresh', 'الأسعار بتتحدث. استنى لحظة، وبعدها قول أكد الطلب تاني.');
+    }
     const address = typeof addr === 'string' ? addr.trim() : '';
-    if (!address) { line('bot', 'اكتب عنوان التوصيل من السلة الأول.'); return { status: 'address_required', placed: false }; }
+    if (!address) return prepBlocked('address_required', 'اكتب عنوان التوصيل من السلة الأول، وبعدها أأكد الطلب.');
     const state = checkout = { sig, address, key:liveState.quoteKey, armed: false, expires: 0 };
     try {
       const prep = await orderRequest('/live/prepare-order', { items, address });
@@ -676,7 +714,9 @@
       return { status: 'awaiting_customer', placed: false };
     } catch (e) {
       if (checkout === state) checkout = null;
+      traceEvent('checkout.blocked', ['prepare_failed', String((e && e.message) || '').slice(0, 60)]);
       line('bot', e.message);
+      speakLocal(String((e && e.message) || 'مقدرتش أجهز الفاتورة.').slice(0, 120));
       if (e.rule === 'cart_changed') void readCart(true, true);
       return { status: 'not_prepared', placed: false };
     }
@@ -684,7 +724,7 @@
   // One yes, one order. The frozen quote is prepared and submitted in the same step, so a single «أيوه» places it and
   // a second yes while that runs does nothing. This is the voice path; the button below calls the same function for a
   // phone that did not hear him.
-  let oneGo = false;
+  let oneGo = false, prepRetry = 0;
   async function confirmOneGo() {
     if (oneGo || checkout?.committing || checkout?.uncertain) return;
     oneGo = true;
@@ -768,6 +808,7 @@
       const requestQuery = String(a.q || (spokenTypo ? heard : '') || explicit || '').trim().slice(0,200);
       // What was searched and what the model says he said, side by side: a name the shelf does not have is either
       // the transcriber's or the model's, and this is the pair that settles which.
+      lastModelQuery = requestQuery;
       traceEvent('search.q', [requestQuery.slice(0,40), cleanMarkers(heard).slice(0,40)]);
       if (!query) return { items: [] };
       if (explicit || spokenTypo) displaySearchStarted = true;
@@ -872,17 +913,23 @@
       toolActed = true; toolActedAt = Date.now(); modelExec('place_order');
       // His sentence is the confirmation when it is a yes: «أكد الطلب» or «ابعت» or «خلاص» prepares and submits in one
       // step. The words come from the model's quote of what he said, because `heard` is cleared as the invoice arms.
-      const asked = isConfirm(said);
+      // Only his own words being a yes places an order. A second place_order is not a confirmation by itself: the model
+      // can repeat a call, and money must not move on a repeat. The phrasings are wider now («تأكيد الطلب» included),
+      // so a paraphrase of his yes still lands here as a yes.
+      const saidNow = String(said || '').trim();
+      const asked = isConfirm(saidNow);
       try {
-        void beginCheckout(said).then(async () => {
-          if (!checkout?.id) return;
+        void beginCheckout(saidNow).then(async () => {
+          if (!checkout?.id) { traceEvent('checkout.not_ready', String(saidNow).slice(0, 40)); return; }
           if (asked && checkout.armed) { await handleCheckoutAnswer('ايوه اكد', checkout); return; }
           renderLive();
           // The invoice is armed and nothing has told him what to do: the app says it, once, in its own voice.
           speakLocal('الفاتورة جاهزة، قول أيوه وأنا أأكد الطلب.');
         }).catch(() => {});
       } catch (e) {}
-      return { status: asked ? 'confirming' : 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» أو «ابعت» بصوته. ممنوع تقول إن الطلب اتسجل.' };
+      // `prepared` is the honest part of this answer: the status is decided before the preparation can finish, so the
+      // model is told whether the invoice is armed yet instead of being told to wait for a yes that may never come.
+      return { status: asked ? 'confirming' : 'confirm_shown', placed: false, prepared: !!checkout?.armed, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» أو «ابعت» بصوته. ممنوع تقول إن الطلب اتسجل.' };
     }
     if (fc.name === 'add_to_cart') {
       // While the invoice is open the only two answers are confirm and cancel: an add now would change the total he is
@@ -972,6 +1019,8 @@
     return { error: 'unknown_tool' };
   }
   window.liveRunTool = runTool;
+  // Test hooks: the same functions the page runs, so a test drives the real code instead of a copy of it.
+  window.testContent = onContent; window.testFrames = onFrames; window.testBegin = beginTrace; window.testTrace = () => trace;
 
   // ── session ──────────────────────────────────────────────────────────────────────────────────────
   let setupTimer = null, gotSetup = false, framesSeen = 0, frameTimer = null;
@@ -1200,7 +1249,7 @@
   const confirmWords = /^(?:(?:ايوه|اه|نعم|تمام|ماشي|اوكي|طيب) )?اكد(?:ها|ه)?(?: (?:ال)?(?:طلب|اوردر|سله|فاتوره)| ده| دي)?$/u;
   // Any of the ways he says yes confirm the order: «أيوه»، «ابعت»، «خلاص»، «كده تمام»، «أكد الطلب». One of them is
   // enough, by voice, and nothing asks him for a particular wording.
-  const confirmAny = /^(?:(?:ايوه|ايوه كده|اه|نعم|تمام|ماشي|طيب|اوكي|اكيد|اكد|خلاص|كفايه|كده تمام|كده كويس|ابعت|ابعتها|ابعت الطلب|يلا ابعت|اتوكل|اتوكل علي الله|اكد الطلب|اكدلي الطلب|اكد الاوردر|اكد الفاتوره|اكد السله)(?: (?:بقي|بس|كده|الطلب|الاوردر|الفاتوره|السله|علي الله))?)$/u;
+  const confirmAny = /^(?:(?:ايوه|ايوه كده|اه|نعم|تمام|ماشي|طيب|اوكي|اكيد|اكد|خلاص|كفايه|كده تمام|كده كويس|ابعت|ابعتها|ابعت الطلب|يلا ابعت|اتوكل|اتوكل علي الله|اكد الطلب|اكدلي الطلب|اكد الاوردر|اكد الفاتوره|اكد السله|اكيد الطلب|اكيد الاوردر|اكيد الفاتوره|اكيد السله|ااكد الطلب|ااكد الاوردر|ااكد الفاتوره|ااكد السله|تاكيد الطلب|تاكيد الاوردر|تاكيد الفاتوره|تاكيد السله|تاكيد)(?: (?:بقي|بس|كده|الطلب|الاوردر|الفاتوره|السله|علي الله))?)$/u;
   const isConfirm = (text) => { const t = normalizeVoice(text); return confirmWords.test(t) || confirmAny.test(t); };
   const offerReject = /^(?:لا|لأ|لاء|لا شكرا|لا مش (?:عايز|عاوز)(?:ه|ها)?|مش (?:عايز|عاوز)(?:ه|ها)?|مش محتاج(?:ه|ها)?)$/u;
   const offerAccept = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|اوك|طيب) )?(?:(?:ضيف|اضيف|هات|خد|عايز|عاوز)(?:ه|ها|هولي|لي)?(?: (?:ده|دي))?(?: (?:لل|(?:في|علي) ال)(?:فاتوره|سله))?|ايوه|اه|نعم|ماشي|تمام|اوكي|اوك)$/u;
@@ -1249,7 +1298,12 @@
     // is the only place money moves and his rule is that the page submits it, never the model.
     const t = cleanMarkers(sc.inputTranscription?.text);
     if (t && !turnOpen) { heard = ''; turnOpen = true; }
-    heard += t;
+    // An Arabic name comes back from the provider spelled in Latin letters ("a esclerose" for «كلوروز», "كيلر اي ار"
+    // for «كلير اير»). Left in `heard` it hijacked the search and the yes, so he had to repeat every name. The model's
+    // own query is the better record of what he said, so the Latin line is kept out and the trace keeps the pair.
+    const latinHeard = !!t && !/[\u0621-\u064A]/.test(t) && /[A-Za-z]/.test(t);
+    if (latinHeard) { if (trace) traceEvent('heard.latin', [t.slice(0, 40), String(lastModelQuery || '').slice(0, 40)]); }
+    else heard += t;
     if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
     if (sc.turnComplete) {
       turnOpen = false;
@@ -1345,7 +1399,9 @@
     // one second after it started talking: it was interrupting itself. While its audio is actually playing the
     // capture is attenuated hard, so the echo falls under the provider's voice threshold while a real, near-field
     // voice still crosses it. Full mute would take barge-in away altogether.
-    const speakingNow = playing.length > 0 || (outCtx && playHead + 0.35 > outCtx.currentTime) || !!window.speechSynthesis?.speaking;
+    // Three clocks now say "the model is talking": the BufferSource queue, the app's own voice, and the ring, whose end
+    // time the page tracks itself because nothing else in the page can see it.
+    const speakingNow = playing.length > 0 || (outCtx && (playHead + 0.35 > outCtx.currentTime || ringPlayedUntil + 0.35 > outCtx.currentTime)) || !!window.speechSynthesis?.speaking;
     if (speakingNow !== micGated) { micGated = speakingNow; traceEvent('mic.gated', speakingNow); }
     if (speakingNow && trace) trace.echoFrames++;
     const gain = speakingNow ? 0.4 : 1;
@@ -1466,7 +1522,12 @@
       traceEvent('pcm.cut', [reason,playing.length,ms(playHead-outCtx.currentTime)]);
     }
     for (const s of playing) { if (trace) cancelledSources.add(s); try { s.stop(); } catch (e) {} }
-    playing = []; playHead = 0; pcmWait = []; ringClear();
+    playing = []; playHead = 0; pcmWait = [];
+    // A provider interrupt is usually the phone's own speaker reaching the microphone, and clearing the ring there
+    // deleted the rest of a sentence he never heard. Only the app's own voice and a cancel empty the ring now; an
+    // interrupt keeps what is queued, so the sentence finishes instead of vanishing mid-word.
+    if (reason === 'provider') { if (trace) traceEvent('pcm.keep', ringDepth); }
+    else { ringClear(); ringPlayedUntil = 0; }
   }
 
   // keepInput: the capture is torn down but the input AudioContext is left open. iOS only lets a context start inside
@@ -1535,6 +1596,7 @@
       return;
     }
     if (!starting) { beginTrace(); if (typeof ai2WarmVoice === 'function') ai2WarmVoice(); }
+    if (routeFromUrl) line('bot', 'الصوت على ' + routeName() + '.');
     setState('بجهز المايك…');
     micFailed = false;
     startedByTap = true;
