@@ -35,6 +35,7 @@
   // larger hardware buffer, which trades a few ms of latency for far fewer dropouts on a busy phone.
   function makeOutCtx() {
     const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw new Error('no audio context');
     try { return new AC({ sampleRate: 24000, latencyHint: 'playback' }); } catch (e) {}
     try { return new AC({ latencyHint: 'playback' }); } catch (e) {}
     return new AC();
@@ -670,7 +671,7 @@
       state.id = prep.intent_id; state.expires = Date.now() + 90_000;
       // Armed here, at the moment the frozen total exists: the yes gate below reads this, and nothing can show a
       // second confirmation for an order that is already prepared.
-      state.armed = true;
+      state.armed = true; state.armedAt = Date.now();
       liveState.quote = prep.quote; liveState.invoice = true;
       if (prep.quote.cash_to_pay !== shown.cash_to_pay || prep.quote.delivery_due !== shown.delivery_due || prep.quote.new_cashback !== shown.new_cashback) {
         line('bot', 'الأرقام اتغيرت. راجع الفاتورة الجديدة قبل ما تأكد.');
@@ -840,7 +841,10 @@
       if (localDisplay && !spelling && result.qtyQuestion) announce(result.qtyQuestion, undefined, false);
       if (localDisplay && !spelling && !result.qtyQuestion && result.onRequest) announce(`موجود بس سعره عند الطلب، الصيدلي بيأكده: ${liveState.hits.map(p=>p.name).join('، ')}`, undefined, false);
       if (localDisplay && !spelling && !result.qtyQuestion && !result.onRequest) announce(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
-      return { ...result, items: result.items.map(({ merchant_id, ...rest }) => rest) };
+      // Only the rows he can actually act on go back to the model. A row the shelf matched approximately is a
+      // suggestion, never a candidate: it is named here so the model can offer it, and the page will refuse to add it
+      // until he says that is the one.
+      return { ...result, items: liveState.hits.map(({ merchant_id, ...rest }) => rest), suggested: spelling ? String(spelling.prompt || '') : undefined };
     }
     // A read the model asks for is a fresh read, and with the invoice on screen it is also the retry he asked for.
     if (fc.name === 'read_cart') return await readCart(!!liveState.invoice, true);
@@ -1130,7 +1134,10 @@
   let bargeLoud = 0, bargedIn = false, preRoll = [], justBargedIn = false;
   // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
   // are dropped, so the two voices never play over each other.
-  let turnOpen = false;
+  let turnOpen = false, turnStartedAt = 0;
+  // The model's own last sentence and the moment its audio last went out. A yes has to be his voice, not the assistant's
+  // own words coming back through the microphone, and not a sentence from before the invoice was armed.
+  let lastBotText = '', lastBotTextAt = 0, lastBotAudioAt = 0;
   let appActedAt = 0;
   const appActedNow = () => Date.now() - appActedAt < 4000;
   const noteAppActed = () => { appActedAt = Date.now(); };
@@ -1282,7 +1289,7 @@
     // The one thing the page still reads for itself is his explicit yes at the end of an armed invoice, because that
     // is the only place money moves and his rule is that the page submits it, never the model.
     const t = cleanMarkers(sc.inputTranscription?.text);
-    if (t && !turnOpen) { heard = ''; turnOpen = true; }
+    if (t && !turnOpen) { heard = ''; turnOpen = true; turnStartedAt = Date.now(); }
     // An Arabic name comes back from the provider spelled in Latin letters ("a esclerose" for «كلوروز», "كيلر اي ار"
     // for «كلير اير»). Left in `heard` it hijacked the search and the yes, so he had to repeat every name. The model's
     // own query is the better record of what he said, so the Latin line is kept out and the trace keeps the pair.
@@ -1298,7 +1305,22 @@
         const phrase = normalizeVoice(heard);
         const yes = isConfirm(phrase);
         const no = /^(?:لا|لأ|لاء|لأه|مش عايز|بلاش|سيبه|قفله|الغيه|الغى)$/u.test(phrase);
-        if (yes) { const answer = heard; if (checkout?.armed) void handleCheckoutAnswer(answer, checkout); else void confirmOneGo(); }
+        if (yes) {
+          // Three things can look like a yes and are not his: the assistant's audio still playing, a phrase that is a
+          // copy of what the assistant itself just said, and an answer that predates the invoice being armed.
+          const modelTalking = (!!outCtx && ((ringPlayedUntil > 0 && ringPlayedUntil + 0.35 > outCtx.currentTime) || (playHead > 0 && playHead + 0.35 > outCtx.currentTime) || playing.length > 0))
+            || (lastBotAudioAt > 0 && Date.now() - lastBotAudioAt < 400);
+          const echoOfModel = !!lastBotText && lastBotText.includes(phrase) && Date.now() - lastBotTextAt < 15000;
+          // The words have to have been spoken to an invoice that already existed: a turn that began before it was
+          // armed cannot confirm it, however the transcription lands.
+          const tooEarly = !!checkout?.armed && checkout.armedAt && turnStartedAt > 0 && turnStartedAt < checkout.armedAt;
+          if (modelTalking || echoOfModel || tooEarly) {
+            traceEvent('yes.ignored', modelTalking ? 'model_audio' : echoOfModel ? 'echo_of_model' : 'before_armed');
+          } else {
+            const answer = heard;
+            if (checkout?.armed) void handleCheckoutAnswer(answer, checkout); else void confirmOneGo();
+          }
+        }
         else if (no) { if (checkout) void handleCheckoutAnswer('لا', checkout); else cancelInvoice(); }
       }
     }
@@ -1308,9 +1330,11 @@
       return;
     }
     pendingReply += String(sc.outputTranscription?.text || '');
+    if (sc.outputTranscription?.text) { lastBotText = normalizeVoice(String(sc.outputTranscription.text).slice(-120)); lastBotTextAt = Date.now(); }
     for (const p of sc.modelTurn?.parts || []) {
       if (!sc.outputTranscription?.text && p.text) pendingReply += p.text;
       if (p.inlineData?.data && /^audio\/pcm(?:;|$)/i.test(p.inlineData.mimeType || '')) {
+        lastBotAudioAt = Date.now();
         try { playPcm(p.inlineData.data, p.inlineData.mimeType); }
         catch (e) { if (trace) { trace.pcm.invalid++; traceEvent('pcm.error',safeError(e)); } console.warn('[live] PCM chunk skipped', e); }
       } else if (p.inlineData?.data && trace) trace.pcm.nonPcm++;
@@ -1435,7 +1459,7 @@
 
   // ── audio out ───────────────────────────────────────────────────────────────────────────────────
   function playPcm(data, mime) {
-    if (!outCtx) outCtx = makeOutCtx();
+    if (!outCtx) { try { outCtx = makeOutCtx(); } catch (e) { return; } }
     if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void resumeAudio(outCtx, 'out')?.catch(() => {});
     const rate = Number((/rate=(\d+)/.exec(mime || '') || [])[1] || 24000);
     const t = trace, now = t ? wall() : 0;
