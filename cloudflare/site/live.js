@@ -39,7 +39,60 @@
     try { return new AC({ latencyHint: 'playback' }); } catch (e) {}
     return new AC();
   }
+  // ── the ring ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  // Every chunk the model sends is written into ONE ring buffer that an AudioWorklet drains at the context's own clock,
+  // so there is one clock and one owner of it. The old path, one BufferSource per chunk, is kept only for a browser
+  // with no AudioWorklet. Two routes out of the ring: 'direct' straight to ctx.destination, and 'element' through a
+  // MediaStreamDestination and a hidden <audio>, which is the only route iOS treats as media while the mic is open.
+  const RING_WORKLET = "class Ring extends AudioWorkletProcessor{constructor(){super();this.ring=new Float32Array(0);this.r=0;this.w=0;this.under=0;this.port.onmessage=(e)=>{const d=e.data||{};if(d.ring){this.ring=new Float32Array(d.ring);this.r=0;this.w=0;}else if(d.write&&this.ring.length){const a=d.write;for(let i=0;i<a.length;i++){this.ring[this.w]=a[i];this.w=(this.w+1)%this.ring.length;}if(this.w===this.r)this.r=(this.r+1)%this.ring.length;}else if(d.clear){this.r=this.w;this.under=0;}else if(d.ask){this.port.postMessage({depth:(this.w-this.r+this.ring.length)%this.ring.length,under:this.under});this.under=0;}};}process(i,o){const out=o[0]&&o[0][0];if(!out)return true;if(!this.ring.length){out.fill(0);return true;}let avail=(this.w-this.r+this.ring.length)%this.ring.length;for(let i2=0;i2<out.length;i2++){if(avail>0){out[i2]=this.ring[this.r];this.r=(this.r+1)%this.ring.length;avail--;}else{out[i2]=0;this.under++;}}return true;}}registerProcessor('ring',Ring);";
+  const RING_SECONDS = 8;
+  let ringNode = null, ringRate = 0, ringDepth = 0, ringUnder = 0, ringTimer = null;
+  let route = (() => { try { const m = /[?&]route=(direct|element)/.exec(String(location.search || '')); const v = (m && m[1]) || localStorage.getItem('cl_audio_route'); return v === 'direct' ? 'direct' : 'element'; } catch (e) { return 'element'; } })();
+  // The route is his to try on his phone, from the address bar or from the console: liveAudioRoute('direct'|'element').
+  window.liveAudioRoute = function (next) {
+    if (next === 'direct' || next === 'element') {
+      route = next;
+      try { localStorage.setItem('cl_audio_route', next); } catch (e) {}
+      if (ringNode) { try { ringNode.disconnect(); } catch (e) {} connectRing(); }
+      traceEvent('audio.route', next);
+    }
+    return route;
+  };
+  function connectRing() {
+    if (!ringNode || !outCtx) return;
+    try { ringNode.connect(route === 'direct' ? outCtx.destination : (outputNode() || outCtx.destination)); }
+    catch (e) { traceEvent('ring.connect_fail', safeError(e)); }
+  }
+  async function ensureRing() {
+    if (ringNode || !outCtx) return ringNode;
+    if (!outCtx.audioWorklet || typeof AudioWorkletNode !== 'function') return null;
+    try {
+      const url = URL.createObjectURL(new Blob([RING_WORKLET], { type: 'application/javascript' }));
+      await outCtx.audioWorklet.addModule(url);
+      const node = new AudioWorkletNode(outCtx, 'ring');
+      if (!node.port || typeof node.port.postMessage !== 'function') return null;
+      ringNode = node;
+      ringRate = outCtx.sampleRate;
+      ringNode.port.onmessage = (e) => { const d = e.data || {}; ringDepth = d.depth || 0; ringUnder = d.under || 0; };
+      ringNode.port.postMessage({ ring: Math.max(1, Math.round(ringRate * RING_SECONDS)) });
+      connectRing();
+      traceEvent('ring.ready', [route, ringRate]);
+      clearInterval(ringTimer);
+      ringTimer = setInterval(() => {
+        try { ringNode?.port.postMessage({ ask: 1 }); } catch (e) { return; }
+        if (trace) { trace.pcm.ringDepth = ringDepth; trace.pcm.ringUnder = (trace.pcm.ringUnder || 0) + ringUnder; ringUnder = 0; }
+      }, 500);
+      return ringNode;
+    } catch (e) { traceEvent('ring.fail', safeError(e)); ringNode = null; return null; }
+  }
+  function ringWrite(f32) {
+    if (!ringNode) return false;
+    try { ringNode.port.postMessage({ write: f32 }); return true; } catch (e) { return false; }
+  }
+  function ringClear() { try { ringNode?.port.postMessage({ clear: 1 }); } catch (e) {} }
   let playHead = 0, playing = [], acc = [], running = false, starting = false;
+  // A session exists only because he tapped the mic. Nothing else may open one or ask for the microphone.
+  let startedByTap = false;
   let pcmWait = [], pcmWaitBusy = false;
 
   // A small, session-local trace. No content is stored or sent. Only the user's Copy tap exports it.
@@ -50,7 +103,7 @@
     if (!trace) return;
     const c = outCtx;
     const events = trace.events;
-    if (events.length >= 28) events.shift();
+    if (events.length >= 60) events.shift();
     events.push([Math.round(wall() - trace.at), c ? ms(c.currentTime) : null, kind, detail]);
   }
   const watchedContexts = new WeakMap();
@@ -88,7 +141,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0,ringDepth:0,ringUnder:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -99,10 +152,16 @@
     // A session that is still being built (the token request is in flight) is not a dead one: tearing it down here
     // closed the input a couple of seconds after the mic appeared, with no socket to show for it.
     if (starting) { traceEvent('session.starting', document.visibilityState || null); return; }
+    // Only a session a tap started is repaired here. This used to start one on pageshow, which meant the page asked for
+    // the microphone, entered play-and-record and opened a Live session before he touched anything, and his first tap
+    // then closed the session it found instead of opening one.
+    if (!startedByTap) { traceEvent('session.idle', document.visibilityState || null); return; }
     if (!running || !ws || ws.readyState > 1) {
       traceEvent('session.reconnect', [running, ws ? ws.readyState : null]);
       teardown('reconnect');
-      void start(primeAudio()).catch(() => {});
+      const mic = micPromise;   // the stream the tap already opened; a reconnect never asks for the microphone again
+      if (!mic) { traceEvent('mic.gone', null); return; }
+      void start(mic).catch(() => {});
       return;
     }
     // iOS closes the microphone's audio context when the page is backgrounded, and a closed context never resumes:
@@ -113,7 +172,7 @@
       micNode = null; srcNode = null; inCtx = null;
       if (micStream) { try { micStream.getTracks().forEach((t) => t.stop()); } catch (e) {} micStream = null; }
       traceEvent('mic.rebuild', null);
-      void startMic(primeAudio()).catch(() => {});
+      void startMic(micPromise || primeAudio('retry')).catch(() => {});
       return;
     }
     for (const [ctx, type] of [[outCtx, 'out'], [inCtx, 'in']]) {
@@ -269,6 +328,13 @@
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       ctx.decodeAudioData(bytes.buffer.slice(0), (buf) => {
+        // The app's line is written into the same ring, so both voices share one clock and one route.
+        if (ringNode && !playing.length) {
+          try {
+            const ch = buf.getChannelData(0);
+            if (ringWrite(new Float32Array(ch))) { setTimeout(() => onEnded?.(), Math.max(50, buf.duration * 1000)); return; }
+          } catch (e) {}
+        }
         const src = ctx.createBufferSource();
         src.buffer = buf;
         // The app's own lines go out on the same route as the model's voice, the media element iOS will play.
@@ -604,7 +670,7 @@
       if (prep.quote.cash_to_pay !== shown.cash_to_pay || prep.quote.delivery_due !== shown.delivery_due || prep.quote.new_cashback !== shown.new_cashback) {
         line('bot', 'الأرقام اتغيرت. راجع الفاتورة الجديدة قبل ما تأكد.');
       }
-      heard = ''; stopPlayback('prepare'); discardModelTurn = true;
+      stopPlayback('prepare'); discardModelTurn = true;
       // Only a fresh user turn after this one can confirm the displayed snapshot.
       renderLive();
       return { status: 'awaiting_customer', placed: false };
@@ -804,8 +870,19 @@
       // calling place_order again must never freeze a second order or show a second confirmation.
       if (checkout) return { status: 'confirm_pending', placed: false, say: 'التأكيد ظاهر. استنى «أيوه» أو «لا». ممنوع تنادي place_order تاني، وممنوع تقول إن الطلب اتسجل.' };
       toolActed = true; toolActedAt = Date.now(); modelExec('place_order');
-      try { void beginCheckout(heard).then(() => { if (checkout?.id) { heard = ''; renderLive(); } }).catch(() => {}); } catch (e) {}
-      return { status: 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» بصوته. ممنوع تقول إن الطلب اتسجل.' };
+      // His sentence is the confirmation when it is a yes: «أكد الطلب» or «ابعت» or «خلاص» prepares and submits in one
+      // step. The words come from the model's quote of what he said, because `heard` is cleared as the invoice arms.
+      const asked = isConfirm(said);
+      try {
+        void beginCheckout(said).then(async () => {
+          if (!checkout?.id) return;
+          if (asked && checkout.armed) { await handleCheckoutAnswer('ايوه اكد', checkout); return; }
+          renderLive();
+          // The invoice is armed and nothing has told him what to do: the app says it, once, in its own voice.
+          speakLocal('الفاتورة جاهزة، قول أيوه وأنا أأكد الطلب.');
+        }).catch(() => {});
+      } catch (e) {}
+      return { status: asked ? 'confirming' : 'confirm_shown', placed: false, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» أو «ابعت» بصوته. ممنوع تقول إن الطلب اتسجل.' };
     }
     if (fc.name === 'add_to_cart') {
       // While the invoice is open the only two answers are confirm and cancel: an add now would change the total he is
@@ -1121,6 +1198,10 @@
   const basketNoun = '(?:ال)?(?:سله|فاتوره)';
   const showWords = new RegExp('^(?:(?:وريني|ورني|افتح|اعرض|عرض|هات|عايز اشوف|عاوز اشوف|اشوف|عايز افتح) (?:ال)?(?:سله|فاتوره|طلب|اوردر)(?: بتاعي| بتاعتي)?|' + basketNoun + '|(?:ايه اللي|ايه الي|فيها ايه) (?:في )?' + basketNoun + ')$', 'u');
   const confirmWords = /^(?:(?:ايوه|اه|نعم|تمام|ماشي|اوكي|طيب) )?اكد(?:ها|ه)?(?: (?:ال)?(?:طلب|اوردر|سله|فاتوره)| ده| دي)?$/u;
+  // Any of the ways he says yes confirm the order: «أيوه»، «ابعت»، «خلاص»، «كده تمام»، «أكد الطلب». One of them is
+  // enough, by voice, and nothing asks him for a particular wording.
+  const confirmAny = /^(?:(?:ايوه|ايوه كده|اه|نعم|تمام|ماشي|طيب|اوكي|اكيد|اكد|خلاص|كفايه|كده تمام|كده كويس|ابعت|ابعتها|ابعت الطلب|يلا ابعت|اتوكل|اتوكل علي الله|اكد الطلب|اكدلي الطلب|اكد الاوردر|اكد الفاتوره|اكد السله)(?: (?:بقي|بس|كده|الطلب|الاوردر|الفاتوره|السله|علي الله))?)$/u;
+  const isConfirm = (text) => { const t = normalizeVoice(text); return confirmWords.test(t) || confirmAny.test(t); };
   const offerReject = /^(?:لا|لأ|لاء|لا شكرا|لا مش (?:عايز|عاوز)(?:ه|ها)?|مش (?:عايز|عاوز)(?:ه|ها)?|مش محتاج(?:ه|ها)?)$/u;
   const offerAccept = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|اوك|طيب) )?(?:(?:ضيف|اضيف|هات|خد|عايز|عاوز)(?:ه|ها|هولي|لي)?(?: (?:ده|دي))?(?: (?:لل|(?:في|علي) ال)(?:فاتوره|سله))?|ايوه|اه|نعم|ماشي|تمام|اوكي|اوك)$/u;
   const pluralAnswer = /^(?:(?:ايوه|اه|تمام|ماشي) )?(?:ضيفهم|ضفهم|اضيفهم|اضفهم|ضيفهوم|ضفهم كلهم|ضيفهم كلهم|ضيف الاتنين|ضف الاتنين|ضيف دول|حطهم|حطهم في السله)(?: (?:في السله|للفاتوره|للسله))?$/u;
@@ -1176,7 +1257,7 @@
       // the same step) and «لا» closes it. The page submits, never the model, and a second yes cannot place again.
       if (liveState.invoice && !checkout?.committing) {
         const phrase = normalizeVoice(heard);
-        const yes = confirmWords.test(phrase) || /^(?:ايوه|اه|نعم)$/u.test(phrase);
+        const yes = isConfirm(phrase);
         const no = /^(?:لا|لأ|لاء|لأه|مش عايز|بلاش|سيبه|قفله|الغيه|الغى)$/u.test(phrase);
         if (yes) { const answer = heard; if (checkout?.armed) void handleCheckoutAnswer(answer, checkout); else void confirmOneGo(); }
         else if (no) { if (checkout) void handleCheckoutAnswer('لا', checkout); else cancelInvoice(); }
@@ -1267,7 +1348,7 @@
     const speakingNow = playing.length > 0 || (outCtx && playHead + 0.35 > outCtx.currentTime) || !!window.speechSynthesis?.speaking;
     if (speakingNow !== micGated) { micGated = speakingNow; traceEvent('mic.gated', speakingNow); }
     if (speakingNow && trace) trace.echoFrames++;
-    const gain = speakingNow ? 0.15 : 1;
+    const gain = speakingNow ? 0.4 : 1;
     for (let i = 0; i < f32.length; i++) acc.push(f32[i] * gain);
     const ratio = inCtx.sampleRate / 16000;
     const need = Math.round(1600 * ratio);
@@ -1331,6 +1412,16 @@
     const i16 = new Int16Array(u8.buffer, 0, Math.floor(u8.byteLength / 2));
     const f32 = new Float32Array(i16.length);
     for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    // The ring is the clock whenever it is ready and nothing from the old path is still in flight, so the two paths
+    // never play at the same time.
+    if (ringNode && !playing.length && Math.abs(rate - ringRate) < 1 && ringWrite(f32)) {
+      if (t) {
+        const p = t.pcm;
+        if (p.scheduled === 0) traceEvent('pcm.schedule', [f32.length, ms(f32.length / rate), ringDepth, ms(outCtx.currentTime), 'ring:' + route, rate]);
+        t.lastPacketInTurn = true; p.scheduled++; p.scheduledMs += ms(f32.length / rate);
+      }
+      return true;
+    }
     const buf = outCtx.createBuffer(1, f32.length, rate);
     buf.copyToChannel(f32, 0);
     const src = outCtx.createBufferSource();
@@ -1375,7 +1466,7 @@
       traceEvent('pcm.cut', [reason,playing.length,ms(playHead-outCtx.currentTime)]);
     }
     for (const s of playing) { if (trace) cancelledSources.add(s); try { s.stop(); } catch (e) {} }
-    playing = []; playHead = 0; pcmWait = [];
+    playing = []; playHead = 0; pcmWait = []; ringClear();
   }
 
   // keepInput: the capture is torn down but the input AudioContext is left open. iOS only lets a context start inside
@@ -1389,7 +1480,7 @@
     if (inCtx && !keepInput) { try { inCtx.close(); } catch (e) {} inCtx = null; }
     clearTimeout(setupTimer); clearTimeout(frameTimer);
     restoreCaptureSession();
-    acc = []; running = false; starting = false; pendingReply = ''; heard = ''; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; basketOpenedThisTurn = false; if (!checkout?.committing) checkout = null;
+    acc = []; running = false; starting = false; startedByTap = false; pendingReply = ''; heard = ''; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; basketOpenedThisTurn = false; if (!checkout?.committing) checkout = null;
     document.body.classList.remove('lv-on');
   }
 
@@ -1414,10 +1505,11 @@
     } catch (_) {}
     previousAudioSession = null;
   }
-  function primeAudio() {
+  function primeAudio(reason = 'tap') {
     try {
       if (!outCtx) outCtx = makeOutCtx();
       traceContext(outCtx, 'out');
+      void ensureRing();
       if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void resumeAudio(outCtx, 'out')?.catch(() => {});
       if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
       traceContext(inCtx, 'in');
@@ -1428,7 +1520,7 @@
       micPromise = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
         ? navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
         : Promise.reject(new Error('no getUserMedia'));
-      traceEvent('mic.request');
+      traceEvent('mic.request', reason);
       micPromise.then(traceMic, e => traceEvent('mic.fail',safeError(e)));
       micPromise.catch(() => {});
     }
@@ -1436,7 +1528,7 @@
   }
 
   window.liveVoiceToggle = function () {
-    if (running) {
+    if (running && startedByTap) {
       if (ws) { ws.onclose = null; try { ws.close(1000); } catch (e) {} ws = null; }
       releasePrimed();
       teardown('user_stop'); setState('اتقفل');
@@ -1445,7 +1537,8 @@
     if (!starting) { beginTrace(); if (typeof ai2WarmVoice === 'function') ai2WarmVoice(); }
     setState('بجهز المايك…');
     micFailed = false;
-    const mic = primeAudio();
+    startedByTap = true;
+    const mic = primeAudio('tap');
     primedMic = mic;
     mic.then(() => setState('المايك جاهز، بجهز الجلسة…')).catch((e) => {
       const n = (e && e.name) || '';

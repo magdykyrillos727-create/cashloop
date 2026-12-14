@@ -161,7 +161,7 @@ for (const ordered of [true,false]) {
  const k = makePage({ordered}); k.cart.i['3:5'] = 1;
  const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
  const byText = (cls, text) => { const walk = (n) => [n, ...((n.children||[]).flatMap(walk))].filter(x => x && typeof x.className === 'string' && x.className.split(/\s+/).includes(cls)); return walk(k.__host).find(b => b.textContent === text); };
- simulated(k, 'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+ simulated(k, 'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'وريني السلة'}}); await wait();
  check('confirm outside the invoice sends no placement', !count('/live/prepare-order') && !count('/orders/confirm'));
  simulated(k, 'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
  check('the invoice carries the fallback confirm button before anything is prepared', !!byText('lv-confirm','أيوه، أكّد الطلب') && !!byText('lv-cancel','لا، سيبه'));
@@ -190,8 +190,9 @@ for (const ordered of [true,false]) {
  const k = makePage(); k.cart.i['3:5']=1;
  simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
  const find = (node, label) => node['aria-label']?.startsWith(label) ? node : node.children.map(child=>find(child,label)).find(Boolean);
- // A confirmation the model prepares without a yes from him leaves the invoice armed and unplaced.
- await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+ // A confirmation the model prepares without a yes from him leaves the invoice armed and unplaced. His sentence here
+ // is not a yes, so nothing may be placed on its own.
+ await k.liveRunTool({name:'place_order',args:{heard:'وريني السلة'}}); await wait();
  check('a prepared confirmation does not place by itself', !k.__calls.some(c=>c.url.endsWith('/orders/confirm')));
  find(k.__host,'زوّد الكمية').onclick();
  check('invoice plus edits the same saved cart, drops the prepared prompt and hides the old total', k.cart.i['3:5']===2 && JSON.parse(k.__store.get('cart')).i['3:5']===2 && !/أيوه أكد|54.00/.test(textOf(k.__host)));
@@ -213,7 +214,7 @@ for (const ordered of [true,false]) {
  k.fetch = (url,opts) => url.endsWith('/quote') ? new Promise(resolve=>{ answer=resolve; }) : fetch(url,opts);
  simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}});
  check('cold invoice draws the card lines immediately, not a fallback total', /لبن جهينة/.test(textOf(k.__host)) && /34.00/.test(textOf(k.__host)) && /بنجيب/.test(textOf(k.__host)) && !/تقدير|الإجمالي:/.test(textOf(k.__host)));
- simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+ simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'وريني السلة'}}); await wait();
  check('still loading cannot prepare or place', !k.__calls.some(c=>/prepare-order|orders\/confirm/.test(c.url)));
  answer(Response.json({}, {status:503})); await wait();
  check('failure shows a real retry, not a total or confirmation', /جرّب تاني/.test(textOf(k.__host)) && !/الإجمالي:|قول أكد/.test(textOf(k.__host)));
@@ -257,7 +258,7 @@ for (const ordered of [true,false]) {
  check('opens silently on request with exact real quote', k.__spoken.length===speechBefore && /الفاتورة/.test(textOf(k.__host)) && /96.00/.test(textOf(k.__host)) && /3.80/.test(textOf(k.__host)));
  // His rule: the voice confirms the order, once. «أكد الطلب» with the invoice open prepares and submits in the same
  // step, and the readback is the order's real public id.
- simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+ simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'وريني السلة'}}); await wait();
  const o=db.prepare('SELECT id, public_id, total_cents FROM orders').get();
  const item=db.prepare('SELECT product_id,qty FROM order_items WHERE order_id=?').get(o?.id||0);
  check('one spoken yes creates exactly one order and speaks that exact readback', rowCount()===1 && o?.total_cents===9600 && item?.product_id===16811 && item.qty===1 && k.__spoken.at(-1)?.includes(o.public_id));
@@ -299,7 +300,7 @@ for (const ordered of [true,false]) {
  simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}});await wait();
  const rq=observed.findLast(r=>r.url.endsWith('/quote'))?.body;
  check('invoice prices 0.25 × EGP 25.95 as EGP 6.49', rq?.stores[0].lines[0].qty===0.25 && rq?.subtotal===649 && /6.49/.test(textOf(k.__host)));
- simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}});await wait();simulated(k,'أيوه');await wait();
+ simulated(k,'أكد الطلب'); await k.liveRunTool({name:'place_order',args:{heard:'وريني السلة'}});await wait();simulated(k,'أيوه');await wait();
  const orderedRice=db.prepare('SELECT qty,line_total_cents FROM order_items WHERE product_id=15557').get();
  check('same fraction and amount survive a frozen intent and local confirmed order', rowCount()===2 && orderedRice?.qty===0.25 && orderedRice?.line_total_cents===649);
  db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(15558,1,'6224002536113','أرز مصري الضحى -1ك',3100,1)").run();
@@ -364,7 +365,7 @@ for (const ordered of [true,false]) {
   await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
   simulated(k,'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
   // A confirmation the model prepares without his yes: the invoice is armed and unplaced.
-  await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+  await k.liveRunTool({name:'place_order',args:{heard:'وريني السلة'}}); await wait();
   await new Promise(r=>setTimeout(r,150));
   const preparedYes = byText('lv-confirm','أيوه، أكّد الطلب');
   check('the prepared confirmation is scrolled into view with its two buttons', k.__scrolls.includes('أيوه، أكّد الطلب') && !!byText('lv-cancel','لا، سيبه'));
@@ -382,13 +383,21 @@ for (const ordered of [true,false]) {
  const arabic = await k.liveRunTool({name:'search_products',args:{q:'كلير اير'}}); await wait();
  check('an Arabic miss is still answered as not available', arabic?.status!=='latin_query_rejected' && /مش لاقي/.test(textOf(k.__host)), JSON.stringify(arabic||{}).slice(0,60));
 }
- // One confirmation at a time: a second place_order while one is open neither prepares nor shows again.
+ // The words he actually uses all confirm: one of them is enough, by voice, with no second step and no set phrasing.
+for (const yes of ['أيوه', 'ابعت', 'خلاص', 'كده تمام', 'أكد الطلب', 'ايوه اكد الطلب']) {
+ const k = makePage({ordered:true}); k.cart.i['3:5'] = 1;
+ const placed = () => k.__calls.filter(c=>c.url.endsWith('/orders/confirm')).length;
+ simulated(k,'وريني السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'وريني السلة'}}); await wait();
+ await k.liveRunTool({name:'place_order',args:{heard:yes}}); await wait();
+ check(`«${yes}» confirms the order in one step`, placed() === 1, `confirm calls ${placed()}`);
+}
+// One confirmation at a time: a second place_order while one is open neither prepares nor shows again.
  {
   const k = makePage({ordered:true}); k.cart.i['3:5'] = 1;
   const count = (suffix) => k.__calls.filter(c=>c.url.endsWith(suffix)).length;
   await k.liveRunTool({name:'search_products',args:{q:'لبن'}}); simulated(k,'لبن'); await wait();
   simulated(k,'ورينى السلة'); await k.liveRunTool({name:'show_invoice',args:{heard:'ورينى السلة'}}); await wait();
-  const first = await k.liveRunTool({name:'place_order',args:{heard:'أكد الطلب'}}); await wait();
+  const first = await k.liveRunTool({name:'place_order',args:{heard:'وريني السلة'}}); await wait();
   const prep = count('/live/prepare-order');
   const second = await k.liveRunTool({name:'place_order',args:{heard:'Ayo.'}}); await wait();
   check('a second place_order while a confirmation is open is refused as pending', first?.status === 'confirm_shown' && second?.status === 'confirm_pending' && count('/live/prepare-order') === prep && !count('/orders/confirm'));
