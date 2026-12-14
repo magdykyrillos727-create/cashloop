@@ -30,7 +30,17 @@
     if (sinkEl && sinkEl.paused) { try { void sinkEl.play()?.catch?.(() => {}); } catch (e) {} }
     return sinkDest || ctx.destination;
   }
+  // The model streams 24 kHz PCM. A context at the hardware rate (44.1/48 kHz) resamples every chunk on its own, and the
+  // seams between independently resampled chunks tick. A 24 kHz context plays them as they are; 'playback' asks for a
+  // larger hardware buffer, which trades a few ms of latency for far fewer dropouts on a busy phone.
+  function makeOutCtx() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { return new AC({ sampleRate: 24000, latencyHint: 'playback' }); } catch (e) {}
+    try { return new AC({ latencyHint: 'playback' }); } catch (e) {}
+    return new AC();
+  }
   let playHead = 0, playing = [], acc = [], running = false, starting = false;
+  let pcmWait = [], pcmWaitBusy = false;
 
   // A small, session-local trace. No content is stored or sent. Only the user's Copy tap exports it.
   let trace = null;
@@ -133,7 +143,7 @@
     if (!trace) beginTrace();
     button.textContent = 'اختبار النغمة…';
     try {
-      if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!outCtx) outCtx = makeOutCtx();
       const c = outCtx;
       traceContext(c, 'out');
       traceEvent('tone.tap', [c.state, navigator.userActivation?.isActive ?? null, !!micStream]);
@@ -1284,14 +1294,30 @@
 
   // ── audio out ───────────────────────────────────────────────────────────────────────────────────
   function playPcm(data, mime) {
-    if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!outCtx) outCtx = makeOutCtx();
     if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void resumeAudio(outCtx, 'out')?.catch(() => {});
     const rate = Number((/rate=(\d+)/.exec(mime || '') || [])[1] || 24000);
     const t = trace, now = t ? wall() : 0;
     // iOS stops the output context for a call, a lock or an audio-session change. Scheduling into a frozen clock piles
-    // the whole reply up and plays it back as one burst when it resumes, which is the screech he hears. While it is
-    // not running, the audio is dropped instead of queued.
-    if (outCtx.state !== 'running') { if (t) t.pcm.dropped = (t.pcm.dropped || 0) + 1; return; }
+    // the whole reply up and plays it back as one burst when it resumes, which is the screech he hears. So nothing is
+    // scheduled until the context reports 'running'; until then chunks wait in pcmWait (below).
+    // A reply's first chunks often land while resume() is still settling. Dropping them cut the start of the sentence, so a
+    // short queue (about 3 s) waits for 'running' and is scheduled only then, never into a frozen clock.
+    if (outCtx.state !== 'running') {
+      if (pcmWait.length >= 60) { if (t) t.pcm.dropped = (t.pcm.dropped || 0) + 1; return; }
+      pcmWait.push([data, mime]);
+      if (!pcmWaitBusy) {
+        pcmWaitBusy = true;
+        const ctx = outCtx;
+        Promise.resolve(ctx.resume()).catch(() => {}).then(() => {
+          pcmWaitBusy = false;
+          const q = pcmWait; pcmWait = [];
+          if (ctx !== outCtx || ctx.state !== 'running') { if (t) t.pcm.dropped = (t.pcm.dropped || 0) + q.length; return; }
+          for (const [d, m] of q) { try { playPcm(d, m); } catch (e) {} }
+        });
+      }
+      return;
+    }
     if (t) {
       const p=t.pcm;
       if (++p.received === 1) traceEvent('pcm.first', [outCtx.state, rate, /rate=/.test(mime || ''), outCtx.sampleRate]);
@@ -1312,7 +1338,7 @@
     // The scheduling base comes from the context's own clock at the moment of scheduling, never from a stored value or a
     // performance.now() reading. His trace showed a first-chunk "lead" of -34923 ms because the base was still 0 when it
     // was measured; both numbers are logged now so the arithmetic is visible.
-    if (playHead <= outCtx.currentTime) playHead = outCtx.currentTime + 0.10;
+    if (playHead <= outCtx.currentTime) playHead = outCtx.currentTime + 0.22; // cushion for network jitter: a late chunk under 0.2 s no longer leaves a hole
     if (t) {
       const p=t.pcm, lead=ms(playHead-outCtx.currentTime);
       p.minLeadMs=p.minLeadMs===null ? lead : Math.min(p.minLeadMs,lead);
@@ -1349,7 +1375,7 @@
       traceEvent('pcm.cut', [reason,playing.length,ms(playHead-outCtx.currentTime)]);
     }
     for (const s of playing) { if (trace) cancelledSources.add(s); try { s.stop(); } catch (e) {} }
-    playing = []; playHead = 0;
+    playing = []; playHead = 0; pcmWait = [];
   }
 
   // keepInput: the capture is torn down but the input AudioContext is left open. iOS only lets a context start inside
@@ -1390,7 +1416,7 @@
   }
   function primeAudio() {
     try {
-      if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!outCtx) outCtx = makeOutCtx();
       traceContext(outCtx, 'out');
       if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void resumeAudio(outCtx, 'out')?.catch(() => {});
       if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
