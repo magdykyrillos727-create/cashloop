@@ -52,7 +52,9 @@
   let ringPlayed = 0, ringPlayedSeen = 0, ringPlayedUntil = 0;
   // A route left in localStorage from an earlier test was still silencing the phone days later, and nothing on screen
   // said which one was active. The choice now lasts one session: the address bar or the console, then it is gone.
-  const routeFromUrl = (() => { try { const m = /[?&]route=(direct|element)/.exec(String(location.search || '')); return (m && m[1]) || null; } catch (e) { return null; } })();
+  // A tab left on ?route=direct kept silencing the phone, and nothing on screen said why. The address bar can now only
+  // ask for the route that works; direct is a console experiment (liveAudioRoute('direct')).
+  const routeFromUrl = (() => { try { const m = /[?&]route=(direct|element)/.exec(String(location.search || '')); return m && m[1] === 'element' ? 'element' : null; } catch (e) { return null; } })();
   let route = routeFromUrl === 'direct' ? 'direct' : 'element';
   const routeName = () => (route === 'direct' ? 'المسار المباشر' : 'مسار الوسيط');
   // The route is his to try on his phone, from the address bar or from the console: liveAudioRoute('direct'|'element').
@@ -158,7 +160,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0,ringDepth:0,ringUnder:0,ringWrittenMs:0,ringPlayedMs:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0,ringDepth:0,ringUnder:0,ringWrittenMs:0,ringPlayedMs:0,echoPeak:0,bargein:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -391,6 +393,20 @@
     }
     return imageLookups.get(key);
   }
+  // The invoice used to print the address only after the order was prepared, and the only field that could set one was
+  // in the cart drawer - so from the assistant's own invoice the order could never be confirmed by a guest who had
+  // never typed it. This is the same value, the same storage key and the same rule as the drawer's field.
+  function addressField(into) {
+    const box = el('div', '', 'lv-addr-box', into);
+    el('b', 'عنوان التوصيل', '', box);
+    const value = typeof addr === 'string' ? addr.trim() : '';
+    if (value) { el('div', value, 'lv-addr-known', box); return; }
+    const input = el('input', '', 'lv-addr-input', box);
+    input.id = 'lv-addr';
+    input.type = 'text'; input.placeholder = 'الشارع، العلامة المميزة';
+    input.value = '';
+    input.oninput = () => { addr = input.value; try { localStorage.addr = addr; } catch (e) {} };
+  }
   const el = (tag, text, css, into) => {
     const n = document.createElement(tag);
     n.className = css || '';
@@ -595,7 +611,7 @@
       }
       if (checkout?.uncertain) el('p', 'راجع صفحة طلباتك الأول. التأكيد متوقف في الجلسة دي.', 'lv-confirm-hint', inv);
       else if (checkout?.id) {
-        el('div', `عنوان التوصيل: ${checkout.address}`, '', inv);
+        addressField(inv);
         el('p', 'لو السلة تمام، قول أيوه أكد الطلب. الدفع كاش عند الاستلام.', 'lv-confirm-hint', inv);
         // The on-screen half of the double confirmation his rule asks for: the spoken total is already above, and
         // this tap is his yes. Both buttons are dead while the order is being written, and neither exists before
@@ -608,6 +624,7 @@
         revealConfirm(inv, yesBtn, String(checkout.id));
       }
       else if (!q.missing?.length && !q.has_price_on_request) {
+        addressField(inv);
         el('p', 'لو السلة تمام، قول أيوه وأنا أأكد الطلب. الدفع كاش عند الاستلام.', 'lv-confirm-hint', inv);
         // The button is the fallback for a phone that did not hear him, and it does the same one step his voice does.
         const go = el('button', 'أيوه، أكّد الطلب', 'lv-add lv-confirm', inv);
@@ -669,7 +686,13 @@
     // «أيوه» and nothing at all happened, with nothing in the trace to say why. A block is now always spoken.
     const prepBlocked = (reason, say) => {
       traceEvent('checkout.blocked', [reason, liveState.invoice ? 1 : 0, liveState.quote ? 1 : 0, document.getElementById('lv-structured') ? 1 : 0]);
-      if (say) { line('bot', say); speakLocal(say); }
+      // Said once per session, not once per attempt: he said «أكد الطلب» six times and got the same sentence six times,
+      // which reads like the app is broken. After the first time the page points at the step instead of talking.
+      if (say && !saidBlocks.has(reason)) {
+        saidBlocks.add(reason);
+        line('bot', say); speakLocal(say);
+      }
+      if (reason === 'address_required') { try { document.getElementById('lv-addr')?.focus?.({ preventScroll: false }); } catch (e) {} }
       return { status: reason, placed: false, blocked: reason, say };
     };
     if (checkout) { traceEvent('checkout.already', checkout.armed ? 'armed' : 'preparing'); return { status: 'awaiting_customer', placed: false }; }
@@ -725,6 +748,7 @@
   // a second yes while that runs does nothing. This is the voice path; the button below calls the same function for a
   // phone that did not hear him.
   let oneGo = false, prepRetry = 0;
+  const saidBlocks = new Set();
   async function confirmOneGo() {
     if (oneGo || checkout?.committing || checkout?.uncertain) return;
     oneGo = true;
@@ -1143,6 +1167,20 @@
   // The other direction of the same rule: if the page already answered this sentence, a tool call that lands a moment
   // later must not do it again.
   let micGated = false, lastInputRate = null, reconnectTries = 0;
+  // The provider takes 16 kHz PCM. A context at the hardware rate (48 kHz) meant the page decimated by averaging three
+  // samples with no filter, folding everything above 8 kHz back into the speech band - noise the transcriber then
+  // spelled as Latin words. Asked for at 16 kHz, the browser does the resampling with its own filter and the page sends
+  // the frames through unchanged.
+  const makeInCtx = () => {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { return new AC({ sampleRate: 16000, latencyHint: 'interactive' }); } catch (e) {}
+    try { return new AC({ sampleRate: 16000 }); } catch (e) {}
+    return new AC();
+  };
+  // The gate: while the model speaks the mic carries silence, not a quiet copy of the speaker. A real voice near the
+  // phone is far louder than the echo, so a level above the echo opens it again and barge-in still works.
+  const BARGE_RMS = 0.08, BARGE_FRAMES = 3;
+  let bargeLoud = 0, bargedIn = false;
   // One voice at a time. The app's own line wins: the model's audio is cut and its remaining packets for that turn
   // are dropped, so the two voices never play over each other.
   let appSpeaking = false, muteUntil = 0, turnOpen = false;
@@ -1350,7 +1388,7 @@
     if (micStream) return;
     try {
       micStream = await (mic || primeAudio());
-      if (!inCtx || inCtx.state === 'closed') inCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!inCtx || inCtx.state === 'closed') inCtx = makeInCtx();
       lastInputRate = inCtx.sampleRate || lastInputRate;
       if (inCtx.state === 'suspended') await resumeAudio(inCtx, 'in');
     } catch (e) {
@@ -1402,10 +1440,23 @@
     // Three clocks now say "the model is talking": the BufferSource queue, the app's own voice, and the ring, whose end
     // time the page tracks itself because nothing else in the page can see it.
     const speakingNow = playing.length > 0 || (outCtx && (playHead + 0.35 > outCtx.currentTime || ringPlayedUntil + 0.35 > outCtx.currentTime)) || !!window.speechSynthesis?.speaking;
-    if (speakingNow !== micGated) { micGated = speakingNow; traceEvent('mic.gated', speakingNow); }
-    if (speakingNow && trace) trace.echoFrames++;
-    const gain = speakingNow ? 0.4 : 1;
-    for (let i = 0; i < f32.length; i++) acc.push(f32[i] * gain);
+    if (!speakingNow) { bargedIn = false; bargeLoud = 0; }
+    // While the model speaks, the capture carries silence instead of a copy of the speaker at 0.4: the transcriber was
+    // hearing the assistant, and its own voice is what came back spelled in Latin letters. The level of the raw frame is
+    // what decides whether a real voice has arrived; echoPeak records it so the threshold is set from the phone, not a
+    // guess.
+    const gate = speakingNow && !bargedIn;
+    if (gate !== micGated) { micGated = gate; traceEvent('mic.gated', gate); }
+    if (gate) {
+      let sum = 0;
+      for (let i = 0; i < f32.length; i++) sum += f32[i] * f32[i];
+      const rms = Math.sqrt(sum / (f32.length || 1));
+      if (trace) { trace.echoFrames++; if (rms > (trace.pcm.echoPeak || 0)) trace.pcm.echoPeak = Math.round(rms * 1000) / 1000; }
+      bargeLoud = rms >= BARGE_RMS ? bargeLoud + 1 : 0;
+      if (bargeLoud >= BARGE_FRAMES) { bargedIn = true; micGated = false; if (trace) trace.pcm.bargein = (trace.pcm.bargein || 0) + 1; traceEvent('mic.bargein', Math.round(rms * 1000) / 1000); }
+    }
+    const mute = speakingNow && !bargedIn;
+    for (let i = 0; i < f32.length; i++) acc.push(mute ? 0 : f32[i]);
     const ratio = inCtx.sampleRate / 16000;
     const need = Math.round(1600 * ratio);
     while (acc.length >= need) {
@@ -1541,7 +1592,7 @@
     if (inCtx && !keepInput) { try { inCtx.close(); } catch (e) {} inCtx = null; }
     clearTimeout(setupTimer); clearTimeout(frameTimer);
     restoreCaptureSession();
-    acc = []; running = false; starting = false; startedByTap = false; pendingReply = ''; heard = ''; offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; basketOpenedThisTurn = false; if (!checkout?.committing) checkout = null;
+    acc = []; running = false; starting = false; startedByTap = false; pendingReply = ''; heard = ''; saidBlocks.clear(); offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; basketOpenedThisTurn = false; if (!checkout?.committing) checkout = null;
     document.body.classList.remove('lv-on');
   }
 
@@ -1572,7 +1623,7 @@
       traceContext(outCtx, 'out');
       void ensureRing();
       if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') void resumeAudio(outCtx, 'out')?.catch(() => {});
-      if (!inCtx) inCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!inCtx) inCtx = makeInCtx();
       traceContext(inCtx, 'in');
       if (inCtx.state === 'suspended') resumeAudio(inCtx, 'in');
     } catch (e) {}
@@ -1596,7 +1647,7 @@
       return;
     }
     if (!starting) { beginTrace(); if (typeof ai2WarmVoice === 'function') ai2WarmVoice(); }
-    if (routeFromUrl) line('bot', 'الصوت على ' + routeName() + '.');
+    line('bot', 'الصوت على ' + routeName() + '.');
     setState('بجهز المايك…');
     micFailed = false;
     startedByTap = true;
@@ -1617,6 +1668,13 @@
 (function () {
   const css = `.v-mic-live{background:#1f6feb;color:#fff;border:none;border-radius:50%;width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;margin-inline-start:8px}
 .lv-on .v-mic-live{background:#e53935;animation:lvpulse 1.6s infinite}
+/* Two microphones side by side on one screen is a question he should not have to ask: while the live session is open,
+   the storefront's own recogniser button steps aside and the assistant owns the microphone. */
+.lv-on .v-mic,.lv-on .v-mic2{display:none!important}
+.lv-addr-box{margin:8px 0;padding:8px 10px;border:1px solid #e3e7ee;border-radius:10px}
+.lv-addr-box b{display:block;font-size:13px;margin-bottom:4px}
+.lv-addr-input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfd6e2;border-radius:8px;font:inherit}
+.lv-addr-known{font-size:14px}
 @keyframes lvpulse{0%{box-shadow:0 0 0 0 rgba(229,57,53,.45)}70%{box-shadow:0 0 0 16px rgba(229,57,53,0)}100%{box-shadow:0 0 0 0 rgba(229,57,53,0)}}
 .lv-state{font-size:13px;color:#5b6577;margin-top:6px;text-align:center;min-height:18px}
 .v-line{margin:6px 0;padding:8px 10px;border-radius:10px;font-size:14px;line-height:1.5}

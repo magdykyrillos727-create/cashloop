@@ -16,14 +16,16 @@ const out = [];
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
 
-function makePage({ quoteFails = false, prepareFails = false, hasPriceOnRequest = false } = {}) {
+function makePage({ quoteFails = false, prepareFails = false, hasPriceOnRequest = false, addr = 'عنوان الاختبار' } = {}) {
   const store = new Map(), calls = [], sandbox = {};
   sandbox.window = sandbox;
   sandbox.console = console;
   Object.assign(sandbox, { setTimeout, clearTimeout, AbortController, performance });
-  sandbox.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  // The page stores the address as a property (localStorage.addr = value), so the stub has to behave like the real one
+  // for both shapes.
+  sandbox.localStorage = { getItem(k) { return k in this ? String(this[k]) : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; } };
   const spoken = []; sandbox.ai2SpeakDevice = (text, done) => { spoken.push(text); done?.(); return true; };
-  sandbox.addr = 'عنوان الاختبار';
+  sandbox.addr = addr;
   const el = () => ({ parentNode: null, setAttribute() {}, getAttribute() { return null; }, children: [], replaceChildren() { this.children = []; }, textContent: '', innerHTML: '', className: '', style: { setProperty() {} }, scrollTop: 0, scrollHeight: 0,
     appendChild(n) { if (n) { this.children.push(n); n.parentNode = this; } }, insertBefore(n, b) { this.children.push(n); }, append() {},
     remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((x) => x !== this); },
@@ -127,6 +129,31 @@ async function openInvoice(opts) {
   check('a failed preparation places nothing', prepared(k) === 0);
 }
 
+// ── the address, where he is ────────────────────────────────────────────────────────────────────────
+{
+  const k = await openInvoice({ addr: '' });
+  const input = () => k.__host ? (function find(n) { if (!n) return null; if (n.id === 'lv-addr') return n; for (const c of (n.children || [])) { const hit = find(c); if (hit) return hit; } return null; })(k.__host) : null;
+  const box = input();
+  check('the invoice carries an address field when none is set', !!box, box ? 'input present' : 'no input');
+  if (box) {
+    box.value = '٥ شارع الجمهورية، المنيا';
+    box.oninput();
+    check('typing it writes the same address the drawer writes', k.addr === box.value && k.localStorage.getItem('addr') === box.value, `addr=${JSON.stringify(k.addr)} value=${JSON.stringify(box.value)} ls=${JSON.stringify(k.localStorage.getItem('addr'))} hasOninput=${typeof box.oninput}`);
+  }
+  const before = k.__spoken.length;
+  const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
+  await wait();
+  check('with the address typed in the invoice the order prepares', r?.status === 'confirm_shown' && !blockedEvents(k).includes('address_required'), `status ${r?.status}`);
+  check('and nothing had to be said about a missing address', k.__spoken.length === before + 1 && /الفاتورة جاهزة/.test(k.__spoken.at(-1) || ''), k.__spoken.at(-1));
+}
+{
+  const k = await openInvoice({ addr: '' });
+  for (let i = 0; i < 4; i++) { await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } }); await wait(); }
+  const said = k.__spoken.filter((t) => /عنوان التوصيل/.test(t)).length;
+  check('the missing-address sentence is said once, not once per attempt', said === 1, `${said} spoken lines over 4 attempts`);
+  check('and the attempts are still traced', blockedEvents(k).filter((r) => r === 'address_required').length === 4, blockedEvents(k).join(','));
+}
+
 // ── the phrasings the model actually quotes ─────────────────────────────────────────────────────────
 for (const yes of ['تأكيد الطلب', 'اكيد الطلب', 'أأكد الطلب', 'تأكيد']) {
   const k = await openInvoice();
@@ -147,6 +174,18 @@ for (const yes of ['تأكيد الطلب', 'اكيد الطلب', 'أأكد ا�
   await k.liveRunTool({ name: 'place_order', args: { heard: 'أكد الطلب' } });
   await wait(); await wait();
   check('his quoted yes still confirms after a Latin transcription', prepared(k) === 1);
+}
+
+// ── the Latin line never becomes a query the shelf is asked ─────────────────────────────────────────
+{
+  const k = makePage();
+  const searches = () => k.__calls.filter((c) => /live\/search/.test(c.url)).map((c) => decodeURIComponent(c.url));
+  simulated(k, 'a esclerose');
+  await wait();
+  await k.liveRunTool({ name: 'search_products', args: {} }); // the model sent no query of its own
+  check('a Latin transcription never becomes a search query', !searches().some((u) => /esclerose/i.test(u)), searches().join(' | ') || 'no search sent');
+  await k.liveRunTool({ name: 'search_products', args: { q: 'كلوروز' } });
+  check('the Arabic query the model sends is still what gets searched', searches().some((u) => /كلوروز/.test(u)), searches().at(-1));
 }
 
 console.log(out.join('\n'));

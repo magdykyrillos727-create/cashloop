@@ -807,13 +807,23 @@ const labBlock=()=>`<div class="card labbook"><b>${t('يوم السحب في ا�
  <div class="chiprow">${LAB_SLOTS.map(([h,l])=>`<button class="chip ${labSlot&&labSlot.hour===h?'on':''}" onclick="pickLabHour('${h}')">${esc(l)}</button>`).join('')}</div>
  ${labSlot&&labSlot.day&&labSlot.hour?'':`<div class="sub bad">${t('اختار اليوم والميعاد قبل التأكيد','Pick a day and a window before confirming')}</div>`}</div>`;
 // What the page already knows about a cart line, from the catalogue the home screen loaded. No network call.
+// After a reload the page has the basket but not one product in memory, so the drawer opened saying «صنف × 1 …» and
+// waited for the server quote before it could show a single number. The last name, unit and price each line was quoted
+// at are kept here: the drawer now opens with real numbers, and the server quote still settles the total.
+const PRICES=(()=>{try{return JSON.parse(localStorage.cl_prices||'{}')||{}}catch(e){return {}}})();
+const rememberPrice=l=>{const id=Number(l&&l.product_id),price=Number(l&&l.price);if(!id||!(price>0))return;
+ PRICES[id]={n:String(l.name||''),u:String(l.unit||''),p:price};try{localStorage.cl_prices=JSON.stringify(PRICES)}catch(e){}};
 function localLine(k,qty){const p=parseKey(k);const m=MS.find(x=>x.id==(p.merchant_id||cart.m));
  // The store list the cart used to search is not the only place this page has seen the row: a basket
  // opened from a product page or a shelf card knows the price it is showing, so it says that number.
  const pr=(m&&(m.products||[]).find(x=>x.id==p.product_id))||PC[p.product_id]||null;
+ const rem=(typeof PRICES==='object'&&PRICES)?(PRICES[p.product_id]||null):null;
  const uv=(pr&&p.variant_id&&PCV[p.product_id])?(PCV[p.product_id].find(v=>v.id==p.variant_id)||null):null;
- const price=uv&&uv.price>0?uv.price:(pr&&Number.isFinite(pr.price)?pr.price:null);
- return {...p,qty:Number(qty)||1,known:!!pr,price_on_request:!!pr?.price_on_request,name:(pr&&(pr.name_ar||pr.name))||t('صنف','Item'),price:pr && (!p.variant_id || uv) ? price : null,line:pr && price!=null && (!p.variant_id || uv) ? Math.round(price*(Number(qty)||1)) : null,unit:(pr&&pr.unit)||''};}
+ const price=uv&&uv.price>0?uv.price:(pr&&Number.isFinite(pr.price)?pr.price:(!pr&&rem?rem.p:null));
+ const name=(pr&&(pr.name_ar||pr.name))||(rem&&rem.n)||t('صنف','Item');
+ const unit=(pr&&pr.unit)||(rem&&rem.u)||'';
+ const ok=(!p.variant_id||uv);
+ return {...p,qty:Number(qty)||1,known:!!pr||!!rem,price_on_request:!!pr?.price_on_request,name,price:ok?price:null,line:ok&&price!=null?Math.round(price*(Number(qty)||1)):null,unit};}
 function localLines(){return Object.entries(cart.i).map(([k,q])=>localLine(k,q));}
 // Show the lines the page knows, never a provisional invoice total.
 function drawerLocal(msg, missing=[]){
@@ -850,6 +860,8 @@ window.openCart=async(force=false)=>{if(!cartCount())return;
   return;
  }
  QT=qt; shownQuoteKey=key;
+ // Every quoted line is remembered so the next open (and the next reload) can draw the numbers immediately.
+ (qt.stores||[]).forEach(st=>(st.lines||[]).forEach(rememberPrice));
  const missing=qt.missing||[];
  if(missing.length){drawerLocal(t('في أصناف مش متاحة دلوقتي. راجع السلة.','Some items are unavailable. Review the cart.'),missing);return}
  LAB_NEEDED=hasLabQ(qt);

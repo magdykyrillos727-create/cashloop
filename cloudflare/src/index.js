@@ -220,15 +220,19 @@ function countingDb(env, c) {
   });
   const DB = {
     prepare: (sql) => wrap(env.DB.prepare(sql), sql),
-    batch: (stmts) => {
+    exec: (sql) => { c.st++; return env.DB.exec(sql); },
+    dump: () => env.DB.dump(),
+  };
+  // Only offer batch when the binding underneath has one: a harness on plain SQLite has no batch, and a wrapper that
+  // pretended to would turn every caller's "is batch available" into a crash.
+  if (typeof env.DB.batch === 'function') {
+    DB.batch = (stmts) => {
       const list = (stmts || []).map((x) => (x && x.stmt) || x);
       const sqls = (stmts || []).map((x) => (x && x.sql) || '');
       c.st += list.length;
       return env.DB.batch(list).then((rs) => (rs || []).map((r, i) => note(r, sqls[i])));
-    },
-    exec: (sql) => { c.st++; return env.DB.exec(sql); },
-    dump: () => env.DB.dump(),
-  };
+    };
+  }
   return { ...env, DB };
 }
 
@@ -298,7 +302,7 @@ export default {
 
 async function quoteCart(env, who, items, useWallet) {
   const ids = [...new Set(items.map(i => Number(i.product_id)).filter(Boolean))];
-  const rows = await env.DB.prepare(
+  const productsSql =
     `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.unit, p.image_url, p.price_cents, p.price_on_request, p.in_stock,
             p.cashback_kind, p.cashback_value,
             cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
@@ -306,16 +310,48 @@ async function quoteCart(env, who, items, useWallet) {
             m.name AS merchant_name, m.emoji AS merchant_emoji, m.sector, m.pickup, m.cashback_bp, m.show_cashback
        FROM products p JOIN merchants m ON m.id = p.merchant_id
        LEFT JOIN cashback_rules cr ON cr.merchant_id = p.merchant_id AND cr.category = COALESCE(p.category, '')
-      WHERE p.id IN (${ids.map(() => '?').join(',')})`
-  ).bind(...ids).all();
+      WHERE p.id IN (${ids.map(() => '?').join(',')})`;
+  const vids = [...new Set(items.map(i => Number(i.variant_id)).filter(Boolean))];
+  const variantsSql = vids.length
+    ? `SELECT id, product_id, price_cents, stock, size FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
+    : null;
+  // The balances are one row of two scalar subqueries and the shelf rows are the list: two statements, one round trip.
+  // This quote sits on the path of every cart open, and the second D1 hop was half of its server time.
+  const balancesSql = `SELECT
+    CASE WHEN ? THEN 0 ELSE (SELECT COALESCE(SUM(deliveries_left),0) FROM delivery_passes WHERE user_id=?) END AS left,
+    (SELECT COALESCE(SUM(amount_cents),0) FROM wallet_entries WHERE user_id=?) AS balance`;
+  const uid = who.userId || ('guest:' + who.deviceId);
+  // Whether a pass is read at all depends on the stores, which need the shelf rows first. The batch reads it either way
+  // and the figure is settled from the priced stores below. Where the binding has no batch (a test harness on SQLite),
+  // the same statements run one at a time.
+  let rows = { results: [] }, vrows = [], balances = null, batched = false;
+  if (typeof env.DB.batch === 'function') {
+    try {
+      const answers = await env.DB.batch([
+        env.DB.prepare(productsSql).bind(...ids),
+        variantsSql ? env.DB.prepare(variantsSql).bind(...vids) : env.DB.prepare('SELECT NULL AS id WHERE 0'),
+        env.DB.prepare(balancesSql).bind(0, uid, uid),
+      ]);
+      // Only a batch that answers reads with rows is used: one that reports write metadata, or refuses the statements,
+      // would silently empty the basket, so the same statements are run one at a time instead.
+      if (answers && answers[0] && Array.isArray(answers[0].results)) {
+        rows = answers[0];
+        vrows = (answers[1] && answers[1].results) || [];
+        const bal = answers[2] || null;
+        balances = bal && (bal.results ? bal.results[0] : bal);
+        batched = true;
+      }
+    } catch (e) { batched = false; }
+  }
+  if (!batched) {
+    rows = await env.DB.prepare(productsSql).bind(...ids).all();
+    if (variantsSql) vrows = ((await env.DB.prepare(variantsSql).bind(...vids).all()).results) || [];
+    balances = await env.DB.prepare(balancesSql).bind(0, uid, uid).first();
+  }
   const by = new Map((rows.results || []).map(r => [r.id, r]));
   // A card can sell the same dish as سنجل and as دابل, each with its own price. The quote charges the
   // unit on the chip the customer picked, and says which unit that is, or the basket and the card
   // disagree by the price of the difference.
-  const vids = [...new Set(items.map(i => Number(i.variant_id)).filter(Boolean))];
-  const vrows = vids.length ? ((await env.DB.prepare(
-    `SELECT id, product_id, price_cents, stock, size FROM product_variants WHERE id IN (${vids.map(() => '?').join(',')})`
-  ).bind(...vids).all()).results || []) : [];
   const vby = new Map(vrows.map(v => [Number(v.id), v]));
   const groups = new Map();
   let por = 0;
@@ -355,12 +391,9 @@ async function quoteCart(env, who, items, useWallet) {
   }));
   const subtotal = stores.reduce((a, s) => a + s.gross, 0);
   const allCollectOnly = stores.length > 0 && stores.every(s => s.sector === 'lab' || s.pickup === 1);
-  const uid = who.userId || ('guest:' + who.deviceId);
-  const balances = await env.DB.prepare(`SELECT
-    CASE WHEN ? THEN 0 ELSE (SELECT COALESCE(SUM(deliveries_left),0) FROM delivery_passes WHERE user_id=?) END AS left,
-    (SELECT COALESCE(SUM(amount_cents),0) FROM wallet_entries WHERE user_id=?) AS balance`)
-    .bind(allCollectOnly ? 1 : 0, uid, uid).first();
-  const left = balances?.left || 0;
+  // A collection-only basket has no delivery, so its pass is not used: the batch could not know that before pricing, so
+  // the figure is settled here from the stores it just priced.
+  const left = allCollectOnly ? 0 : (balances?.left || 0);
   const passActive = !allCollectOnly && left > 0;
   const delivery = allCollectOnly ? 0 : (passActive ? 0 : DELIVERY_FEE);
   const cashback = stores.reduce((a, s) => a + s.cashback, 0);
@@ -785,7 +818,10 @@ async function handle(req, env, url) {
           model: model.startsWith('models/') ? model : 'models/' + model,
           // AUDIO, and the voice he approved. Without speechConfig the session picks its own default voice, which
           // is why the model's own turns did not sound like the assistant he chose.
-          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
+          // The session listens and answers in Egyptian Arabic. Without a language the transcriber guessed, and an
+          // Arabic drug name came back spelled in Latin letters («esclerosis» for «كلوروز»), which the search then
+          // could not answer. The voice stays the one he approved.
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { languageCode: 'ar-EG', voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
           sessionResumption: {},
           // The rules live here, not in the page: a token that leaked would still be talking as Cashloop.
           systemInstruction: { parts: [{ text: LIVE_SYSTEM }] },
@@ -818,6 +854,13 @@ async function handle(req, env, url) {
       // is minted once more without it rather than leaving him with a page that cannot connect.
       if (!r.ok && r.status === 400 && /realtimeInputConfig|automaticActivityDetection|sensitivity/i.test(t)) {
         delete body.bidiGenerateContentSetup.realtimeInputConfig;
+        r = await mint(body);
+        t = await r.text();
+      }
+      // A model that refuses the language hint still has to open a session: the same token is minted once more without
+      // it, rather than leaving him with a page that cannot connect.
+      if (!r.ok && r.status === 400 && /languageCode|language/i.test(t)) {
+        delete body.bidiGenerateContentSetup.generationConfig.speechConfig.languageCode;
         r = await mint(body);
         t = await r.text();
       }
