@@ -130,6 +130,14 @@ for (let i = 0; i < Math.min(fromOnset.length, fedFromOnset); i++) if (Math.abs(
 check('every sample he spoke after the gate opened is sent, unchanged', mismatches === 0 && fromOnset.length >= fedFromOnset - 1600, `${fromOnset.length} samples sent from the onset, ${fedFromOnset} spoken, ${mismatches} mismatched`);
 check('nothing before the pre-roll window leaks in', Math.abs(sent[0] - i16(ECHO)) <= 1 && sent.length <= preroll + fedFromOnset, `${sent.length} samples sent in total`);
 
+// The app has no voice of its own: the line it writes is handed to the model, word for word, on the open socket.
+{
+  const said = 'اكتب عنوان التوصيل من السلة الأول، وبعدها أأكد الطلب.';
+  g.liveSayModel ? g.liveSayModel(said) : null;
+  const sent = wsSent.filter((d) => typeof d === 'string' && d.includes('clientContent'));
+  check('the app hands its line to the model instead of speaking it', sent.length === 1 && sent[0].includes(said) && sent[0].includes('قول_حرفيا'), sent[0] ? sent[0].slice(0, 90) : 'nothing sent');
+}
+
 console.log(out.join('\n'));
 console.log(`\nnumbers: echo frames fed ${ECHO_FRAMES}, voice frames fed ${VOICE_FRAMES} (${fedFromOnset} samples), pre-roll ${preroll} samples, sent ${sent.length} samples, from the onset ${fromOnset.length}, mismatches ${mismatches}`);
 console.log(`\n${out.length - failed}/${out.length} checks passed`);

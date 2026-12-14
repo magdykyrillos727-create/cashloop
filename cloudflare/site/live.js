@@ -299,6 +299,23 @@
   // The assistant's voice is the model's voice, and nothing else. Every line the app used to say out loud - a missing
   // address, an empty basket, a changed price, the confirmation prompt - is written on the screen instead, and the app
   // never opens its own mouth: no TTS request, no phone voice, no second voice cutting across the model.
+  // The app has no voice of its own: every line it writes is also handed to the model to say, word for word. One
+  // sentence, one voice - the model's - and the same text on the screen, so nothing is said twice and nothing he reads
+  // is missing from what he hears.
+  let lastModelSay = '';
+  const modelSay = (text) => {
+    const say = String(text || '').trim();
+    if (!say) return false;
+    lastModelSay = say;
+    if (!ws || ws.readyState !== 1) { traceEvent('say.model', ['not_open', say.slice(0, 40)]); return false; }
+    try {
+      ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[[قول_حرفيا]] ' + say }] }], turnComplete: true } }));
+      traceEvent('say.model', say.slice(0, 40));
+      return true;
+    } catch (e) { traceEvent('say.model', ['failed', say.slice(0, 40)]); return false; }
+  };
+  window.liveLastModelSay = () => lastModelSay;
+  window.liveSayModel = modelSay;
   const announce = (text, done, bubble = true) => {
     const say = String(text || '').trim();
     if (say) {
@@ -306,6 +323,9 @@
       // see is a message he does not have.
       line(bubble ? 'bot' : 'note', say);
       traceEvent('app.say', say.slice(0, 40));
+      // A card prompt is the card's own line and the model already speaks around it; the app's own statements are the
+      // ones the model has to say out loud.
+      if (bubble) modelSay(say);
     }
     try { done?.(true); } catch (e) {}
   };
