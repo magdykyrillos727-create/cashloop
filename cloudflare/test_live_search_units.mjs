@@ -54,6 +54,18 @@ check('the 10 mg ask narrows to the 10 mg variant, not the 5 mg one', ids(ten).i
 check('a strength ask never answers a different name', !ids(ten).includes(2201) && !ids(ten).includes(3548), ids(ten).join(','));
 const five = await ask('كلير اير خمسة مجم');
 check('the 5 mg ask said as a word narrows to the 5 mg variant', five.status === 200 && ids(five).includes(16177) && !ids(five).includes(15539), ids(five).join(','));
+// «ملي جرام» and «10 mg» are the same ask as «10 مجم»: one unit, folded before the shelf is matched.
+{
+  const a = await ask('كلير اير ١٠ ملي جرام');
+  const b = await ask('كلير اير 10 mg');
+  const c = await ask('كلير اير 10 مجم');
+  const d = await ask('كلير اير عشرة ملي جرام');
+  check('«١٠ ملي جرام» finds the 10 mg row', a.status === 200 && ids(a).includes(15539) && !ids(a).includes(16177), ids(a).join(','));
+  check('«10 mg» finds the same row', b.status === 200 && ids(b).includes(15539) && !ids(b).includes(16177), ids(b).join(','));
+  check('the three ways of saying it answer the same rows, in the same order', JSON.stringify(ids(a)) === JSON.stringify(ids(c)) && JSON.stringify(ids(b)) === JSON.stringify(ids(c)), `${ids(a).join(',')} | ${ids(b).join(',')} | ${ids(c).join(',')}`);
+  check('and said as a word too', d.status === 200 && ids(d).includes(15539) && !ids(d).includes(16177), ids(d).join(','));
+}
+
 const spaced = await ask('كليراديرم كريم');
 check('a name without a strength still matches its own row', spaced.status === 200 && ids(spaced).includes(2201), ids(spaced).join(','));
 
