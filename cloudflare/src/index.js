@@ -689,21 +689,26 @@ function fuzzyNameHits(q, limit) {
       }
     }
     const saidBrand = skelOf(String(q).trim().split(/\s+/u)[0] || '');
+    // A size he said is a filter, not a preference: «315 مل» cannot be answered with a 500 ml bottle.
+    const sizes = sizeAsks(q);
     const out2 = [];
     for (const [id, cov] of counts) {
       const n = SKEL_BY_ID.get(id);
       if (!n) continue;
+      const full = n[3] || '';
+      if (!sizeOk(sizes, full)) continue;
       const bd = n[1] ? damerau(saidBrand, n[1], 3) : (n[2] ? damerau(saidBrand, n[2], 3) : 3);
-      out2.push([bd, cov, id]);
+      // The length of the name is the tie-breaker after the distance: of two brands one letter away, the one whose
+      // whole name is closest in size to what he said is the better guess.
+      out2.push([bd, -cov, Math.abs(full.length - skelOf(q).length), id]);
     }
-    out2.sort((a, b) => (a[0] - b[0]) || (b[1] - a[1]));
-    const ids2 = out2.slice(0, Math.max(limit * 4, 20)).map(([, , id]) => id);
-    const askedN = digitsOf(q);
-    if (!askedN.length) return ids2;
-    return ids2.filter((id) => {
-      const n = SKEL_BY_ID.get(id);
-      return n && askedN.every((x) => digitsOf(n[3] || '').includes(x));
-    });
+    out2.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+    if (!out2.length) return [];
+    // Everything at the best distance and the best coverage is one answer, not a ranking: he is asked «تقصد كذا ولا
+    // كذا؟» and the page shows them together. Picking one of them would be a guess dressed as a match.
+    const [bestBd, bestCov] = [out2[0][0], out2[0][1]];
+    const tied = out2.filter(([bd, cov]) => bd === bestBd && cov === bestCov).map(([, , , id]) => id);
+    return (tied.length ? tied : out2.map(([, , , id]) => id)).slice(0, Math.max(limit, 3));
   }
   const byLen = toks.slice().sort((a, b) => b.length - a.length);
   const scored = [];
@@ -740,6 +745,20 @@ function fuzzyNameHits(q, limit) {
   }
   scored.sort((a, b) => (a[0] - b[0]) || (b[1] - a[1]) || (a[2] - b[2]));
   return scored.slice(0, Math.max(limit * 4, 20)).map(([, , , id]) => id);
+}
+// The size he said, as a number and a unit: «315 مل», «500 مجم», «20 قرص».
+const SIZE_UNITS = /(مل|ملي|لتر|مجم|ملجم|جرام|جم|كجم|كيلو|قرص|اقراص|أقراص|كبسولة|كبسولات|كيس|اكياس|أكياس|فيال|امبول|شريط)/u;
+function sizeAsks(q) {
+  const out = [];
+  const re = new RegExp('(\\d+(?:[.,]\\d+)?)\\s*' + SIZE_UNITS.source, 'gu');
+  let m;
+  while ((m = re.exec(String(q || '')))) out.push([m[1].replace(/[.,]/g, ''), m[2]]);
+  return out;
+}
+function sizeOk(sizes, full) {
+  if (!sizes.length) return true;
+  const nums = digitsOf(full);
+  return sizes.every(([n, u]) => nums.includes(n) && String(full).includes(skelOf(u)));
 }
 async function skeletonSuggest(env, q, limit = 6, sector = '') {
   const keys = skeletonKeys(q).filter((k) => stripGeneric(k).length >= 3);
