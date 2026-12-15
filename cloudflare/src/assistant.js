@@ -1361,10 +1361,61 @@ function asksOf(q) {
 // the model as a question, with the shelf's whole name and its size, and never as an answer.
 let SUGGEST = null;
 function setSuggester(fn) { SUGGEST = typeof fn === 'function' ? fn : null; }
+// The three bands the live page answers by (src/index.js, behind the same ASK_FLOOR flag): a row that is not the name
+// he said, or that does not clear the runner-up, is the question «تقصد …؟», never an answer. The assistant builds its
+// own rows instead of reading the page's, so without the band here the phone answers what the page would have asked
+// about: «بنادل جوينت» came back as a confident بنادول with a price. Same letters, same folding, same numbers.
+const FLOOR_SKEL = (x) => String(x || '').normalize('NFKC').toLowerCase()
+  .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+  .replace(/[اوي]/g, '')
+  .replace(/[^\u0621-\u064A0-9a-z]/g, '');
+function floorDistance(a, b) {
+  const s1 = String(a || ''), s2 = String(b || '');
+  if (!s1.length || !s2.length) return Math.max(s1.length, s2.length);
+  let prev = Array.from({ length: s2.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= s1.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= s2.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (s1[i - 1] === s2[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[s2.length];
+}
+function applyAskFloor(q, rows) {
+  if (!rows || !rows.length) return rows;
+  const said = FLOOR_SKEL(String(q || '').replace(/\s+/g, ''));
+  if (!said.length) return rows;
+  const sim = (r) => {
+    let top = 0;
+    for (const raw of [r.name_ar, r.name_en]) {
+      const name = FLOOR_SKEL(String(raw || '').replace(/\s+/g, ''));
+      if (!name) continue;
+      top = Math.max(top, 1 - floorDistance(said, name) / Math.max(said.length, name.length, 1));
+    }
+    return top;
+  };
+  const scored = rows.map((r) => [r, sim(r)]).sort((a, b) => b[1] - a[1]);
+  const best = scored[0][1];
+  const second = scored[1] ? scored[1][1] : 0;
+  const clear = best >= 1 || second <= best - 0.04;
+  if (best < 0.3) return [];
+  for (const [r, sc] of scored) {
+    if (r._approx || r._askEn) continue;
+    if (sc < 0.85 || !clear) r._approx = { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '' };
+  }
+  return rows;
+}
 async function searchProducts(env, q, limit = 6, opts = {}) {
   if (opts.cheap) CHEAP_SEARCH = true;
   try {
-    return await searchProductsInner(env, q, limit, opts);
+    const rows = await searchProductsInner(env, q, limit, opts);
+    // One exit point, so no search path escapes the band: the exact pass, the loose letters and the consonant index
+    // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot
+    // judge another's row.
+    if (rows && rows.length && String((env && env.ASK_FLOOR) || '') === '1' && asksOf(q).length <= 1) {
+      return applyAskFloor(q, rows);
+    }
+    return rows;
   } finally {
     CHEAP_SEARCH = false;
   }
