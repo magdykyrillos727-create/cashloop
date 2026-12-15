@@ -430,6 +430,21 @@ function skelOf(x) {
 // the sound-alike form of a short word (ق↔ك، ث↔س، ذ↔ز، ض↔د، ط↔ت).
 const mergePhon = (k) => String(k || '').replace(/[قثذضط]/g, (c) => ({ 'ق': 'ك', 'ث': 'س', 'ذ': 'ز', 'ض': 'د', 'ط': 'ت' }[c]));
 const suffixKey = (k) => (String(k || '').length >= 3 ? '#' + String(k).slice(-2) : '');
+// How far a candidate's name is from what he said, in letters. Used only to rank the candidates of a weak key: a
+// suffix key is common, and the row he meant is the one whose whole name is closest.
+function skelDistance(a, b) {
+  const s1 = String(a || ''), s2 = String(b || '');
+  if (!s1.length || !s2.length) return Math.max(s1.length, s2.length);
+  let prev = Array.from({ length: s2.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= s1.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= s2.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (s1[i - 1] === s2[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[s2.length];
+}
 // One letter more, fewer or different, and nothing more: two names that differ by a whole syllable are not the same
 // name, and a medicine is never offered for another because it looked close.
 function withinOneEdit(a, b) {
@@ -544,8 +559,11 @@ async function skeletonSuggest(env, q, limit = 6) {
   const exact = best(keys);
   if (exact) ids = exact[1];
   else {
-    // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس».
-    const sfx = best([...new Set(keys.map(suffixKey).filter(Boolean))]);
+    // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس». The tail of the
+    // brand word, not of every word: the tail of «قرص» is on half the pharmacy.
+    const wq = String(q || '').split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
+    const brand = wq.find((w) => stripGeneric(w).length >= 3) || wq[0] || '';
+    const sfx = best([suffixKey(brand)].filter(Boolean));
     if (sfx) { ids = sfx[1]; conf = 0.65; level = 'suffix'; }
     else if (joined.length >= 5 && joined.length <= 24) {
       // One edit of a 200-character sentence is nobody's shelf: the near pass is for short spoken names.
@@ -556,11 +574,14 @@ async function skeletonSuggest(env, q, limit = 6) {
     if (!ids.length) {
       // The third level, for short words only: letters that sound alike are the same letter. It is a question, and
       // the pharmacy never gets it - a sound-alike drug is not a drug.
-      const ph = best([...new Set(keys.filter((k) => k.length >= 2 && k.length < 5).map((k) => '~' + mergePhon(k)))]);
+      const ph = best(brand.length >= 2 && brand.length < 5 ? ['~' + mergePhon(brand)] : []);
       if (ph) { ids = ph[1]; conf = 0.5; level = 'phonetic'; }
     }
   }
-  ids = [...new Set(ids.map(Number))].slice(0, limit * 4);
+  const weak = level === 'suffix' || level === 'phonetic';
+  // A weak key is common - «#نل» is 306 rows - so the whole key is ranked by how close each name is to what he said,
+  // and only then cut. Taking the first few before ranking was taking them in catalogue order.
+  ids = [...new Set(ids.map(Number))].slice(0, weak ? 220 : limit * 4);
   if (!ids.length) return [];
   const ph = ids.map(() => '?').join(',');
   let rows = [];
@@ -568,17 +589,19 @@ async function skeletonSuggest(env, q, limit = 6) {
     const got = await env.DB.prepare(
       `SELECT ${COLS} FROM products p JOIN merchants m ON m.id = p.merchant_id
         WHERE p.id IN (${ph}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
-    ).bind(...ids, limit * 4).all();
+    ).bind(...ids, weak ? 220 : limit * 4).all();
     rows = (got && got.results) || [];
   } catch (e) { return []; }
   // A dose or a size he said is not negotiable: «تويسونايد 0.05% كريم 20جم» must not be answered with a cream of a
   // different strength, and «جاافيرونا 300مجم 30 كبسولة» must not be answered with another brand's pack. Every
   // number he said has to be in the row's name, or the row is not offered at all.
   const asked = digitsOf(q);
+  const near = (r) => skelDistance(joined, skelOf(`${r.name_ar || ''} ${r.unit || ''}`));
   const out = rows
     .filter((r) => !asked.length || !isPharmacyRow(r) || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
     .filter((r) => level !== 'phonetic' || !isPharmacyRow(r))
-    .sort((a, b) => (Number(a.price_cents) - Number(b.price_cents)));
+    // A weak key is common: the row he meant is the one whose name is closest to what he said.
+    .sort((a, b) => (weak ? (near(a) - near(b)) : 0) || (Number(a.price_cents) - Number(b.price_cents)));
   return out.map((r) => ({ ...r, _conf: conf, _level: level })).slice(0, limit);
 }
 // The folding the trigram index was built with (migration 0022), so a lookup in it uses the same letters.

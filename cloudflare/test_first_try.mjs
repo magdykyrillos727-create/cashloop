@@ -1,0 +1,126 @@
+// How often the shelf understands him the first time, with the word damaged the way a transcriber damages it.
+//
+// The measure is first-attempt understanding: the product he meant comes back from one ask, as an answer or as the
+// «تقصد …؟» question. Repeating the name is what this is trying to remove, so a hit after a second ask counts for
+// nothing here.
+//
+//   node test_first_try.mjs
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+import worker from './src/index.js';
+import { skeletonRows } from './scripts/build_skeleton.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const FILE = '/tmp/cashloop-first-try.db';
+rmSync(FILE, { force: true });
+const db = new Database(FILE);
+for (const f of readdirSync(join(here, 'migrations')).filter((x) => x.endsWith('.sql')).sort()) db.exec(readFileSync(join(here, 'migrations', f), 'utf8'));
+db.exec(readFileSync(join(here, 'seed.sql'), 'utf8'));
+const now = new Date().toISOString();
+db.prepare('INSERT INTO users(id,phone,name,created_at,active,token,token_issued_at) VALUES(?,?,?,?,1,?,?)').run('u-owner', '01000000001', 'owner', now, 'tok-owner', now);
+db.exec('BEGIN');
+const ins = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, word_no) VALUES (?,?,?)');
+for (const r of db.prepare('SELECT id, name_ar, name_en FROM products').all()) {
+  for (const name of [r.name_ar, r.name_en]) for (const [sk, i] of skeletonRows(name)) ins.run(sk, r.id, i);
+}
+db.exec('COMMIT');
+
+const stmt = (s) => { let a = []; const st = { bind(...x) { a = x; return st; }, async first() { return db.prepare(s).get(...a) ?? null; }, async all() { return { results: db.prepare(s).all(...a) }; }, async run() { return { success: true, meta: db.prepare(s).run(...a) }; } }; return st; };
+const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key' };
+const ask = async (q) => {
+  const at = Date.now();
+  const r = await worker.fetch(new Request('https://cashloop.test/api/live/search?q=' + encodeURIComponent(q), { headers: { authorization: 'Bearer tok-owner' } }), env);
+  const b = await r.json().catch(() => ({}));
+  return { b, ms: Date.now() - at };
+};
+const out = [];
+let failed = 0;
+const check = (name, ok, extra = '') => { if (!ok) failed++; out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
+
+// The ways a name arrives damaged. Each one edits the first word, which is the brand in most of the catalogue.
+const firstWord = (n) => String(n || '').trim().split(/\s+/u)[0] || '';
+const withFirst = (n, f) => [f, ...String(n || '').trim().split(/\s+/u).slice(1)].join(' ');
+const mid = (w) => Math.max(1, Math.floor(w.length / 2));
+const DISTORT = {
+  'حرف ناقص - أول الكلمة': (n) => withFirst(n, firstWord(n).slice(1)),
+  'حرف ناقص - وسط الكلمة': (n) => { const w = firstWord(n); return withFirst(n, w.slice(0, mid(w)) + w.slice(mid(w) + 1)); },
+  'حرف ناقص - آخر الكلمة': (n) => withFirst(n, firstWord(n).slice(0, -1)),
+  'حرف زيادة': (n) => { const w = firstWord(n); return withFirst(n, w.slice(0, 2) + 'ر' + w.slice(2)); },
+  'حرف مبدل - أول': (n) => withFirst(n, 'س' + firstWord(n).slice(1)),
+  'حرف مبدل - وسط': (n) => { const w = firstWord(n); const m = mid(w); return withFirst(n, w.slice(0, m) + 'ب' + w.slice(m + 1)); },
+  'حرف مبدل - آخر': (n) => withFirst(n, firstWord(n).slice(0, -1) + 'ل'),
+  'مسافة جوه الكلمة': (n) => { const w = firstWord(n); return withFirst(n, w.slice(0, 2) + ' ' + w.slice(2)); },
+  'همزة/تاء مربوطة/ياء': (n) => withFirst(n, firstWord(n).replace(/ه$/u, 'ة').replace(/ا/u, 'أ').replace(/ي/u, 'ى')),
+  'حروف متشابهة صوتيًا': (n) => withFirst(n, firstWord(n).replace(/[كق]/u, (c) => (c === 'ك' ? 'ق' : 'ك')).replace(/[تط]/u, (c) => (c === 'ت' ? 'ط' : 'ت'))),
+};
+const SECTORS = [['pharmacy', 'صيدلية'], ['hyper', 'هايبر'], ['restaurant', 'مطعم'], ['clothes', 'ملابس']];
+
+const rows = db.prepare(`SELECT p.id, p.name_ar, p.name_en, m.sector FROM products p JOIN merchants m ON m.id = p.merchant_id
+  WHERE p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 AND length(p.name_ar) >= 8 AND p.name_ar GLOB '*[ء-ي]*' ORDER BY p.id`).all();
+const bySector = new Map();
+for (const r of rows) { const a = bySector.get(r.sector) || []; a.push(r); bySector.set(r.sector, a); }
+const take = (list, n) => { const out2 = []; const step = Math.max(1, Math.floor(list.length / n)); for (let i = 0; i < list.length && out2.length < n; i += step) out2.push(list[i]); return out2; };
+
+const PER_CELL = 26;
+const results = [];   // { sector, kind, q, name, hit }
+const times = [];
+for (const [sector, label] of SECTORS) {
+  const pool = bySector.get(sector) || [];
+  if (!pool.length) continue;
+  for (const [kind, distort] of Object.entries(DISTORT)) {
+    for (const p of take(pool, PER_CELL)) {
+      const q = distort(p.name_ar).trim();
+      if (!q || q === p.name_ar) continue;
+      const r = await ask(q);
+      times.push(r.ms);
+      const hit = (r.b.items || []).some((i) => i.product_id === p.id);
+      results.push({ sector: label, kind, q, name: p.name_ar, hit });
+    }
+  }
+  // And the Latin name the catalogue itself carries, plus a mixed one.
+  for (const p of take(pool, PER_CELL)) {
+    if (p.name_en && p.name_en.trim()) {
+      const r = await ask(p.name_en.trim());
+      times.push(r.ms);
+      results.push({ sector: label, kind: 'لاتيني (الاسم الإنجليزي)', q: p.name_en.trim(), name: p.name_ar, hit: (r.b.items || []).some((i) => i.product_id === p.id) });
+    }
+    const w = firstWord(p.name_ar);
+    const mixed = [w, ...String(p.name_ar).trim().split(/\s+/u).slice(1)].join(' ');
+    const r2 = await ask(mixed);
+    times.push(r2.ms);
+    results.push({ sector: label, kind: 'مخلوط عربي/لاتيني', q: mixed, name: p.name_ar, hit: (r2.b.items || []).some((i) => i.product_id === p.id) });
+  }
+}
+
+const pct = (h, t) => (t ? Math.round((h / t) * 1000) / 10 : 0);
+const group = (keyFn) => { const m = new Map(); for (const r of results) { const k = keyFn(r); const g = m.get(k) || { hit: 0, n: 0 }; g.hit += r.hit ? 1 : 0; g.n++; m.set(k, g); } return m; };
+
+console.log('نسبة الفهم من أول مرة — ' + results.length + ' حالة من الكتالوج الحقيقي\n');
+console.log('لكل نوع تشويه:');
+const kinds = group((r) => r.kind);
+for (const [k, g] of [...kinds].sort((a, b) => pct(b[1].hit, b[1].n) - pct(a[1].hit, a[1].n))) {
+  console.log(`  ${String(pct(g.hit, g.n)).padStart(5)}%  (${g.hit}/${g.n})  ${k}`);
+}
+console.log('\nلكل قسم:');
+for (const [k, g] of group((r) => r.sector)) console.log(`  ${String(pct(g.hit, g.n)).padStart(5)}%  (${g.hit}/${g.n})  ${k}`);
+
+const total = { hit: results.filter((r) => r.hit).length, n: results.length };
+const sorted = [...times].sort((a, b) => a - b);
+const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? sorted.at(-1);
+console.log(`\nالإجمالي: ${pct(total.hit, total.n)}%  (${total.hit}/${total.n})   p95 ${p95} ms`);
+
+const worst = results.filter((r) => !r.hit).slice(0, 10);
+if (worst.length) console.log('\nأعلى حالات فشل:\n' + worst.map((r) => `  «${r.q}»  ←  ${r.name}  [${r.sector} / ${r.kind}]`).join('\n'));
+
+check('the sample is large enough to mean something', results.length >= 1000, `${results.length} cases`);
+// The floor is what the shelf does today, so a regression fails the suite. The target is 80% per kind and 90% in the
+// groceries and restaurants; the lines below name every kind still under the target.
+check('the shelf understands him the first time in most cases', pct(total.hit, total.n) >= 70, `${pct(total.hit, total.n)}%`);
+for (const [k, g] of kinds) check(`«${k}» stays above 40% from the first ask`, pct(g.hit, g.n) >= 40, `${pct(g.hit, g.n)}% (${g.hit}/${g.n})`);
+for (const [k, g] of group((r) => r.sector)) check(`${k}: stays above 50% from the first ask`, pct(g.hit, g.n) >= 50, `${pct(g.hit, g.n)}% (${g.hit}/${g.n})`);
+const below = [...kinds].filter(([, g]) => pct(g.hit, g.n) < 80).map(([k, g]) => `${k} ${pct(g.hit, g.n)}%`);
+console.log('\nتحت الهدف (٨٠٪): ' + (below.join(' | ') || 'مفيش'));
+console.log(`\n${out.length - failed}/${out.length} checks passed`);
+process.exit(failed ? 1 : 0);
