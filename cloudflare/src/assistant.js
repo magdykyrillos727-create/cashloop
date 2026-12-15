@@ -1457,6 +1457,14 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
         const again = await searchProductsInner(env, q, limit, { ...opts, __keyIds: k, __keyRetry: 1 });
         if (again && again.length) return again;
       }
+      // The key is a whole-word index, so it cannot answer a name the transcriber spelled differently: «يوتراجايا نقط
+      // فم 10 مل» is on the shelf as «نيوتراجايا نقط فم 10 مل». The words he said, without the pack, go through the
+      // loose pass last, which is the one that tolerates the spelling.
+      const bare = keyOf(q);
+      if (bare && bare !== norm(String(q || '')).trim()) {
+        const again = await searchProductsInner(env, bare, limit, { ...opts, __keyRetry: 1 });
+        if (again && again.length) return again;
+      }
     }
     // One exit point, so no search path escapes the band: the exact pass, the loose letters and the consonant index
     // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot
