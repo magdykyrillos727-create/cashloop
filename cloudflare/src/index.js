@@ -430,6 +430,8 @@ function skelOf(x) {
 // the sound-alike form of a short word (ق↔ك، ث↔س، ذ↔ز، ض↔د، ط↔ت).
 const mergePhon = (k) => String(k || '').replace(/[قثذضط]/g, (c) => ({ 'ق': 'ك', 'ث': 'س', 'ذ': 'ز', 'ض': 'د', 'ط': 'ت' }[c]));
 const suffixKey = (k) => (String(k || '').length >= 3 ? '#' + String(k).slice(-2) : '');
+// The first three letters of the brand: the mirror of the suffix, for a mistake at the end of the word.
+const prefixKey = (k) => (String(k || '').length >= 4 ? '$' + String(k).slice(0, 3) : '');
 // How far a candidate's name is from what he said, in letters. Used only to rank the candidates of a weak key: a
 // suffix key is common, and the row he meant is the one whose whole name is closest.
 function skelDistance(a, b) {
@@ -467,7 +469,7 @@ function withinOneEdit(a, b) {
 // The keys of what he said: every run of one to three words, so the extra words of a name («226 جم», «شراب») do not
 // have to be in his sentence for the consonants to agree.
 function skeletonKeys(q) {
-  const ws = String(q || '').split(/[^\u0621-\u064A0-9]+/u).map(skelOf);
+  const ws = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf);
   const keys = [];
   for (let i = 0; i < ws.length; i++) {
     let acc = '';
@@ -550,7 +552,7 @@ async function skeletonSuggest(env, q, limit = 6) {
   const map = await loadSkelIndex(env);
   if (!map) return [];
   // The brand word he said: the first word with something in it that is not a form or a unit.
-  const wq = String(q || '').split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
+  const wq = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
   const brand = wq.find((w) => stripGeneric(w).length >= 3) || wq[0] || '';
   const COLS = `p.*, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback`;
   // The rarest key he said is the most specific: «برجدرف» hits one row, «كبسول» hits half the pharmacy.
@@ -564,7 +566,7 @@ async function skeletonSuggest(env, q, limit = 6) {
   else {
     // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس». The tail of the
     // brand word, not of every word: the tail of «قرص» is on half the pharmacy.
-    const sfx = best([suffixKey(brand)].filter(Boolean));
+    const sfx = best([suffixKey(brand), prefixKey(brand)].filter(Boolean));
     if (sfx) { ids = sfx[1]; conf = 0.65; level = 'suffix'; }
     else if (joined.length >= 5 && joined.length <= 24) {
       // One edit of a 200-character sentence is nobody's shelf: the near pass is for short spoken names.
@@ -604,7 +606,7 @@ async function skeletonSuggest(env, q, limit = 6) {
     .filter((r) => !asked.length || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
     // One letter apart at most: the weak levels are for a name heard slightly wrong, not for the nearest thing.
     .filter((r) => !weak || skelDistance(brand, brandOf(r)) <= 1)
-    .filter((r) => level !== 'phonetic' || !isPharmacyRow(r))
+    .filter((r) => level !== 'phonetic' || !isPharmacyRow(r) || asked.length)
     // A weak key is common: the row he meant is the one whose name is closest to what he said.
     .sort((a, b) => (weak ? (near(a) - near(b)) : 0) || (Number(a.price_cents) - Number(b.price_cents)));
   return out.map((r) => ({ ...r, _conf: conf, _level: level })).slice(0, limit);

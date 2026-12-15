@@ -20,12 +20,15 @@ export function skel(x) {
     // find its row.
     .replace(/[^\u0621-\u064A0-9a-z]/g, '');
 }
-export const wordsOf = (name) => String(name || '').split(/[^\u0621-\u064A0-9a-z]+/u).filter(Boolean);
+// Lowercased first: the catalogue writes its English names in capitals, and a capital is not a separator.
+export const wordsOf = (name) => String(name || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).filter(Boolean);
 // The third level: letters that sound alike in Egyptian Arabic are the same letter. ق↔ك، ث↔س، ذ↔ز، ض↔د، ط↔ت. It is
 // for short words only - a long word does not need it - and it is a question, never an answer.
 export const mergePhon = (k) => String(k || '').replace(/[قثذضط]/g, (c) => ({ 'ق': 'ك', 'ث': 'س', 'ذ': 'ز', 'ض': 'د', 'ط': 'ت' }[c]));
 // The last two letters of a word, so a mistake in the first two is still a match: «نتزابكس» for «نيزابكس».
 export const suffixKey = (k) => (String(k || '').length >= 3 ? '#' + String(k).slice(-2) : '');
+// The first three letters of the brand: the mirror of the suffix, for a mistake at the end of the word.
+export const prefixKey = (k) => (String(k || '').length >= 4 ? '$' + String(k).slice(0, 3) : '');
 // Every word, and every run of two or three words: «كلير اير» is two words of «كلير اير 10 مجم 7 أقراص» and it is
 // the whole ask «كيلر اي ار». The window is stored with its place (start * 10 + length) so a row can say which
 // words of its name were the match.
@@ -44,6 +47,8 @@ export function skeletonRows(name) {
     // word (a mistake in its first letters) and, for a short word, its sound-alike form.
     const sfx = suffixKey(ws[i]);
     if (sfx) out.push([sfx, 100 + i]);
+    const pre = prefixKey(ws[i]);
+    if (pre) out.push([pre, 300 + i]);
     if (ws[i].length >= 2 && ws[i].length < 5) out.push(['~' + mergePhon(ws[i]), 200 + i]);
   }
   return out;
