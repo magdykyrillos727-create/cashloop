@@ -1272,6 +1272,30 @@ async function handle(req, env, url) {
           ? { from: (r._approx && r._approx.from) || (r._fix && r._fix.from) || String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf }
           : null,
       }));
+      // A similarity floor and a margin over the runner-up, behind a flag that is OFF until the owner says the trade is
+      // worth it: a row that is only roughly like what he said, or one of two rows that are equally like it, is a
+      // question («تقصد …؟»), never an answer. This is what takes the substitution out of «not found».
+      if (String((env && env.ASK_FLOOR) || '') === '1' && items.length) {
+        const said = skelOf(String(q || '').replace(/\s+/g, ''));
+        const sim = (i) => {
+          const name = skelOf(String(i.name || '').replace(/\s+/g, ''));
+          return 1 - skelDistance(said, name) / Math.max(said.length, name.length, 1);
+        };
+        const scored = items.map((i) => [i, sim(i)]).sort((a, b) => b[1] - a[1]);
+        const best = scored[0][1];
+        const second = scored[1] ? scored[1][1] : 0;
+        // The three numbers come from a sweep over 1,185 cases: below 0.65 the name is not the shelf's name; two rows
+        // within 0.04 of each other are the same answer twice; and a name that already matches at 0.9 or better is
+        // never second-guessed, because that is the row he said.
+        const FLOOR = 0.65, MARGIN = 0.04, CEIL = 0.9;
+        const ambiguous = scored.length > 1 && second >= best - MARGIN && best < CEIL;
+        for (const [i, sc] of scored) {
+          if (i.approximate) continue;
+          if (sc < FLOOR || (ambiguous && sc >= best - MARGIN)) {
+            i.approximate = { from: String(q || '').slice(0, 60), to: String(i.name || ''), unit: i.unit || '', confidence: Math.round(sc * 100) / 100 };
+          }
+        }
+      }
       // Shop scoping, behind the flag: when it is on, nothing from another shop is ever shown. Off, nothing changes.
       const scopeOn = merchantScopeOn(env);
       const scopeId = Number(url.searchParams.get('merchant_id') || 0);

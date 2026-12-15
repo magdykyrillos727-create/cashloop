@@ -5,7 +5,7 @@
 // nothing here.
 //
 //   node test_first_try.mjs
-import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
@@ -28,7 +28,7 @@ for (const r of db.prepare('SELECT id, name_ar, name_en FROM products').all()) {
 db.exec('COMMIT');
 
 const stmt = (s) => { let a = []; const st = { bind(...x) { a = x; return st; }, async first() { return db.prepare(s).get(...a) ?? null; }, async all() { return { results: db.prepare(s).all(...a) }; }, async run() { return { success: true, meta: db.prepare(s).run(...a) }; } }; return st; };
-const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key' };
+const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: process.env.ASK_FLOOR || '' };
 const ask = async (q, sector = '') => {
   const at = Date.now();
   const url = 'https://cashloop.test/api/live/search?q=' + encodeURIComponent(q) + (sector ? '&sector=' + encodeURIComponent(sector) : '');
@@ -196,6 +196,12 @@ console.log(`   ج٣) الاسم الأول صح وفيه صفوف تانية م
 // (1) the sector is a preference; if its best is weak the whole catalogue is searched again.
 const tune = results.filter((r) => r.half === 'tune' && !r.nonsense);
 const evalH = results.filter((r) => r.half === 'eval' && !r.nonsense);
+// With the floor on, how many right answers turned into questions, and how many substitutions were killed.
+{
+  const asked = realCases.filter((r) => (r.asked?.items || []).some((i) => i.approximate));
+  const rightAsked = asked.filter((r) => (r.asked.items || []).some((i) => i.product_id === r.target));
+  console.log(`\nبسؤال (floor مفعّل): ${asked.length} حالة بقت سؤال = ${pct(asked.length, realCases.length)}%  |  منها الاسم الصح كان موجود: ${rightAsked.length} (ده تمن السؤال)`);
+}
 console.log(`\nنص الضبط: ${pct(tune.filter((r) => r.hit).length, tune.length)}% (${tune.length} حالة)   |   النص المحتفظ بيه: ${pct(evalH.filter((r) => r.hit).length, evalH.length)}% (${evalH.length} حالة)`);
 
 // Why each failure failed, from the two names themselves.
@@ -236,5 +242,10 @@ for (const [k, g] of kinds) check(`«${k}» stays above 40% from the first ask`,
 for (const [k, g] of group((r) => r.sector)) check(`${k}: stays above 50% from the first ask`, pct(g.hit, g.n) >= 50, `${pct(g.hit, g.n)}% (${g.hit}/${g.n})`);
 const below = [...kinds].filter(([, g]) => pct(g.hit, g.n) < 80).map(([k, g]) => `${k} ${pct(g.hit, g.n)}%`);
 console.log('\nتحت الهدف (٨٠٪): ' + (below.join(' | ') || 'مفيش'));
+// Dump every case with what came back, so a floor/margin can be swept offline instead of re-running the suite.
+writeFileSync('/tmp/first-try-cases.json', JSON.stringify(realCases.map((r) => ({
+  q: r.q, target: r.target, name: r.name, sector: r.sector, hit: r.hit, fault: r.fault,
+  items: (r.asked?.items || []).map((i) => ({ id: i.product_id, name: i.name, approx: !!i.approximate })),
+}))));
 console.log(`\n${out.length - failed}/${out.length} checks passed`);
 process.exit(failed ? 1 : 0);
