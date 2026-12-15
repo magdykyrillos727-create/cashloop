@@ -1186,7 +1186,8 @@ async function handle(req, env, url) {
         const v = Number(last);
         return v >= 1 && v <= 999 ? v : null;
       })();
-      if (bareTrail) q = q.replace(/\s*\d{1,3}\s*$/u, '').trim() || q;
+      // Not stripped here: the number may be the strength he said («كلير اير 10 مجم»). It comes off only when the
+      // name with it finds nothing at all, further down.
       const flix = flixQuery(q);
       const typo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(flix);
       const exactFlix = /^(?:flix|فليكس(?: بخاخ)?|بخاخ فليكس)$/u.test(flix);
@@ -1220,6 +1221,14 @@ async function handle(req, env, url) {
       } else {
         rows = exactFlix || exactFlixonase ? await liveFlixRows(env, exactFlixonase) : await searchProducts(env, q, 6, { cheap: true });
         T.search = Date.now() - T.start;
+      }
+      // A bare number at the end is boxes or a strength: «باراسيتامول 4». With it in the name nothing is found, so the
+      // name is asked once without it. What comes back is the question «تقصد 4 علب ولا 4 مجم؟» when it is a drug, and
+      // the count he said when it is not. A strength he said with its unit never reaches this line.
+      const carriesNumber = (r) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(String(bareTrail));
+      if (bareTrail && (!rows || !rows.length || !rows.some(carriesNumber))) {
+        const named = q.replace(/\s*\d{1,3}\s*$/u, '').trim();
+        if (named && named !== q) { rows = await searchProducts(env, named, 6, { cheap: true }); if (rows && rows.length) q = named; }
       }
       // How people say a name and how the shelf spells it are not always the same word: he said «فيليكس» and
       // the row is «فليكس». The long vowels are what move, so when the shelf answers nothing the same ask is

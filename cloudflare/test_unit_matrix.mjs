@@ -42,6 +42,7 @@ ph(9002, 'كريم مرطب 30 جم', 4500);
 hy(9003, 'لبن جهينة 1 لتر', 3000, 'لتر');
 hy(9004, 'عصير مانجا 500 مل', 1800, 'مل');
 hy(9005, 'ارز مصري 1 كجم', 2500, 'كجم');
+hy(9006, 'شيبسي بالجبنة 20 جم', 500, '');
 
 const env = { DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key' };
 const ask = async (q) => {
@@ -100,14 +101,17 @@ for (const [label, q] of [['عربي ٥٠٠', 'عصير مانجا ٥٠٠ مل']
   check('«وحدة دولية» يلاقي الصنف', (first(b) || {}).name === 'فيتامين د 100000 وحدة دولية 10 كبسولات', (first(b) || {}).name || 'مفيش');
 }
 // ٦) الرقم في آخر الجملة: عدد علب ولا تركيز
-// KNOWN GAP, not a pass: a bare number at the end is only turned into a question when the rows are already found,
-// and «باراسيتامول 4» finds none because no name carries a 4. The fix is to search the name without the number first
-// and ask when what comes back is a drug. Left uncovered on purpose so the gap is visible in every run.
+// A bare number at the end: no row carries a 4, so the name is asked without it, and what comes back is a question.
 {
   const b = (await ask('باراسيتامول 4')).body;
   const asked = String(b.qty_question || '');
-  if (asked) check('«باراسيتامول 4» بيسأل: علب ولا مجم', true, asked);
-  else console.log('GAP «باراسيتامول 4»: رقم في آخر الجملة ما بيسألش (الصنف مش بيتلقى بالرقم)');
+  check('«باراسيتامول 4» بيسأل: علب ولا مجم', asked.length > 0, asked || 'مفيش سؤال');
+  check('السؤال بيقول الرقم', asked.includes('4'), asked);
+}
+// And on a shelf that is not a pharmacy the same number is how many he wants, not a question.
+{
+  const b = (await ask('شيبسي 2')).body;
+  check('«شيبسي 2» بيبقى كمية مش سؤال', !b.qty_question && (b.items || []).some((i) => Number(i.requested_qty) === 2), `qty_q=${JSON.stringify(b.qty_question || null)} first=${(b.items || [])[0]?.requested_qty}`);
 }
 // ٧) الجرام مش بيتقري ملي
 {
