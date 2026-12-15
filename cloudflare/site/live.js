@@ -1089,8 +1089,6 @@
       // to be in the cart, and the page verifies the quantity it ended up with rather than trusting the sentence.
       if (liveState.invoice) return { status: 'invoice_open', changed: false, say: 'الفاتورة مفتوحة. عدّل بالزرار اللي جوه الفاتورة، أو اقفلها الأول.' };
       if (checkout?.committing) return { status: 'checkout_in_progress', changed: false };
-      const qty = Math.round(Number(a.qty));
-      if (!Number.isFinite(qty) || qty < 1 || qty > 20) return { status: 'bad_quantity', changed: false, say: 'الكمية لازم تكون من 1 لـ 20.' };
       const c = localCart();
       if (!c) return { status: 'no_cart', changed: false };
       const lines = cartLines();
@@ -1099,7 +1097,27 @@
       // Only a call with no id at all may fall back to the single line; a wrong id is refused, never swapped.
       if (!row && !Number(a.product_id) && lines.length === 1) row = lines[0];
       if (!row) return { status: 'not_in_cart', changed: false, say: 'قول أنهي صنف بالاسم، وفيه أكتر من صنف في السلة.' };
+      // A weighed line holds kilos in the cart (0.5 = half a kilo, the same number the cart screen's +/- steps by), so a
+      // spoken weight is turned into units of what the line is sold in. A counted line stays a whole number.
+      const mode = a.mode === 'add' || a.mode === 'subtract' ? a.mode : 'set';
+      const sale = lineSaleGrams(row);
+      const gramsAsked = Number(a.grams);
+      let amount;
+      if (Number.isFinite(gramsAsked) && gramsAsked > 0) {
+        if (!sale) return { status: 'not_weighed', changed: false, say: 'الصنف ده بيتباع بالعدد مش بالوزن. اسأله عايز كام واحد.' };
+        const scaled = 1000 * gramsAsked / sale;
+        if (!Number.isInteger(scaled) || scaled < 50 || scaled > 20000) return { status: 'bad_quantity', changed: false, say: 'الوزن ده مش مظبوط للصنف. جرّب ربع أو نص كيلو أو كيلو.' };
+        amount = scaled / 1000;
+      } else {
+        amount = Number(a.qty);
+        if (!Number.isFinite(amount) || amount <= 0) return { status: 'bad_quantity', changed: false, say: 'قول الكمية أو الوزن المطلوب.' };
+        amount = sale ? Math.round(amount * 1000) / 1000 : Math.round(amount);
+      }
       const before = Number(c.i[row.key] || 0);
+      let qty = mode === 'add' ? before + amount : mode === 'subtract' ? before - amount : amount;
+      qty = Math.round(qty * 1000) / 1000;
+      if (mode === 'subtract' && qty < (sale ? 0.05 : 1)) return { status: 'would_empty_line', changed: false, was: before, say: 'ده هيشيل الصنف كله. اسأله لو عايز يشيله، ولو وافق استخدم remove_from_cart.' };
+      if (!Number.isFinite(qty) || qty < (sale ? 0.05 : 1) || qty > 20) return { status: 'bad_quantity', changed: false, say: 'الكمية لازم تكون بين الحد الأدنى و20.' };
       c.i[row.key] = qty;
       refreshCartUi(); window.basketQuote.warm(checkoutCart(), false); renderLive();
       const saved = localCart();
@@ -1107,10 +1125,11 @@
       toolActed = true; toolActedAt = Date.now(); modelExec('set_quantity');
       const card = basketCards.get(row.key);
       const label = (card && productWords(card).title) || (typeof localLine === 'function' ? localLine(row.key, qty)?.name : '') || 'الصنف';
-      line('note', `الكمية بقت: ${label} × ${qty}`);
+      line('note', `الكمية بقت: ${label} × ${sale ? massLabel(Math.round(qty * sale)) : qty}`);
       if (liveState.invoice) void readCart(true, false, true);
-      return { status: now === qty ? 'quantity_set' : 'quantity_not_saved', qty: now, was: before, changed: now === qty };
+      return { status: now === qty ? 'quantity_set' : 'quantity_not_saved', qty: now, was: before, changed: now === qty, grams: sale ? Math.round(now * sale) : undefined };
     }
+
     if (fc.name === 'remove_from_cart') {
       if (liveState.invoice) return { status: 'invoice_open', removed: false, say: 'الفاتورة مفتوحة. امسح الصنف من جوه الفاتورة، أو اقفلها الأول.' };
       if (checkout) return { status: 'checkout_in_progress', removed: false };
@@ -1318,6 +1337,15 @@
     if (!Number.isSafeInteger(p.sale_grams) || p.sale_grams <= 0 || !Number.isSafeInteger(p.requested_grams)) return null;
     const scaled = 1000*p.requested_grams/p.sale_grams;
     return Number.isInteger(scaled) && scaled >= 50 && scaled <= 20000 ? scaled/1000 : null;
+  }
+  function lineSaleGrams(row) {
+    const card = basketCards.get(row.key);
+    if (card && Number.isSafeInteger(card.sale_grams) && card.sale_grams > 0) return card.sale_grams;
+    try {
+      const pr = typeof PC === 'object' && PC ? PC[row.product_id] : null;
+      if (pr && typeof isW === 'function' && isW(pr.unit)) return 1000;
+    } catch (e) {}
+    return null;
   }
   function massLabel(grams) {
     return grams===250 ? 'ربع كيلو' : grams===500 ? 'نص كيلو' : grams===1000 ? 'كيلو' : `${grams} جرام`;

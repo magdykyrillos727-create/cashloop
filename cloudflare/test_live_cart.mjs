@@ -419,6 +419,13 @@ for (const yes of ['أيوه', 'ابعت', 'خلاص', 'كده تمام', 'أك�
   check('setting the quantity changes the existing line to two and adds no second row', set?.changed === true && set?.qty === 2 && k.cart.i['1:15570'] === 2 && Object.keys(k.cart.i).length === 1 && one !== JSON.stringify(k.cart.i));
   const gone = await k.liveRunTool({name:'set_quantity',args:{product_id:9999, qty:3, heard:'خليهم تلاتة'}}); await wait();
   check('setting a quantity for a product that is not in the cart changes nothing', gone?.changed === false && k.cart.i['1:15570'] === 2 && Object.keys(k.cart.i).length === 1);
+  // «زوّد واحد» and «قلل واحد» are the same tool with a mode, and a subtract that would empty the line asks first.
+  const up = await k.liveRunTool({name:'set_quantity',args:{product_id:15570, qty:1, mode:'add', heard:'زود واحد'}}); await wait();
+  check('«زوّد واحد» adds one to the line', up?.changed === true && k.cart.i['1:15570'] === 3, `${up?.status} ${k.cart.i['1:15570']}`);
+  const down = await k.liveRunTool({name:'set_quantity',args:{product_id:15570, qty:1, mode:'subtract', heard:'قلل واحد'}}); await wait();
+  check('«قلل واحد» takes one off the line', down?.changed === true && k.cart.i['1:15570'] === 2, `${down?.status} ${k.cart.i['1:15570']}`);
+  const empty = await k.liveRunTool({name:'set_quantity',args:{product_id:15570, qty:5, mode:'subtract', heard:'قلل خمسة'}}); await wait();
+  check('a subtract that would empty the line asks before removing it', empty?.status === 'would_empty_line' && k.cart.i['1:15570'] === 2 && /هيشيل الصنف كله/u.test(empty?.say || ''), `${empty?.status} ${k.cart.i['1:15570']}`);
  }
  db.close();
 }

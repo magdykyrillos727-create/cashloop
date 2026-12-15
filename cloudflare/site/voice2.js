@@ -255,7 +255,7 @@ async function ai2Say(text, pick, typed, audio) {
       for (const it of wItems) {
         // the size is part of the line: the cart keys a line as merchant:product[:variant]
         const k = `${r.merchant.id}:${it.product_id}${it.variant_id ? ':' + it.variant_id : ''}`;
-        cart.i[k] = Math.max(1, Math.min(99, (cart.i[k] || 0) + (Number(it.qty) || 1)));
+        cart.i[k] = Math.max(0.05, Math.min(99, Math.round(((cart.i[k] || 0) + (Number(it.qty) || 1)) * 1000) / 1000));   // half a kilo stays 0.5, not 1
       }
       saveCart(); if (typeof cartBar === 'function') cartBar();
     }

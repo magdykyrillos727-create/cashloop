@@ -672,12 +672,14 @@ function fuzzyNameHits(q, limit) {
     // How far his first word is from the first word of the name: two names can share every other word, and the brand
     // is what tells «بيتزا فاهيتا» from «بيتزا مارجريتا».
     const bd = n[1] ? damerau(skelOf(String(q).trim().split(/\s+/u)[0] || ''), n[1], 3) : 3;
-    scored.push([cov, bd, dist, n[0]]);
+    // The brand decides first: two rows can share every other word, and «بيتزا فاهيتا» is not «بيتزا مارجريتا».
+    // Coverage breaks the tie, then the distance of the words that did not match.
+    scored.push([bd, cov, dist, n[0]]);
   }
-  scored.sort((a, b) => (b[0] - a[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+  scored.sort((a, b) => (a[0] - b[0]) || (b[1] - a[1]) || (a[2] - b[2]));
   return scored.slice(0, Math.max(limit * 4, 20)).map(([, , , id]) => id);
 }
-async function skeletonSuggest(env, q, limit = 6) {
+async function skeletonSuggest(env, q, limit = 6, sector = '') {
   const keys = skeletonKeys(q).filter((k) => stripGeneric(k).length >= 3);
   const joined = skelOf(String(q || '').replace(/\s+/g, ''));
   // A Latin ask is a name too: the catalogue carries an English name for 95% of its rows.
@@ -749,6 +751,8 @@ async function skeletonSuggest(env, q, limit = 6) {
   const brandOf = (r) => skelOf(String(r.name_ar || '').trim().split(/\s+/u)[0] || '');
   const out = rows
     .filter((r) => !asked.length || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
+    // A known sector is a preference, not a filter: the row from the shop he is standing in comes first.
+    .sort((a, b) => ((sector && (b.merchant_sector === sector ? 1 : 0)) - (sector && (a.merchant_sector === sector ? 1 : 0))))
     // One letter apart at most: the weak levels are for a name heard slightly wrong, not for the nearest thing.
     .filter((r) => !weak || skelDistance(brand, brandOf(r)) <= 1)
     .filter((r) => level !== 'phonetic' || !isPharmacyRow(r) || asked.length)
@@ -1193,7 +1197,7 @@ async function handle(req, env, url) {
         // «نيزابيكس», «نزابكس» and «نيزا بكس» are all نزبكس, and the shelf's «شامبو نيزابكس للقشرة» carries نزبكس
         // as one of its words. Rows come back ranked by how exactly the consonants agree, and every one of them is a
         // suggestion: the page asks «تقصد …؟» and no cart tool will add one on its own.
-        const heard = await skeletonSuggest(env, q, 6);
+        const heard = await skeletonSuggest(env, q, 6, String(url.searchParams.get('sector') || ''));
         T.skeleton = Date.now() - T.start - (T.search || 0);
         if (heard.length) {
           items = heard.map((r) => ({
@@ -1865,7 +1869,7 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - تأكيد الطلب: نادي place_order مرة واحدة بس لما يطلب التأكيد. لو رجعت confirm_shown أو confirm_pending يبقى التأكيد ظاهر ومستني ردّه: استنى «أيوه» أو «لا» من غير ما تنادي place_order تاني، ومن غير ما تقول إن الطلب اتسجل.
 - «أيوه» أو «تمام» بعد ظهور التأكيد معناها موافقة على الفاتورة اللي ظاهرة، مش طلب جديد: اسكت وسيب التطبيق يسجل الطلب ويقول رقمه.
 - تأكيد الإضافة واحد بس: العميل يوافق مرة، والتطبيق يقول إيه اللي اتضاف. بعد ما add_to_cart ترجع added ممنوع تسأل سؤال تاني، وممنوع تعيد اسم الصنف أو تقرا الكارت تاني، وممنوع تطلب منه يأكد تاني. اقفل دورك من غير كلام.
-- لو العميل عايز يغيّر كمية صنف موجود في السلة («خليهم اتنين»، «خلي شريط كلير اتنين»، «خليهم تلاتة»): نادي set_quantity بالـproduct_id اللي في السلة والكمية الجديدة. ممنوع تنادي add_to_cart تاني عشان تزوّد الكمية، وممنوع تضيف سطر جديد.
+- لو العميل عايز يغيّر كمية صنف موجود في السلة («خليهم اتنين»، «خلي شريط كلير اتنين»، «زوّد واحد»، «قلل واحد»): نادي set_quantity بالـproduct_id اللي في السلة، وبـqty مع mode (add/subtract/set). ولو قال وزن («خليها نص كيلو»، «زوّد ربع كيلو») ابعت grams بالجرام (250/500/1000) بدل qty. ممنوع تنادي add_to_cart تاني عشان تزوّد الكمية، وممنوع تضيف سطر جديد.
 - لما تنادي add_to_cart أو set_quantity أو remove_from_cart أو show_invoice أو place_order اكتب في heard كلام العميل بالحرف من آخر جملة قالها (مثلا: ايوه ضيفه، شيل الرز، وريني السلة، اكد الطلب). التطبيق بيطابق الكلام ده بنفسه ومش هيعمل حاجة لو مش نفس كلام العميل.
 - الوحدات بالكلام الكامل: «مجم» تتقال «ملي جرام» و«مل» تتقال «ملي». ممنوع تقول «مجرام» خالص، لا في جرعة ولا وانت بتقرا اسم منتج فيه «مجم».
 - لو الصنف رجع فيه variants أكتر من حجم (وسط/كبير أو S/M/L) والعميل مقلش حجم: اسأله تحب أنهي حجم بالأسعار اللي في variants، ومتضيفش حاجة. لو قال الحجم ابعت variant_id بتاعه في add_to_cart. ممنوع تختار حجم بداله.
@@ -1906,15 +1910,17 @@ const LIVE_TOOLS = [{
   },
 }, {
   name: 'set_quantity', behavior: 'BLOCKING',
-  description: 'يخلي كمية صنف في السلة رقم معين (مثلا «خليهم شريطين» = 2). الصنف لازم يكون في السلة.',
+  description: 'يغيّر كمية صنف موجود في السلة. «خليهم شريطين» = qty 2 و mode set. «زوّد واحد» = qty 1 و mode add. «قلل واحد» = qty 1 و mode subtract. لو العميل قال وزن («خليها نص كيلو»، «زوّد ربع كيلو») ابعت grams بالجرام (500، 250، 1000) بدل qty. الصنف لازم يكون في السلة.',
   parameters: {
     type: 'OBJECT',
     properties: {
       product_id: { type: 'INTEGER', description: 'رقم المنتج اللي في السلة' },
-      qty: { type: 'INTEGER', description: 'الكمية المطلوبة بالظبط' },
+      qty: { type: 'NUMBER', description: 'عدد الوحدات (للأصناف اللي بتتباع بالعدد). متبعتش qty مع grams.' },
+      grams: { type: 'INTEGER', description: 'الوزن بالجرام لو العميل قال وزن: ربع كيلو = 250، نص كيلو = 500، كيلو = 1000.' },
+      mode: { type: 'STRING', description: 'set = الكمية النهائية بالظبط (الافتراضي). add = زوّد على اللي في السلة. subtract = قلّل من اللي في السلة.' },
       heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها' },
     },
-    required: ['qty'],
+    required: [],
   },
 }, {
   name: 'remove_from_cart',
