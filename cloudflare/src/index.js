@@ -560,9 +560,10 @@ function namesFromLines(text) {
     const brand = parts[1] || '';
     const brandEn = parts[2] || '';
     const full = parts[3] || '';
+    const shop = Number(parts[4]) || 0;
     if (!Number.isFinite(id) || (!brand && !brandEn)) continue;
     const key = brand || brandEn;
-    out.push([id, brand, brandEn, full, key[0] || '', key[key.length - 1] || '']);
+    out.push([id, brand, brandEn, full, key[0] || '', key[key.length - 1] || '', shop]);
   }
   return out;
 }
@@ -592,13 +593,13 @@ async function buildSkelIndex(env) {
   if (!names || !names.length) {
     // A database with the rows but no packed names: the names are read once and kept the same way.
     try {
-      const t = await env.DB.prepare("SELECT id, name_ar, name_en FROM products WHERE in_stock = 1 AND COALESCE(hidden,0) = 0").all();
+      const t = await env.DB.prepare("SELECT id, name_ar, name_en, merchant_id FROM products WHERE in_stock = 1 AND COALESCE(hidden,0) = 0").all();
       names = ((t && t.results) || []).map((r) => {
         const brand = skelOf(String(r.name_ar || '').trim().split(/\s+/u)[0] || '');
         const brandEn = skelOf(String(r.name_en || '').trim().split(/\s+/u)[0] || '');
         const key = brand || brandEn;
         const words = `${r.name_ar || ''} ${r.name_en || ''}`.toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean).join(' ');
-        return [r.id, brand, brandEn, words, key[0] || '', key[key.length - 1] || ''];
+        return [r.id, brand, brandEn, words, key[0] || '', key[key.length - 1] || '', Number(r.merchant_id) || 0];
       });
     } catch (e) { names = []; }
   }
@@ -665,7 +666,7 @@ function fuzzyBrandHits(q, limit) {
 // The whole name, word by word. The brand alone misses a name whose words are all there in another order, and misses
 // a Latin name whose first word is not the one he said. Every word he said is compared to the closest word in the
 // name: coverage first (how many of his words the shelf has), then how far they are, then the dose he said.
-function fuzzyNameHits(q, limit) {
+function fuzzyNameHits(q, limit, shop = 0) {
   const names = SKEL_NAMES || [];
   if (!names.length) return [];
   const toks = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf)
@@ -695,6 +696,7 @@ function fuzzyNameHits(q, limit) {
     for (const [id, cov] of counts) {
       const n = SKEL_BY_ID.get(id);
       if (!n) continue;
+      if (shop && Number(n[6]) !== shop) continue;
       const full = n[3] || '';
       if (!sizeOk(sizes, full)) continue;
       const bd = n[1] ? damerau(saidBrand, n[1], 3) : (n[2] ? damerau(saidBrand, n[2], 3) : 3);
@@ -760,7 +762,11 @@ function sizeOk(sizes, full) {
   const nums = digitsOf(full);
   return sizes.every(([n, u]) => nums.includes(n) && String(full).includes(skelOf(u)));
 }
-async function skeletonSuggest(env, q, limit = 6, sector = '') {
+// Shop scoping, behind a flag that is OFF until the owner says otherwise: when it is on, only the shop he is standing
+// in is a candidate. Off, nothing changes.
+const merchantScopeOn = (env) => String((env && env.MERCHANT_SCOPE) || '') === '1';
+async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
+  const shop = merchantScopeOn(env) ? Number(merchantId) || 0 : 0;
   const keys = skeletonKeys(q).filter((k) => stripGeneric(k).length >= 3);
   const joined = skelOf(String(q || '').replace(/\s+/g, ''));
   // A Latin ask is a name too: the catalogue carries an English name for 95% of its rows.
@@ -780,7 +786,7 @@ async function skeletonSuggest(env, q, limit = 6, sector = '') {
   const exact = best(keys);
   // Nothing exact: the whole name is compared word by word before the key levels, because a name heard wrong rarely
   // keeps a whole key but usually keeps most of its words.
-  const byName = exact ? [] : fuzzyNameHits(q, limit);
+  const byName = exact ? [] : fuzzyNameHits(q, limit, shop);
   const close = (exact || byName.length) ? [] : fuzzyBrandHits(q, limit).filter(([d]) => d <= 1);
   if (exact) ids = exact[1];
   else if (byName.length) { ids = byName; conf = 0.7; level = 'name'; }
@@ -819,8 +825,8 @@ async function skeletonSuggest(env, q, limit = 6, sector = '') {
   try {
     const got = await env.DB.prepare(
       `SELECT ${COLS} FROM products p JOIN merchants m ON m.id = p.merchant_id
-        WHERE p.id IN (${ph}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
-    ).bind(...ids, weak ? 220 : limit * 4).all();
+        WHERE p.id IN (${ph}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0${shop ? ' AND p.merchant_id = ?' : ''} LIMIT ?`
+    ).bind(...ids, ...(shop ? [shop] : []), weak ? 220 : limit * 4).all();
     rows = (got && got.results) || [];
   } catch (e) { return []; }
   // A dose or a size he said is not negotiable: «تويسونايد 0.05% كريم 20جم» must not be answered with a cream of a
@@ -842,7 +848,7 @@ async function skeletonSuggest(env, q, limit = 6, sector = '') {
   if (out.length) return out.map((r) => ({ ...r, _conf: conf, _level: level })).slice(0, limit);
   // The key that was chosen brought nothing the shelf still sells: the name is tried before the miss stands.
   if (level !== 'name') {
-    const alt = fuzzyNameHits(q, limit).filter((id) => !ids.includes(id));
+    const alt = fuzzyNameHits(q, limit, shop).filter((id) => !ids.includes(id));
     if (alt.length) {
       const ph2 = alt.map(() => '?').join(',');
       try {
@@ -1257,6 +1263,10 @@ async function handle(req, env, url) {
           ? { from: (r._approx && r._approx.from) || (r._fix && r._fix.from) || String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf }
           : null,
       }));
+      // Shop scoping, behind the flag: when it is on, nothing from another shop is ever shown. Off, nothing changes.
+      const scopeOn = merchantScopeOn(env);
+      const scopeId = Number(url.searchParams.get('merchant_id') || 0);
+      if (scopeOn && scopeId && items.length) items = items.filter((i) => Number(i.merchant_id) === scopeId);
       // A bare number after a name is either how many boxes or the dose («باريتافا 4»). The owner's rule, 13 Dec:
       // ask one short question instead of guessing. It is only asked when the rows are drugs.
       const bareQty = bareNumberIn(q);
@@ -1278,7 +1288,7 @@ async function handle(req, env, url) {
         // «نيزابيكس», «نزابكس» and «نيزا بكس» are all نزبكس, and the shelf's «شامبو نيزابكس للقشرة» carries نزبكس
         // as one of its words. Rows come back ranked by how exactly the consonants agree, and every one of them is a
         // suggestion: the page asks «تقصد …؟» and no cart tool will add one on its own.
-        const heard = await skeletonSuggest(env, q, 6, String(url.searchParams.get('sector') || ''));
+        const heard = await skeletonSuggest(env, q, 6, String(url.searchParams.get('sector') || ''), Number(url.searchParams.get('merchant_id') || 0));
         T.skeleton = Date.now() - T.start - (T.search || 0);
         if (heard.length) {
           items = heard.map((r) => ({
@@ -1298,7 +1308,10 @@ async function handle(req, env, url) {
       // patterns over every row in the catalogue and cost three seconds on a phone, and the consonant index above
       // already answers a long name better than this does.
       if (!items.length && String(q || '').trim().split(/\s+/).filter(Boolean).length <= 3) {
-        const por = (await priceOnRequestMatches(env, q, 3).catch(() => [])).filter((r) => livePharmacyMatch(r, q));
+        const scopeShop = merchantScopeOn(env) ? Number(url.searchParams.get('merchant_id') || 0) : 0;
+        const por = (await priceOnRequestMatches(env, q, 3).catch(() => []))
+          .filter((r) => livePharmacyMatch(r, q))
+          .filter((r) => !scopeShop || Number(r.merchant_id) === scopeShop);
         onRequest = por.map((r) => ({
           product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: null, requested_pack_qty: null,
           requested_total_egp: null, requested_grams: null, merchant_id: r.merchant_id, name: r.name_ar,

@@ -150,6 +150,17 @@ for (const said of ['نيزابكس', 'نيزا بكس', 'نزابكس']) {
   check('a medicine heard with the other sound-alike letter is a question, never an answer', (med.b.items || []).filter((i) => i.product_id === 6102).every((i) => !!i.approximate), (med.b.items || []).map((i) => i.name + (i.approximate ? ' [q]' : ' [ANSWER]')).join(' | ') || 'nothing');
 }
 
+// 3e. shop scoping, behind a flag that is off by default
+{
+  const askIn = async (e, q) => { const r = await worker.fetch(new Request('https://cashloop.test/api/live/search?q=' + encodeURIComponent(q) + '&merchant_id=3', { headers: { authorization: 'Bearer tok-owner' } }), e); return await r.json(); };
+  const off = await askIn(env, 'نيزابيكس');
+  check('with the flag off, the other shop is still a candidate', (off.items || []).some((i) => i.product_id === 16700), (off.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  const on = await askIn({ ...env, MERCHANT_SCOPE: '1' }, 'نيزابيكس');
+  check('with the flag on, only the shop he is in is a candidate', !(on.items || []).some((i) => i.product_id === 16700), (on.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  const same = await askIn({ ...env, MERCHANT_SCOPE: '1' }, 'كيلر اي ار');
+  check('and a row from his own shop still comes back', (same.items || []).some((i) => [15539, 16177, 16178].includes(i.product_id)), (same.items || []).map((i) => i.name).join(' | ') || 'nothing');
+}
+
 // 4. the cleaning shelf keeps its suggestion, and a wrong shelf is never crossed
 {
   const cl = await ask('كلوروكس');
