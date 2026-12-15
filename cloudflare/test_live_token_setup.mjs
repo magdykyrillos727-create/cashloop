@@ -60,6 +60,10 @@ check('the approved voice is kept', !!setup.generationConfig?.speechConfig?.voic
 check('the transcription is on for both directions', 'inputAudioTranscription' in setup && 'outputAudioTranscription' in setup);
 check('the listening language is pinned to Egyptian Arabic, not left to detection', JSON.stringify(setup.inputAudioTranscription?.languageCodes) === JSON.stringify(['ar-EG']) && JSON.stringify(setup.outputAudioTranscription?.languageCodes) === JSON.stringify(['ar-EG']), JSON.stringify(setup.inputAudioTranscription));
 check('the browser cannot choose the model', setup.model === 'models/gemini-3.8-live', setup.model);
+// A short answer right after the assistant stops speaking was being missed: the start of speech has to be sensitive
+// enough for ordinary speech, not only for a loud, clean one.
+check('the start of speech is sensitive to a normal voice', setup.realtimeInputConfig?.automaticActivityDetection?.startOfSpeechSensitivity === 'START_SENSITIVITY_HIGH', JSON.stringify(setup.realtimeInputConfig?.automaticActivityDetection));
+check('and the end of speech does not cut the last word', setup.realtimeInputConfig?.automaticActivityDetection?.endOfSpeechSensitivity === 'END_SENSITIVITY_MEDIUM', JSON.stringify(setup.realtimeInputConfig?.automaticActivityDetection));
 
 // A provider that refuses the language hint must not leave him with a page that cannot connect.
 minted.length = 0;

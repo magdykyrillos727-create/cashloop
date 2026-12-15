@@ -1081,8 +1081,11 @@ async function handle(req, env, url) {
           // https://ai.google.dev/api/live - BidiGenerateContentSetup.realtimeInputConfig.automaticActivityDetection.
           realtimeInputConfig: {
             automaticActivityDetection: {
-              startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
-              endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+              // A short sentence after the assistant has spoken was being missed: LOW wants a louder, cleaner
+              // start than a person gives when they answer quickly. START HIGH catches the first syllable, and END
+              // MEDIUM keeps it from cutting the last one.
+              startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+              endOfSpeechSensitivity: 'END_SENSITIVITY_MEDIUM',
               prefixPaddingMs: 200,
               silenceDurationMs: 600,
             },
@@ -1640,7 +1643,8 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 - تأكيد الطلب: نادي place_order مرة واحدة بس لما يطلب التأكيد. لو رجعت confirm_shown أو confirm_pending يبقى التأكيد ظاهر ومستني ردّه: استنى «أيوه» أو «لا» من غير ما تنادي place_order تاني، ومن غير ما تقول إن الطلب اتسجل.
 - «أيوه» أو «تمام» بعد ظهور التأكيد معناها موافقة على الفاتورة اللي ظاهرة، مش طلب جديد: اسكت وسيب التطبيق يسجل الطلب ويقول رقمه.
 - تأكيد الإضافة واحد بس: العميل يوافق مرة، والتطبيق يقول إيه اللي اتضاف. بعد ما add_to_cart ترجع added ممنوع تسأل سؤال تاني، وممنوع تعيد اسم الصنف أو تقرا الكارت تاني، وممنوع تطلب منه يأكد تاني. اقفل دورك من غير كلام.
-- لما تنادي add_to_cart أو remove_from_cart أو show_invoice أو place_order اكتب في heard كلام العميل بالحرف من آخر جملة قالها (مثلا: ايوه ضيفه، شيل الرز، وريني السلة، اكد الطلب). التطبيق بيطابق الكلام ده بنفسه ومش هيعمل حاجة لو مش نفس كلام العميل.
+- لو العميل عايز يغيّر كمية صنف موجود في السلة («خليهم اتنين»، «خلي شريط كلير اتنين»، «خليهم تلاتة»): نادي set_quantity بالـproduct_id اللي في السلة والكمية الجديدة. ممنوع تنادي add_to_cart تاني عشان تزوّد الكمية، وممنوع تضيف سطر جديد.
+- لما تنادي add_to_cart أو set_quantity أو remove_from_cart أو show_invoice أو place_order اكتب في heard كلام العميل بالحرف من آخر جملة قالها (مثلا: ايوه ضيفه، شيل الرز، وريني السلة، اكد الطلب). التطبيق بيطابق الكلام ده بنفسه ومش هيعمل حاجة لو مش نفس كلام العميل.
 - الوحدات بالكلام الكامل: «مجم» تتقال «ملي جرام» و«مل» تتقال «ملي». ممنوع تقول «مجرام» خالص، لا في جرعة ولا وانت بتقرا اسم منتج فيه «مجم».
 - لو الصنف رجع فيه variants أكتر من حجم (وسط/كبير أو S/M/L) والعميل مقلش حجم: اسأله تحب أنهي حجم بالأسعار اللي في variants، ومتضيفش حاجة. لو قال الحجم ابعت variant_id بتاعه في add_to_cart. ممنوع تختار حجم بداله.
 - لو العميل طلب وزن، السعر اللي تقوله هو requested_total_egp (نصيب الوزن من العبوة)، وprice_egp هو سعر العبوة الكاملة: متقولش سعر العبوة كأنه سعر اللي طلبه.

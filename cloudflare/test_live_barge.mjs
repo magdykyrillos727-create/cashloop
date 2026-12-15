@@ -160,6 +160,20 @@ const feed = (g, level, frames) => { for (let i = 0; i < frames; i++) g.testFram
   check('a voice that arrives before any echo is measured still opens the gate', events(g, 'mic.bargein').length === 1, `${events(g, 'mic.bargein').length} barge-ins`);
 }
 
+// 5. A short answer right after the assistant stops speaking must reach the transcriber, not be swallowed by the
+//    tail of the gate. A quiet frame, far below any barge bar, is sent once the model's audio is over.
+{
+  const { g, nodes, wsSent } = make();
+  g.liveVoiceToggle();
+  await tick(80);
+  g.testContent({ modelTurn: { parts: [{ inlineData: { data: pcm(24000 * 1), mimeType: 'audio/pcm;rate=24000' } }] } });
+  g.testFrames(new Float32Array(128).fill(0.02));
+  wsSent.length = 0;
+  for (const n of nodes) n.currentTime = 3;
+  feed(g, 0.02, 20);
+  check('a quiet word right after the assistant stops is sent, not swallowed', wsSent.length > 0, `${wsSent.length} chunks sent`);
+}
+
 console.log(out.join('\n'));
 const fails = out.filter((l) => l.startsWith('FAIL')).length;
 console.log(`\n${out.length - fails}/${out.length} checks passed`);

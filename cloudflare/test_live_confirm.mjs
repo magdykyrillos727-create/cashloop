@@ -200,6 +200,16 @@ for (const yes of ['تأكيد الطلب', 'اكيد الطلب', 'أأكد ا�
   check(`«${yes}» is a yes and places once`, prepared(k) - before === 1, `confirm calls ${prepared(k) - before}`);
 }
 
+// ── a yes is a yes in either script ─────────────────────────────────────────────────────────────────
+// His trace came back «Ayo» for «أيوه», and the page answered «مش متأكد» on a yes he had already said.
+for (const yes of ['Ayo', 'أيوة', 'ايوا', 'تمام']) {
+  const k = await openInvoice();
+  const before = prepared(k);
+  await k.liveRunTool({ name: 'place_order', args: { heard: yes } });
+  await wait(); await wait();
+  check(`«${yes}» is a yes and places once`, prepared(k) - before === 1, `confirm calls ${prepared(k) - before}`);
+}
+
 // ── a Latin transcription cannot become what the page thinks he said ────────────────────────────────
 {
   const k = await openInvoice();

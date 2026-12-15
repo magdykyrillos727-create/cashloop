@@ -839,7 +839,7 @@
 
   async function handleCheckoutAnswer(input, state) {
     if (!state.armed || state.committing || state.uncertain) return;
-    const answer = normalizeVoice(input), yes = confirmWords.test(answer) || /^(?:ايوه|اه|نعم)$/u.test(answer);
+    const answer = normalizeVoice(input), yes = isConfirm(input);
     if (!yes) {
       checkout = null;
       renderLive();
@@ -1394,7 +1394,10 @@
   // Any of the ways he says yes confirm the order: «أيوه»، «ابعت»، «خلاص»، «كده تمام»، «أكد الطلب». One of them is
   // enough, by voice, and nothing asks him for a particular wording.
   const confirmAny = /^(?:(?:ايوه|ايوه كده|اه|نعم|تمام|ماشي|طيب|اوكي|اكيد|اكد|خلاص|كفايه|كده تمام|كده كويس|ابعت|ابعتها|ابعت الطلب|يلا ابعت|اتوكل|اتوكل علي الله|اكد الطلب|اكدلي الطلب|اكد الاوردر|اكد الفاتوره|اكد السله|اكيد الطلب|اكيد الاوردر|اكيد الفاتوره|اكيد السله|ااكد الطلب|ااكد الاوردر|ااكد الفاتوره|ااكد السله|تاكيد الطلب|تاكيد الاوردر|تاكيد الفاتوره|تاكيد السله|تاكيد)(?: (?:بقي|بس|كده|الطلب|الاوردر|الفاتوره|السله|علي الله))?)$/u;
-  const isConfirm = (text) => { const t = normalizeVoice(text); return confirmWords.test(t) || confirmAny.test(t); };
+  // The transcriber does not always hear «أيوه» as Arabic: his trace came back «Ayo», and the page answered
+  // «مش متأكد» on a yes he had already said. A yes is a yes in either script.
+  const yesOnly = /^(?:ayo|aywa|ayoa|aiwa|aywah|ayoh|ayuh|yes|yeah|ok|okay|ايوه|ايوا|ايوة|ايوه كده|اه|نعم|تمام|ماشي|طيب|اوكي|اوك|اكيد)$/iu;
+  const isConfirm = (text) => { const t = normalizeVoice(text); return confirmWords.test(t) || confirmAny.test(t) || yesOnly.test(t); };
   const offerReject = /^(?:لا|لأ|لاء|لا شكرا|لا مش (?:عايز|عاوز)(?:ه|ها)?|مش (?:عايز|عاوز)(?:ه|ها)?|مش محتاج(?:ه|ها)?)$/u;
   const offerAccept = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|اوك|طيب) )?(?:(?:ضيف|اضيف|هات|خد|عايز|عاوز)(?:ه|ها|هولي|لي)?(?: (?:ده|دي))?(?: (?:لل|(?:في|علي) ال)(?:فاتوره|سله))?|ايوه|اه|نعم|ماشي|تمام|اوكي|اوك)$/u;
   const pluralAnswer = /^(?:(?:ايوه|اه|تمام|ماشي) )?(?:ضيفهم|ضفهم|اضيفهم|اضفهم|ضيفهوم|ضفهم كلهم|ضيفهم كلهم|ضيف الاتنين|ضف الاتنين|ضيف دول|حطهم|حطهم في السله)(?: (?:في السله|للفاتوره|للسله))?$/u;
@@ -1446,7 +1449,10 @@
     // for «كلير اير»). Left in `heard` it hijacked the search and the yes, so he had to repeat every name. The model's
     // own query is the better record of what he said, so the Latin line is kept out and the trace keeps the pair.
     const latinHeard = !!t && !/[\u0621-\u064A]/.test(t) && /[A-Za-z]/.test(t);
-    if (latinHeard) { if (trace) traceEvent('heard.latin', [t.slice(0, 40), String(lastModelQuery || '').slice(0, 40)]); }
+    // A yes is the one thing a Latin line can be: «أيوه» came back as «Ayo» and was dropped here as if it were a
+    // product name, so he said yes and the page heard nothing. Anything longer stays out of `heard`.
+    const latinYes = latinHeard && yesOnly.test(normalizeVoice(t));
+    if (latinHeard && !latinYes) { if (trace) traceEvent('heard.latin', [t.slice(0, 40), String(lastModelQuery || '').slice(0, 40)]); }
     else heard += t;
     if (sc.interrupted) { traceEvent('provider.interrupted'); stopPlayback('provider'); pendingReply = ''; displaySearchStarted = false; if (!sc.inputTranscription?.text) return; }
     if (sc.turnComplete) {
@@ -1463,7 +1469,7 @@
         if (yes) {
           // Three things can look like a yes and are not his: the assistant's audio still playing, a phrase that is a
           // copy of what the assistant itself just said, and an answer that predates the invoice being armed.
-          const modelTalking = (!!outCtx && ((ringPlayedUntil > 0 && ringPlayedUntil + 0.35 > outCtx.currentTime) || (playHead > 0 && playHead + 0.35 > outCtx.currentTime) || playing.length > 0))
+          const modelTalking = (!!outCtx && ((ringPlayedUntil > 0 && ringPlayedUntil + 0.15 > outCtx.currentTime) || (playHead > 0 && playHead + 0.15 > outCtx.currentTime) || playing.length > 0))
             || (lastBotAudioAt > 0 && Date.now() - lastBotAudioAt < 400);
           const echoOfModel = !!lastBotText && lastBotText.includes(phrase) && Date.now() - lastBotTextAt < 15000;
           // The words have to have been spoken to an invoice that already existed: a turn that began before the
@@ -1568,7 +1574,7 @@
     // A zero play head means nothing has been scheduled yet, not that a chunk is playing: read as "playing", it muted
     // the microphone for the first third of a second of every session.
     const speakingNow = playing.length > 0
-      || (outCtx && ((playHead > 0 && playHead + 0.35 > outCtx.currentTime) || (ringPlayedUntil > 0 && ringPlayedUntil + 0.35 > outCtx.currentTime)))
+      || (outCtx && ((playHead > 0 && playHead + 0.15 > outCtx.currentTime) || (ringPlayedUntil > 0 && ringPlayedUntil + 0.15 > outCtx.currentTime)))
       || !!window.speechSynthesis?.speaking;
     if (!speakingNow) { bargedIn = false; bargeLoud = 0; preRoll = []; }
     // While the model speaks, the capture carries silence instead of a copy of the speaker at 0.4: the transcriber was
