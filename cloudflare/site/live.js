@@ -1422,7 +1422,16 @@
   const normalizeVoice = (s) => {
     const fold = (x) => String(x || '').normalize('NFKC').replace(/[\u064B-\u0652\u0670\u0640]/g, '')
       .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
-    let t = fold(s).replace(/[.!؟،?,؛:]/g, ' ').replace(/\s+/g, ' ').trim();
+    // A number the customer says can arrive in Arabic-Indic digits («خلي اللبن ٢»), and every rule below reads Latin
+    // ones. The conversion happens here so one place normalises what a number is.
+    let t = fold(s).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[.!؟،?,؛:]/g, ' ').replace(/\s+/g, ' ').trim();
+    // A yes typed or heard in Latin letters is the same yes: his own trace came back «Ayo» and the page answered
+    // «مش متأكد». A Latin word that is not a yes stays as it is (lowercased) - the catalogue carries Latin names.
+    if (/^[A-Za-z\s.]+$/.test(t)) {
+      const low = t.toLowerCase().replace(/[^a-z]/g, '');
+      if (/^(?:ayo|aywa|ayoa|aiwa|aywah|ayoh|ayuh|yes|yeah|ok|okay)$/.test(low)) return 'ايوه';
+      return low;
+    }
     const name = fold((typeof AI2 === 'object' && AI2 && AI2.name) || 'ياسمين').replace(/[.*+?^${}()|[\]\\]/g, '');
     for (let i = 0; i < 3; i++) {
       const before = t;

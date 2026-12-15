@@ -803,3 +803,6 @@ body:has(.v-control-dock) nav.tabs{display:none}
 /* The build he is running, printed at the very bottom of the page. The cart bar floats above the tabs, so the
    stamp clears it instead of sitting behind it. */
 body.has-cart #buildstamp{margin-bottom:52px}
+
+.lv-addr{margin-top:12px;padding:12px;border:1px solid #ecd9df;border-radius:14px;background:#fff}
+.lv-addr-input{width:100%;box-sizing:border-box;min-height:44px;margin:6px 0 8px;padding:0 12px;border:1px solid #d9c3ca;border-radius:12px;font:inherit}

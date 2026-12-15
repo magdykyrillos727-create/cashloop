@@ -34,4 +34,8 @@ for (const p of ['ضيف رز','ايوه ضيفه','ضيفهولي','هات رب
   check('add: ' + p, api.addIntent(n(p)), true);
 for (const p of ['ماتضيفش الرز','متضيفش اللبن','لا تضيف حاجة','لا ضيفه','مش عايز اضيف','بلاش تضيف','هات سعر اللبن','هاتلي كاش باك الرز','هات بكام الرز','فين الرز','وريني اللبن','ايه اللي تضيفه','الرز غالي'])
   check('not an add: ' + p, api.addIntent(n(p)), false);
+// The transcriber writes a short yes in Latin letters, and digits in Arabic-Indic form.
+for (const p of ['Ayo.','Aywa','ayo','Yes','ok','Okay']) check('latin yes: ' + p, n(p), 'ايوه');
+check('arabic-indic digits', n('خلي اللبن ٢'), 'خلي اللبن 2');
+check('a latin word that is not a yes stays', n('Panadol'), 'panadol');
 console.log(`${pass}/${pass + fail} passed`); process.exit(fail ? 1 : 0);
