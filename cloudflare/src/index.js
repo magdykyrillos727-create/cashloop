@@ -463,12 +463,25 @@ function skeletonKeys(q) {
 // A dose is a medicine, whatever shelf it lands on: «امكسيسيلين 500 مجم» was answered with coffee capsules and
 // dishwasher tablets. An ask that carries a number and a unit is not offered a consonant guess at all.
 const DOSE_ASK = /\d[\d.,]*\s*(?:مجم|ملجم|ملغم|مج|mg|مل|ml|جم|g|%|٪|قرص|اقراص|أقراص|كبسول|شريط|امبول|أمبول|فيال|لبوس|نقط|بخاخ)/iu;
+// A word that says the form or the unit is on half the shelf. A consonant match on «كبسول» alone offered
+// «ايجي فيرون» for «جاافيرونا 300مجم 30 كبسولة»; a key has to carry something that names the product.
+const GENERIC_SKELS = new Set(['كبسوله', 'كبسولات', 'اقراص', 'قرص', 'شراب', 'كريم', 'مرهم', 'بخاخ', 'قطره', 'نقط',
+  'حقن', 'امبول', 'فيال', 'لبوس', 'فوار', 'جرعه', 'محلول', 'جل', 'حبوب', 'دوا', 'دواء', 'علاج', 'سبراي', 'مجم',
+  'ملجم', 'مل', 'جرام', 'جم', 'اكياس', 'كيس', 'شامبو', 'صابون', 'بودره', 'لوشن', 'غسول', 'زيت', 'ماء', 'مياه']
+  .map((w) => skelOf(w)));
+// A key made only of form and unit words - «15مجم 20 قرص» - is on every shelf and names nothing: for
+// «انوريفابان 15مجم 20 قرص» it offered four unrelated drugs that share the dose. What is left of a key after its
+// generic parts are taken out has to be at least three letters of a name.
+const stripGeneric = (k) => {
+  let x = String(k || '').replace(/\d+/gu, '');
+  for (const g of GENERIC_SKELS) if (g.length >= 2) x = x.split(g).join('');
+  return x;
+};
 async function skeletonSuggest(env, q, limit = 6) {
-  if (DOSE_ASK.test(String(q || ''))) return [];
-  const keys = skeletonKeys(q);
+  const keys = skeletonKeys(q).filter((k) => stripGeneric(k).length >= 3);
   const joined = keys[0] || '';
   if (!joined || !/[\u0621-\u064A]/.test(joined)) return [];
-  const COLS = `p.*, m.name AS merchant_name, m.cashback_bp, m.show_cashback`;
+  const COLS = `p.*, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback`;
   const found = new Map();
   const add = (rows, conf) => {
     for (const r of rows || []) {
@@ -479,12 +492,11 @@ async function skeletonSuggest(env, q, limit = 6) {
   try {
     const ph0 = keys.map(() => '?').join(',');
     // Which of his consonant runs the shelf actually carries, and how many products each one hits: the rarest is the
-    // most specific thing he said. «كبسولة» alone hits half the pharmacy; «برجدرف» hits one row, and that row is his.
-    // Pharmacy is closed to this: a drug is answered by its exact name or not at all. A consonant match on a
-    // medicine offered «يونديرماكان» for «تويسونايد» and «ايجي فيرون» for «جاافيرونا», and a wrong drug offered to
-    // someone is worse than «مش لاقي». The other shelves - groceries, restaurants, clothes - keep the suggestion.
+    // most specific thing he said. «برجدرف» hits one row, and that row is his. The pharmacy is in this too now
+    // (the owner's decision, this morning): a drug suggestion is a question with its full name, its dose and its
+    // size, it can never be added by the model, and a dose or a size that does not agree kills it here.
     const counts = await env.DB.prepare(
-      `SELECT skel, count(*) AS c FROM product_skel WHERE skel IN (${ph0}) AND ok = 1 GROUP BY skel`
+      `SELECT skel, count(*) AS c FROM product_skel WHERE skel IN (${ph0}) GROUP BY skel`
     ).bind(...keys).all();
     const ranked = ((counts && counts.results) || [])
       .sort((a, b) => (Number(a.c) - Number(b.c)) || (String(b.skel).length - String(a.skel).length));
@@ -493,7 +505,7 @@ async function skeletonSuggest(env, q, limit = 6) {
       const exact = await env.DB.prepare(
         `SELECT ${COLS} FROM product_skel s JOIN products p ON p.id = s.product_id
            JOIN merchants m ON m.id = p.merchant_id
-          WHERE s.skel = ? AND s.ok = 1 AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
+          WHERE s.skel = ? AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
       ).bind(String(pick.skel), limit * 4).all();
       const rows = ((exact && exact.results) || [])
         .sort((a, b) => String(a.name_ar || '').length - String(b.name_ar || '').length);
@@ -503,7 +515,7 @@ async function skeletonSuggest(env, q, limit = 6) {
       const near = await env.DB.prepare(
         `SELECT s.skel, s.product_id FROM product_skel s JOIN products p ON p.id = s.product_id
            JOIN merchants m ON m.id = p.merchant_id
-          WHERE s.skel LIKE ? AND s.ok = 1 AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT 400`
+          WHERE s.skel LIKE ? AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT 400`
       ).bind(joined.slice(0, 2) + '%').all();
       const ids = [...new Set((near && near.results || []).filter((x) => withinOneEdit(joined, x.skel)).map((x) => Number(x.product_id)))].slice(0, limit * 4);
       if (ids.length) {
@@ -520,7 +532,13 @@ async function skeletonSuggest(env, q, limit = 6) {
     // here and the older consonant pass below still runs.
     return [];
   }
-  const out = [...found.values()].sort((a, b) => (b._conf - a._conf) || (Number(a.price_cents) - Number(b.price_cents)));
+  // A dose or a size he said is not negotiable: «تويسونايد 0.05% كريم 20جم» must not be answered with a cream of a
+  // different strength, and «جاافيرونا 300مجم 30 كبسولة» must not be answered with another brand's pack. Every
+  // number he said has to be in the row's name, or the row is not offered at all.
+  const asked = digitsOf(q);
+  const out = [...found.values()]
+    .filter((r) => !asked.length || !isPharmacyRow(r) || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
+    .sort((a, b) => (b._conf - a._conf) || (Number(a.price_cents) - Number(b.price_cents)));
   // A row priced on request is kept: it is still the product he named, and the card says the pharmacist confirms the
   // price. Dropping it here answered «مش موجود» for a product that is on the shelf.
   return out.slice(0, limit);
@@ -663,6 +681,7 @@ const liveGeneric = /^(?:بخاخ|بخاخه|اقراص|قرص|شراب|كريم
 // Every number in a name, with the Arabic-Indic digits written the same way and «0.9» kept as one number.
 const digitsOf = (x) => (String(x || '').replace(/[٠-٩]/gu, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
   .match(/\d+(?:[.,]\d+)?/gu) || []).map((n) => n.replace(/[.,]/gu, ''));
+const isPharmacyRow = (r) => !!(r && (r.sector === 'pharmacy' || r.merchant_sector === 'pharmacy' || r.category === 'أدوية'));
 // A medicine is answered by the name he said, whole. The rule is the owner's: a drug row comes back only when every
 // word of the ask is in its name. Two holes made it weaker than that, both measured on 280 drug names with one
 // letter dropped: «اي وان صابونة 100 جم» came back with «اي ال بي مالتيفيت 30 قرص» (the conjunction split «وان» into
@@ -672,7 +691,8 @@ const digitsOf = (x) => (String(x || '').replace(/[٠-٩]/gu, (d) => String('٠�
 function livePharmacyMatch(r, query) {
   if (r.merchant_sector !== 'pharmacy' && r.category !== 'أدوية' && !r.rx) return true;
   const terms = liveWords(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
-  const rowDigits = digitsOf(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
+  // What the customer reads decides the strength: the Arabic name and the pack on the card, not the English field.
+  const rowDigits = digitsOf(`${r.name_ar || ''} ${r.unit || ''}`);
   // A row the catalogue is known to carry under a different spelling is not a guess - his own typo list said so, and
   // the flix shelf is a known record - but the rest of what he said still has to be in the name. «دكتروز 5 و صوديوم
   // كلورايد 0.9% اولميد» was answered with «النصر 0.45%» because the correction waved the whole row through: the
@@ -681,6 +701,12 @@ function livePharmacyMatch(r, query) {
   const replaced = liveWords((r._fix && r._fix.from) || '');
   const said = liveWords(query).map(normWord).filter(w => !replaced.includes(w));
   const all = said.filter(w => !liveGeneric.test(w) && /\p{L}/u.test(w));
+  // A number he said is part of the name: «بنادول اكسترا 24 قرص» is not answered with the 48. The bare number at the
+  // end is not one - «باريتافا 4» is four boxes, and the quantity question covers it.
+  const bare = bareNumberIn(query);
+  const shortAsk = String(query).trim().split(/\s+/).length <= 3;
+  const dosePart = (bare && shortAsk) ? String(query).replace(new RegExp(`\\b${bare}\\s*$`, 'u'), '').trim() : String(query);
+  if (isPharmacyRow(r) && !digitsOf(dosePart).every(n => rowDigits.includes(n))) return false;
   // The flix shelf is four known records, and a correction off his own typo list replaces the one word he spells
   // differently. Neither is a guess, so neither is held to the spelling - but the strength still has to agree.
   if (r._flix) return digitsOf(query).every(n => rowDigits.includes(n));
@@ -938,7 +964,7 @@ async function handle(req, env, url) {
             price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
             unit: r.unit || '', shop: r.merchant_name || '', image_url: r.image_url || null,
             cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents), in_stock: !!r.in_stock, rx: !!r.rx,
-            approximate: { from: String(q || '').slice(0, 40), to: String(r.name_ar || '').slice(0, 60), confidence: r._conf },
+            approximate: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf },
           }));
           await countLive(env, 'live-search-phonetic');
         }

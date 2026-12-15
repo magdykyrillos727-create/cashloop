@@ -12,6 +12,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import worker from './src/index.js';
+import { toolDispatcher } from './src/assistant.js';
 import { skeletonRows, notMedicine } from './scripts/build_skeleton.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,12 @@ row(5003, 3, 'اي كيو بلس 30 كيس', 'IQ plus');
 row(5010, 3, 'جلوكوز 5% المتحدون محلول وريدي 500 مل', 'Glucose 5%');
 row(5011, 3, 'جلوكوز 40% المتحدون محلول وريدي 500 مل', 'Glucose 40%');
 row(5012, 3, 'صوديوم كلوريد 0.9% وجلوكوز 5% المتحدون محلول وريدي 500 مل', 'NaCl 0.9 + Glucose 5%');
+// What a consonant match must never reach: a cream of another strength, and another brand's pack.
+row(6001, 3, 'كوليروز 20 مجم 20 قرص', 'Colirose 20mg');
+row(6002, 3, 'كوليروز 40 مجم 28 قرص', 'Colirose 40mg');
+row(6003, 3, 'يونديرماكان كريم 20 جم', 'Undermacan cream');
+row(6004, 3, 'ايجي فيرون 300 مجم 20 كبسولة', 'Egy Feron 300mg');
+row(16178, 3, 'كلير اير 4 مجم 7 أكياس حبيبات', 'Clear Air 4 mg sachets');
 // The other shelves: the brand is not the first word of the name, and his ear is what the index is for.
 row(16700, 7, 'شامبو نيزابكس للقشرة والفطريات 80 ملي', 'nizapex shampoo 80ml', 'شامبو');
 row(9001, 7, 'كلوروكس مزيل البقع 90', 'Clorox', 'منظفات');
@@ -80,21 +87,31 @@ for (const said of ['نيزابكس', 'نيزا بكس', 'نزابكس']) {
   check(`«${said}» reaches شامبو نيزابكس`, ids(r).includes(16700), ids(r).join(',') || 'none');
   check(`«${said}» never reaches a medicine`, !ids(r).includes(15539) && !ids(r).includes(16701) && !ids(r).includes(16702), ids(r).join(','));
 }
-// 3. the pharmacy: the exact name answers, a near one does not
+// 3. the pharmacy: the exact name answers, a name spelled by ear is a question, and a dose that does not agree
+//    is not offered at all (the owner's rule, this morning)
 {
   const r = await ask('كلير اير');
   check('the name as the shelf writes it is an exact answer', ids(r).includes(15539) && (r.b.items || []).every((i) => !i.approximate), `${ids(r).join(',')} approx: ${(r.b.items || []).map((i) => i.approximate).join(',')}`);
   const ear = await ask('كيلر اي ار');
-  check('a medicine name spelled by ear is not guessed at', (ear.b.items || []).length === 0, (ear.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
-  check('and it never reaches another medicine', !ids(ear).includes(3548) && !ids(ear).includes(2201), ids(ear).join(',') || 'none');
-  // A spelling that is on the owner's own typo list is his word for the product, not a guess: it is answered, and
-  // not as a suggestion.
+  check('a medicine name spelled by ear is offered as a question', ids(ear).includes(15539) || ids(ear).includes(16177), (ear.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  check('and every row it offers is a question, never an answer', (ear.b.items || []).length > 0 && (ear.b.items || []).every((i) => !!i.approximate), (ear.b.items || []).map((i) => i.approximate).join(',') || 'nothing');
+  check('the question carries the whole name and the size', (ear.b.items || []).every((i) => i.approximate && i.approximate.to && i.name === i.approximate.to && i.approximate.unit != null), JSON.stringify((ear.b.items || [])[0] && (ear.b.items || [])[0].approximate || null));
+  check('and it never reaches another medicine', !ids(ear).includes(3548) && !ids(ear).includes(2201) && !ids(ear).includes(6001), ids(ear).join(',') || 'none');
+  // A strength he said picks that strength: the 4 mg rows are not offered for a 10 mg ask.
+  const ten = await ask('كيلر اي ار ١٠');
+  check('the strength he said narrows the question', ids(ten).includes(15539) && !ids(ten).includes(16177) && !ids(ten).includes(16178), ids(ten).join(',') || 'nothing');
+  // The two that failed in the sample: a cream of another strength, another brand's pack.
+  for (const said of ['تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة']) {
+    const m = await ask(said);
+    check(`«${said}» is answered with nothing`, (m.b.items || []).length === 0, (m.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  }
+  // A spelling on his own typo list is his word for the product, not a guess.
   const del = await ask('ديلتارينو');
   check('a spelling from his own typo list is answered, not guessed at', ids(del).includes(16702) && (del.b.items || []).every((i) => !i.approximate), ids(del).join(',') || 'nothing');
-  for (const said of ['كلوروز', 'تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة']) {
-    const m = await ask(said);
-    check(`«${said}» is answered with nothing in the pharmacy`, (m.b.items || []).length === 0, (m.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
-  }
+  // «كلوروز» was in his trace: it is كوليروز, and it comes back as a question with its dose.
+  const cl = await ask('كلوروز');
+  check('a brand heard as «كلوروز» is offered as كوليروز', ids(cl).includes(6001) || ids(cl).includes(6002), (cl.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  check('and it is a question, not an answer', (cl.b.items || []).length > 0 && (cl.b.items || []).every((i) => !!i.approximate), (cl.b.items || []).map((i) => i.approximate).join(',') || 'nothing');
   const pan = await ask('بنادول');
   check('«بنادول» finds the panadol row', ids(pan).includes(16701), ids(pan).join(','));
 }

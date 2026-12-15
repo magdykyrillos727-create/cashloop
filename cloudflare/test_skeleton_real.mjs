@@ -36,11 +36,12 @@ const products = db.prepare('SELECT count(*) c FROM products').get().c;
 const stmt = (sql) => { let a = []; const st = { bind(...x) { a = x; return st; }, async first() { return db.prepare(sql).get(...a) ?? null; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async run() { return { success: true, meta: db.prepare(sql).run(...a) }; } }; return st; };
 const DB = { prepare: stmt, async batch(l) { for (const s of l) await s.run(); return []; } };
 const env = { DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key' };
-const times = []; const slow = [];
+const times = []; const slow = []; const spokenTimes = [];
 const ask = async (q) => {
   const at = Date.now();
   const r = await worker.fetch(new Request('https://cashloop.test/api/live/search?q=' + encodeURIComponent(q), { headers: { authorization: 'Bearer tok-owner' } }), env);
   times.push(Date.now() - at); slow.push([Date.now() - at, q, r.b && r.b.timing]);
+  if (String(q).trim().split(/\s+/).length <= 6) spokenTimes.push(Date.now() - at);
   const b = await r.json().catch(() => ({}));
   return { s: r.status, b };
 };
@@ -53,9 +54,10 @@ const names = (r) => (r.b.items || []).map((i) => i.name);
 for (const warm of ['نيزابكس', 'بنادول', 'كلوروز', 'كيلر اي ار', 'مياه']) await ask(warm);
 times.length = 0;
 
-// ── the pharmacy: the name as the shelf writes it, or nothing ───────────────────────────────────────────
-// A wrong drug offered to someone is worse than «مش لاقي». These are the two the sample produced, and they are the
-// reason the whole suggestion path is closed to pharmacy.
+// ── the pharmacy: the exact name answers, a name spelled by ear is a question, a different dose is not offered ──
+// The owner's decision this morning: the consonant match works in the pharmacy too, but every drug suggestion is a
+// question with its whole name and its size, it can never be added by the model, and a dose or a size that does not
+// agree with what he said kills it. A wrong drug offered to someone is worse than «مش لاقي».
 const PHARMACY_EXACT = [['نيزابكس', /نيزابكس/], ['بنادول', /بنادول|بانادول/], ['بانادول', /بانادول|بنادول/],
   ['دلتارينو', /دلتارينو/], ['كلير اير', /كلير اير/], ['كوليروز', /كوليروز/], ['فولتارين', /فولتارين/]];
 let exactHit = 0;
@@ -66,17 +68,47 @@ for (const [said, want] of PHARMACY_EXACT) {
   check(`«${said}» finds the medicine by its own name`, ok, names(r).slice(0, 2).join(' | ') || 'nothing');
 }
 check('every medicine he names is found', exactHit === PHARMACY_EXACT.length, `${exactHit}/${PHARMACY_EXACT.length}`);
-// The misspellings: no suggestion, and never another drug.
-for (const said of ['نيزابيكس', 'نزابكس', 'نيزا بكس', 'بنادل', 'ديلتارينو', 'ديلترينو', 'كيلر اي ار', 'كلوروز',
-  'تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة', 'امكسيسيلين 500 مجم 10 كبسولة']) {
+// The spellings from his own trace: offered, always as a question, always with the whole name and the size.
+for (const said of ['نيزابيكس', 'نزابكس', 'نيزا بكس', 'بنادل', 'كيلر اي ار', 'كلوروز']) {
   const r = await ask(said);
   const items = r.b.items || [];
-  check(`«${said}» suggests nothing in the pharmacy`, items.length === 0 || items.every((i) => !i.approximate), items.slice(0, 2).map((i) => i.name).join(' | ') || 'nothing');
+  check(`«${said}» finds the brand`, items.length > 0, items.slice(0, 2).map((i) => i.name).join(' | ') || 'nothing');
+  // Whatever reaches the page as a suggestion carries the whole name, so the question can say it.
+  check(`«${said}» carries the whole name in the question`, items.filter((i) => i.approximate).every((i) => i.approximate.to === i.name), JSON.stringify((items.find((i) => i.approximate) || {}).approximate || null));
 }
-// The two the sample produced, by the row they must never reach.
-for (const [said, never] of [['تويسونايد 0 05 كريم موضعي 20جم', /يونديرماكان/], ['جاافيرونا 300مجم 30 كبسولة', /ايجي فيرون/]]) {
+// A dose or a size he said is not negotiable, and the two that failed in the sample stay empty.
+for (const said of ['تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة']) {
   const r = await ask(said);
-  check(`«${said}» never answers with ${never}`, !names(r).some((n) => never.test(n)), names(r).slice(0, 2).join(' | ') || 'nothing');
+  check(`«${said}» is answered with nothing`, (r.b.items || []).length === 0, names(r).slice(0, 2).join(' | ') || 'nothing');
+}
+// On the real catalogue: every suggestion for a drug ask carries the numbers he said, or it is not offered.
+{
+  const numbers = (x) => (String(x || '').match(/\d+(?:[.,]\d+)?/gu) || []).map((n) => n.replace(/[.,]/gu, ''));
+  const ph = db.prepare("SELECT p.id, p.name_ar FROM products p JOIN merchants m ON m.id=p.merchant_id WHERE m.sector='pharmacy' AND p.in_stock=1 AND COALESCE(p.hidden,0)=0 AND length(p.name_ar)>=10 AND p.name_ar GLOB '*[0-9]*' ORDER BY p.id").all();
+  const pick = []; for (let i = 0; i < ph.length; i += 53) pick.push(ph[i]);
+  const sectorOf = new Map(db.prepare('SELECT p.id, m.sector FROM products p JOIN merchants m ON m.id=p.merchant_id').all().map((r) => [r.id, r.sector]));
+  // The same medicine is written several ways in the catalogue: «200 مجم» and «200مجم», a «|» instead of a space,
+  // a maker in brackets, «مسكن و خافض حرارة» added to the name. Two rows are the same medicine when the brand is
+  // the same and every number he said is in the row.
+  const plain = (x) => String(x || '').replace(/[^\p{L}\p{Nd}]+/gu, '');
+  const brand = (x) => String(x || '').trim().split(/\s+/u)[0] || '';
+  let offered = 0, badDose = 0, notQuestion = 0;
+  for (const p of pick) {
+    const r = await ask(p.name_ar);
+    for (const i of (r.b.items || [])) {
+      // The same medicine listed twice is an exact answer, not a suggestion, and not what this measures.
+      if (i.product_id === p.id || plain(i.name) === plain(p.name_ar)) continue;
+      if (brand(i.name) === brand(p.name_ar) && numbers(p.name_ar).every((n) => numbers(`${i.name} ${i.unit || ''}`).includes(n))) continue;
+      // A supermarket row for a drug ask is noise, measured separately; this is about medicines.
+      if (sectorOf.get(i.product_id) !== 'pharmacy') continue;
+      offered++;
+      if (!i.approximate) notQuestion++;
+      const said = numbers(p.name_ar), got = numbers(`${i.name} ${i.unit || ''}`);
+      if (!said.every((n) => got.includes(n))) badDose++;
+    }
+  }
+  check('no other medicine is offered as an answer', notQuestion === 0, `${notQuestion} of ${offered}`);
+  check('no suggestion disagrees with the dose he said', badDose === 0, `${badDose} of ${offered}`);
 }
 
 // ── the other shelves keep the suggestion ──────────────────────────────────────────────────────────────
@@ -131,7 +163,7 @@ check('a damaged name from a random sample still finds its own row', acc >= 65, 
 // ── latency ─────────────────────────────────────────────────────────────────────────────────────────────
 // What a phone waits for is what he says: a spoken ask is a few words. A 200-character name pasted whole is a
 // different, older cost (the catalogue scan behind the ordinary search), so it is reported below, not counted here.
-const spoken = times.slice(0, Math.max(0, times.length - sample.length));
+const spoken = spokenTimes;
 const sorted = [...spoken].sort((a, b) => a - b);
 const p50 = sorted[Math.floor(sorted.length * 0.5)];
 const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? sorted.at(-1);

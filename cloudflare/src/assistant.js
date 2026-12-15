@@ -2132,6 +2132,7 @@ async function filterIndexed(env) {
 function toolDispatcher(env, seedRows, ctx) {
   const byId = new Map(seedRows.map((r) => [String(r.id), r]));
   const allowed = new Set();
+  const suggested = new Set();
   const cart = createCart();
   // What was already in the basket before this sentence: those lines are on the invoice without being said
   // again, so the spoken-quantity guard only covers the lines this turn added.
@@ -2140,6 +2141,11 @@ function toolDispatcher(env, seedRows, ctx) {
   const visible = (r) => ({
     product_id: r.id, name: r.name_ar, price_egp: egp(r.price_cents),
     merchant: r.merchant_name, unit: r.unit || null, in_stock: r.in_stock ? 1 : 0,
+    ...(r._approx || r.approximate ? {
+      suggested: 1,
+      question: `تقصد ${r.name_ar}${r.unit ? ' ' + r.unit : ''}؟`,
+      note: 'اقتراح بالشبه: اسأله بالسؤال ده واستنى أيوه منه. ممنوع تضيفه بنفسك.',
+    } : {}),
   });
   const view = () => {
     const lines = cart.lines().map((l) => {
@@ -2154,11 +2160,19 @@ function toolDispatcher(env, seedRows, ctx) {
       const q = String((args && args.query) || '').trim().slice(0, 120);
       if (!q) return { error: 'empty query' };
       const found = await searchProducts(env, q, Math.max(1, Math.min(6, Number(args && args.limit) || 6)));
-      for (const r of found) { allowed.add(String(r.id)); if (!byId.has(String(r.id))) byId.set(String(r.id), r); }
+      // A row the consonants found is a question, not an answer: it is shown with its whole name, its dose and its
+      // size, and it is never added to what this turn may put in the cart. The owner's rule, this morning: a
+      // suggestion is never added without his own word, and the model cannot spend it.
+      for (const r of found) {
+        if (r._approx || r.approximate) { suggested.add(String(r.id)); continue; }
+        allowed.add(String(r.id));
+        if (!byId.has(String(r.id))) byId.set(String(r.id), r);
+      }
       return { query: q, count: found.length, results: found.map(visible) };
     }
     if (name === 'add_to_cart') {
       const id = String((args && args.product_id) != null ? args.product_id : '');
+      if (suggested.has(id) && !allowed.has(id)) return { error: 'اقتراح بالشبه مش إجابة: اسأله «تقصد ...؟» واستنى أيوه منه، وبعدها ابحث بالاسم اللي يأكده. الإضافة التلقائية ممنوعة.' };
       if (!allowed.has(id)) return { error: 'product_id مش من نتيجة بحث في نفس الرد. ابحث الأول بـsearch_products.' };
       const row = byId.get(id);
       const line = cart.add(id, args && args.qty);
