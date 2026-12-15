@@ -609,6 +609,34 @@ async function buildSkelIndex(env) {
   if (SKEL_NAMES.length) buildTokIndex(SKEL_NAMES);
   return map;
 }
+// The index as ready-made shards, one file per leading letter(s), built at deploy time by scripts/build_shards.mjs and
+// served as Worker static assets. A request JSON.parses only the shard for the first letters of what he said, and the
+// shard stays in memory for the rest of the isolate's life, so the second ask pays nothing. The wrapper keeps the same
+// two operations the search uses - get(key) and iteration - so nothing downstream changes.
+const SHARD_CACHE = new Map();
+async function loadShard(env, letters) {
+  const key = String(letters || '').slice(0, 2) || '?';
+  if (SHARD_CACHE.has(key)) return SHARD_CACHE.get(key);
+  const at = String((env && env.SITE_ORIGIN) || '') || 'https://cashloop.pages.dev';
+  let obj = {};
+  try {
+    const url = `${at.replace(/\/$/, '')}/shards/keys-${encodeURIComponent(key)}.json`;
+    const r = await fetch(url);
+    if (r.ok) obj = await r.json();
+  } catch (e) { obj = {}; }
+  SHARD_CACHE.set(key, obj);
+  return obj;
+}
+async function loadShardIndex(env, q) {
+  const said = skelOf(String(q || '').replace(/\s+/g, ''));
+  const letters = [said.slice(0, 2), said.slice(0, 1), '#'].filter(Boolean);
+  const parts = await Promise.all(letters.map((l) => loadShard(env, l)));
+  const get = (k) => { for (const p of parts) { const a = p[k]; if (a) return a; } return []; };
+  return {
+    get,
+    *[Symbol.iterator]() { for (const p of parts) for (const k of Object.keys(p)) yield [k, p[k]]; },
+  };
+}
 async function loadSkelIndex(env) {
   if (SKEL_IDX) return SKEL_IDX;
   if (!SKEL_LOADING) SKEL_LOADING = buildSkelIndex(env).catch(() => null);
@@ -791,7 +819,7 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
   const joined = skelOf(String(q || '').replace(/\s+/g, ''));
   // A Latin ask is a name too: the catalogue carries an English name for 95% of its rows.
   if (!joined || (!/[\u0621-\u064A]/.test(joined) && !/[a-z]/.test(joined))) return [];
-  const map = await loadSkelIndex(env);
+  const map = String((env && env.SHARD_INDEX) || '') === '1' ? await loadShardIndex(env, q) : await loadSkelIndex(env);
   if (!map) return [];
   // The brand word he said: the first word with something in it that is not a form or a unit.
   const wq = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
