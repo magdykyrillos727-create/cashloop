@@ -672,7 +672,7 @@ function fuzzyNameHits(q, limit, shop = 0) {
   const toks = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf)
     .filter((t) => t.length >= 2 && stripGeneric(t).length >= 2);
   if (!toks.length) return [];
-  const asked = digitsOf(q);
+  const asked = digitsOf(doseExpanded(q));
   // One pass with the longest word he said: it is the most selective, and it keeps the scan to a single substring
   // test per name instead of one per word. The rest of the words are counted only on the names that survive it.
   // The token index, when it is there: a lookup per word instead of a walk over every name.
@@ -855,7 +855,7 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
   // A dose or a size he said is not negotiable: «تويسونايد 0.05% كريم 20جم» must not be answered with a cream of a
   // different strength, and «جاافيرونا 300مجم 30 كبسولة» must not be answered with another brand's pack. Every
   // number he said has to be in the row's name, or the row is not offered at all.
-  const asked = digitsOf(q);
+  const asked = digitsOf(doseExpanded(q));
   const near = (r) => skelDistance(joined, skelOf(`${r.name_ar || ''} ${r.unit || ''}`));
   // The brand word of the row, so a weak key cannot hand back a shoe for a drug name it has never seen.
   const brandOf = (r) => skelOf(String(r.name_ar || '').trim().split(/\s+/u)[0] || '');
@@ -1011,11 +1011,13 @@ function grocerySaleGrams(r) {
   const read = raw => {
     const value=norm(raw).replace(/[٠-٩۰-۹]/gu,d=>String(d.charCodeAt(0)%16));
     if (/^(?:كيلو|كيلوجرام|كيلوغرام|كجم|كج|kg|kilo)$/u.test(value)) return 1000;
+    // A liquid is sold by volume, and «نص لتر» is half the bottle the same way «نص كيلو» is half the bag.
+    if (/^(?:لتر|l|liter|litre)$/u.test(value)) return 1000;
     if (/(?:^| )ربع (?:كيلو|كجم)(?: |$)/u.test(value)) return 250;
     if (/(?:^| )(?:نص|نصف) (?:كيلو|كجم)(?: |$)/u.test(value)) return 500;
-    const m=value.match(/(?:^|[^\p{L}\p{N}])(\d+(?:[.,٫]\d+)?)\s*(كيلوجرام|كيلوغرام|كيلو|كجم|كج|جرامات|جرام|جم|kg|g|ك)(?![\p{L}\p{N}])/u);
+    const m=value.match(/(?:^|[^\p{L}\p{N}])(\d+(?:[.,٫]\d+)?)\s*(كيلوجرام|كيلوغرام|كيلو|كجم|كج|جرامات|جرام|جم|kg|g|ك|لتر|ملي|مل|l|ml)(?![\p{L}\p{N}])/u);
     if (!m) return null;
-    const n=Number(m[1].replace(/[,٫]/u,'.')) * (/^(?:جرامات|جرام|جم|g)$/u.test(m[2]) ? 1 : 1000);
+    const n=Number(m[1].replace(/[,٫]/u,'.')) * (/^(?:جرامات|جرام|جم|g|ملي|مل|ml)$/u.test(m[2]) ? 1 : 1000);
     return Number.isSafeInteger(n) && n>0 ? n : null;
   };
   return read(r.unit) ?? read(r.name_ar) ?? read(r.name_en);
@@ -1034,6 +1036,13 @@ function packQtyOf(r) {
 const liveWords = value => words(normalizeAsk(value)).map(w => w.replace(/^ال(?=.{3})/u, ''));
 const liveGeneric = /^(?:بخاخ|بخاخه|اقراص|قرص|شراب|كريم|جل|حبوب|دواء|دوا|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|فيال|لبوس|فوار|جرعه|مجم|ملجم|مكجم|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|drops|injection)$/u;
 // Every number in a name, with the Arabic-Indic digits written the same way and «0.9» kept as one number.
+// A strength said as a fraction of a gram is still a strength: «نص جم» is 500 مجم, «ربع جم» is 250, and a decimal
+// «0.5 جم» is the same 500. Read as raw digits they never match the shelf's «500 مجم», so the row he meant was
+// dropped and a weaker one came back.
+const doseExpanded = (q) => String(q || '')
+  .replace(/(?:^|\s)(?:نص|نصف)\s*(?:جم|جرام|غرام)(?![\u0621-\u064A])/gu, ' 500 مجم ')
+  .replace(/(?:^|\s)ربع\s*(?:جم|جرام|غرام)(?![\u0621-\u064A])/gu, ' 250 مجم ')
+  .replace(/(\d+)[.,](\d+)\s*(?:جم|جرام|غرام)(?![\u0621-\u064A])/gu, (m, a, b) => ` ${Math.round(Number(`${a}.${b}`) * 1000)} مجم `);
 const digitsOf = (x) => (String(x || '').replace(/[٠-٩]/gu, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
   .match(/\d+(?:[.,]\d+)?/gu) || []).map((n) => n.replace(/[.,]/gu, ''));
 const isPharmacyRow = (r) => !!(r && (r.sector === 'pharmacy' || r.merchant_sector === 'pharmacy' || r.category === 'أدوية'));
@@ -1068,7 +1077,7 @@ function livePharmacyMatch(r, query) {
   const shortAsk = String(query).trim().split(/\s+/).length <= 3;
   const dosePart = (bare && shortAsk) ? String(query).replace(new RegExp(`\\b${bare}\\s*$`, 'u'), '').trim() : String(query);
   if (isPharmacyRow(r)) {
-    const said2 = digitsOf(dosePart);
+    const said2 = digitsOf(doseExpanded(dosePart));
     if (!said2.every(n => rowDigitsLatin.includes(n))) return false;
     if (latinAsk && !said2.every(n => rowDigits.includes(n))) r._askEn = true;
   }
@@ -1162,9 +1171,9 @@ async function handle(req, env, url) {
       if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
       const rawQuery = String(url.searchParams.get('q') || '').trim().slice(0, 200);
       const T = { start: Date.now() };
-      const q = normalizeAsk(rawQuery)
+      const q = doseExpanded(normalizeAsk(rawQuery)
         .replace(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+/u, '')
-        .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, '');
+        .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, ''));
       if (!q) return bad('السؤال ناقص', 400);
       const flix = flixQuery(q);
       const typo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(flix);
@@ -1337,7 +1346,7 @@ async function handle(req, env, url) {
       // A bare number after a name is either how many boxes or the dose («باريتافا 4»). The owner's rule, 13 Dec:
       // ask one short question instead of guessing. It is only asked when the rows are drugs.
       const bareQty = bareNumberIn(q);
-      const qtyQuestion = bareQty && items.length && items.every((i) => i.rx)
+      const qtyQuestion = bareQty && items.length && items.every((i) => i.rx || isPharmacyRow(i))
         ? `تقصد ${bareQty} علب ولا ${bareQty} مجم؟` : null;
       // He named something the shelf carries but cannot price. «مش موجود» would be false, so those rows come back
       // with no price and the answer says the pharmacist confirms it (his instruction, 13 Dec).

@@ -38,7 +38,7 @@ const NUM_WORDS = {
   عشرين: 20, تلاتين: 30, اربعين: 40, خمسين: 50, ستين: 60, سبعين: 70, تمانين: 80, تسعين: 90,
   ميتين: 200,
 };
-const UNIT_GRAMS = { كيلو: 1000, كيلوجرام: 1000, كجم: 1000, كيلوغرام: 1000, جرام: 1, جم: 1, جرامات: 1 };
+const UNIT_GRAMS = { كيلو: 1000, كيلوجرام: 1000, كجم: 1000, كيلوغرام: 1000, جرام: 1, جم: 1, جرامات: 1, لتر: 1000 };
 // Returns how many of the thing, or how much of it by weight. A weight is not a count: half a kilo of
 // a cleaning liquid is a 500 ml pack, not two of anything.
 function quantityOf(q) {
