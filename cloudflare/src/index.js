@@ -1,5 +1,5 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
-import { KEYS as MODULE_KEYS, NAMES as MODULE_NAMES } from './skel_data.js';
+import { KEYS_GZ, NAMES_GZ } from './skel_data.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
@@ -667,14 +667,14 @@ async function loadShardIndex(env, q) {
 // The index arrives with the module: the deploy builds it (scripts/build_index_module.mjs) and the Worker parses it
 // while the file is being imported, which is startup - a full second on the free plan - instead of a request, which
 // has ten milliseconds. Everything below sees the same two structures it built from D1 before.
-function indexFromModule() {
+function indexFromModule(keysText, namesText) {
   const map = new Map();
-  for (const line of MODULE_KEYS.split('\n')) {
+  for (const line of String(keysText || '').split('\n')) {
     const t = line.indexOf('\t');
     if (t > 0) map.set(line.slice(0, t), line.slice(t + 1).split(',').map(Number));
   }
   const names = [];
-  for (const line of MODULE_NAMES.split('\n')) {
+  for (const line of String(namesText || '').split('\n')) {
     if (!line) continue;
     const p = line.split('\t');
     if (p.length < 4) continue;
@@ -685,7 +685,16 @@ function indexFromModule() {
   }
   return { map, names };
 }
-const MODULE_INDEX = MODULE_KEYS && MODULE_NAMES ? indexFromModule() : null;
+// The two strings arrive gzipped, and expanding them happens here, while the module is imported: startup, which has
+// a whole second, not a request, which has ten milliseconds.
+async function gunzipModule(b64) {
+  const bin = Uint8Array.from(atob(String(b64 || '')), (c) => c.charCodeAt(0));
+  const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return await new Response(stream).text();
+}
+const MODULE_INDEX = KEYS_GZ && NAMES_GZ
+  ? indexFromModule(await gunzipModule(KEYS_GZ), await gunzipModule(NAMES_GZ))
+  : null;
 // Adopting it is two assignments: the parse already happened while the module was imported. A database that is not
 // the one the module was built from - every test with its own catalogue - asks for SKEL_FROM_DB and gets the old
 // path, so a test can never be measuring the deploy's shelf.
