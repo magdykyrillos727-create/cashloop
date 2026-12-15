@@ -477,71 +477,89 @@ const stripGeneric = (k) => {
   for (const g of GENERIC_SKELS) if (g.length >= 2) x = x.split(g).join('');
   return x;
 };
+// The index in memory. 270,494 pairs are more than the free plan's 100,000 rows written per day, so production
+// carries them packed (one gzipped row today) and the Worker builds this map on the first search of an isolate and
+// keeps it. A database that has the rows instead - every test, and any local run - is read once the same way.
+let SKEL_IDX = null;
+let SKEL_LOADING = null;
+async function gunzipText(b64) {
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return await new Response(stream).text();
+}
+function skelPush(map, skel, pid) {
+  const k = String(skel || '');
+  if (!k) return;
+  const id = Number(pid);
+  const a = map.get(k);
+  if (a) { if (!a.includes(id)) a.push(id); } else map.set(k, [id]);
+}
+async function buildSkelIndex(env) {
+  const map = new Map();
+  let text = null;
+  try {
+    const pack = await env.DB.prepare('SELECT payload FROM product_skel_pack ORDER BY part').all();
+    const rows = (pack && pack.results) || [];
+    if (rows.length) text = await gunzipText(rows.map((r) => r.payload).join(''));
+  } catch (e) { text = null; }
+  if (text != null) {
+    for (const line of text.split('\n')) {
+      const t = line.indexOf('\t');
+      if (t > 0) skelPush(map, line.slice(0, t), line.slice(t + 1));
+    }
+  } else {
+    try {
+      const t = await env.DB.prepare('SELECT skel, product_id FROM product_skel').all();
+      for (const r of (t && t.results) || []) skelPush(map, r.skel, r.product_id);
+    } catch (e) { return null; }
+  }
+  if (!map.size) return null;
+  SKEL_IDX = map;
+  return map;
+}
+async function loadSkelIndex(env) {
+  if (SKEL_IDX) return SKEL_IDX;
+  if (!SKEL_LOADING) SKEL_LOADING = buildSkelIndex(env).catch(() => null);
+  return await SKEL_LOADING;
+}
 async function skeletonSuggest(env, q, limit = 6) {
   const keys = skeletonKeys(q).filter((k) => stripGeneric(k).length >= 3);
-  const joined = keys[0] || '';
+  const joined = skelOf(String(q || '').replace(/\s+/g, ''));
   if (!joined || !/[\u0621-\u064A]/.test(joined)) return [];
+  const map = await loadSkelIndex(env);
+  if (!map) return [];
   const COLS = `p.*, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback`;
-  const found = new Map();
-  const add = (rows, conf) => {
-    for (const r of rows || []) {
-      const id = Number(r.id);
-      if (!found.has(id) || found.get(id)._conf < conf) found.set(id, { ...r, _conf: conf });
-    }
-  };
-  try {
-    const ph0 = keys.map(() => '?').join(',');
-    // Which of his consonant runs the shelf actually carries, and how many products each one hits: the rarest is the
-    // most specific thing he said. «برجدرف» hits one row, and that row is his. The pharmacy is in this too now
-    // (the owner's decision, this morning): a drug suggestion is a question with its full name, its dose and its
-    // size, it can never be added by the model, and a dose or a size that does not agree kills it here.
-    const counts = await env.DB.prepare(
-      `SELECT skel, count(*) AS c FROM product_skel WHERE skel IN (${ph0}) GROUP BY skel`
-    ).bind(...keys).all();
-    const ranked = ((counts && counts.results) || [])
-      .sort((a, b) => (Number(a.c) - Number(b.c)) || (String(b.skel).length - String(a.skel).length));
-    if (ranked.length) {
-      const pick = ranked[0];
-      const exact = await env.DB.prepare(
-        `SELECT ${COLS} FROM product_skel s JOIN products p ON p.id = s.product_id
-           JOIN merchants m ON m.id = p.merchant_id
-          WHERE s.skel = ? AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
-      ).bind(String(pick.skel), limit * 4).all();
-      const rows = ((exact && exact.results) || [])
-        .sort((a, b) => String(a.name_ar || '').length - String(b.name_ar || '').length);
-      add(rows, 1);
-    }
-    if (found.size < limit && !found.size && joined.length >= 5) {
-      const near = await env.DB.prepare(
-        `SELECT s.skel, s.product_id FROM product_skel s JOIN products p ON p.id = s.product_id
-           JOIN merchants m ON m.id = p.merchant_id
-          WHERE s.skel LIKE ? AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT 400`
-      ).bind(joined.slice(0, 2) + '%').all();
-      const ids = [...new Set((near && near.results || []).filter((x) => withinOneEdit(joined, x.skel)).map((x) => Number(x.product_id)))].slice(0, limit * 4);
-      if (ids.length) {
-        const ph = ids.map(() => '?').join(',');
-        const rows2 = await env.DB.prepare(
-          `SELECT ${COLS} FROM products p JOIN merchants m ON m.id = p.merchant_id
-            WHERE p.id IN (${ph}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
-        ).bind(...ids, limit * 4).all();
-        add(rows2 && rows2.results, 0.8);
-      }
-    }
-  } catch (e) {
-    // A database without the skeleton table (the rows are written by scripts/build_skeleton.mjs) answers nothing
-    // here and the older consonant pass below still runs.
-    return [];
+  // The rarest key he said is the most specific: «برجدرف» hits one row, «كبسول» hits half the pharmacy.
+  let ids = [];
+  let conf = 1;
+  const hits = keys.map((k) => [k, map.get(k) || []]).filter(([, a]) => a.length)
+    .sort((a, b) => (a[1].length - b[1].length) || (b[0].length - a[0].length));
+  if (hits.length) ids = hits[0][1];
+  else if (joined.length >= 5 && joined.length <= 24) {
+    // One edit of a 200-character sentence is nobody's shelf: the near pass is for short spoken names.
+    const pre = joined.slice(0, 2);
+    for (const [k, a] of map) if (k.startsWith(pre) && withinOneEdit(joined, k)) ids.push(...a);
+    conf = 0.8;
   }
+  ids = [...new Set(ids.map(Number))].slice(0, limit * 4);
+  if (!ids.length) return [];
+  const ph = ids.map(() => '?').join(',');
+  let rows = [];
+  try {
+    const got = await env.DB.prepare(
+      `SELECT ${COLS} FROM products p JOIN merchants m ON m.id = p.merchant_id
+        WHERE p.id IN (${ph}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
+    ).bind(...ids, limit * 4).all();
+    rows = (got && got.results) || [];
+  } catch (e) { return []; }
   // A dose or a size he said is not negotiable: «تويسونايد 0.05% كريم 20جم» must not be answered with a cream of a
   // different strength, and «جاافيرونا 300مجم 30 كبسولة» must not be answered with another brand's pack. Every
   // number he said has to be in the row's name, or the row is not offered at all.
   const asked = digitsOf(q);
-  const out = [...found.values()]
+  const out = rows
     .filter((r) => !asked.length || !isPharmacyRow(r) || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
-    .sort((a, b) => (b._conf - a._conf) || (Number(a.price_cents) - Number(b.price_cents)));
-  // A row priced on request is kept: it is still the product he named, and the card says the pharmacist confirms the
-  // price. Dropping it here answered «مش موجود» for a product that is on the shelf.
-  return out.slice(0, limit);
+    .sort((a, b) => (Number(a.price_cents) - Number(b.price_cents)));
+  return out.map((r) => ({ ...r, _conf: conf })).slice(0, limit);
 }
 // The folding the trigram index was built with (migration 0022), so a lookup in it uses the same letters.
 function looseFold(x) {

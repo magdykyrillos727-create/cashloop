@@ -21,3 +21,12 @@ CREATE TABLE IF NOT EXISTS product_skel (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_product_skel_prefix ON product_skel (skel, product_id);
 CREATE INDEX IF NOT EXISTS idx_product_skel_ok ON product_skel (skel, ok);
+
+-- The index the Worker actually reads. 270,494 rows is more than the free plan's 100,000 rows written per day, and
+-- indexes count again on write, so the rows above are the local shape and this is what production carries: the same
+-- pairs, gzipped and base64'd, in a couple of rows the Worker reads once and keeps in memory.
+-- Reversible: DROP TABLE product_skel_pack.
+CREATE TABLE IF NOT EXISTS product_skel_pack (
+  part    INTEGER PRIMARY KEY,
+  payload TEXT NOT NULL
+);

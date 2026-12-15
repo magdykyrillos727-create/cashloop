@@ -5,6 +5,7 @@
 //
 // The folding is defined once, in skel(), and the Worker uses the same one for the query it is given.
 import Database from 'better-sqlite3';
+import { gzipSync } from 'node:zlib';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 // The letters that carry a name: short vowels, hamza forms, ى/ة and diacritics folded away, anything that is not an
@@ -36,6 +37,17 @@ export function skeletonRows(name) {
   return out;
 }
 
+// The packed form the Worker reads: the same (skeleton, product) pairs, gzipped and base64'd, split into rows under
+// the 2 MB row limit. 270k pairs are 3.1 MB of text and 1.2 MB packed, so it is one row today.
+export function packSql(pairs, partBytes = 1500000) {
+  const text = pairs.map(([sk, pid]) => `${sk}\t${pid}\n`).join('');
+  const b64 = gzipSync(Buffer.from(text, 'utf8'), { level: 9 }).toString('base64');
+  const out = [];
+  for (let i = 0, part = 0; i < b64.length; i += partBytes, part++) {
+    out.push(`INSERT OR REPLACE INTO product_skel_pack(part,payload) VALUES(${part},'${b64.slice(i, i + partBytes)}');`);
+  }
+  return { sql: out.join('\n') + '\n', parts: out.length, bytes: b64.length };
+}
 const isCli = (() => { try { return String(process.argv[1] || '').endsWith('build_skeleton.mjs'); } catch (e) { return false; } })();
 const args = isCli ? process.argv.slice(2) : [];
 if (!isCli) { /* imported: the folding above is the whole export */ }
@@ -44,7 +56,29 @@ const dbPath = isCli ? args[args.indexOf('--db') + 1] : null;
 export const notMedicine = (r) => (r && (r.sector === 'pharmacy' || r.category === 'أدوية')) ? 0 : 1;
 const jsonIn = isCli && args.includes('--from-json') ? args[args.indexOf('--from-json') + 1] : null;
 const sqlOut = args.includes('--sql') ? args[args.indexOf('--sql') + 1] : null;
+const packOut = args.includes('--pack') ? args[args.indexOf('--pack') + 1] : null;
 if (isCli && !dbPath && !jsonIn) { console.error('usage: build_skeleton.mjs --db FILE [--sql OUT] | --from-json rows.json --sql OUT'); process.exit(2); }
+if (isCli && jsonIn && packOut) {
+  // The deploy path: the live rows come out of D1, the pairs are folded here, and one packed file goes back in.
+  const parsed = JSON.parse(readFileSync(jsonIn, 'utf8'));
+  const list = Array.isArray(parsed) ? parsed : (parsed[0] && parsed[0].results) || [];
+  const seen = new Set();
+  const pairs = [];
+  for (const r of list) {
+    for (const name of [r.name_ar, r.name_en]) {
+      for (const [s2, i] of skeletonRows(name)) {
+        const k = s2 + '|' + r.id + '|' + i;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        pairs.push([s2, r.id]);
+      }
+    }
+  }
+  const { sql, parts, bytes } = packSql(pairs);
+  writeFileSync(packOut, sql);
+  console.log(`${list.length} products, ${pairs.length} pairs -> ${parts} row(s), ${(bytes / 1048576).toFixed(2)} MB -> ${packOut}`);
+  process.exit(0);
+}
 if (isCli && jsonIn) {
   // The live database is the source of truth: the deploy dumps its rows and this writes the INSERTs back.
   const parsed = JSON.parse(readFileSync(jsonIn, 'utf8'));
@@ -64,6 +98,15 @@ if (isCli && jsonIn) {
   const outFile = args.includes('--sql') ? args[args.indexOf('--sql') + 1] : 'skeleton.sql';
   writeFileSync(outFile, inserts.join('\n') + '\n');
   console.log(`${list.length} products, ${seen.size} skeleton rows -> ${outFile}`);
+  process.exit(0);
+}
+if (isCli && packOut) {
+  // Every (skeleton, product) pair, in one packed file for the Worker.
+  const db = new Database(dbPath, { readonly: true });
+  const pairs = db.prepare('SELECT skel, product_id FROM product_skel').all().map((r) => [r.skel, r.product_id]);
+  const { sql, parts, bytes } = packSql(pairs);
+  writeFileSync(packOut, sql);
+  console.log(`${pairs.length} pairs -> ${parts} row(s), ${(bytes / 1048576).toFixed(2)} MB -> ${packOut}`);
   process.exit(0);
 }
 if (isCli) {

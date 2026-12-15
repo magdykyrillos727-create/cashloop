@@ -58,12 +58,15 @@ case "${1:-}" in
   migrate) need_token; check_scopes; python3 migrate.py --remote ;;
   # The consonant index: one row per word (and per run of words) of every name, written by the same folding the
   # Worker uses for the query. Read the rows from the live database, write the INSERTs back, in two statements.
+  # One packed row, not 270,494: the free plan allows 100,000 rows written a day and an index counts again on
+  # write, so the pairs are folded here, gzipped and base64'd into a row the Worker reads once and keeps in memory.
   skeletons)
     need_token; check_scopes
+    python3 migrate.py --remote
     npx -y wrangler@3.114.0 d1 execute "$DB" --remote --json \
       --command "SELECT id, name_ar, name_en FROM products" > /tmp/skeleton-rows.json
-    node scripts/build_skeleton.mjs --from-json /tmp/skeleton-rows.json --sql /tmp/skeleton.sql
-    npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=/tmp/skeleton.sql
+    node scripts/build_skeleton.mjs --from-json /tmp/skeleton-rows.json --pack /tmp/skeleton-pack.sql
+    npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=/tmp/skeleton-pack.sql
     ;;
   seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
   worker)  require_pushed; run_tests; need_token; bash "$0" skeletons; deploy_worker; ./ops/parity.sh ;;
