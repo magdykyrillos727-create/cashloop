@@ -252,7 +252,17 @@ export default {
       // every statement until midnight UTC, so the answer is a 503 the screen can read, not a stack trace
       // that looks like a broken login. Everything else is still a real bug and is rethrown.
       const msg = String((e && e.message) || e);
-      if (/exceeded D1's free tier/i.test(msg)) {
+      // The ten-second window: «D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second
+      // window.» It clears on its own, so the answer is the same shape as the daily allowance and a different
+      // sentence: the customer is told there is pressure and to try again, never shown a stack trace. This was
+      // the 500 that took the assistant down on 15 Dec: 11 of 15 natural asks, all of them this error, all of
+      // them rethrown because only the daily-allowance message was recognised here.
+      if (/D1 DB is overloaded|Too many resources consumed within a 10 second window/i.test(msg)) {
+        res = new Response(JSON.stringify({
+          error: 'فيه ضغط على الخدمة دلوقتي، جرّب تاني بعد لحظة',
+          code: 'D1_OVERLOADED',
+        }), { status: 503, headers: { 'content-type': 'application/json', 'retry-after': '2' } });
+      } else if (/exceeded D1's free tier/i.test(msg)) {
         res = new Response(JSON.stringify({
           error: 'الخدمة مش متاحة دلوقتي، جرب تاني بعد شوية',
           code: 'SERVICE_UNAVAILABLE',
