@@ -10,7 +10,7 @@ const stmt = (s) => { let a = []; const st = {
   async first() { const t = process.cpuUsage(); const r = db.prepare(s).get(...a) ?? null; const d = process.cpuUsage(t); sqliteMs += (d.user + d.system) / 1000; return r; },
   async all() { const t = process.cpuUsage(); const r = db.prepare(s).all(...a); const d = process.cpuUsage(t); sqliteMs += (d.user + d.system) / 1000; return { results: r }; },
   async run() { const t = process.cpuUsage(); const r = db.prepare(s).run(...a); const d = process.cpuUsage(t); sqliteMs += (d.user + d.system) / 1000; return { success: true, meta: r }; } }; return st; };
-const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: '', SHARD_INDEX: '', SITE_ORIGIN: 'https://cashloop.test' };
+const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: '', SHARD_INDEX: '', MATCH_SQL: process.env.MATCH_SQL || '', SITE_ORIGIN: 'https://cashloop.test' };
 const cpuMs = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 const cases = JSON.parse(readFileSync('/tmp/first-try-cases.json', 'utf8')).slice(0, N);
 const js = [];

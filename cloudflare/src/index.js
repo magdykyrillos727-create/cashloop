@@ -668,6 +668,32 @@ async function loadSkelIndex(env) {
   if (!SKEL_LOADING) SKEL_LOADING = buildSkelIndex(env).catch(() => null);
   return await SKEL_LOADING;
 }
+// (د) The candidates come from D1: one trigram lookup over the skeleton of every name, and the raw names come back
+// with them so the ranking below is the same code it always was. Nothing is built on the request and nothing is kept
+// between requests, so a cold isolate answers in one query and the free plan's 10 ms per request holds.
+async function sqlNameCandidates(env, q, cap = 400) {
+  const toks = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter((t) => t.length >= 3);
+  if (!toks.length) return [];
+  const match = toks.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ');
+  try {
+    const r = await env.DB.prepare(
+      'SELECT rowid AS id, names FROM products_skel_tri WHERE products_skel_tri MATCH ? ORDER BY rank LIMIT ?'
+    ).bind(match, cap).all();
+    const out = [];
+    for (const row of (r && r.results) || []) {
+      const all = String(row.names || '');
+      const cut = all.indexOf('\t');
+      const ar = cut >= 0 ? all.slice(0, cut) : all;
+      const en = cut >= 0 ? all.slice(cut + 1) : '';
+      const brand = skelOf(String(ar).trim().split(/\s+/u)[0] || '');
+      const brandEn = skelOf(String(en).trim().split(/\s+/u)[0] || '');
+      const key = brand || brandEn;
+      const words = `${ar} ${en}`.toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean).join(' ');
+      out.push([Number(row.id), brand, brandEn, words, key[0] || '', key[key.length - 1] || '', 0]);
+    }
+    return out;
+  } catch (e) { return []; }
+}
 // Damerau-Levenshtein with an early cut: one transposition counts as one edit, because a transcriber swaps letters
 // as often as it drops them. Stops as soon as the row minimum passes the limit, so a name that is nothing like his
 // costs almost nothing.
@@ -691,6 +717,59 @@ function damerau(a, b, maxD) {
     prev2 = prev; prev = cur;
   }
   return prev[s2.length];
+}
+// The same ranking, over the few hundred candidates D1 returned instead of the whole shelf. The difference that
+// matters: a word he said that the name does not carry is compared to the name's own words one or two letters apart,
+// so a brand heard wrong still counts for the row instead of dropping it. Same tie rule at the end: everything at
+// the best distance and the best coverage is one question, not a ranking.
+function fuzzyNameHitsCand(q, limit, namesIn) {
+  const names = namesIn || [];
+  if (!names.length) return [];
+  const allToks = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter((t) => t.length >= 2);
+  const toks = allToks.filter((t) => stripGeneric(t).length >= 2);
+  if (!toks.length) return [];
+  const saidBrand = skelOf(String(q).trim().split(/\s+/u)[0] || '');
+  const sizes = sizeAsks(q);
+  const byId = new Map(names.map((n) => [n[0], n]));
+  const words = new Map(names.map((n) => [n[0], new Set(String(n[3] || '').split(' ').filter((t) => t.length >= 2))]));
+  const passes = [toks];
+  const relaxed = allToks.filter((t) => !toks.includes(t));
+  if (relaxed.length) passes.push(relaxed);
+  for (const pass of passes) {
+    const maxBd = pass === toks ? 99 : 1;
+    const counts = new Map();
+    for (const n of names) {
+      const set = words.get(n[0]);
+      let cov = 0;
+      for (const t of pass) {
+        if (set.has(t)) { cov += 1; continue; }
+        const maxT = t.length <= 6 ? 1 : 2;
+        for (const w of set) {
+          if (Math.abs(w.length - t.length) > maxT) continue;
+          if (damerau(t, w, maxT) <= maxT) { cov += 0.8; break; }
+        }
+      }
+      if (cov) counts.set(n[0], cov);
+    }
+    const out2 = [];
+    for (const [id, cov] of counts) {
+      const n = byId.get(id);
+      if (!n) continue;
+      const full = n[3] || '';
+      if (!sizeOk(sizes, full)) continue;
+      const bd = n[1] ? damerau(saidBrand, n[1], 3) : (n[2] ? damerau(saidBrand, n[2], 3) : 3);
+      if (bd > maxBd) continue;
+      out2.push([bd, -cov, Math.abs(full.length - skelOf(q).length), id]);
+    }
+    out2.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+    if (!out2.length) continue;
+    const [bestBd, bestCov] = [out2[0][0], out2[0][1]];
+    const tied = out2.filter(([bd, cov]) => bd === bestBd && cov === bestCov).map(([, , , id]) => id);
+    const wider = out2.filter(([bd]) => bd <= bestBd + 1).map(([, , , id]) => id);
+    return (tied.length >= 2 ? tied : wider.length ? wider : tied.length ? tied : out2.map(([, , , id]) => id))
+      .slice(0, Math.max(limit, 3));
+  }
+  return [];
 }
 // The fuzzy scan: the brand word he said against the brand word of every product, one or two edits apart, bucketed by
 // the first or the last letter of the brand so a damaged first letter still lands in a bucket that is searched.
@@ -845,8 +924,9 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
   const joined = skelOf(String(q || '').replace(/\s+/g, ''));
   // A Latin ask is a name too: the catalogue carries an English name for 95% of its rows.
   if (!joined || (!/[\u0621-\u064A]/.test(joined) && !/[a-z]/.test(joined))) return [];
-  const map = String((env && env.SHARD_INDEX) || '') === '1' ? await loadShardIndex(env, q) : await loadSkelIndex(env);
-  if (!map) return [];
+  const sqlMode = String((env && env.MATCH_SQL) || '') === '1';
+  const map = sqlMode ? null : (String((env && env.SHARD_INDEX) || '') === '1' ? await loadShardIndex(env, q) : await loadSkelIndex(env));
+  if (!sqlMode && !map) return [];
   // The brand word he said: the first word with something in it that is not a form or a unit.
   const wq = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
   const brand = wq.find((w) => stripGeneric(w).length >= 3) || wq[0] || '';
@@ -855,38 +935,84 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
   let ids = [];
   let conf = 1;
   let level = 'exact';
-  const best = (list) => list.map((k) => [k, map.get(k) || []]).filter(([, a]) => a.length)
-    .sort((a, b) => (a[1].length - b[1].length) || (b[0].length - a[0].length))[0];
-  const exact = best(keys);
-  // Nothing exact: the whole name is compared word by word before the key levels, because a name heard wrong rarely
-  // keeps a whole key but usually keeps most of its words.
-  const byName = exact ? [] : fuzzyNameHits(q, limit, shop, map.names || null);
-  const close = (exact || byName.length) ? [] : fuzzyBrandHits(q, limit).filter(([d]) => d <= 1);
-  if (exact) ids = exact[1];
-  else if (byName.length) { ids = byName; conf = 0.7; level = 'name'; }
-  else if (close.length) { ids = close.map(([, id]) => id); conf = 0.7; level = 'fuzzy'; }
-  else {
-    // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس». The tail of the
-    // brand word, not of every word: the tail of «قرص» is on half the pharmacy.
-    const sfx = best([suffixKey(brand), prefixKey(brand)].filter(Boolean));
-    if (sfx) { ids = sfx[1]; conf = 0.65; level = 'suffix'; }
-    else if (joined.length >= 5 && joined.length <= 24) {
-      // One edit of a 200-character sentence is nobody's shelf: the near pass is for short spoken names.
-      const pre = joined.slice(0, 2);
-      for (const [k, a] of map) if (k.startsWith(pre) && withinOneEdit(joined, k)) ids.push(...a);
-      conf = 0.8; level = 'near';
+  // (د) The match in D1: the trigram lookup brings the candidates, and the same ranking the in-memory index used
+  // picks among them. Nothing is built on the request, so the free plan's 10 ms holds, and everything below sees
+  // exactly the shape it saw before.
+  let exact = null;
+  let byName = [];
+  let close = [];
+  if (sqlMode) {
+    const cand = await sqlNameCandidates(env, q);
+    const saidBrand = skelOf(String(q || '').trim().split(/\s+/u)[0] || '');
+    // The same keys the in-memory map was asked for, rebuilt from the row itself: the runs of one, two and three
+    // words with their spaces gone, the tail and the head of each word, and the sound-alike form of a short one -
+    // exactly what scripts/build_skeleton.mjs stored. The rarest key he said is the most specific, as it was there,
+    // so a weak key cannot hand back a row the whole name never matched.
+    const rowKeys = (n) => {
+      const ws = String(n[3] || '').split(' ').filter(Boolean);
+      const k = [];
+      for (let i = 0; i < ws.length; i++) {
+        let acc = '';
+        for (let c = 0; c < 3 && i + c < ws.length; c++) { acc += ws[i + c]; if (acc.length >= 2) k.push(acc); }
+        const sfx = suffixKey(ws[i]); if (sfx) k.push(sfx);
+        const pre = prefixKey(ws[i]); if (pre) k.push(pre);
+        if (ws[i].length >= 2 && ws[i].length < 5) k.push('~' + mergePhon(ws[i]));
+      }
+      return k;
+    };
+    const hitByKey = new Map();
+    for (const n of cand) for (const k of rowKeys(n)) { const a = hitByKey.get(k); if (a) a.push(n[0]); else hitByKey.set(k, [n[0]]); }
+    const keyHits = keys.map((k) => [k, hitByKey.get(k) || []]).filter(([, a]) => a.length)
+      .sort((a, b) => (a[1].length - b[1].length) || (b[0].length - a[0].length));
+    exact = keyHits[0] || null;
+    const exactIds = exact ? exact[1] : [];
+    if (exactIds.length) ids = exactIds;
+    else {
+      byName = fuzzyNameHitsCand(q, limit, cand);
+      if (byName.length) { ids = byName; conf = 0.7; level = 'name'; }
+      else {
+        // Nothing carries his words. Only a row whose brand is one or two letters from the word he led with is a
+        // candidate here: a name the catalogue does not have has to come back «مش لاقي», not a question about a
+        // trigram that happened to overlap.
+        const near = cand.filter((n) => (n[1] ? damerau(saidBrand, n[1], 2) <= 2 : false)
+          || (n[2] ? damerau(saidBrand, n[2], 2) <= 2 : false));
+        if (near.length) { ids = near.slice(0, Math.max(limit * 4, 24)).map((n) => n[0]); conf = 0.6; level = 'fuzzy'; }
+      }
     }
-    if (!ids.length) {
-      // The third level, for short words only: letters that sound alike are the same letter. It is a question, and
-      // the pharmacy never gets it - a sound-alike drug is not a drug.
-      const ph = best(brand.length >= 2 && brand.length < 5 ? ['~' + mergePhon(brand)] : []);
-      if (ph) { ids = ph[1]; conf = 0.5; level = 'phonetic'; }
-    }
-    if (!ids.length) {
-      // Nothing the keys carry. The brand word is compared to every product's brand word, one or two edits apart:
-      // no key has to survive the damage.
-      const fuzzy = fuzzyBrandHits(q, limit);
-      if (fuzzy.length) { ids = fuzzy.map(([, id]) => id); conf = fuzzy[0][0] <= 1 ? 0.6 : 0.5; level = 'fuzzy'; }
+  } else {
+    const best = (list) => list.map((k) => [k, map.get(k) || []]).filter(([, a]) => a.length)
+      .sort((a, b) => (a[1].length - b[1].length) || (b[0].length - a[0].length))[0];
+    const exact = best(keys);
+    // Nothing exact: the whole name is compared word by word before the key levels, because a name heard wrong rarely
+    // keeps a whole key but usually keeps most of its words.
+    const byName = exact ? [] : fuzzyNameHits(q, limit, shop, map.names || null);
+    const close = (exact || byName.length) ? [] : fuzzyBrandHits(q, limit).filter(([d]) => d <= 1);
+    if (exact) ids = exact[1];
+    else if (byName.length) { ids = byName; conf = 0.7; level = 'name'; }
+    else if (close.length) { ids = close.map(([, id]) => id); conf = 0.7; level = 'fuzzy'; }
+    else {
+      // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس». The tail of the
+      // brand word, not of every word: the tail of «قرص» is on half the pharmacy.
+      const sfx = best([suffixKey(brand), prefixKey(brand)].filter(Boolean));
+      if (sfx) { ids = sfx[1]; conf = 0.65; level = 'suffix'; }
+      else if (joined.length >= 5 && joined.length <= 24) {
+        // One edit of a 200-character sentence is nobody's shelf: the near pass is for short spoken names.
+        const pre = joined.slice(0, 2);
+        for (const [k, a] of map) if (k.startsWith(pre) && withinOneEdit(joined, k)) ids.push(...a);
+        conf = 0.8; level = 'near';
+      }
+      if (!ids.length) {
+        // The third level, for short words only: letters that sound alike are the same letter. It is a question, and
+        // the pharmacy never gets it - a sound-alike drug is not a drug.
+        const ph = best(brand.length >= 2 && brand.length < 5 ? ['~' + mergePhon(brand)] : []);
+        if (ph) { ids = ph[1]; conf = 0.5; level = 'phonetic'; }
+      }
+      if (!ids.length) {
+        // Nothing the keys carry. The brand word is compared to every product's brand word, one or two edits apart:
+        // no key has to survive the damage.
+        const fuzzy = fuzzyBrandHits(q, limit);
+        if (fuzzy.length) { ids = fuzzy.map(([, id]) => id); conf = fuzzy[0][0] <= 1 ? 0.6 : 0.5; level = 'fuzzy'; }
+      }
     }
   }
   globalThis.__SKEL_DEBUG = String((env && env.SKEL_DEBUG) || '') === '1';
@@ -2322,5 +2448,5 @@ async function countLive(env, model) {
 }
 // The model's own search tool answers a miss from the same consonant index the page uses.
 setSuggester(skeletonSuggest);
-export { skeletonSuggest, skeletonKeys, skelOf, liveWords, livePharmacyMatch, asksOf, fuzzyNameHits, loadSkelIndex };
+export { skeletonSuggest, skeletonKeys, skelOf, liveWords, livePharmacyMatch, asksOf, fuzzyNameHits, fuzzyNameHitsCand, loadSkelIndex };
 export const __names = () => SKEL_NAMES;

@@ -9,7 +9,7 @@ const stmt = (s) => { let a = []; const st = {
   async first() { const r = db.prepare(s).get(...a) ?? null; queries++; rows += r ? 1 : 0; return r; },
   async all() { const r = db.prepare(s).all(...a); queries++; rows += r.length; return { results: r }; },
   async run() { const r = db.prepare(s).run(...a); queries++; return { success: true, meta: r }; } }; return st; };
-const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: '', SHARD_INDEX: '', SITE_ORIGIN: 'https://cashloop.test' };
+const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: '', SHARD_INDEX: '', MATCH_SQL: process.env.MATCH_SQL || '', SITE_ORIGIN: 'https://cashloop.test' };
 const cases = JSON.parse(readFileSync('/tmp/first-try-cases.json', 'utf8')).slice(0, N);
 const per = [], qs = [];
 for (const c of cases) {

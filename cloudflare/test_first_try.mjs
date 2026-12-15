@@ -39,7 +39,7 @@ if (process.env.SHARD_INDEX === '1') {
   };
 }
 const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: process.env.ASK_FLOOR || '',
-  SHARD_INDEX: process.env.SHARD_INDEX || '', SITE_ORIGIN: 'https://cashloop.test' };
+  SHARD_INDEX: process.env.SHARD_INDEX || '', MATCH_SQL: process.env.MATCH_SQL || '', SITE_ORIGIN: 'https://cashloop.test' };
 const ask = async (q, sector = '') => {
   const at = Date.now();
   const url = 'https://cashloop.test/api/live/search?q=' + encodeURIComponent(q) + (sector ? '&sector=' + encodeURIComponent(sector) : '');
