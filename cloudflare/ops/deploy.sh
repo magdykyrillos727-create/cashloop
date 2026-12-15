@@ -67,7 +67,7 @@ case "${1:-}" in
     need_token; check_scopes
     npx -y wrangler@3.114.0 d1 execute "$DB" --remote --json \
       --command "SELECT id, name_ar, name_en, merchant_id, in_stock, COALESCE(hidden,0) AS hidden FROM products" > /tmp/live-rows.json
-    node scripts/build_index_module.mjs --from-json /tmp/live-rows.json --bin --out src/skel_data.js
+    node scripts/build_index_module.mjs --from-json /tmp/live-rows.json --bin --out src/skel_data.generated.js
     ;;
   skeletons)
     need_token; check_scopes

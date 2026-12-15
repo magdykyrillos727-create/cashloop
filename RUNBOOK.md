@@ -142,6 +142,29 @@ git push origin main
 bash ops/deploy.sh worker             # بيرفض لو HEAD ≠ origin/main
 ```
 
+### إزاي نقيس (والأدوات المؤقتة)
+
+الأرقام اللي اتبنى عليها القرار (الدقة 91.1% / 5.6%، تحميل الفهرس 144 مللي، الـheap 36.6 → 53.5 ميجا، ٢١ ألف سؤال)
+مسجّلة في الملخصات وفي كوميتات القياس على الفرع. أدوات القياس نفسها (سكربتات CPU والذاكرة ودفعات الأسئلة) كانت
+**مؤقتة واتشالت قبل الـpush** عشان الريبو يفضل كود منتج. أي حد عايز يعيد رقم منها يبنيه من التستات: `test_first_try.mjs`
+هو اللي بيطلع الدقة على العينة الكاملة، و`test_skeleton_pack.mjs` / `test_skeleton_real.mjs` بيغطوا الفهرس.
+
+### الفهرس المولّد قبل التشغيل
+
+`cloudflare/src/skel_data.generated.js` ملف **مولّد** ومش في الريبو (١٢ ميجا بايتات). أي clone جديد بيشتغل من غيره:
+`src/skel_data.js` بيحاول يستورده، ولو مش موجود الـWorker بيبني نفس الفهرس من D1 عند أول استخدام — فالتستات كلها
+بتشتغل عادي بعد `npm i` من غير أي خطوة زيادة.
+
+قبل أي نشر، `bash ops/deploy.sh index` بيبنيه من صفوف D1 الحية:
+
+```bash
+npx wrangler d1 execute cashloop --remote --json \
+  --command "SELECT id, name_ar, name_en, merchant_id, in_stock, COALESCE(hidden,0) AS hidden FROM products" > /tmp/live-rows.json
+node scripts/build_index_module.mjs --from-json /tmp/live-rows.json --bin --out src/skel_data.generated.js
+```
+
+و`ops/deploy.sh worker` و`pages` بينادوا الخطوة دي تلقائيًا قبل الرفع.
+
 ### الرجوع لنسخة قديمة (rollback)
 
 كل نسخة منشورة ليها وسم (tag) في الريبو، والرجوع منها بياخد ثواني:

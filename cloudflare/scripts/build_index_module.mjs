@@ -13,7 +13,7 @@ const args = process.argv.slice(2);
 const flag = (name, fallback = null) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
 const dbPath = flag('--db');
 const jsonIn = flag('--from-json');
-const outPath = flag('--out', 'src/skel_data.js');
+const outPath = flag('--out', 'src/skel_data.generated.js');
 if (!dbPath && !jsonIn) { console.error('usage: build_index_module.mjs --db FILE | --from-json rows.json  [--out FILE]'); process.exit(2); }
 const { skel, wordsOf, skeletonRows } = await import('./build_skeleton.mjs');
 // The deploy path: the live rows come out of D1 as JSON, and the same folding runs here.

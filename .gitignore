@@ -7,3 +7,6 @@ cloudflare/.wrangler/
 __pycache__/
 *.pyc
 real.db
+cloudflare/src/skel_data.generated.js
+backups/
+real.db
