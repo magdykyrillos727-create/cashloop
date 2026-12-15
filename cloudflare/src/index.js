@@ -631,10 +631,57 @@ function fuzzyBrandHits(q, limit) {
   out.sort((a, b) => (a[0] - b[0]) || (a[2] - b[2]));
   return out.slice(0, Math.max(limit * 6, 24)).map(([d, id]) => [d, id]);
 }
+// The whole name, word by word. The brand alone misses a name whose words are all there in another order, and misses
+// a Latin name whose first word is not the one he said. Every word he said is compared to the closest word in the
+// name: coverage first (how many of his words the shelf has), then how far they are, then the dose he said.
+function fuzzyNameHits(q, limit) {
+  const names = SKEL_NAMES || [];
+  if (!names.length) return [];
+  const toks = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf)
+    .filter((t) => t.length >= 2 && stripGeneric(t).length >= 2);
+  if (!toks.length) return [];
+  const asked = digitsOf(q);
+  // One pass with the longest word he said: it is the most selective, and it keeps the scan to a single substring
+  // test per name instead of one per word. The rest of the words are counted only on the names that survive it.
+  const byLen = toks.slice().sort((a, b) => b.length - a.length);
+  const scored = [];
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i];
+    const full = n[3] || '';
+    // The longest word is the most selective probe; a name that does not carry it may still carry the next one, so a
+    // name is a candidate when it has any of his words that is long enough to mean something.
+    if (!full || !byLen.some((t) => t.length >= 3 && full.includes(t))) continue;
+    let cov = 0;
+    for (const t of toks) if (full.includes(t)) cov++;
+    if (!cov) continue;                       // nothing of what he said is in this name: not a candidate
+    let dist = 0;
+    if (cov < toks.length) {
+      const words = full.split(' ');
+      for (const t of toks) {
+        if (full.includes(t)) continue;
+        let best = 9;
+        for (const w of words) { const d = damerau(t, w, t.length <= 6 ? 1 : 2); if (d < best) best = d; if (!best) break; }
+        if (best <= 2) dist += best;
+        else { cov -= 0.5; break; }            // a word the shelf does not have costs the row, not the whole ask
+      }
+    }
+    // The dose he said has to be in the name, and a row that carries it is ahead of one that does not.
+    const nums = digitsOf(`${full}`);
+    const doseMiss = asked.filter((x) => !nums.includes(x)).length;
+    if (asked.length && doseMiss) continue;
+    // How far his first word is from the first word of the name: two names can share every other word, and the brand
+    // is what tells «بيتزا فاهيتا» from «بيتزا مارجريتا».
+    const bd = n[1] ? damerau(skelOf(String(q).trim().split(/\s+/u)[0] || ''), n[1], 3) : 3;
+    scored.push([cov, bd, dist, n[0]]);
+  }
+  scored.sort((a, b) => (b[0] - a[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+  return scored.slice(0, Math.max(limit * 4, 20)).map(([, , , id]) => id);
+}
 async function skeletonSuggest(env, q, limit = 6) {
   const keys = skeletonKeys(q).filter((k) => stripGeneric(k).length >= 3);
   const joined = skelOf(String(q || '').replace(/\s+/g, ''));
-  if (!joined || !/[\u0621-\u064A]/.test(joined)) return [];
+  // A Latin ask is a name too: the catalogue carries an English name for 95% of its rows.
+  if (!joined || (!/[\u0621-\u064A]/.test(joined) && !/[a-z]/.test(joined))) return [];
   const map = await loadSkelIndex(env);
   if (!map) return [];
   // The brand word he said: the first word with something in it that is not a form or a unit.
@@ -648,8 +695,12 @@ async function skeletonSuggest(env, q, limit = 6) {
   const best = (list) => list.map((k) => [k, map.get(k) || []]).filter(([, a]) => a.length)
     .sort((a, b) => (a[1].length - b[1].length) || (b[0].length - a[0].length))[0];
   const exact = best(keys);
-  const close = exact ? [] : fuzzyBrandHits(q, limit).filter(([d]) => d <= 1);
+  // Nothing exact: the whole name is compared word by word before the key levels, because a name heard wrong rarely
+  // keeps a whole key but usually keeps most of its words.
+  const byName = exact ? [] : fuzzyNameHits(q, limit);
+  const close = (exact || byName.length) ? [] : fuzzyBrandHits(q, limit).filter(([d]) => d <= 1);
   if (exact) ids = exact[1];
+  else if (byName.length) { ids = byName; conf = 0.7; level = 'name'; }
   else if (close.length) { ids = close.map(([, id]) => id); conf = 0.7; level = 'fuzzy'; }
   else {
     // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس». The tail of the
@@ -703,6 +754,24 @@ async function skeletonSuggest(env, q, limit = 6) {
     .filter((r) => level !== 'phonetic' || !isPharmacyRow(r) || asked.length)
     // A weak key is common: the row he meant is the one whose name is closest to what he said.
     .sort((a, b) => (weak ? (near(a) - near(b)) : 0) || (Number(a.price_cents) - Number(b.price_cents)));
+  if (out.length) return out.map((r) => ({ ...r, _conf: conf, _level: level })).slice(0, limit);
+  // The key that was chosen brought nothing the shelf still sells: the name is tried before the miss stands.
+  if (level !== 'name') {
+    const alt = fuzzyNameHits(q, limit).filter((id) => !ids.includes(id));
+    if (alt.length) {
+      const ph2 = alt.map(() => '?').join(',');
+      try {
+        const got2 = await env.DB.prepare(
+          `SELECT ${COLS} FROM products p JOIN merchants m ON m.id = p.merchant_id
+            WHERE p.id IN (${ph2}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
+        ).bind(...alt, limit).all();
+        const rows2 = ((got2 && got2.results) || [])
+          .filter((r) => !asked.length || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
+          .sort((a, b) => (Number(a.price_cents) - Number(b.price_cents)));
+        if (rows2.length) return rows2.map((r) => ({ ...r, _conf: 0.7, _level: 'name' })).slice(0, limit);
+      } catch (e) { /* the miss stands */ }
+    }
+  }
   return out.map((r) => ({ ...r, _conf: conf, _level: level })).slice(0, limit);
 }
 // The folding the trigram index was built with (migration 0022), so a lookup in it uses the same letters.
@@ -1111,7 +1180,12 @@ async function handle(req, env, url) {
       // He named something the shelf carries but cannot price. «مش موجود» would be false, so those rows come back
       // with no price and the answer says the pharmacist confirms it (his instruction, 13 Dec).
       let onRequest = [];
-      if (!items.length) {
+      // A Latin ask that came back with rows nobody can be sure of: the shelf's own English name is the better record,
+      // so the index is asked too and its rows replace them (as questions).
+      const latinAsk = /[A-Za-z]/.test(String(q || '')) && !/[\u0621-\u064A]/.test(String(q || ''));
+      const latinToken = latinAsk ? (String(q).toLowerCase().match(/[a-z][a-z0-9]{2,}/gu) || []).sort((a, b) => b.length - a.length)[0] : '';
+      const latinMiss = !!(latinAsk && latinToken && !items.some((i) => `${i.name} ${i.name_en || ''}`.toLowerCase().includes(latinToken)));
+      if (!items.length || latinMiss) {
         // Nothing matched a word of the shelf. Before answering «not available», the consonants of the phrase are
         // looked for: an Arabic name the transcriber spelled by ear still finds its own medicine, and it comes back
         // marked approximate so the page offers it as «تقصد ...؟» and never adds it by itself.
@@ -1902,4 +1976,5 @@ async function countLive(env, model) {
 }
 // The model's own search tool answers a miss from the same consonant index the page uses.
 setSuggester(skeletonSuggest);
-export { skeletonSuggest, skeletonKeys, skelOf, liveWords, livePharmacyMatch, asksOf };
+export { skeletonSuggest, skeletonKeys, skelOf, liveWords, livePharmacyMatch, asksOf, fuzzyNameHits, loadSkelIndex };
+export const __names = () => SKEL_NAMES;
