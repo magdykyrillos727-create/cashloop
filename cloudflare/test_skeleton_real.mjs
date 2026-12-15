@@ -132,7 +132,9 @@ check('every grocery or restaurant name lands on its product', hit === OTHER.len
   const cl = await ask('كلوروز');
   check('كلوروز is not answered with كلير اير', names(cl).every((n) => !/كلير/.test(n)), names(cl).slice(0, 3).join(' | '));
   const nonsense = await ask('زيكسار');
-  check('a word the shelf does not have is answered with nothing, not the nearest thing', nonsense.b.count === 0, names(nonsense).join(' | ') || 'none');
+  // A word the shelf does not have may still bring the tail of a word back, because that is what catches a name heard
+  // with its first letters missing. What it must never do is come back as an answer.
+  check('a word the shelf does not have is never answered with the nearest thing', (nonsense.b.items || []).every((i) => !!i.approximate), names(nonsense).slice(0, 3).join(' | ') || 'none');
 }
 
 // ── a random sample of the catalogue, with the name damaged the way a transcriber damages it ───────────

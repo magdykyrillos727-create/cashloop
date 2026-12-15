@@ -549,6 +549,9 @@ async function skeletonSuggest(env, q, limit = 6) {
   if (!joined || !/[\u0621-\u064A]/.test(joined)) return [];
   const map = await loadSkelIndex(env);
   if (!map) return [];
+  // The brand word he said: the first word with something in it that is not a form or a unit.
+  const wq = String(q || '').split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
+  const brand = wq.find((w) => stripGeneric(w).length >= 3) || wq[0] || '';
   const COLS = `p.*, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback`;
   // The rarest key he said is the most specific: «برجدرف» hits one row, «كبسول» hits half the pharmacy.
   let ids = [];
@@ -561,8 +564,6 @@ async function skeletonSuggest(env, q, limit = 6) {
   else {
     // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس». The tail of the
     // brand word, not of every word: the tail of «قرص» is on half the pharmacy.
-    const wq = String(q || '').split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
-    const brand = wq.find((w) => stripGeneric(w).length >= 3) || wq[0] || '';
     const sfx = best([suffixKey(brand)].filter(Boolean));
     if (sfx) { ids = sfx[1]; conf = 0.65; level = 'suffix'; }
     else if (joined.length >= 5 && joined.length <= 24) {
@@ -597,8 +598,12 @@ async function skeletonSuggest(env, q, limit = 6) {
   // number he said has to be in the row's name, or the row is not offered at all.
   const asked = digitsOf(q);
   const near = (r) => skelDistance(joined, skelOf(`${r.name_ar || ''} ${r.unit || ''}`));
+  // The brand word of the row, so a weak key cannot hand back a shoe for a drug name it has never seen.
+  const brandOf = (r) => skelOf(String(r.name_ar || '').trim().split(/\s+/u)[0] || '');
   const out = rows
-    .filter((r) => !asked.length || !isPharmacyRow(r) || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
+    .filter((r) => !asked.length || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
+    // One letter apart at most: the weak levels are for a name heard slightly wrong, not for the nearest thing.
+    .filter((r) => !weak || skelDistance(brand, brandOf(r)) <= 1)
     .filter((r) => level !== 'phonetic' || !isPharmacyRow(r))
     // A weak key is common: the row he meant is the one whose name is closest to what he said.
     .sort((a, b) => (weak ? (near(a) - near(b)) : 0) || (Number(a.price_cents) - Number(b.price_cents)));
