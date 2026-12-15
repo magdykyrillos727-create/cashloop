@@ -38,6 +38,13 @@ row(3548, 3, 'كلير ميكس 10 مجم 20 قرص');
 row(2201, 3, 'كليراديرم كريم 30 جم');
 row(16701, 3, 'بنادول اكسترا اوبتيزورب 24 قرص', 'Panadol Extra');
 row(16702, 3, 'دلتارينو بخاخ للأنف 15مل', 'Deltarhino Nasal Spray 15ml');
+// The two holes the 280-name measurement found, kept as rows so they cannot come back.
+row(5001, 3, 'اي وان صابونة 100 جم', 'E1 soap');
+row(5002, 3, 'اي ال بي مالتيفيت 30 قرص', 'LB multivit');
+row(5003, 3, 'اي كيو بلس 30 كيس', 'IQ plus');
+row(5010, 3, 'جلوكوز 5% المتحدون محلول وريدي 500 مل', 'Glucose 5%');
+row(5011, 3, 'جلوكوز 40% المتحدون محلول وريدي 500 مل', 'Glucose 40%');
+row(5012, 3, 'صوديوم كلوريد 0.9% وجلوكوز 5% المتحدون محلول وريدي 500 مل', 'NaCl 0.9 + Glucose 5%');
 // The other shelves: the brand is not the first word of the name, and his ear is what the index is for.
 row(16700, 7, 'شامبو نيزابكس للقشرة والفطريات 80 ملي', 'nizapex shampoo 80ml', 'شامبو');
 row(9001, 7, 'كلوروكس مزيل البقع 90', 'Clorox', 'منظفات');
@@ -80,12 +87,24 @@ for (const said of ['نيزابكس', 'نيزا بكس', 'نزابكس']) {
   const ear = await ask('كيلر اي ار');
   check('a medicine name spelled by ear is not guessed at', (ear.b.items || []).length === 0, (ear.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
   check('and it never reaches another medicine', !ids(ear).includes(3548) && !ids(ear).includes(2201), ids(ear).join(',') || 'none');
-  for (const said of ['كلوروز', 'ديلتارينو', 'تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة']) {
+  // A spelling that is on the owner's own typo list is his word for the product, not a guess: it is answered, and
+  // not as a suggestion.
+  const del = await ask('ديلتارينو');
+  check('a spelling from his own typo list is answered, not guessed at', ids(del).includes(16702) && (del.b.items || []).every((i) => !i.approximate), ids(del).join(',') || 'nothing');
+  for (const said of ['كلوروز', 'تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة']) {
     const m = await ask(said);
     check(`«${said}» is answered with nothing in the pharmacy`, (m.b.items || []).length === 0, (m.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
   }
   const pan = await ask('بنادول');
   check('«بنادول» finds the panadol row', ids(pan).includes(16701), ids(pan).join(','));
+}
+// 3b. the two holes measured on 280 drug names: a split conjunction and a dropped strength
+{
+  const soap = await ask('اي وان صابونة 100 جم');
+  check('a soap is not answered with a multivitamin', !ids(soap).includes(5002) && !ids(soap).includes(5003), (soap.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  const gluc = await ask('صوديوم كلوريد 0.9% وجلوكوز 5% المتحدون محلول وريدي 500 مل');
+  check('a 5% bag is not answered with a 40% bag', !ids(gluc).includes(5011), (gluc.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  check('and it finds the bag he named', ids(gluc).includes(5012), ids(gluc).join(',') || 'nothing');
 }
 // 4. the cleaning shelf keeps its suggestion, and a wrong shelf is never crossed
 {

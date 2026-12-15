@@ -660,13 +660,40 @@ function packQtyOf(r) {
 // Both sides of every name compare go through the same normalisation: the ask and the shelf row.
 const liveWords = value => words(normalizeAsk(value)).map(w => w.replace(/^ال(?=.{3})/u, ''));
 const liveGeneric = /^(?:بخاخ|بخاخه|اقراص|قرص|شراب|كريم|جل|حبوب|دواء|دوا|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|فيال|لبوس|فوار|جرعه|مجم|ملجم|مكجم|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|drops|injection)$/u;
+// Every number in a name, with the Arabic-Indic digits written the same way and «0.9» kept as one number.
+const digitsOf = (x) => (String(x || '').replace(/[٠-٩]/gu, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+  .match(/\d+(?:[.,]\d+)?/gu) || []).map((n) => n.replace(/[.,]/gu, ''));
+// A medicine is answered by the name he said, whole. The rule is the owner's: a drug row comes back only when every
+// word of the ask is in its name. Two holes made it weaker than that, both measured on 280 drug names with one
+// letter dropped: «اي وان صابونة 100 جم» came back with «اي ال بي مالتيفيت 30 قرص» (the conjunction split «وان» into
+// «اي», and a two-letter piece matched a brand), and «صوديوم كلوريد 0.9% وجلوكوز 5% …» came back with «جلوكوز 40%»
+// (one item of the ask was enough). So: the whole ask first, then an item - and an item needs a word long enough to
+// be a brand, not «اي».
 function livePharmacyMatch(r, query) {
   if (r.merchant_sector !== 'pharmacy' && r.category !== 'أدوية' && !r.rx) return true;
-  if (r._fix) return false;
   const terms = liveWords(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
+  const rowDigits = digitsOf(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
+  // A row the catalogue is known to carry under a different spelling is not a guess - his own typo list said so, and
+  // the flix shelf is a known record - but the rest of what he said still has to be in the name. «دكتروز 5 و صوديوم
+  // كلورايد 0.9% اولميد» was answered with «النصر 0.45%» because the correction waved the whole row through: the
+  // maker and the strength are what tell one bag from another.
+  const normWord = (w) => (w === 'بخاخه' ? 'بخاخ' : w);
+  const replaced = liveWords((r._fix && r._fix.from) || '');
+  const said = liveWords(query).map(normWord).filter(w => !replaced.includes(w));
+  const all = said.filter(w => !liveGeneric.test(w) && /\p{L}/u.test(w));
+  // The flix shelf is four known records, and a correction off his own typo list replaces the one word he spells
+  // differently. Neither is a guess, so neither is held to the spelling - but the strength still has to agree.
+  if (r._flix) return digitsOf(query).every(n => rowDigits.includes(n));
+  if (r._fix) return all.every(w => terms.includes(w)) && digitsOf(query).every(n => rowDigits.includes(n));
+  if (all.length >= 2 && all.every(w => terms.includes(w))) return true;
   return asksOf(query).some(part => {
-    const requested = liveWords(part).map(w => w === 'بخاخه' ? 'بخاخ' : w);
-    return requested.length && requested.every(w => terms.includes(w)) && requested.some(w => !liveGeneric.test(w) && /\p{L}/u.test(w));
+    const requested = liveWords(part).map(normWord).filter(w => !replaced.includes(w));
+    if (!requested.length || !requested.every(w => terms.includes(w))) return false;
+    if (!requested.some(w => !liveGeneric.test(w) && w.length >= 3 && /\p{L}/u.test(w))) return false;
+    // A strength he said is part of the name, not a word to skip: «جلوكوز 5%» was answered with «جلوكوز 40%» because
+    // the 5 was dropped and every remaining word was in the other row.
+    const saidN = digitsOf(part);
+    return saidN.length === 0 || saidN.every(n => rowDigits.includes(n));
   });
 }
 const flixQuery = value => norm(value).replace(/[.!؟?,،]+$/u, '').trim().replace(/(^|\s)ال(?=فليكس|فيلكس|بخاخ)/gu, '$1').replace(/(^|\s)بخاخه(?=\s|$)/gu, '$1بخاخ');
@@ -678,7 +705,8 @@ async function liveFlixRows(env, flixonase) {
   const rows = await env.DB.prepare(`SELECT p.*, m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback
     FROM products p JOIN merchants m ON m.id=p.merchant_id WHERE p.id IN (?,?) AND p.in_stock=1 AND COALESCE(p.hidden,0)=0`)
     .bind(...ids).all();
-  return (rows.results || []).filter(r => r.merchant_sector==='pharmacy' && liveWords(r.name_ar).includes(flixonase ? 'فليكسونيز' : 'فليكس') && liveWords(r.name_ar).includes('بخاخ'));
+  return (rows.results || []).filter(r => r.merchant_sector==='pharmacy' && liveWords(r.name_ar).includes(flixonase ? 'فليكسونيز' : 'فليكس') && liveWords(r.name_ar).includes('بخاخ'))
+    .map(r => ({ ...r, _flix: true }));
 }
 
 async function handle(req, env, url) {
@@ -844,7 +872,9 @@ async function handle(req, env, url) {
         return terms.length && terms.every(w=>name.includes(w)) ? r.ask : null;
       };
       const exactHit = exactFlix || exactFlixonase || !!corrected || multiReading || exactPhrase;
-      let items = (rows || []).filter(row => exactHit || livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
+      // A medicine is never exempt from the name compare, not even when the phrase rule fired: «اي وان صابونة
+      // 100 جم» came back with «اي ال بي مالتيفيت 30 قرص» because the exact-phrase hit waved every row through.
+      let items = (rows || []).filter(row => livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
         product_id: r.id,
@@ -1674,4 +1704,4 @@ async function countLive(env, model) {
     // A counter that cannot be written must not cost the customer an answer.
   }
 }
-export { skeletonSuggest, skeletonKeys, skelOf };
+export { skeletonSuggest, skeletonKeys, skelOf, liveWords, livePharmacyMatch, asksOf };
