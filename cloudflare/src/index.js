@@ -252,6 +252,9 @@ export default {
       // every statement until midnight UTC, so the answer is a 503 the screen can read, not a stack trace
       // that looks like a broken login. Everything else is still a real bug and is rethrown.
       const msg = String((e && e.message) || e);
+      // The error is recorded, not swallowed: Workers Logs keeps it with the request that hit it, so a 503 the
+      // customer saw can be read back later instead of guessed at from a counter.
+      try { console.error('[error]', url.pathname, msg.slice(0, 300), (e && e.stack ? String(e.stack).split('\n').slice(0, 3).join(' | ') : '')); } catch (x) { /* a log that throws is worse than no log */ }
       // The ten-second window: «D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second
       // window.» It clears on its own, so the answer is the same shape as the daily allowance and a different
       // sentence: the customer is told there is pressure and to try again, never shown a stack trace. This was
