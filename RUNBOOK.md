@@ -127,6 +127,45 @@ CLOUDFLARE_TOKEN_FILE=/path/to/token bash ops/deploy.sh <target>
 
 شروط مسبقة: الشغل مدفوع على `main` (السكربت بيرفض غير كده)، والاختبارات خضراء، والتوكن موجود.
 
+### القاعدة الثابتة: GitHub الأول، والنشر بعده
+
+**أي تحديث يروح على GitHub قبل أي نشر، من غير استثناء.** السكربت بيفرض ده بنفسه (`require_pushed`): لو الشغل
+مش متكوم، أو `HEAD` مش مساوي `origin/main`، بيرفض قبل ما يلمس كلاودفلير. السبب إن اللي شغال لازم يبقى كوميت
+مقروء، و`ops/parity.sh` يقدر يثبت إن اللينك بيحمل نفس الكوميت.
+
+الترتيب الصح:
+
+```bash
+git push origin <branch>              # الكود يظهر على GitHub الأول
+git checkout main && git merge --ff-only <branch>
+git push origin main
+bash ops/deploy.sh worker             # بيرفض لو HEAD ≠ origin/main
+```
+
+### الرجوع لنسخة قديمة (rollback)
+
+كل نسخة منشورة ليها وسم (tag) في الريبو، والرجوع منها بياخد ثواني:
+
+```bash
+# الوسوم الموجودة
+git tag -l 'known-good-*' 'release-*'
+
+# ١. شوف النسخ المنشورة على كلاودفلير (الأحدث فوق)
+npx wrangler@latest deployments list --name cashloop-api
+
+# ٢. ارجع للنسخة اللي قبل الأخيرة (أو لنسخة محددة بالـid)
+npx wrangler@latest rollback --name cashloop-api
+npx wrangler@latest rollback <version-id> --name cashloop-api
+
+# ٣. تأكد إن اللي شغال بقى الكوميت القديم
+curl -s https://cashloop-api.cashloop.workers.dev/health
+```
+
+الزمن: **١٠-٢٠ ثانية**. كلاودفلير بتحتفظ بالنسخ، فالعودة للنسخة الجديدة بنفس الأمر — مفيش إعادة بناء.
+الرفع بتاعنا Worker بس (مفيش تغيير في Pages ولا migrations)، فالرجوع مش محتاج خطوة زيادة.
+
+الوسوم المرجعية: `known-good-3e8890d2` (النسخة اللي كانت شغالة قبل نشرة الفهرس).
+
 فيه كمان نشر من GitHub نفسه: `.github/workflows/tests.yml` بيشغّل السويت على كل push وpull request،
 و`.github/workflows/publish.yml` بيبني الكتالوج وينشر على Pages لما لوحة الموظفين تطلبها. الـsecrets
 اللي محتاجينها والتفاصيل في `handover/ACCESS.md` قسم 3.
