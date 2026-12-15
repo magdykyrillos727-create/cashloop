@@ -1405,10 +1405,28 @@ function applyAskFloor(q, rows) {
   }
   return rows;
 }
+// A dosage form is how the shelf writes a product, not what the customer is asking for: «PANADOL JOINT 24 TAB» and
+// «PANADOL JOINT TABS» found nothing while «PANADOL JOINT 24» found the row, because the form word is a token the
+// index has no key for. It is dropped once and the ask is repeated, and only when the first pass came back empty.
+const LATIN_FORM = new Set(['tab', 'tabs', 'tablet', 'tablets', 'cap', 'caps', 'capsule', 'capsules', 'syrup', 'syr',
+  'cream', 'gel', 'drops', 'drop', 'lotion', 'spray', 'sachet', 'sachets', 'vial', 'vials', 'amp', 'amps', 'supp',
+  'susp', 'suspension', 'ointment', 'shampoo', 'soap', 'solution', 'sol', 'f.c', 'fctabs', 'fc', 'er', 'xr', 'mr']);
+function withoutForm(q) {
+  const ws = String(q || '').split(/\s+/).filter(Boolean);
+  const kept = ws.filter((w) => !LATIN_FORM.has(w.toLowerCase().replace(/[^a-z.]/g, '')));
+  return kept.length && kept.length < ws.length ? kept.join(' ') : '';
+}
 async function searchProducts(env, q, limit = 6, opts = {}) {
   if (opts.cheap) CHEAP_SEARCH = true;
   try {
     const rows = await searchProductsInner(env, q, limit, opts);
+    if (!(rows && rows.length) && !opts.__formRetry) {
+      const bare = withoutForm(q);
+      if (bare) {
+        const again = await searchProductsInner(env, bare, limit, { ...opts, __formRetry: 1 });
+        if (again && again.length) return again;
+      }
+    }
     // One exit point, so no search path escapes the band: the exact pass, the loose letters and the consonant index
     // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot
     // judge another's row.
