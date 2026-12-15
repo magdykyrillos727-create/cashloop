@@ -2,7 +2,7 @@ import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
-import { respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
+import { setSuggester, respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 import { flush as cacheFlush } from './cache.js';
@@ -1730,4 +1730,6 @@ async function countLive(env, model) {
     // A counter that cannot be written must not cost the customer an answer.
   }
 }
+// The model's own search tool answers a miss from the same consonant index the page uses.
+setSuggester(skeletonSuggest);
 export { skeletonSuggest, skeletonKeys, skelOf, liveWords, livePharmacyMatch, asksOf };

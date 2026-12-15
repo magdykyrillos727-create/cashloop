@@ -1356,6 +1356,11 @@ function asksOf(q) {
   return out;
 }
 
+// The consonant index lives in the Worker (index.js), and it is the same one the page searches with. It is handed
+// in here instead of imported, so the two files keep one direction: a name the transcriber spelled by ear reaches
+// the model as a question, with the shelf's whole name and its size, and never as an answer.
+let SUGGEST = null;
+function setSuggester(fn) { SUGGEST = typeof fn === 'function' ? fn : null; }
 async function searchProducts(env, q, limit = 6, opts = {}) {
   if (opts.cheap) CHEAP_SEARCH = true;
   try {
@@ -1481,6 +1486,17 @@ async function searchProductsInner(env, q, limit = 6, opts = {}) {
       if (ambiguous) keptLoose.ambiguous = ambiguous;
       return keptLoose;
     }
+  }
+  // Nothing on the shelf matches a word he said. The consonants are looked up before the model is told it is not
+  // there: what comes back is marked _approx, so the tool view hands the model a question with the whole name and
+  // the size, and the cart tools refuse the row.
+  if (!kept.length && SUGGEST) {
+    try {
+      const heard = await SUGGEST(env, q, Math.min(6, limit));
+      if (heard && heard.length) {
+        return heard.map((r) => ({ ...r, _approx: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '' } }));
+      }
+    } catch (e) { /* no index in this database: the miss stands */ }
   }
   return kept;
 }
@@ -4013,4 +4029,4 @@ async function respondInner(env, q, pending, caller, appCart) {
   };
 }
 
-export { respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { setSuggester, respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

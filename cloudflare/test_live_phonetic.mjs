@@ -123,6 +123,21 @@ for (const said of ['نيزابكس', 'نيزا بكس', 'نزابكس']) {
   check('a 5% bag is not answered with a 40% bag', !ids(gluc).includes(5011), (gluc.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
   check('and it finds the bag he named', ids(gluc).includes(5012), ids(gluc).join(',') || 'nothing');
 }
+// 3c. the model's own search tool answers a miss from the same index, as a question it cannot spend
+{
+  const d = toolDispatcher(env, [], {});
+  const found = await d.dispatch('search_products', { query: 'كيلر اي ار' });
+  const sug = (found.results || []).find((r) => r.suggested);
+  check('the model is handed the suggestion as a question with the whole name', !!sug && !!sug.question && sug.question.includes('كلير اير'), sug ? sug.question : JSON.stringify((found.results || []).map((r) => r.name)));
+  const added = await d.dispatch('add_to_cart', { product_id: sug && sug.product_id, qty: 1 });
+  check('and the model cannot add it without his own word', !!added.error && /اقتراح|تقصد/u.test(added.error), added.error || JSON.stringify(added.added));
+  check('the basket stays empty', d.cart.lines().length === 0, JSON.stringify(d.cart.lines()));
+  // The same for a drug: the question carries the strength, and a different strength is never offered.
+  const ten = await d.dispatch('search_products', { query: 'كيلر اي ار ١٠' });
+  const ids = (ten.results || []).map((r) => r.product_id);
+  check('the strength he said narrows what the model is offered', ids.includes(15539) && !ids.includes(16177), ids.join(',') || 'nothing');
+}
+
 // 4. the cleaning shelf keeps its suggestion, and a wrong shelf is never crossed
 {
   const cl = await ask('كلوروكس');
