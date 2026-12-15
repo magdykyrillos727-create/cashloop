@@ -1242,7 +1242,9 @@ async function handle(req, env, url) {
       // is a dose.
       const unitTrail = (() => {
         const m = String(q).match(/(?:^|\s)(\d{1,4})\s*(لتر|ملي|مل|كجم|كج|كيلو|جم|جرام|مجم|ملجم)\s*$/u);
-        return m ? { n: Number(m[1]), unit: m[2] } : null;
+        // Only a number a person would say as a count: «٢ لتر» is two bottles, but «20 جم كريم» is a size the shelf does
+        // not carry, and turning that into twenty creams is a worse answer than the miss.
+        return m && Number(m[1]) >= 1 && Number(m[1]) <= 12 ? { n: Number(m[1]), unit: m[2] } : null;
       })();
       let sizeQty = null;
       if (unitTrail) {
