@@ -66,41 +66,37 @@ for (const r of nameRows) {
   names += `${r.id}\t${brand}\t${brandEn}\t${full}\t${Number(r.merchant_id) || 0}\n`;
 }
 
-// A binary layout of the same index: one base64 string in the module, and the Worker turns it into typed arrays with
-// two views and no parsing at all. The keys stay UTF-8 bytes and a lookup compares bytes, so nothing is decoded until
-// a row is actually shown.
+// The binary layout the Worker reads: a magic word, the key offsets, the id offsets, the ids, the key bytes and the
+// name lines, all as bytes. Nothing is parsed as JavaScript text, so loading it is a decode and two views.
 const packBin = (keyLines, nameLines) => {
   const enc = new TextEncoder();
-  const keys = [];
+  const keyParts = [];
+  const keyOff = [0];
   const idOff = [0];
   const ids = [];
   for (const line of keyLines) {
     const t = line.indexOf('\t');
-    keys.push(enc.encode(line.slice(0, t)));
+    const b = enc.encode(line.slice(0, t));
+    keyParts.push(b);
+    keyOff.push(keyOff[keyOff.length - 1] + b.length);
     for (const id of line.slice(t + 1).split(',')) ids.push(Number(id));
     idOff.push(ids.length);
   }
-  const keyOff = [0];
-  const keyBlob = [];
-  for (const k of keys) { keyBlob.push(k); keyOff.push(keyOff[keyOff.length - 1] + k.length); }
+  const keyBlob = new Uint8Array(keyOff[keyOff.length - 1]);
+  let at = 0;
+  for (const b of keyParts) { keyBlob.set(b, at); at += b.length; }
   const nameBlob = enc.encode(nameLines);
-  const nameOff = [0];
-  for (const line of nameLines.split('\n')) if (line) nameOff.push(nameOff[nameOff.length - 1] + enc.encode(line + '\n').length);
-  const u32 = (arr) => { const a = new Uint32Array(arr); return new Uint8Array(a.buffer); };
-  const parts = [
-    enc.encode('CLK1'),
-    u32([keyOff.length - 1]),
-    new Uint8Array(Uint32Array.from(keyOff).buffer),
-    new Uint8Array(Uint32Array.from(idOff).buffer),
-    new Uint8Array(Uint32Array.from(ids).buffer),
-    ...keyBlob,
-    new Uint8Array(Uint32Array.from(nameOff).buffer),
-    nameBlob,
-  ];
+  const u32 = (arr) => new Uint8Array(Uint32Array.from(arr).buffer);
+  const head = new Uint8Array(12);
+  const dv = new DataView(head.buffer);
+  head.set(enc.encode('CLK1'), 0);
+  dv.setUint32(4, keyOff.length - 1, true);
+  dv.setUint32(8, nameBlob.length, true);
+  const parts = [head, u32(keyOff), u32(idOff), u32(ids), keyBlob, nameBlob];
   const total = parts.reduce((n, x) => n + x.length, 0);
   const out = new Uint8Array(total);
-  let at = 0;
-  for (const part of parts) { out.set(part, at); at += part.length; }
+  let o = 0;
+  for (const part of parts) { out.set(part, o); o += part.length; }
   return Buffer.from(out).toString('base64');
 };
 if (args.includes('--bin')) {

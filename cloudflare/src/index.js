@@ -1,5 +1,5 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
-import { KEYS_GZ, NAMES_GZ } from './skel_data.js';
+import { INDEX_B64 } from './skel_data.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
@@ -685,16 +685,87 @@ function indexFromModule(keysText, namesText) {
   }
   return { map, names };
 }
-// The two strings arrive gzipped, and expanding them happens here, while the module is imported: startup, which has
-// a whole second, not a request, which has ten milliseconds.
-async function gunzipModule(b64) {
-  const bin = Uint8Array.from(atob(String(b64 || '')), (c) => c.charCodeAt(0));
-  const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return await new Response(stream).text();
+// The index arrives as one binary blob, and loading it is a base64 decode plus two typed-array views: no JavaScript
+// text is parsed, which is what made the text module cost 625 ms of startup. The keys stay UTF-8 bytes and a lookup
+// compares bytes, so a key string is built only for a row that is actually shown.
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_LUT = (() => { const t = new Uint8Array(256).fill(255); for (let i = 0; i < B64.length; i++) t[B64.charCodeAt(i)] = i; return t; })();
+function b64Bytes(str) {
+  const s = String(str || '');
+  const n = s.length;
+  let pad = 0;
+  if (n && s.charCodeAt(n - 1) === 61) pad++;
+  if (n > 1 && s.charCodeAt(n - 2) === 61) pad++;
+  const out = new Uint8Array(((n >> 2) * 3) - pad);
+  let o = 0;
+  for (let i = 0; i < n; i += 4) {
+    const a = B64_LUT[s.charCodeAt(i)], b = B64_LUT[s.charCodeAt(i + 1)];
+    const c = B64_LUT[s.charCodeAt(i + 2)], d = B64_LUT[s.charCodeAt(i + 3)];
+    out[o++] = (a << 2) | (b >> 4);
+    if (o < out.length) out[o++] = ((b & 15) << 4) | (c >> 2);
+    if (o < out.length) out[o++] = ((c & 3) << 6) | d;
+  }
+  return out;
 }
-const MODULE_INDEX = KEYS_GZ && NAMES_GZ
-  ? indexFromModule(await gunzipModule(KEYS_GZ), await gunzipModule(NAMES_GZ))
-  : null;
+// The two operations the search uses on the key map, over the sorted key bytes: get, and a walk for the rare pass
+// that has to look at every key. Everything else downstream is the same code it always was.
+function byteKeyIndex(bin, nKeys, keyOff, idOff, ids, keyBase) {
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const idsFor = (mid) => Array.from(ids.subarray(idOff[mid], idOff[mid + 1]));
+  const get = (k) => {
+    const target = enc.encode(String(k || ''));
+    let lo = 0, hi = nKeys - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const a = keyBase + keyOff[mid], b = keyBase + keyOff[mid + 1];
+      const len = Math.min(b - a, target.length);
+      let cmp = 0;
+      for (let i = 0; i < len; i++) { const d = bin[a + i] - target[i]; if (d) { cmp = d; break; } }
+      if (!cmp) cmp = (b - a) - target.length;
+      if (cmp === 0) return idsFor(mid);
+      if (cmp < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return [];
+  };
+  return {
+    get,
+    names: [],
+    *[Symbol.iterator]() {
+      for (let i = 0; i < nKeys; i++) yield [dec.decode(bin.subarray(keyBase + keyOff[i], keyBase + keyOff[i + 1])), idsFor(i)];
+    },
+  };
+}
+function indexFromBinary(b64) {
+  const bin = b64Bytes(b64);
+  if (bin.length < 12) return null;
+  const magic = String.fromCharCode(bin[0], bin[1], bin[2], bin[3]);
+  if (magic !== 'CLK1') return null;
+  const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const nKeys = dv.getUint32(4, true);
+  const nameLen = dv.getUint32(8, true);
+  let at = 12;
+  const keyOff = new Uint32Array(bin.buffer.slice(bin.byteOffset + at, bin.byteOffset + at + (nKeys + 1) * 4)); at += (nKeys + 1) * 4;
+  const idOff = new Uint32Array(bin.buffer.slice(bin.byteOffset + at, bin.byteOffset + at + (nKeys + 1) * 4)); at += (nKeys + 1) * 4;
+  const ids = new Uint32Array(bin.buffer.slice(bin.byteOffset + at, bin.byteOffset + at + idOff[nKeys] * 4)); at += idOff[nKeys] * 4;
+  const keyBase = at;
+  at += keyOff[nKeys];
+  const namesText = new TextDecoder().decode(bin.subarray(at, at + nameLen));
+  const map = byteKeyIndex(bin, nKeys, keyOff, idOff, ids, keyBase);
+  const names = [];
+  for (const line of namesText.split('\n')) {
+    if (!line) continue;
+    const p = line.split('\t');
+    if (p.length < 4) continue;
+    const brand = p[1] || '';
+    const brandEn = p[2] || '';
+    const key = brand || brandEn;
+    names.push([Number(p[0]), brand, brandEn, p[3] || '', key[0] || '', key[key.length - 1] || '', Number(p[4]) || 0]);
+  }
+  map.names = names;
+  return { map, names };
+}
+const MODULE_INDEX = INDEX_B64 ? indexFromBinary(INDEX_B64) : null;
 // Adopting it is two assignments: the parse already happened while the module was imported. A database that is not
 // the one the module was built from - every test with its own catalogue - asks for SKEL_FROM_DB and gets the old
 // path, so a test can never be measuring the deploy's shelf.
