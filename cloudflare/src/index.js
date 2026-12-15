@@ -1227,6 +1227,16 @@ const doseExpanded = (q) => String(q || '')
   .replace(/(\d+)[.,](\d+)\s*(?:جم|جرام|غرام)(?![\u0621-\u064A])/gu, (m, a, b) => ` ${Math.round(Number(`${a}.${b}`) * 1000)} مجم `);
 const digitsOf = (x) => (String(x || '').replace(/[٠-٩]/gu, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
   .match(/\d+(?:[.,]\d+)?/gu) || []).map((n) => n.replace(/[.,]/gu, ''));
+// The same folding the index uses, so «مجم» and «مج» and a stray hamza do not make the name he said a different one.
+const literalSame = (q, r) => {
+  const said = skelOf(String(q || ''));
+  if (!said) return false;
+  for (const raw of [r && r.name_ar, r && r.name_en]) {
+    const own = skelOf(String(raw || ''));
+    if (own && own === said) return true;
+  }
+  return false;
+};
 const isPharmacyRow = (r) => !!(r && (r.sector === 'pharmacy' || r.merchant_sector === 'pharmacy' || r.category === 'أدوية'));
 // A medicine is answered by the name he said, whole. The rule is the owner's: a drug row comes back only when every
 // word of the ask is in its name. Two holes made it weaker than that, both measured on 280 drug names with one
@@ -1552,7 +1562,11 @@ async function handle(req, env, url) {
         // The model may talk about it, but it may not add it without asking him first.
         // A word the catalogue corrected by one letter is a question when the row is a medicine, never an answer:
         // «قولش» was handed back as «كولش 20 قرص» with nothing to confirm it. The other shelves keep the correction.
-        approximate: (r._approx || r._askEn || (r._fix && isPharmacyRow(r)))
+        // The name he said, letter for letter after the folding, is an answer whichever pass happened to find it. The
+        // row used to arrive from the suggestion index - which marks everything it returns - whenever the ask carried
+        // the pack count, so «بنادول جوينت للمفاصل مسكن للألم | 24 قرص» was handed back as a question about the exact
+        // row it names. A literal match is never approximate.
+        approximate: (literalSame(q, r) ? false : (r._approx || r._askEn || (r._fix && isPharmacyRow(r))))
           ? { from: (r._approx && r._approx.from) || (r._fix && r._fix.from) || String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf }
           : null,
       }));
