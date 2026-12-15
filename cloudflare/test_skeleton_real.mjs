@@ -80,9 +80,13 @@ for (const said of ['نيزابيكس', 'نزابكس', 'نيزا بكس', 'بن
   check(`«${said}» carries the whole name in the question`, items.filter((i) => i.approximate).every((i) => i.approximate.to === i.name), JSON.stringify((items.find((i) => i.approximate) || {}).approximate || null));
 }
 // A dose or a size he said is not negotiable, and the two that failed in the sample stay empty.
-for (const said of ['تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة']) {
-  const r = await ask(said);
-  check(`«${said}» is answered with nothing`, (r.b.items || []).length === 0, names(r).slice(0, 2).join(' | ') || 'nothing');
+// The dose rule keeps «تويسونايد» at nothing. «جاافيرونا» now finds the drug one letter away as a QUESTION - that is
+// the policy he asked for this morning (approximate in the pharmacy as a question) - and never as an answer.
+{
+  const tw = await ask('تويسونايد 0 05 كريم موضعي 20جم');
+  check('«تويسونايد 0 05 كريم موضعي 20جم» is answered with nothing', (tw.b.items || []).length === 0, names(tw).slice(0, 2).join(' | ') || 'nothing');
+  const ga = await ask('جاافيرونا 300مجم 30 كبسولة');
+  check('«جاافيرونا 300مجم 30 كبسولة» is only ever a question', (ga.b.items || []).every((i) => !!i.approximate), (ga.b.items || []).map((i) => i.name + (i.approximate ? ' [q]' : ' [ANSWER]')).join(' | ') || 'nothing');
 }
 // On the real catalogue: every suggestion for a drug ask carries the numbers he said, or it is not offered.
 {

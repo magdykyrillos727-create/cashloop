@@ -56,14 +56,27 @@ export function skeletonRows(name) {
 
 // The packed form the Worker reads: the same (skeleton, product) pairs, gzipped and base64'd, split into rows under
 // the 2 MB row limit. 270k pairs are 3.1 MB of text and 1.2 MB packed, so it is one row today.
-export function packSql(pairs, partBytes = 1500000) {
-  const text = pairs.map(([sk, pid]) => `${sk}\t${pid}\n`).join('');
-  const b64 = gzipSync(Buffer.from(text, 'utf8'), { level: 9 }).toString('base64');
+export function packSql(pairs, partBytes = 1500000, names = []) {
+  const b64 = (text) => gzipSync(Buffer.from(text, 'utf8'), { level: 9 }).toString('base64');
   const out = [];
-  for (let i = 0, part = 0; i < b64.length; i += partBytes, part++) {
-    out.push(`INSERT OR REPLACE INTO product_skel_pack(part,payload) VALUES(${part},'${b64.slice(i, i + partBytes)}');`);
+  const text = pairs.map(([sk, pid]) => `${sk}\t${pid}\n`).join('');
+  const key = b64(text);
+  let part = 0;
+  for (let i = 0; i < key.length; i += partBytes, part++) {
+    out.push(`INSERT OR REPLACE INTO product_skel_pack(part,kind,payload) VALUES(${part},'skel','${key.slice(i, i + partBytes)}');`);
   }
-  return { sql: out.join('\n') + '\n', parts: out.length, bytes: b64.length };
+  let nameBytes = 0;
+  if (names.length) {
+    // One line per product: id, the skeleton of its brand word, the skeleton of its whole name. The fuzzy scan walks
+    // these 18k lines; it never needs the 600k keys.
+    const namesText = names.map(([id, brand, brandEn, full]) => `${id}\t${brand}\t${brandEn || ''}\t${full}\n`).join('');
+    const n64 = b64(namesText);
+    nameBytes = n64.length;
+    for (let i = 0, p2 = 0; i < n64.length; i += partBytes, p2++) {
+      out.push(`INSERT OR REPLACE INTO product_skel_pack(part,kind,payload) VALUES(${1000 + p2},'names','${n64.slice(i, i + partBytes)}');`);
+    }
+  }
+  return { sql: out.join('\n') + '\n', parts: part, bytes: key.length + nameBytes, keyBytes: key.length, nameBytes };
 }
 const isCli = (() => { try { return String(process.argv[1] || '').endsWith('build_skeleton.mjs'); } catch (e) { return false; } })();
 const args = isCli ? process.argv.slice(2) : [];
@@ -91,9 +104,10 @@ if (isCli && jsonIn && packOut) {
       }
     }
   }
-  const { sql, parts, bytes } = packSql(pairs);
+  const names = list.map((r) => [r.id, skel(wordsOf(r.name_ar)[0] || ''), skel(wordsOf(r.name_en)[0] || ''), skel(r.name_ar) + ' ' + skel(r.name_en)]);
+  const { sql, parts, bytes } = packSql(pairs, 1500000, names);
   writeFileSync(packOut, sql);
-  console.log(`${list.length} products, ${pairs.length} pairs -> ${parts} row(s), ${(bytes / 1048576).toFixed(2)} MB -> ${packOut}`);
+  console.log(`${list.length} products, ${pairs.length} pairs + ${names.length} names -> ${parts} key row(s), ${(bytes / 1048576).toFixed(2)} MB -> ${packOut}`);
   process.exit(0);
 }
 if (isCli && jsonIn) {
@@ -118,12 +132,14 @@ if (isCli && jsonIn) {
   process.exit(0);
 }
 if (isCli && packOut) {
-  // Every (skeleton, product) pair, in one packed file for the Worker.
+  // Every (skeleton, product) pair and one line per product, in one packed file for the Worker.
   const db = new Database(dbPath, { readonly: true });
   const pairs = db.prepare('SELECT skel, product_id FROM product_skel').all().map((r) => [r.skel, r.product_id]);
-  const { sql, parts, bytes } = packSql(pairs);
+  const names = db.prepare('SELECT id, name_ar, name_en FROM products WHERE in_stock = 1 AND COALESCE(hidden,0) = 0').all()
+    .map((r) => [r.id, skel(wordsOf(r.name_ar)[0] || ''), skel(wordsOf(r.name_en)[0] || ''), skel(r.name_ar) + ' ' + skel(r.name_en)]);
+  const { sql, parts, bytes } = packSql(pairs, 1500000, names);
   writeFileSync(packOut, sql);
-  console.log(`${pairs.length} pairs -> ${parts} row(s), ${(bytes / 1048576).toFixed(2)} MB -> ${packOut}`);
+  console.log(`${pairs.length} pairs + ${names.length} names -> ${parts} key row(s), ${(bytes / 1048576).toFixed(2)} MB -> ${packOut}`);
   process.exit(0);
 }
 if (isCli) {

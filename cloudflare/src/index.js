@@ -505,6 +505,10 @@ const stripGeneric = (k) => {
 // keeps it. A database that has the rows instead - every test, and any local run - is read once the same way.
 let SKEL_IDX = null;
 let SKEL_LOADING = null;
+// One line per product: [id, brand skeleton, whole-name skeleton, first letter, last letter of the brand]. The fuzzy
+// scan walks these 18k lines instead of the 600k keys: a name heard wrong is one edit from its own name, whichever
+// part of it was damaged.
+let SKEL_NAMES = null;
 async function gunzipText(b64) {
   const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -517,14 +521,34 @@ function skelPush(map, skel, pid) {
   const a = map.get(k);
   if (a) { if (!a.includes(id)) a.push(id); } else map.set(k, [id]);
 }
+function namesFromLines(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    if (!line) continue;
+    const parts = line.split('\t');
+    if (parts.length < 3) continue;
+    const id = Number(parts[0]);
+    const brand = parts[1] || '';
+    const brandEn = parts[2] || '';
+    const full = parts[3] || '';
+    if (!Number.isFinite(id) || (!brand && !brandEn)) continue;
+    const key = brand || brandEn;
+    out.push([id, brand, brandEn, full, key[0] || '', key[key.length - 1] || '']);
+  }
+  return out;
+}
 async function buildSkelIndex(env) {
   const map = new Map();
   let text = null;
+  let names = null;
   try {
-    const pack = await env.DB.prepare('SELECT payload FROM product_skel_pack ORDER BY part').all();
+    const pack = await env.DB.prepare('SELECT part, kind, payload FROM product_skel_pack ORDER BY part').all();
     const rows = (pack && pack.results) || [];
-    if (rows.length) text = await gunzipText(rows.map((r) => r.payload).join(''));
-  } catch (e) { text = null; }
+    const keyRows = rows.filter((r) => (r.kind || 'skel') === 'skel');
+    const nameRows = rows.filter((r) => r.kind === 'names');
+    if (keyRows.length) text = await gunzipText(keyRows.map((r) => r.payload).join(''));
+    if (nameRows.length) names = namesFromLines(await gunzipText(nameRows.map((r) => r.payload).join('')));
+  } catch (e) { text = null; names = null; }
   if (text != null) {
     for (const line of text.split('\n')) {
       const t = line.indexOf('\t');
@@ -536,14 +560,76 @@ async function buildSkelIndex(env) {
       for (const r of (t && t.results) || []) skelPush(map, r.skel, r.product_id);
     } catch (e) { return null; }
   }
+  if (!names || !names.length) {
+    // A database with the rows but no packed names: the names are read once and kept the same way.
+    try {
+      const t = await env.DB.prepare("SELECT id, name_ar, name_en FROM products WHERE in_stock = 1 AND COALESCE(hidden,0) = 0").all();
+      names = ((t && t.results) || []).map((r) => {
+        const brand = skelOf(String(r.name_ar || '').trim().split(/\s+/u)[0] || '');
+        const brandEn = skelOf(String(r.name_en || '').trim().split(/\s+/u)[0] || '');
+        const key = brand || brandEn;
+        return [r.id, brand, brandEn, `${skelOf(r.name_ar)} ${skelOf(r.name_en)}`, key[0] || '', key[key.length - 1] || ''];
+      });
+    } catch (e) { names = []; }
+  }
   if (!map.size) return null;
   SKEL_IDX = map;
+  SKEL_NAMES = names || [];
   return map;
 }
 async function loadSkelIndex(env) {
   if (SKEL_IDX) return SKEL_IDX;
   if (!SKEL_LOADING) SKEL_LOADING = buildSkelIndex(env).catch(() => null);
   return await SKEL_LOADING;
+}
+// Damerau-Levenshtein with an early cut: one transposition counts as one edit, because a transcriber swaps letters
+// as often as it drops them. Stops as soon as the row minimum passes the limit, so a name that is nothing like his
+// costs almost nothing.
+function damerau(a, b, maxD) {
+  const s1 = String(a || ''), s2 = String(b || '');
+  if (!s1.length || !s2.length) return Math.max(s1.length, s2.length);
+  if (Math.abs(s1.length - s2.length) > maxD) return maxD + 1;
+  let prev2 = null;
+  let prev = Array.from({ length: s2.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= s1.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= s2.length; j++) {
+      const cost = s1[i - 1] === s2[j - 1] ? 0 : 1;
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (prev2 && i > 1 && j > 1 && s1[i - 1] === s2[j - 2] && s1[i - 2] === s2[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > maxD) return maxD + 1;
+    prev2 = prev; prev = cur;
+  }
+  return prev[s2.length];
+}
+// The fuzzy scan: the brand word he said against the brand word of every product, one or two edits apart, bucketed by
+// the first or the last letter of the brand so a damaged first letter still lands in a bucket that is searched.
+function fuzzyBrandHits(q, limit) {
+  const names = SKEL_NAMES || [];
+  if (!names.length) return [];
+  const words = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
+  const said = words.find((w) => stripGeneric(w).length >= 3) || words[0] || '';
+  if (!said) return [];
+  const maxD = said.length <= 6 ? 1 : 2;
+  const first = said[0], last = said[said.length - 1];
+  const out = [];
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i];
+    const ar = n[1], en = n[2];
+    const inBucket = (ar && (ar[0] === first || ar[ar.length - 1] === last))
+      || (en && (en[0] === first || en[en.length - 1] === last));
+    if (!inBucket) continue;
+    let d = maxD + 1;
+    if (ar) d = Math.min(d, damerau(said, ar, maxD));
+    if (en) d = Math.min(d, damerau(said, en, maxD));
+    if (d <= maxD) out.push([d, n[0], n[3] ? skelDistance(skelOf(q), n[3].slice(0, 40)) : 99]);
+  }
+  out.sort((a, b) => (a[0] - b[0]) || (a[2] - b[2]));
+  return out.slice(0, Math.max(limit * 6, 24)).map(([d, id]) => [d, id]);
 }
 async function skeletonSuggest(env, q, limit = 6) {
   const keys = skeletonKeys(q).filter((k) => stripGeneric(k).length >= 3);
@@ -562,7 +648,9 @@ async function skeletonSuggest(env, q, limit = 6) {
   const best = (list) => list.map((k) => [k, map.get(k) || []]).filter(([, a]) => a.length)
     .sort((a, b) => (a[1].length - b[1].length) || (b[0].length - a[0].length))[0];
   const exact = best(keys);
+  const close = exact ? [] : fuzzyBrandHits(q, limit).filter(([d]) => d <= 1);
   if (exact) ids = exact[1];
+  else if (close.length) { ids = close.map(([, id]) => id); conf = 0.7; level = 'fuzzy'; }
   else {
     // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس». The tail of the
     // brand word, not of every word: the tail of «قرص» is on half the pharmacy.
@@ -579,6 +667,12 @@ async function skeletonSuggest(env, q, limit = 6) {
       // the pharmacy never gets it - a sound-alike drug is not a drug.
       const ph = best(brand.length >= 2 && brand.length < 5 ? ['~' + mergePhon(brand)] : []);
       if (ph) { ids = ph[1]; conf = 0.5; level = 'phonetic'; }
+    }
+    if (!ids.length) {
+      // Nothing the keys carry. The brand word is compared to every product's brand word, one or two edits apart:
+      // no key has to survive the damage.
+      const fuzzy = fuzzyBrandHits(q, limit);
+      if (fuzzy.length) { ids = fuzzy.map(([, id]) => id); conf = fuzzy[0][0] <= 1 ? 0.6 : 0.5; level = 'fuzzy'; }
     }
   }
   const weak = level === 'suffix' || level === 'phonetic';

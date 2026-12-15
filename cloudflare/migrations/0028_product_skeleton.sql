@@ -28,5 +28,8 @@ CREATE INDEX IF NOT EXISTS idx_product_skel_ok ON product_skel (skel, ok);
 -- Reversible: DROP TABLE product_skel_pack.
 CREATE TABLE IF NOT EXISTS product_skel_pack (
   part    INTEGER PRIMARY KEY,
+  -- 'skel' is the key index, 'names' is one line per product: its id, the skeleton of its brand word, and the
+  -- skeleton of its whole name. The fuzzy scan reads the names; it is 18k lines, not 600k keys.
+  kind    TEXT NOT NULL DEFAULT 'skel',
   payload TEXT NOT NULL
 );

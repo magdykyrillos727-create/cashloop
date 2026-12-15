@@ -68,9 +68,11 @@ for (const said of ['نيزابكس', 'نيزابيكس', 'نزابكس', 'ني�
   const b = await ask(said);
   check(`«${said}» reaches نيزابكس`, names(b).some((n) => /نيزابكس/.test(n)), names(b).slice(0, 2).join(' | ') || 'nothing');
 }
-for (const said of ['تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة']) {
-  const b = await ask(said);
-  check(`«${said}» is answered with nothing`, (b.items || []).length === 0, names(b).slice(0, 2).join(' | ') || 'nothing');
+{
+  const tw = await ask('تويسونايد 0 05 كريم موضعي 20جم');
+  check('«تويسونايد 0 05 كريم موضعي 20جم» is answered with nothing', (tw.items || []).length === 0, names(tw).slice(0, 2).join(' | ') || 'nothing');
+  const ga = await ask('جاافيرونا 300مجم 30 كبسولة');
+  check('«جاافيرونا 300مجم 30 كبسولة» is only ever a question', (ga.items || []).every((i) => !!i.approximate), (ga.items || []).map((i) => i.name + (i.approximate ? ' [q]' : ' [ANSWER]')).join(' | ') || 'nothing');
 }
 {
   const b = await ask('كلوروز');
