@@ -1352,7 +1352,7 @@ async function handle(req, env, url) {
       // Three bands, in the owner's words: high similarity with a clear margin over the runner-up is the answer; the
       // middle is the question «تقصد …؟»; low is «مش لاقي», and then nothing at all comes back. Behind a flag that is
       // OFF until he turns it on. The three numbers are tuned on one half of the sample and measured on the other.
-      if (String((env && env.ASK_FLOOR) || '') === '1' && items.length) {
+      if (String((env && env.ASK_FLOOR) || '') === '1' && (items.length || onRequest.length)) {
         const said = skelOf(String(q || '').replace(/\s+/g, ''));
         // The same name in either script: he says the English name and the shelf's own English name is the one it has
         // to be measured against, or every Latin ask would read as a stranger and answer «مش لاقي».
@@ -1369,7 +1369,9 @@ async function handle(req, env, url) {
         // 0.85 is the similarity a row needs to be an answer at all, 0.04 the margin it must clear over the runner-up,
         // and under 0.30 nothing comes back and the answer is «مش لاقي».
         const ACCEPT = Number(env.ASK_ACCEPT || 0.85), MARGIN = Number(env.ASK_MARGIN || 0.04), LOW = Number(env.ASK_LOW || 0.3);
-        const scored = items.map((i) => [i, sim(i)]).sort((a, b) => b[1] - a[1]);
+        // Every row the answer could be built from, whichever path made it: the plain search, the consonant pass, or
+        // the pharmacist's price-on-request rows. A rule that only guards one path is a rule with a hole in it.
+        const scored = [...items, ...onRequest].map((i) => [i, sim(i)]).sort((a, b) => b[1] - a[1]);
         const best = scored[0][1];
         const second = scored[1] ? scored[1][1] : 0;
         const clear = best >= 1 || second <= best - MARGIN;
