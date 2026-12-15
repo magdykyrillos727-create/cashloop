@@ -38,7 +38,7 @@ if (process.env.SHARD_INDEX === '1') {
     catch { return new Response('{}', { status: 404 }); }
   };
 }
-const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: process.env.ASK_FLOOR || '',
+const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: process.env.ASK_FLOOR || '', ASK_STRICT: process.env.ASK_STRICT || '',
   SHARD_INDEX: process.env.SHARD_INDEX || '', SITE_ORIGIN: 'https://cashloop.test' };
 const ask = async (q, sector = '') => {
   const at = Date.now();
