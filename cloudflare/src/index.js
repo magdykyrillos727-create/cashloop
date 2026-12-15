@@ -1337,6 +1337,17 @@ async function handle(req, env, url) {
       const latinAsk = /[A-Za-z]/.test(String(q || '')) && !/[\u0621-\u064A]/.test(String(q || ''));
       const latinToken = latinAsk ? (String(q).toLowerCase().match(/[a-z][a-z0-9]{2,}/gu) || []).sort((a, b) => b.length - a.length)[0] : '';
       const latinMiss = !!(latinAsk && latinToken && !items.some((i) => `${i.name} ${i.name_en || ''}`.toLowerCase().includes(latinToken)));
+      // One shape for a row the whole-name pass suggests: always a question («تقصد …؟»), never a confirmed answer.
+      const heardItem = (r) => ({
+        product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: grocerySaleGrams(r),
+        requested_pack_qty: packQtyOf(r), requested_grams: null,
+        requested_total_egp: r.price_on_request || packQtyOf(r) == null ? null : Math.round(Number(r.price_cents || 0) * packQtyOf(r)) / 100,
+        merchant_id: r.merchant_id, name: r.name_ar, name_en: r.name_en || '',
+        price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
+        unit: r.unit || '', shop: r.merchant_name || '', image_url: r.image_url || null,
+        cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents), in_stock: !!r.in_stock, rx: !!r.rx,
+        approximate: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf },
+      });
       if (!items.length || latinMiss) {
         // Nothing matched a word of the shelf. Before answering «not available», the consonants of the phrase are
         // looked for: an Arabic name the transcriber spelled by ear still finds its own medicine, and it comes back
@@ -1348,17 +1359,26 @@ async function handle(req, env, url) {
         const heard = await skeletonSuggest(env, q, 6, String(url.searchParams.get('sector') || ''), Number(url.searchParams.get('merchant_id') || 0));
         T.skeleton = Date.now() - T.start - (T.search || 0);
         if (heard.length) {
-          items = heard.map((r) => ({
-            product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: grocerySaleGrams(r),
-            requested_pack_qty: packQtyOf(r), requested_grams: null,
-            requested_total_egp: r.price_on_request || packQtyOf(r) == null ? null : Math.round(Number(r.price_cents || 0) * packQtyOf(r)) / 100,
-            merchant_id: r.merchant_id, name: r.name_ar, name_en: r.name_en || '',
-            price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
-            unit: r.unit || '', shop: r.merchant_name || '', image_url: r.image_url || null,
-            cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents), in_stock: !!r.in_stock, rx: !!r.rx,
-            approximate: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf },
-          }));
+          items = heard.map(heardItem);
           await countLive(env, 'live-search-phonetic');
+        }
+      }
+      // The first search can answer with a row that carries only the generic part of the name: «طيستي برجر» came back
+      // with «برجر كلاسيك» because «برجر» is a word of it, and then the whole-name pass is never asked, so the row he
+      // meant - one letter away - never shows up. When no row carries the word he led with, the pass is asked too and
+      // its rows join as questions. Nothing it returns is ever a confirmed answer.
+      if (items.length && !latinAsk) {
+        const lead = skelOf(String(q || '').trim().split(/\s+/u)[0] || '');
+        const carries = items.some((i) => {
+          const n = skelOf(`${i.name || ''} ${i.name_en || ''}`);
+          const b = skelOf(String(i.name || '').split(/\s+/u)[0] || '');
+          return (lead && n.includes(lead)) || (b && damerau(lead, b, 2) <= 1);
+        });
+        if (lead.length >= 3 && !carries) {
+          const extra = await skeletonSuggest(env, q, 3, String(url.searchParams.get('sector') || ''), Number(url.searchParams.get('merchant_id') || 0));
+          const known = new Set(items.map((i) => Number(i.product_id)));
+          const add = extra.filter((r) => !known.has(Number(r.id))).map(heardItem);
+          if (add.length) { items = [...items, ...add]; await countLive(env, 'live-search-lead'); }
         }
       }
       // The last resort for a row the pharmacist prices: a short ask only. A five-word sentence sent the LIKE
