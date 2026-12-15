@@ -4,7 +4,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(join(here, 'site/live.js'), 'utf8');
 const block = src.slice(src.indexOf('// <commands>'), src.indexOf('// </commands>'));
 const ctx = vm.createContext({ AI2: { name: 'ياسمين' } });
-const api = vm.runInContext(block + '\n({ normalizeVoice, showWords, confirmWords, offerAccept, offerReject, offerAnswer, removalIntent, addIntent })', ctx);
+const api = vm.runInContext(block + '\n({ normalizeVoice, showWords, confirmWords, offerAccept, offerReject, offerAnswer, removalIntent, addIntent, checkoutAnswer })', ctx);
 let pass = 0, fail = 0;
 const check = (label, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); ok ? pass++ : fail++; if (!ok) console.log('FAIL', label, 'got', JSON.stringify(got), 'want', JSON.stringify(want)); };
 const n = api.normalizeVoice;
@@ -38,4 +38,19 @@ for (const p of ['ماتضيفش الرز','متضيفش اللبن','لا تض�
 for (const p of ['Ayo.','Aywa','ayo','Yes','ok','Okay']) check('latin yes: ' + p, n(p), 'ايوه');
 check('arabic-indic digits', n('خلي اللبن ٢'), 'خلي اللبن 2');
 check('a latin word that is not a yes stays', n('Panadol'), 'panadol');
+// What the model is told after place_order: the page's own outcome, not «الفاتورة ظاهرة» in every case.
+{
+  const blockedAddr = api.checkoutAnswer({ status: 'address_required', blocked: 'address_required', say: 'اكتب عنوان التوصيل عشان نكمّل الطلب:' }, false, false);
+  check('an invoice with no address does not tell the model to ask for a yes', blockedAddr.status, 'address_required');
+  check('and the model is given the address sentence', blockedAddr.say.includes('عنوان التوصيل'), true);
+  check('and it is not marked prepared', blockedAddr.prepared, false);
+  const empty = api.checkoutAnswer({ status: 'empty', blocked: 'empty', say: 'السلة فاضية. ضيف الأصناف الأول.' }, false, false);
+  check('an empty basket answers «empty», never confirm_shown', empty.status, 'empty');
+  const armed = api.checkoutAnswer({ status: 'awaiting_customer', placed: false }, true, false);
+  check('an armed invoice is confirm_shown', armed.status, 'confirm_shown');
+  check('and it tells the model to ask for a yes', armed.say.includes('أيوه'), true);
+  const preparing = api.checkoutAnswer(null, false, false);
+  check('an invoice still preparing is told to wait', preparing.status, 'awaiting_customer');
+  check('and not told the invoice is ready', preparing.say.includes('بجهز'), true);
+}
 console.log(`${pass}/${pass + fail} passed`); process.exit(fail ? 1 : 0);

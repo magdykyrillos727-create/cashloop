@@ -422,10 +422,36 @@
   window.liveAddressFocus = () => { addressBar(); try { addrInput?.focus?.({ preventScroll: true }); } catch (e) {} };
   function addressField(into) {
     const value = currentAddress();
-    if (!value) return; // the bar above the composer owns the empty field
     const box = el('div', '', 'lv-addr-box', into);
     el('b', 'عنوان التوصيل', '', box);
-    el('div', value, 'lv-addr-known', box);
+    if (value) { el('div', value, 'lv-addr-known', box); return; }
+    // The invoice is where he confirms, so the field he is missing is asked for there, above the button that needs it:
+    // a bar further up the screen was out of sight and «أكد الطلب» answered «اكتب العنوان» about something he could
+    // not see. The bar above the composer is removed while the invoice owns the field, so there is only one.
+    if (addrBar) { try { addrBar.remove(); } catch (e) {} addrBar = null; addrInput = null; }
+    const hint = el('p', 'اكتب عنوان التوصيل عشان نكمّل الطلب:', 'lv-confirm-hint', box);
+    const field = el('input', '', 'lv-addr-input', box);
+    field.type = 'text';
+    field.placeholder = 'العنوان بالتفصيل';
+    field.value = '';
+    field.setAttribute('autocomplete', 'street-address');
+    field.setAttribute('aria-label', hint.textContent);
+    // The same write the drawer's field makes, so a typed address is the address whether it was typed here or there.
+    field.oninput = () => {
+      addr = field.value;
+      try { localStorage.addr = field.value; } catch (e) {}
+      if (addr.trim()) renderLive();
+    };
+    const save = el('button', 'حفظ العنوان', 'lv-add', box);
+    save.type = 'button';
+    save.onclick = () => {
+      const v = field.value.trim();
+      if (v.length < 6) { field.focus(); return; }
+      addr = v;
+      try { localStorage.addr = v; } catch (e) {}
+      renderLive();
+    };
+    addrInput = field;
   }
   const el = (tag, text, css, into) => {
     const n = document.createElement(tag);
@@ -1038,18 +1064,20 @@
       // so a paraphrase of his yes still lands here as a yes.
       const saidNow = String(said || '').trim();
       const asked = isConfirm(saidNow);
-      try {
-        void beginCheckout(saidNow).then(async () => {
-          if (!checkout?.id) { traceEvent('checkout.not_ready', String(saidNow).slice(0, 40)); return; }
-          if (asked && checkout.armed) { await handleCheckoutAnswer('ايوه اكد', checkout); return; }
+      // The preparation is awaited, so the answer to the model is the page's own outcome and not a guess made before it
+      // finished. It is one request to the shop's own endpoint, the same one the button makes.
+      let prep = null;
+      try { prep = await beginCheckout(saidNow); } catch (e) { prep = null; }
+      if (prep && prep.blocked) return checkoutAnswer(prep, false, asked);
+      if (checkout?.id) {
+        if (asked && checkout.armed) { try { await handleCheckoutAnswer('ايوه اكد', checkout); } catch (e) {} }
+        else {
           renderLive();
           // The invoice is armed and nothing has told him what to do: the app says it, once, in its own voice.
           announce('الفاتورة جاهزة، قول أيوه وأنا أأكد الطلب.');
-        }).catch(() => {});
-      } catch (e) {}
-      // `prepared` is the honest part of this answer: the status is decided before the preparation can finish, so the
-      // model is told whether the invoice is armed yet instead of being told to wait for a yes that may never come.
-      return { status: asked ? 'confirming' : 'confirm_shown', placed: false, prepared: !!checkout?.armed, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» أو «ابعت» بصوته. ممنوع تقول إن الطلب اتسجل.' };
+        }
+      }
+      return checkoutAnswer(prep, !!checkout?.armed, asked);
     }
     if (fc.name === 'add_to_cart') {
       // While the invoice is open the only two answers are confirm and cancel: an add now would change the total he is
@@ -1466,6 +1494,15 @@
   // anywhere vetoes it.
   const addVerb = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|طيب|يلا) )?(?:(?:عايز|عاوز|ممكن|تقدر|اقدر) )?ت?(?:ضيف|اضيف|ضف|اضف|هات|حط|خد)(?:ه|ها|هم|هولي|لي)?(?: .+)?$/u;
   const notAnAdd = /(?:^| )(?:لا|لأ|لاء|مش|بلاش|من غير)(?: |$)|(?:^| )(?:ما|م)ت?(?:ضيف|ضف|اضيف|اضف|حط|هات|خد)\S*ش(?: |$)|سعر|بكام|بكم|كاش ?باك|فين|وريني|ورني|اعرض|اشوف|هل |ليه|ايه |امتي/u;
+  // What the model is told after place_order, decided from what the page actually did rather than from the fact that
+  // the call happened. A blocked preparation is the block's own sentence (write the address, the basket is empty), an
+  // armed invoice is the prompt for his yes, and anything still preparing is told to wait - the old answer said
+  // «الفاتورة والتمن ظاهرين» in all three, so the model asked for a yes on an invoice that was not there.
+  const checkoutAnswer = (prep, armed, asked) => {
+    if (prep && prep.blocked) return { status: prep.blocked, placed: false, prepared: false, say: prep.say || 'مش جاهز دلوقتي.' };
+    if (armed) return { status: asked ? 'confirming' : 'confirm_shown', placed: false, prepared: true, say: 'الفاتورة والتمن ظاهرين. اطلب منه يقول «أيوه» أو «ابعت» بصوته. ممنوع تقول إن الطلب اتسجل.' };
+    return { status: 'awaiting_customer', placed: false, prepared: false, say: 'بجهز الفاتورة، لحظة. ممنوع تقول إن الطلب اتسجل.' };
+  };
   const addIntent = (phrase) => !notAnAdd.test(phrase) && (offerAccept.test(phrase) || pluralAnswer.test(phrase) || addVerb.test(phrase));
   const removeCmd = /^(?:(?:لا|ايوه|ماشي|طيب) )?(?:(?:عايز|عاوز|ممكن|اقدر) )?(?:ا|ت)?(?:شيل|امسح|احذف|الغي)(ه|ها)?(?: (?:ال)?(.+?))?(?: (?:من|في) (?:ال)?(?:فاتوره|سله|طلب))?$/u;
   // -> null when it is not a removal; otherwise {target} ('' means "the one I just added").
