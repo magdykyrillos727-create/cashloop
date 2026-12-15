@@ -88,7 +88,9 @@ for (const r of rows) { const a = bySector.get(r.sector) || []; a.push(r); bySec
 const take = (list, n) => { const out2 = []; const step = Math.max(1, Math.floor(list.length / n)); for (let i = 0; i < list.length && out2.length < n; i += step) out2.push(list[i]); return out2; };
 
 const PER_CELL = 26;
-const results = [];   // { sector, kind, q, name, hit }
+const results = [];   // { sector, kind, q, name, hit, fault, answerWrong }
+// Two halves: one to tune on, one held back, so the number is not fitted to the same examples.
+let caseNo = 0;
 const times = [];
 for (const [sector, label] of SECTORS) {
   const pool = bySector.get(sector) || [];
@@ -100,7 +102,7 @@ for (const [sector, label] of SECTORS) {
       const r = await ask(q, p.sector);
       times.push(r.ms);
       const hit = (r.b.items || []).some((i) => i.product_id === p.id);
-      results.push({ sector: label, kind, q, name: p.name_ar, hit, fault: hit ? '' : notFromApp(p, q) });
+      results.push({ sector: label, kind, q, name: p.name_ar, target: p.id, hit, fault: hit ? '' : notFromApp(p, q), half: (caseNo++ % 2 ? 'eval' : 'tune'), asked: r.b });
     }
   }
   // And the Latin name the catalogue itself carries, plus a mixed one.
@@ -109,17 +111,32 @@ for (const [sector, label] of SECTORS) {
       const r = await ask(p.name_en.trim(), p.sector);
       times.push(r.ms);
       const hit = (r.b.items || []).some((i) => i.product_id === p.id);
-      results.push({ sector: label, kind: 'لاتيني (الاسم الإنجليزي)', q: p.name_en.trim(), name: p.name_ar, hit, fault: hit ? '' : notFromApp(p, p.name_en.trim()) });
+      results.push({ sector: label, kind: 'لاتيني (الاسم الإنجليزي)', q: p.name_en.trim(), name: p.name_ar, target: p.id, hit, fault: hit ? '' : notFromApp(p, p.name_en.trim()), half: (caseNo++ % 2 ? 'eval' : 'tune'), asked: r.b });
     }
     const w = firstWord(p.name_ar);
     const mixed = [w, ...String(p.name_ar).trim().split(/\s+/u).slice(1)].join(' ');
     const r2 = await ask(mixed, p.sector);
     times.push(r2.ms);
     const hit2 = (r2.b.items || []).some((i) => i.product_id === p.id);
-    results.push({ sector: label, kind: 'مخلوط عربي/لاتيني', q: mixed, name: p.name_ar, hit: hit2, fault: hit2 ? '' : notFromApp(p, mixed) });
+    results.push({ sector: label, kind: 'مخلوط عربي/لاتيني', q: mixed, name: p.name_ar, target: p.id, hit: hit2, fault: hit2 ? '' : notFromApp(p, mixed), half: (caseNo++ % 2 ? 'eval' : 'tune'), asked: r2.b });
   }
 }
 
+// (b) Names that are on no shelf at all: the honest answer is «مش لاقي», never the nearest thing.
+{
+  // Made-up brand-like names: a real name shape (word + strength/size) that is on no shelf. Eight cases proved
+  // nothing, so this is forty.
+  const stems = ['زغزغزغ', 'تبتبتب', 'قوقو', 'لاميلامي', 'بعبع', 'جيجي جوجو', 'فرفرونة', 'كعكع', 'شمشرمر',
+    'دندونة', 'هلاهلا', 'قرقريش', 'طمطمان', 'وزوزو', 'نعنوع', 'صلصال', 'خربوش', 'بربور', 'تمتامة', 'فنفونة'];
+  const tails = ['30 قرص', '200مل', 'شامبو 100 جم', 'شراب 120 مل', '50 مجم 20 قرص', 'كريم 30 جم'];
+  const nonsense = [];
+  for (let i = 0; i < 40; i++) nonsense.push(stems[i % stems.length] + ' ' + tails[i % tails.length]);
+  for (const q of nonsense) {
+    const r = await ask(q);
+    const items = r.b.items || [];
+    results.push({ sector: 'مش موجود', kind: 'اسم مش في الكتالوج', q, name: '', hit: items.length === 0, fault: '', half: 'nonsense', asked: r.b, nonsense: true });
+  }
+}
 const pct = (h, t) => (t ? Math.round((h / t) * 1000) / 10 : 0);
 const group = (keyFn) => { const m = new Map(); for (const r of results) { const k = keyFn(r); const g = m.get(k) || { hit: 0, n: 0 }; g.hit += r.hit ? 1 : 0; g.n++; m.set(k, g); } return m; };
 
@@ -147,7 +164,69 @@ const appTotal = { hit: appResults.filter((r) => r.hit).length, n: appResults.le
 console.log(`\nالإجمالي: ${pct(total.hit, total.n)}%  (${total.hit}/${total.n})   |  من التطبيق بس: ${pct(appTotal.hit, appTotal.n)}%  (${appTotal.hit}/${appTotal.n})   p95 ${p95} ms`);
 
 const worst = results.filter((r) => !r.hit && !r.fault).slice(0, 10);
-if (worst.length) console.log('\nأعلى ١٠ فشل (من التطبيق):\n' + worst.map((r) => `  «${r.q}»  ←  ${r.name}  [${r.sector} / ${r.kind}]`).join('\n'));
+// ── the three numbers he asked for ──────────────────────────────────────────────────────────────────────
+const realCases = results.filter((r) => !r.nonsense);
+const realErrors = realCases.filter((r) => !r.hit && !r.fault);
+const nonsense = results.filter((r) => r.nonsense);
+const nonsenseAnswered = nonsense.filter((r) => (r.asked.items || []).length && (r.asked.items || []).every((i) => !i.approximate));
+const nonsenseAsked = nonsense.filter((r) => (r.asked.items || []).some((i) => i.approximate));
+// (ج) A wrong product handed over as a confirmed answer. Three shapes, counted apart:
+//   ج1 the product he meant is not in the answer at all and something else is stated as confirmed - this is the
+//      dangerous one, it is a substitution;
+//   ج2 the product he meant is in the answer, but the first line is a different confirmed product - what he hears
+//      first is wrong even though the right one is on screen;
+//   ج3 the product he meant comes first and other confirmed rows sit under it - a list, not a substitution.
+let w1 = 0, w2 = 0, w3 = 0;
+for (const r of realCases) {
+  const items = r.asked?.items || [];
+  const confirmed = items.filter((i) => !i.approximate);
+  const has = items.some((i) => i.product_id === r.target);
+  if (!confirmed.length) continue;
+  if (!has) { w1++; continue; }
+  if (confirmed[0] && confirmed[0].product_id !== r.target) { w2++; continue; }
+  if (confirmed.length > 1) w3++;
+}
+console.log('\n── التلات أرقام ──');
+console.log(`أ) الاسم في الكتالوج وما اتلقاش (خطأ فهم حقيقي): ${realErrors.length} من ${realCases.filter((r) => !r.fault).length}  =  ${pct(realErrors.length, realCases.filter((r) => !r.fault).length)}%`);
+console.log(`ب) اسم مش في الكتالوج: ${nonsense.length} حالة — رد بصنف كإجابة: ${nonsenseAnswered.length} | رد بسؤال: ${nonsenseAsked.length} | رد «مش لاقي»: ${nonsense.filter((r) => !(r.asked.items || []).length).length}`);
+console.log(`ج) صنف غلط رجع كإجابة مؤكدة (مش سؤال) — من ${realCases.length} حالة:`);
+console.log(`   ج١) الاسم اللي قصده مش في الإجابة خالص، وفيه صنف تاني متأكد: ${w1} = ${pct(w1, realCases.length)}%   ← ده الاستبدال الخطير`);
+console.log(`   ج٢) الاسم موجود بس أول سطر صنف تاني متأكد: ${w2} = ${pct(w2, realCases.length)}%`);
+console.log(`   ج٣) الاسم الأول صح وفيه صفوف تانية متأكدة تحته (قايمة مش استبدال): ${w3} = ${pct(w3, realCases.length)}%`);
+// (1) the sector is a preference; if its best is weak the whole catalogue is searched again.
+const tune = results.filter((r) => r.half === 'tune' && !r.nonsense);
+const evalH = results.filter((r) => r.half === 'eval' && !r.nonsense);
+console.log(`\nنص الضبط: ${pct(tune.filter((r) => r.hit).length, tune.length)}% (${tune.length} حالة)   |   النص المحتفظ بيه: ${pct(evalH.filter((r) => r.hit).length, evalH.length)}% (${evalH.length} حالة)`);
+
+// Why each failure failed, from the two names themselves.
+const SIMILAR = /[صس]/u;
+function classify(r) {
+  const a = String(r.q || '').toLowerCase(), b = String(r.name || '').toLowerCase();
+  const wa = a.split(/[^\u0621-\u064A0-9a-z]+/u).filter(Boolean), wb = b.split(/[^\u0621-\u064A0-9a-z]+/u).filter(Boolean);
+  const sameWords = wa.length === wb.length && wa.every((w) => wb.includes(w));
+  if (sameWords) return 'ترتيب كلمات';
+  if (/[a-z]/.test(a) && /[\u0621-\u064A]/.test(b)) return 'لاتيني مقابل عربي';
+  if (/(كيلو|نص|ربع|تلات|اتنين|علبه|علبة|عبوه|عبوة|شريط|كرتونه|كرتونة)/u.test(b) && !/(كيلو|نص|ربع|تلات|اتنين|علبه|علبة|عبوه|عبوة|شريط|كرتونه|كرتونة)/u.test(a)) return 'كلمة كمية في الاسم';
+  const norm = (x) => x.replace(/[صس]/gu, 'س').replace(/[طت]/gu, 'ت').replace(/[قك]/gu, 'ك').replace(/[هة]/gu, 'ه').replace(/[اوي]/gu, '');
+  if (norm(a) === norm(b)) return 'حروف متشابهة';
+  if (wb.some((w) => w.length >= 3 && !wa.includes(w)) && wa.some((w) => w.length >= 3 && !wb.includes(w))) return 'براند بشكل تاني';
+  return 'حرف ناقص/زيادة في البراند';
+}
+// Spread the list over sectors and kinds instead of thirty pharmacy brand mutations in a row: one example per cell,
+// then a second pass, until thirty.
+const cells = new Map();
+for (const r of realErrors) { const k = `${r.sector}|${r.kind}`; const a = cells.get(k) || []; a.push(r); cells.set(k, a); }
+const spread = [];
+for (let round = 0; spread.length < 30; round++) {
+  let added = 0;
+  for (const a of cells.values()) { if (a[round]) { spread.push(a[round]); added++; if (spread.length >= 30) break; } }
+  if (!added) break;
+}
+const worst30 = spread.map((r) => `  [${classify(r)}] «${r.q}» ← ${r.name} (${r.sector} / ${r.kind})`);
+if (worst30.length) console.log('\nأسوأ ٣٠ فشل مصنّف:\n' + worst30.join('\n'));
+const byReason = new Map();
+for (const r of realErrors) { const c = classify(r); byReason.set(c, (byReason.get(c) || 0) + 1); }
+console.log('\nتوزيع أسباب الفشل: ' + [...byReason].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}`).join(' | '));
 
 check('the sample is large enough to mean something', results.length >= 1000, `${results.length} cases`);
 // The floor is what the shelf does today, so a regression fails the suite. The target is 80% per kind and 90% in the
