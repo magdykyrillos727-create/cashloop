@@ -1048,6 +1048,12 @@ function livePharmacyMatch(r, query) {
   const terms = liveWords(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`);
   // What the customer reads decides the strength: the Arabic name and the pack on the card, not the English field.
   const rowDigits = digitsOf(`${r.name_ar || ''} ${r.unit || ''}`);
+  // A Latin ask carries the pack size the way the manufacturer prints it: «ALLERGICASONE … 140 ACTUATIONS» is the same
+  // nasal spray the shelf calls «بخاخ للانف 23مج», and the 140 lives only in the English name. A number found in the
+  // English name and not in the Arabic one is still a number he said, but the row is offered as a question, not an
+  // answer, because the Arabic name the customer reads does not carry it.
+  const latinAsk = /[A-Za-z]/.test(String(query || '')) && !/[\u0621-\u064A]/.test(String(query || ''));
+  const rowDigitsLatin = latinAsk ? digitsOf(`${r.name_ar || ''} ${r.name_en || ''} ${r.unit || ''}`) : rowDigits;
   // A row the catalogue is known to carry under a different spelling is not a guess - his own typo list said so, and
   // the flix shelf is a known record - but the rest of what he said still has to be in the name. «دكتروز 5 و صوديوم
   // كلورايد 0.9% اولميد» was answered with «النصر 0.45%» because the correction waved the whole row through: the
@@ -1061,7 +1067,11 @@ function livePharmacyMatch(r, query) {
   const bare = bareNumberIn(query);
   const shortAsk = String(query).trim().split(/\s+/).length <= 3;
   const dosePart = (bare && shortAsk) ? String(query).replace(new RegExp(`\\b${bare}\\s*$`, 'u'), '').trim() : String(query);
-  if (isPharmacyRow(r) && !digitsOf(dosePart).every(n => rowDigits.includes(n))) return false;
+  if (isPharmacyRow(r)) {
+    const said2 = digitsOf(dosePart);
+    if (!said2.every(n => rowDigitsLatin.includes(n))) return false;
+    if (latinAsk && !said2.every(n => rowDigits.includes(n))) r._askEn = true;
+  }
   // The flix shelf is four known records, and a correction off his own typo list replaces the one word he spells
   // differently. Neither is a guess, so neither is held to the spelling - but the strength still has to agree.
   if (r._flix) return digitsOf(query).every(n => rowDigits.includes(n));
@@ -1293,7 +1303,7 @@ async function handle(req, env, url) {
         // The model may talk about it, but it may not add it without asking him first.
         // A word the catalogue corrected by one letter is a question when the row is a medicine, never an answer:
         // «قولش» was handed back as «كولش 20 قرص» with nothing to confirm it. The other shelves keep the correction.
-        approximate: (r._approx || (r._fix && isPharmacyRow(r)))
+        approximate: (r._approx || r._askEn || (r._fix && isPharmacyRow(r)))
           ? { from: (r._approx && r._approx.from) || (r._fix && r._fix.from) || String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf }
           : null,
       }));
