@@ -248,7 +248,7 @@ const below = [...kinds].filter(([, g]) => pct(g.hit, g.n) < 80).map(([k, g]) =>
 console.log('\nتحت الهدف (٨٠٪): ' + (below.join(' | ') || 'مفيش'));
 // Dump every case with what came back, so a floor/margin can be swept offline instead of re-running the suite.
 writeFileSync('/tmp/first-try-cases.json', JSON.stringify(realCases.map((r) => ({
-  q: r.q, target: r.target, name: r.name, sector: r.sector, hit: r.hit, fault: r.fault, half: r.half,
+  q: r.q, target: r.target, name: r.name, sector: r.sector, kind: r.kind, hit: r.hit, fault: r.fault, half: r.half,
   items: (r.asked?.items || []).map((i) => ({ id: i.product_id, name: i.name, name_en: i.name_en, approx: !!i.approximate })),
 }))));
 for (const l of out) if (l.startsWith('FAIL')) console.log(l);
