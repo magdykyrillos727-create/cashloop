@@ -1727,6 +1727,31 @@ async function handle(req, env, url) {
           }
         }
       }
+      // The same name twice is two products, and the customer has to pick: the shirt is listed once per colour, and
+      // the Arabic name does not always say which. Now that the twins reach the answer (searchProducts reads them by
+      // name), the question is asked here, with the colours the rows themselves carry.
+      if (String((env && env.ASK_FLOOR) || '') === '1' && items.length) {
+        const groups3 = new Map();
+        for (const i of items) {
+          const k = skelOf(String(i.name || ''));
+          if (!k) continue;
+          const a = groups3.get(k);
+          if (a) a.push(i); else groups3.set(k, [i]);
+        }
+        for (const a of groups3.values()) {
+          if (a.length < 2) continue;
+          const colours = [];
+          for (const i of a) {
+            for (const c of ['أسود', 'أبيض', 'بيج', 'أزرق', 'أحمر', 'أخضر', 'رمادي', 'كريمي', 'بني', 'وردي', 'بنفسجي', 'أصفر', 'برتقالي', 'كحلي', 'كاكي', 'زيتي', 'نبيتي', 'تركواز', 'ليلكي', 'إكرو', 'منتي']) {
+              if (String(`${i.name || ''} ${i.name_en || ''}`).includes(c) && !colours.includes(c)) colours.push(c);
+            }
+          }
+          for (const i of a) {
+            if (i.approximate) continue;
+            i.approximate = { from: String(q || '').slice(0, 60), to: String(i.name || ''), unit: i.unit || '', confidence: 0, same_name_rows: a.length, colours };
+          }
+        }
+      }
       const outItems = items.length ? items : onRequest;
       // The card for the corrected name, so the page can say what it understood without asking first.
       const correctedOut = corrected && outItems.length ? corrected : null;

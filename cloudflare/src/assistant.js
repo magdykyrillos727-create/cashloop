@@ -1508,6 +1508,35 @@ async function searchProductsInner(env, q, limit = 6, opts = {}) {
   // removed, never substituted.
   const want = strengthAsk(q, capped);
   let kept = want ? capped.filter((r) => strengthOk(want, r) && extraStrengthsOk(q, r)) : capped;
+  // A name that is on the shelf more than once is several products: the shirt is listed once per colour, and the
+  // Arabic name can be identical while the price and the English colour differ. The candidate list is capped (500
+  // ids), so the twins can be outside it and never reach the rows at all - which is why a rule applied after the
+  // search could not see them. One indexed read by the name itself brings them all in, and only when the customer
+  // said a name that exists: no name match, no extra query.
+  if (kept.length && String((env && env.ASK_FLOOR) || '') === '1' && asksOf(q).length <= 1) {
+    const saidName = norm(String(q || ''));
+    // The column is compared with its own text, not with the folded key: the fold is for matching, the read is by value.
+    const twins = new Map();
+    for (const r of kept) {
+      const k = norm(String(r.name_ar || ''));
+      if (k) twins.set(k, String(r.name_ar || ''));
+    }
+    const named = [...twins.entries()].filter(([k]) => k === saidName || saidName.includes(k) || k.includes(saidName)).map(([, raw]) => raw);
+    if (named.length) {
+      try {
+        const place = named.map(() => '?').join(',');
+        const more = await env.DB.prepare(
+          `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
+                  p.category, p.price_on_request, p.merchant_id, p.cashback_kind, p.cashback_value,
+                  m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback
+             FROM products p JOIN merchants m ON m.id = p.merchant_id
+            WHERE p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 AND p.name_ar IN (${place})
+            LIMIT 24`).bind(...named).all();
+        const have = new Set(kept.map((r) => Number(r.id)));
+        for (const r of (more.results || [])) if (!have.has(Number(r.id))) { kept.push(r); have.add(Number(r.id)); }
+      } catch (e) { /* a database that cannot answer leaves the answer as it was */ }
+    }
+  }
   // The sizes a dish is sold in, read here so every caller gets them - the assistant's own reply and the live
   // page's card. One query for the rows in hand, and a size he named settles the price on the row itself; a dish
   // with several sizes and no size named keeps its own price and carries the list for the card to offer.
