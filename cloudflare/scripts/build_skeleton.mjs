@@ -104,7 +104,8 @@ if (isCli && jsonIn && packOut) {
       }
     }
   }
-  const names = list.map((r) => [r.id, skel(wordsOf(r.name_ar)[0] || ''), skel(wordsOf(r.name_en)[0] || ''), skel(r.name_ar) + ' ' + skel(r.name_en)]);
+  const names = list.map((r) => [r.id, skel(wordsOf(r.name_ar)[0] || ''), skel(wordsOf(r.name_en)[0] || ''),
+    wordsOf(r.name_ar).map(skel).join(' ') + ' ' + wordsOf(r.name_en).map(skel).join(' ')]);
   const { sql, parts, bytes } = packSql(pairs, 1500000, names);
   writeFileSync(packOut, sql);
   console.log(`${list.length} products, ${pairs.length} pairs + ${names.length} names -> ${parts} key row(s), ${(bytes / 1048576).toFixed(2)} MB -> ${packOut}`);
@@ -136,7 +137,8 @@ if (isCli && packOut) {
   const db = new Database(dbPath, { readonly: true });
   const pairs = db.prepare('SELECT skel, product_id FROM product_skel').all().map((r) => [r.skel, r.product_id]);
   const names = db.prepare('SELECT id, name_ar, name_en FROM products WHERE in_stock = 1 AND COALESCE(hidden,0) = 0').all()
-    .map((r) => [r.id, skel(wordsOf(r.name_ar)[0] || ''), skel(wordsOf(r.name_en)[0] || ''), skel(r.name_ar) + ' ' + skel(r.name_en)]);
+    .map((r) => [r.id, skel(wordsOf(r.name_ar)[0] || ''), skel(wordsOf(r.name_en)[0] || ''),
+      wordsOf(r.name_ar).map(skel).join(' ') + ' ' + wordsOf(r.name_en).map(skel).join(' ')]);
   const { sql, parts, bytes } = packSql(pairs, 1500000, names);
   writeFileSync(packOut, sql);
   console.log(`${pairs.length} pairs + ${names.length} names -> ${parts} key row(s), ${(bytes / 1048576).toFixed(2)} MB -> ${packOut}`);

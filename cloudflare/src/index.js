@@ -509,6 +509,35 @@ let SKEL_LOADING = null;
 // scan walks these 18k lines instead of the 600k keys: a name heard wrong is one edit from its own name, whichever
 // part of it was damaged.
 let SKEL_NAMES = null;
+// token -> product ids, and the same tokens grouped by their first letter, so a word heard with one letter wrong is
+// found by looking at a thousand keys instead of eighteen thousand names. Built once, with the names.
+let SKEL_TOK = null;
+let SKEL_TOK_BY_FIRST = null;
+let SKEL_TOK_BY_LAST = null;
+let SKEL_BY_ID = null;
+function buildTokIndex(names) {
+  const tok = new Map(), byId = new Map(), byFirst = new Map(), byLast = new Map();
+  for (const n of names) {
+    const id = n[0];
+    byId.set(id, n);
+    const seen = new Set(String(n[3] || '').split(' ').filter((t) => t.length >= 2));
+    for (const t of seen) {
+      const a = tok.get(t);
+      if (a) a.push(id); else tok.set(t, [id]);
+    }
+  }
+  for (const k of tok.keys()) {
+    const c = k[0];
+    const a = byFirst.get(c);
+    if (a) a.push(k); else byFirst.set(c, [k]);
+    // And by their last letter: a word heard with its first letter lost («انسو» for «سانسو») is not in the bucket of
+    // the letter he said, but it is in the bucket of the letter it ends with.
+    const e = k[k.length - 1];
+    const b = byLast.get(e);
+    if (b) b.push(k); else byLast.set(e, [k]);
+  }
+  SKEL_TOK = tok; SKEL_TOK_BY_FIRST = byFirst; SKEL_TOK_BY_LAST = byLast; SKEL_BY_ID = byId;
+}
 async function gunzipText(b64) {
   const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -568,13 +597,15 @@ async function buildSkelIndex(env) {
         const brand = skelOf(String(r.name_ar || '').trim().split(/\s+/u)[0] || '');
         const brandEn = skelOf(String(r.name_en || '').trim().split(/\s+/u)[0] || '');
         const key = brand || brandEn;
-        return [r.id, brand, brandEn, `${skelOf(r.name_ar)} ${skelOf(r.name_en)}`, key[0] || '', key[key.length - 1] || ''];
+        const words = `${r.name_ar || ''} ${r.name_en || ''}`.toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean).join(' ');
+        return [r.id, brand, brandEn, words, key[0] || '', key[key.length - 1] || ''];
       });
     } catch (e) { names = []; }
   }
   if (!map.size) return null;
   SKEL_IDX = map;
   SKEL_NAMES = names || [];
+  if (SKEL_NAMES.length) buildTokIndex(SKEL_NAMES);
   return map;
 }
 async function loadSkelIndex(env) {
@@ -643,6 +674,37 @@ function fuzzyNameHits(q, limit) {
   const asked = digitsOf(q);
   // One pass with the longest word he said: it is the most selective, and it keeps the scan to a single substring
   // test per name instead of one per word. The rest of the words are counted only on the names that survive it.
+  // The token index, when it is there: a lookup per word instead of a walk over every name.
+  if (SKEL_TOK) {
+    const counts = new Map();
+    for (const t of toks) {
+      const direct = SKEL_TOK.get(t);
+      if (direct) { for (const id of direct.slice(0, 3000)) counts.set(id, (counts.get(id) || 0) + 1); continue; }
+      const maxT = t.length <= 6 ? 1 : 2;
+      const bucket = [...(SKEL_TOK_BY_FIRST.get(t[0]) || []), ...(SKEL_TOK_BY_LAST.get(t[t.length - 1]) || [])];
+      for (const k of bucket) {
+        if (Math.abs(k.length - t.length) > maxT) continue;
+        if (damerau(t, k, maxT) > maxT) continue;
+        for (const id of (SKEL_TOK.get(k) || []).slice(0, 600)) counts.set(id, (counts.get(id) || 0) + 0.8);
+      }
+    }
+    const saidBrand = skelOf(String(q).trim().split(/\s+/u)[0] || '');
+    const out2 = [];
+    for (const [id, cov] of counts) {
+      const n = SKEL_BY_ID.get(id);
+      if (!n) continue;
+      const bd = n[1] ? damerau(saidBrand, n[1], 3) : (n[2] ? damerau(saidBrand, n[2], 3) : 3);
+      out2.push([bd, cov, id]);
+    }
+    out2.sort((a, b) => (a[0] - b[0]) || (b[1] - a[1]));
+    const ids2 = out2.slice(0, Math.max(limit * 4, 20)).map(([, , id]) => id);
+    const askedN = digitsOf(q);
+    if (!askedN.length) return ids2;
+    return ids2.filter((id) => {
+      const n = SKEL_BY_ID.get(id);
+      return n && askedN.every((x) => digitsOf(n[3] || '').includes(x));
+    });
+  }
   const byLen = toks.slice().sort((a, b) => b.length - a.length);
   const scored = [];
   for (let i = 0; i < names.length; i++) {
