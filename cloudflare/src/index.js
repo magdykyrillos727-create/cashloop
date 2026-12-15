@@ -1161,6 +1161,18 @@ async function handle(req, env, url) {
     }
     // The live page's only window on the catalogue: the model asks, the Worker searches the same rows the
     // assistant searches, and the page never sees a price it could have made up.
+    // The name index is 4 MB packed and costs about a second to unpack and map. It used to be built inside the first
+    // search, so the first thing the customer said after opening the page waited for it. The page now asks for this on
+    // load, so the second lands on the page opening and the first spoken name is answered at full speed.
+    if (path === '/live/warm' && req.method === 'GET') {
+      if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
+      const caller = await identity(req, env);
+      if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
+      const t0 = Date.now();
+      const map = await loadSkelIndex(env);
+      await countLive(env, 'live-warm');
+      return json({ ok: !!map, ms: Date.now() - t0, tokens: SKEL_TOK ? SKEL_TOK.size : 0 });
+    }
     if (path === '/live/search' && req.method === 'GET') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
       // The tool the live session calls. It takes the same rule as /live/token: any signed-in customer, and an
@@ -1225,6 +1237,29 @@ async function handle(req, env, url) {
       // A bare number at the end is boxes or a strength: «باراسيتامول 4». With it in the name nothing is found, so the
       // name is asked once without it. What comes back is the question «تقصد 4 علب ولا 4 مجم؟» when it is a drug, and
       // the count he said when it is not. A strength he said with its unit never reaches this line.
+      // A size he said that the shelf does not carry is not a miss: «بيبسي ٢ لتر» on a shelf of 1-litre bottles is two
+      // of them. It only becomes a count when no row carries the number, and never on a pharmacy shelf, where a number
+      // is a dose.
+      const unitTrail = (() => {
+        const m = String(q).match(/(?:^|\s)(\d{1,4})\s*(لتر|ملي|مل|كجم|كج|كيلو|جم|جرام|مجم|ملجم)\s*$/u);
+        return m ? { n: Number(m[1]), unit: m[2] } : null;
+      })();
+      let sizeQty = null;
+      if (unitTrail) {
+        const carries = (r) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(String(unitTrail.n));
+        if (!rows || !rows.length || !rows.some(carries)) {
+          const named = String(q).replace(new RegExp(`\\s*${unitTrail.n}\\s*${unitTrail.unit}\\s*$`, 'u'), '').trim();
+          if (named && named !== q) {
+            let alt = await searchProducts(env, named, 6, { cheap: true });
+            // The unit he said still decides which size: «بيبسي ٢ لتر» on a shelf of 250 ml and 1 litre is two litres,
+            // not two small bottles.
+            const sameUnit = (alt || []).filter((r) => `${r.name_ar || ''} ${r.unit || ''}`.includes(unitTrail.unit));
+            if (sameUnit.length) alt = sameUnit;
+            const pharmacyShelf = (alt || []).length && (alt || []).every((r) => isPharmacyRow(r));
+            if (alt && alt.length && !pharmacyShelf) { rows = alt; q = named; sizeQty = unitTrail.n; }
+          }
+        }
+      }
       const carriesNumber = (r) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(String(bareTrail));
       if (bareTrail && (!rows || !rows.length || !rows.some(carriesNumber))) {
         const named = q.replace(/\s*\d{1,3}\s*$/u, '').trim();
@@ -1371,6 +1406,8 @@ async function handle(req, env, url) {
         ? `تقصد ${bareQty} علب ولا ${bareQty} مجم؟` : null;
       // Not a drug shelf: the number he ended with is how many he wants, and it is said once on every row.
       if (bareQty && items.length && !qtyQuestion) for (const it of items) if (it.requested_qty === 1) it.requested_qty = bareQty;
+      // The size he said was not on the shelf, so the number is how many of the size it does carry.
+      if (sizeQty && items.length && !qtyQuestion) for (const it of items) if (it.requested_qty === 1) it.requested_qty = sizeQty;
       // He named something the shelf carries but cannot price. «مش موجود» would be false, so those rows come back
       // with no price and the answer says the pharmacist confirms it (his instruction, 13 Dec).
       let onRequest = [];

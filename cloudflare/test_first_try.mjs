@@ -81,6 +81,14 @@ function notFromApp(p, asked) {
   return '';
 }
 
+// The page asks for the name index when it opens (GET /api/live/warm), so the first spoken name does not wait for it.
+// The sample does the same, or the percentiles below would be measuring a cold path nobody hits in the app.
+{
+  const t0 = Date.now();
+  const r = await worker.fetch(new Request('https://cashloop.test/api/live/warm', { headers: { authorization: 'Bearer tok-owner' } }), env);
+  const b = await r.json().catch(() => ({}));
+  console.log(`التحميل المسبق (زي ما الصفحة بتعمله): ${Date.now() - t0} ms · tokens ${b.tokens || 0}`);
+}
 const rows = db.prepare(`SELECT p.id, p.name_ar, p.name_en, m.sector FROM products p JOIN merchants m ON m.id = p.merchant_id
   WHERE p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 AND length(p.name_ar) >= 8 AND p.name_ar GLOB '*[ء-ي]*' ORDER BY p.id`).all();
 const bySector = new Map();

@@ -243,6 +243,14 @@
   };
 
   const session = () => localStorage.getItem('cl_token') || localStorage.getItem('token') || '';
+  // The name index takes about a second to unpack, and it used to be unpacked inside the first search - so the first
+  // thing he said after opening the page waited for it. It is asked for now, while he is still on the page, and the
+  // answer is ignored: this is a warm-up, never something the screen waits for.
+  const warmNames = () => {
+    const tok = session();
+    if (!tok) return;
+    try { fetch('/api/live/warm', { headers: { authorization: 'Bearer ' + tok } }).catch(() => {}); } catch (_) { /* nothing to warm */ }
+  };
   const authHeaders = () => (session() ? { authorization: 'Bearer ' + session() } : {});
 
   function ui() { return document.getElementById('lv-state'); }
@@ -1557,6 +1565,9 @@
   const WORKLET = "class Cap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('cap',Cap);";
 
   async function startMic(mic) {
+    // The index is warmed when he opens the mic, not when the page loads: the page opening costs requests he may never
+    // use, and the moment that must never wait is the first thing he says.
+    warmNames();
     if (micStream) return;
     try {
       micStream = await (mic || primeAudio());
