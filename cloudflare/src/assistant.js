@@ -639,6 +639,45 @@ function triMatchOf(toks) {
   return t.length ? t.map((x) => `"${x.replace(/"/g, '')}"`).join(' OR ') : null;
 }
 // The ids of every product whose name carries one of these words, or null when the index cannot say.
+// The name key with its units, sizes and pack counters already out (migration 0029). «قطرة هاي فريش 10 مل» and
+// «قطرة هاي فريش» are the same question to it, and «PANADOL JOINT 24 TAB» is the same as «PANADOL JOINT 24». A dosage
+// form is not a unit: «قطرة» and «جل» are what he asked for, so they stay in the key.
+const NAME_KEY_WORD = new Set(['مل','ملي','مجم','ملجم','جم','جرام','كجم','كيلو','لتر','قرص','اقراص','كبسوله','كبسولات',
+  'امبول','امبولات','اكياس','كيس','عبوه','عبوه','عبوات','علبه','علب','زجاجه','شريط','شرايط',
+  'tab','tabs','tablet','tablets','cap','caps','capsule','capsules','ml','mg','gm','kg','supp','susp']);
+// A size written glued («10مل») is a number and a unit, and the key has them apart.
+const gluedWords = (q) => norm(String(q || ''))
+  .replace(/([0-9\u0660-\u0669])([\p{L}])/gu, '$1 $2')
+  .replace(/([\p{L}])([0-9\u0660-\u0669])/gu, '$1 $2')
+  .split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+function keyOf(q) {
+  return gluedWords(q).filter((w) => !NAME_KEY_WORD.has(w)).join(' ');
+}
+const keySaysSize = (q) => gluedWords(q).some((w) => NAME_KEY_WORD.has(w));
+function nameKeyAvailable(env) {
+  if (env.__nameKey !== undefined) return env.__nameKey;
+  env.__nameKey = Promise.resolve()
+    .then(() => env.DB.prepare('SELECT rowid FROM products_name_key LIMIT 1').first())
+    .then(() => true)
+    .catch(() => false);
+  return env.__nameKey;
+}
+// The ids whose key carries every word of the question with the unit taken out. A lookup, and only for a question
+// that says a unit: a question without one is answered exactly as it was before.
+async function nameKeyIds(env, part, cap = 300) {
+  if (!keySaysSize(part)) return null;
+  const k = keyOf(part);
+  if (!k.trim()) return null;
+  if (!(await nameKeyAvailable(env))) return null;
+  try {
+    const r = await env.DB.prepare('SELECT rowid FROM products_name_key WHERE products_name_key MATCH ? LIMIT ?').bind(k, cap).all();
+    const ids = (r.results || []).map((x) => Number(x.rowid)).filter(Boolean);
+    return ids.length ? ids : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function triIds(env, toks, cap = 500) {
   const m = triMatchOf(toks);
   if (!m) return null;
@@ -1405,53 +1444,12 @@ function applyAskFloor(q, rows) {
   }
   return rows;
 }
-// A dosage form is how the shelf writes a product, not what the customer is asking for: «PANADOL JOINT 24 TAB» and
-// «PANADOL JOINT TABS» found nothing while «PANADOL JOINT 24» found the row, because the form word is a token the
-// index has no key for. It is dropped once and the ask is repeated, and only when the first pass came back empty.
-const LATIN_FORM = new Set(['tab', 'tabs', 'tablet', 'tablets', 'cap', 'caps', 'capsule', 'capsules', 'syrup', 'syr',
-  'cream', 'gel', 'drops', 'drop', 'lotion', 'spray', 'sachet', 'sachets', 'vial', 'vials', 'amp', 'amps', 'supp',
-  'susp', 'suspension', 'ointment', 'shampoo', 'soap', 'solution', 'sol', 'f.c', 'fctabs', 'fc', 'er', 'xr', 'mr']);
-// The Arabic size is the same problem: «قطرة هاي فريش» finds row 4006 and «قطرة هاي فريش 10 مل» finds nothing, because
-// the number and the unit are tokens the index has no key for. The unit goes, and the number in front of it goes with
-// it: «10 مل» is the pack, not part of the name.
-// Units, sizes and pack counters only. A dosage form is not one of these: «قطرة» is the thing he asked for, and dropping
-// it turned «قطرة هاي فريش 10 مل» into «هاي فريش» and lost the row he wanted. The word that goes is the pack, never the
-// product.
-const AR_SIZE = new Set(['مل','ملي','ملى','مجم','جم','جرام','كجم','كيلو','لتر','قرص','اقراص','أقراص','كبسوله','كبسولة',
-  'كبسولات','امبول','امبولات','أمبول','اكياس','أكياس','كيس','عبوه','عبوة','عبوات','علبه','علبة','علب','زجاجه','زجاجة',
-  'شريط','شرايط','شرائط']);
-const STRENGTH_UNITS = new Set(['مجم','مليجرام','ملجم']);
-const SIZE_NUM = /^[0-9\u0660-\u0669]+(?:[.,\u066B][0-9\u0660-\u0669]+)?$/;
-export function withoutForm(q) {
-  // A strength ask never gets this retry: «فيزرت 100 مجم» minus its dose is «فيزرت», and the shelf answered the 50 mg
-  // row for it - a substitute for a dose he named. Only a pack size or a form word is dropped, never a dose.
-  if (/[0-9\u0660-\u0669]\s*(?:مجم|ملجم|مليجرام|ملىجرام)/u.test(String(q || ''))) return '';
-  const ws = String(q || '').split(/\s+/).filter(Boolean);
-  const drop = new Set();
-  ws.forEach((w, i) => {
-    const bare = w.toLowerCase().replace(/[^a-z.\u0621-\u064A\u0660-\u0669]/g, '');
-    if (!(LATIN_FORM.has(bare) || AR_SIZE.has(bare))) return;
-    drop.add(i);
-    // A strength is the drug, not the pack: «فيزرت 100 مجم» minus «100» is «فيزرت», and the shelf answered the 50 mg
-    // row for it. The unit word goes; the number stays.
-    if (STRENGTH_UNITS.has(bare)) return;
-    const prev = i > 0 ? ws[i - 1].replace(/[^0-9\u0660-\u0669.,\u066B]/g, '') : '';
-    if (i > 0 && SIZE_NUM.test(prev)) drop.add(i - 1);
-  });
-  const kept = ws.filter((_, i) => !drop.has(i));
-  return kept.length && kept.length < ws.length ? kept.join(' ') : '';
-}
 async function searchProducts(env, q, limit = 6, opts = {}) {
   if (opts.cheap) CHEAP_SEARCH = true;
   try {
     const rows = await searchProductsInner(env, q, limit, opts);
-    if (!(rows && rows.length) && !opts.__formRetry) {
-      const bare = withoutForm(q);
-      if (bare) {
-        const again = await searchProductsInner(env, bare, limit, { ...opts, __formRetry: 1 });
-        if (again && again.length) return again;
-      }
-    }
+    // The retry that repeated the search without its form word is gone: the name key carries the units and pack
+    // counters already out (migration 0029), so «قطرة هاي فريش 10 مل» is found on the first pass, not the second.
     // One exit point, so no search path escapes the band: the exact pass, the loose letters and the consonant index
     // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot
     // judge another's row.
@@ -1464,6 +1462,9 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
   }
 }
 async function searchProductsInner(env, q, limit = 6, opts = {}) {
+  // «10مل» is a number and a unit written together, and every pass below reads words: the split happens once, here,
+  // so the row matcher sees «10 مل» the same way the key does.
+  q = String(q || '').replace(/([0-9\u0660-\u0669])(?=[\p{L}])/gu, '$1 ');
   // An ask is a thing the customer wants, so the sentence is split where they pause and where they say
   // "and": "لبن وبيض وجبنة رومي" is three asks, and only then can each one be answered, or honestly
   // reported as not there.
@@ -1485,6 +1486,10 @@ async function searchProductsInner(env, q, limit = 6, opts = {}) {
   // «لبن وبيض وجبنة» ranked all three asks together and cut it at the first 300 ids. Each asked word is looked
   // up as the stem the SQL searches (article cut) AND as it was said.
   const siteIdsFor = async (part) => {
+    // A question that names a unit goes to the name key first: the key already has the unit out, so the row he named
+    // is found by the words he used and not by the pack size the shelf writes it with.
+    const byKey = await nameKeyIds(env, part, 300);
+    if (byKey) return byKey;
     if (env.AI_SEARCH_INDEX !== '1' || /\d+[.,]\d+/.test(part)) return null;
     const glueToks = [];
     const ws = splitWords(part);
@@ -4152,4 +4157,4 @@ async function respondInner(env, q, pending, caller, appCart) {
   };
 }
 
-export { setSuggester, respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { setSuggester, keyOf, respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

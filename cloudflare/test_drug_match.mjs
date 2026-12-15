@@ -12,7 +12,7 @@ import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { searchProducts, decideMatch, runVoiceFlow, invoiceFromOrder, withoutForm } from './src/assistant.js';
+import { searchProducts, decideMatch, runVoiceFlow, invoiceFromOrder, keyOf } from './src/assistant.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FILE = '/tmp/cashloop-drug-match.db';
@@ -137,12 +137,11 @@ process.exit(failed.length ? 1 : 0);
 // ── the Arabic size is the pack, not the name ──────────────────────────────────────────────────────────
 {
   // «قطرة هاي فريش» finds the row; «قطرة هاي فريش 10 مل» found nothing because the number and the unit are tokens the
-  // index has no key for. The retry drops the pack, and only the pack: «قطرة» is what he asked for.
+  // index has no key for. The key drops the pack on both sides, and only the pack: «قطرة» is what he asked for.
   const ok = (name, got, want) => console.log(`${got === want ? 'PASS' : 'FAIL'} ${name} - got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
-  ok('a size drops with its number', withoutForm('قطرة هاي فريش 10 مل'), 'قطرة هاي فريش');
-  ok('a size with no space still drops', withoutForm('قطرة هاي فريش 10مل'), 'قطرة هاي فريش');
-  ok('a pack counter drops', withoutForm('شيبسي عبوة 12 كيس'), 'شيبسي');
-  ok('nothing to drop leaves the ask alone', withoutForm('قطرة هاي فريش'), '');
-  ok('a dosage form is not a size', withoutForm('فولتارين جل'), '');
-  ok('and a bare number is not a size', withoutForm('لبن 2'), '');
+  ok('a size drops from the key', keyOf('قطرة هاي فريش 10 مل'), 'قطره هاي فريش 10');
+  ok('a glued size is split and dropped', keyOf('قطرة هاي فريش 10مل'), 'قطره هاي فريش 10');
+  ok('a pack counter drops', keyOf('شيبسي عبوة 12 كيس'), 'شيبسي 12');
+  ok('a dosage form stays', keyOf('قطرة هاي فريش'), 'قطره هاي فريش');
+  ok('and so does a gel', keyOf('فولتارين جل'), 'فولتارين جل');
 }
