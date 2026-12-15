@@ -762,7 +762,9 @@ function indexFromBinary(b64) {
     const key = brand || brandEn;
     names.push([Number(p[0]), brand, brandEn, p[3] || '', key[0] || '', key[key.length - 1] || '', Number(p[4]) || 0]);
   }
-  map.names = names;
+  // The map is deliberately left without a `names` field: the name pass has two implementations, and the token index
+  // one (built here from these names) is the accurate one. Handing it the names instead switched it to the weaker
+  // substring scan, which cost cases like «جبة رومي» its own row.
   return { map, names };
 }
 const MODULE_INDEX = INDEX_B64 ? indexFromBinary(INDEX_B64) : null;
