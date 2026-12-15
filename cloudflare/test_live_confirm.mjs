@@ -173,6 +173,7 @@ async function openInvoice(opts) {
   const k = await openInvoice({ addr: '' });
   const bar = k.liveAddressField ? k.liveAddressField() : null;
   check('with no address the field sits in a bar of its own, outside the invoice drawer', !!bar && bar.parentNode && bar.parentNode.className === 'lv-addr-bar', bar ? `parent ${bar.parentNode && bar.parentNode.className}` : 'no field');
+  check('and the bar is on the page, above the composer', !!bar && bar.parentNode && bar.parentNode.parentNode === k.document.body, bar && bar.parentNode ? String(bar.parentNode.parentNode && bar.parentNode.parentNode.tagName) : 'none');
   const r = await k.liveRunTool({ name: 'place_order', args: { heard: 'وريني السلة' } });
   await wait();
   check('a blocked address still prepares nothing', blockedEvents(k).includes('address_required') && k.__calls.filter((c) => String(c.url).endsWith('/live/prepare-order')).length === 0, `${blockedEvents(k).join(',')} / ${k.__calls.filter((c) => String(c.url).endsWith('/live/prepare-order')).length} prepare calls`);

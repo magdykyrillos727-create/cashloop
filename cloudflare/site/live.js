@@ -368,6 +368,7 @@
   // never typed it. This is the same value, the same storage key and the same rule as the drawer's field.
   let addr = '';
   try { addr = String(localStorage.addr || ''); } catch (e) {}
+
   // One address, read from wherever it is on the screen. The invoice's own field is not a second copy: the storefront's
   // cart drawer writes the same value into its own field and into localStorage, so the checkout reads the field that is
   // on screen - the invoice's bar first, then the drawer's - and only then the copy kept in memory or in storage.
