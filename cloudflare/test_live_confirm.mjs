@@ -142,6 +142,11 @@ async function openInvoice(opts) {
   if (box) {
     box.value = '٥ شارع الجمهورية، المنيا';
     box.oninput();
+    // The invoice is redrawn on every cart, quote and tool event (19 call sites), so a typed address has to survive
+    // the redraw: the field used to be rebuilt each time and he could not type into it at all.
+    k.liveRender();
+    check('a redraw keeps the same address field', k.liveAddressField() === box, k.liveAddressField() === box ? 'same node' : 'a new node replaced it');
+    check('and keeps what he typed', k.liveAddressField()?.value === box.value, JSON.stringify(k.liveAddressField()?.value));
     check('typing it writes the same address the drawer writes', k.localStorage.getItem('addr') === box.value, `value=${JSON.stringify(box.value)} ls=${JSON.stringify(k.localStorage.getItem('addr'))} hasOninput=${typeof box.oninput}`);
   }
   const before = said(k).length;

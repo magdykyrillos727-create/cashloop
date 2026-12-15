@@ -428,20 +428,24 @@
     // The invoice is where he confirms, so the field he is missing is asked for there, above the button that needs it:
     // a bar further up the screen was out of sight and «أكد الطلب» answered «اكتب العنوان» about something he could
     // not see. The bar above the composer is removed while the invoice owns the field, so there is only one.
-    if (addrBar) { try { addrBar.remove(); } catch (e) {} addrBar = null; addrInput = null; }
+    if (addrBar) { try { addrBar.remove(); } catch (e) {} addrBar = null; }
     const hint = el('p', 'اكتب عنوان التوصيل عشان نكمّل الطلب:', 'lv-confirm-hint', box);
-    const field = el('input', '', 'lv-addr-input', box);
-    field.type = 'text';
-    field.placeholder = 'العنوان بالتفصيل';
-    field.value = '';
-    field.setAttribute('autocomplete', 'street-address');
+    // The invoice is redrawn on every cart, quote and tool event (19 call sites), so the field is made once and moved
+    // into the fresh box on each draw. Rebuilding it wiped what he had typed and dropped the keyboard - he said «انا
+    // مش عارف اكتب العنوان» on a field that was being replaced under his finger. Nothing here re-renders on typing.
+    let field = addrInput;
+    if (!field) {
+      field = document.createElement('input');
+      field.type = 'text';
+      field.className = 'lv-addr-input';
+      field.placeholder = 'العنوان بالتفصيل';
+      field.setAttribute('autocomplete', 'street-address');
+      field.oninput = () => { addr = field.value; try { localStorage.addr = field.value; } catch (e) {} };
+      field.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save?.click?.(); } };
+    }
+    field.value = field.value || addr || '';
     field.setAttribute('aria-label', hint.textContent);
-    // The same write the drawer's field makes, so a typed address is the address whether it was typed here or there.
-    field.oninput = () => {
-      addr = field.value;
-      try { localStorage.addr = field.value; } catch (e) {}
-      if (addr.trim()) renderLive();
-    };
+    box.appendChild(field);
     const save = el('button', 'حفظ العنوان', 'lv-add', box);
     save.type = 'button';
     save.onclick = () => {
@@ -449,6 +453,7 @@
       if (v.length < 6) { field.focus(); return; }
       addr = v;
       try { localStorage.addr = v; } catch (e) {}
+      addrInput = null;
       renderLive();
     };
     addrInput = field;
@@ -987,6 +992,9 @@
       // never a substitution made for him. «مش هو» drops it, and nothing is added until he says yes.
       const near = result.items.find(it => it.approximate);
       if (!liveState.hits.length && near && !spelling) spelling = { prompt: `ملقتش «${String(heard || '').trim()}»، تقصد «${near.name}»؟`, q: near.name, ready: localDisplay };
+      // A search that found nothing must take the previous rows off the screen: the trace showed فولتارين still drawn
+      // while the model answered «مش موجود» about كونكور, because the old batch stayed and the new one was empty.
+      if (!liveState.hits.length) resultBatches.length = 0;
       resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
 
       weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
@@ -1018,7 +1026,11 @@
       // Only the rows he can actually act on go back to the model. A row the shelf matched approximately is a
       // suggestion, never a candidate: it is named here so the model can offer it, and the page will refuse to add it
       // until he says that is the one.
-      return { ...result, items: liveState.hits.map(({ merchant_id, ...rest }) => rest), suggested: spelling ? String(spelling.prompt || '') : undefined };
+      return { ...result, items: liveState.hits.map(({ merchant_id, ...rest }) => rest),
+        // The same rows, in the same order, as the screen is drawing them: the model was answering about a search whose
+        // results were never on screen, so its «مش موجود» contradicted what he could see.
+        on_screen: liveState.hits.length, screen_names: liveState.hits.slice(0, 6).map((p) => p.name),
+        suggested: spelling ? String(spelling.prompt || '') : undefined };
     }
     // A read the model asks for is a fresh read, and with the invoice on screen it is also the retry he asked for.
     if (fc.name === 'read_cart') return await readCart(!!liveState.invoice, true);

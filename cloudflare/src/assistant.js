@@ -1411,9 +1411,34 @@ function applyAskFloor(q, rows) {
 const LATIN_FORM = new Set(['tab', 'tabs', 'tablet', 'tablets', 'cap', 'caps', 'capsule', 'capsules', 'syrup', 'syr',
   'cream', 'gel', 'drops', 'drop', 'lotion', 'spray', 'sachet', 'sachets', 'vial', 'vials', 'amp', 'amps', 'supp',
   'susp', 'suspension', 'ointment', 'shampoo', 'soap', 'solution', 'sol', 'f.c', 'fctabs', 'fc', 'er', 'xr', 'mr']);
-function withoutForm(q) {
+// The Arabic size is the same problem: «قطرة هاي فريش» finds row 4006 and «قطرة هاي فريش 10 مل» finds nothing, because
+// the number and the unit are tokens the index has no key for. The unit goes, and the number in front of it goes with
+// it: «10 مل» is the pack, not part of the name.
+// Units, sizes and pack counters only. A dosage form is not one of these: «قطرة» is the thing he asked for, and dropping
+// it turned «قطرة هاي فريش 10 مل» into «هاي فريش» and lost the row he wanted. The word that goes is the pack, never the
+// product.
+const AR_SIZE = new Set(['مل','ملي','ملى','مجم','جم','جرام','كجم','كيلو','لتر','قرص','اقراص','أقراص','كبسوله','كبسولة',
+  'كبسولات','امبول','امبولات','أمبول','اكياس','أكياس','كيس','عبوه','عبوة','عبوات','علبه','علبة','علب','زجاجه','زجاجة',
+  'شريط','شرايط','شرائط']);
+const STRENGTH_UNITS = new Set(['مجم','مليجرام','ملجم']);
+const SIZE_NUM = /^[0-9\u0660-\u0669]+(?:[.,\u066B][0-9\u0660-\u0669]+)?$/;
+export function withoutForm(q) {
+  // A strength ask never gets this retry: «فيزرت 100 مجم» minus its dose is «فيزرت», and the shelf answered the 50 mg
+  // row for it - a substitute for a dose he named. Only a pack size or a form word is dropped, never a dose.
+  if (/[0-9\u0660-\u0669]\s*(?:مجم|ملجم|مليجرام|ملىجرام)/u.test(String(q || ''))) return '';
   const ws = String(q || '').split(/\s+/).filter(Boolean);
-  const kept = ws.filter((w) => !LATIN_FORM.has(w.toLowerCase().replace(/[^a-z.]/g, '')));
+  const drop = new Set();
+  ws.forEach((w, i) => {
+    const bare = w.toLowerCase().replace(/[^a-z.\u0621-\u064A\u0660-\u0669]/g, '');
+    if (!(LATIN_FORM.has(bare) || AR_SIZE.has(bare))) return;
+    drop.add(i);
+    // A strength is the drug, not the pack: «فيزرت 100 مجم» minus «100» is «فيزرت», and the shelf answered the 50 mg
+    // row for it. The unit word goes; the number stays.
+    if (STRENGTH_UNITS.has(bare)) return;
+    const prev = i > 0 ? ws[i - 1].replace(/[^0-9\u0660-\u0669.,\u066B]/g, '') : '';
+    if (i > 0 && SIZE_NUM.test(prev)) drop.add(i - 1);
+  });
+  const kept = ws.filter((_, i) => !drop.has(i));
   return kept.length && kept.length < ws.length ? kept.join(' ') : '';
 }
 async function searchProducts(env, q, limit = 6, opts = {}) {
