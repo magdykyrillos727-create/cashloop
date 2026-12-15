@@ -721,10 +721,14 @@ function fuzzyNameHits(q, limit, shop = 0) {
       if (globalThis.__SKEL_DEBUG) console.error('[name]', q, 'out2=' + out2.length, 'sizes=' + JSON.stringify(sizes));
       if (!out2.length) continue;
       // Everything at the best distance and the best coverage is one answer, not a ranking: he is asked «تقصد كذا ولا
-      // كذا؟» and the page shows them together. Picking one of them would be a guess dressed as a match.
+      // كذا؟» and the page shows them together. Picking one of them would be a guess dressed as a match. And one edit
+      // further is kept too: «انان سى 30 كبسولة» matched one wrong row at the best distance and came back alone, so the
+      // row he meant - one letter away - was never offered at all. A near tie is a question, not a silence.
       const [bestBd, bestCov] = [out2[0][0], out2[0][1]];
       const tied = out2.filter(([bd, cov]) => bd === bestBd && cov === bestCov).map(([, , , id]) => id);
-      return (tied.length ? tied : out2.map(([, , , id]) => id)).slice(0, Math.max(limit, 3));
+      const wider = out2.filter(([bd]) => bd <= bestBd + 1).map(([, , , id]) => id);
+      return (tied.length >= 2 ? tied : wider.length ? wider : tied.length ? tied : out2.map(([, , , id]) => id))
+        .slice(0, Math.max(limit, 3));
     }
     return [];
   }
