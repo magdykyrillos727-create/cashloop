@@ -611,7 +611,7 @@
           add.disabled = !!sizeRow;
           add.onclick = () => {
           if (sizeRow && !chosen) { announce('اختار الحجم الأول.'); return; }
-          const done = acceptOffer([Number(p.product_id)], chosen?.variant_id || null, chosen);
+          const done = acceptOffer([Number(chosen?.product_id || p.product_id)], chosen?.variant_id || null, chosen);
           // A card from an older search is no longer part of the live offer set, so the tap has nothing to add
           // to. Say that instead of leaving a dead button that looks like it worked.
           if (!done?.added) { announce('الصنف ده مش في نتائج البحث الحالية. دوّر عليه تاني وأضفه.'); return; }
@@ -627,7 +627,7 @@
       for (const prior of resultHost.querySelectorAll('.lv-search')) prior.classList.add('lv-search-compact');
       resultHost.insertBefore(cards, hint);
       el('strong', batch.query, 'lv-section-label', cards);
-      if (batch.items.length) batch.items.forEach((p,i) => card(cards,p,i,animate));
+      if (batch.items.length) batch.items.filter((p) => !p.merged_into).forEach((p,i) => card(cards,p,i,animate));
       else if (!batch.correction) { const missing = el('article', '', 'lv-card lv-empty-result', cards); el('strong', batch.error || 'مش لاقي الصنف ده عندنا.', '', missing); }
       if (animate && !liveState.invoice && cards.getBoundingClientRect().top > innerHeight - 210) {
         cards.scrollIntoView({block:'start',behavior:'instant'});

@@ -1279,7 +1279,7 @@ async function handle(req, env, url) {
         variant_id: r.variant_id || null,
         size: r.size || null,
         variants: Array.isArray(r._variants) && r._variants.length > 1
-          ? r._variants.map((v) => ({ variant_id: v.id, size: v.size || '', price_egp: Math.round(Number(v.price_cents)) / 100, in_stock: (Number(v.stock) || 0) > 0 }))
+          ? r._variants.map((v) => ({ variant_id: v.id, product_id: r.id, size: v.size || '', price_egp: Math.round(Number(v.price_cents)) / 100, in_stock: (Number(v.stock) || 0) > 0 }))
           : [],
         shop: r.merchant_name || '',
         sector: r.merchant_sector || '',
@@ -1297,6 +1297,29 @@ async function handle(req, env, url) {
           ? { from: (r._approx && r._approx.from) || (r._fix && r._fix.from) || String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf }
           : null,
       }));
+      // The same shirt, one row per size: the shelf carries each size as its own product with the same name, the same
+      // shop and the same price, so the answer showed four cards for one shirt. They are one card with the sizes on it.
+      // Nothing in the catalogue changes - only how the answer is grouped - and every size keeps its own product id, so
+      // the basket still adds the row that really holds that size. The rows stay in the answer (marked), because the
+      // page only offers what the search returned and dropping them would break adding a size.
+      {
+        const groups2 = new Map();
+        for (const it of items) {
+          if (!Array.isArray(it.variants) || !it.variants.length) continue;
+          const k = `${it.merchant_id}|${String(it.name || '').trim()}|${it.price_egp}`;
+          const a = groups2.get(k);
+          if (a) a.push(it); else groups2.set(k, [it]);
+        }
+        for (const a of groups2.values()) {
+          if (a.length < 2) continue;
+          a.sort((x, y) => Number(x.product_id) - Number(y.product_id));
+          const keep = a[0];
+          for (const extra of a.slice(1)) {
+            keep.variants = [...keep.variants, ...extra.variants];
+            extra.merged_into = Number(keep.product_id);
+          }
+        }
+      }
       // Shop scoping, behind the flag: when it is on, nothing from another shop is ever shown. Off, nothing changes.
       const scopeOn = merchantScopeOn(env);
       const scopeId = Number(url.searchParams.get('merchant_id') || 0);
