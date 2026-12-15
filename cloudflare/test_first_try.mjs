@@ -168,6 +168,12 @@ const appTotal = { hit: appResults.filter((r) => r.hit).length, n: appResults.le
 console.log(`\nالإجمالي: ${pct(total.hit, total.n)}%  (${total.hit}/${total.n})   |  من التطبيق بس: ${pct(appTotal.hit, appTotal.n)}%  (${appTotal.hit}/${appTotal.n})   p95 ${p95} ms`);
 
 const worst = results.filter((r) => !r.hit && !r.fault).slice(0, 10);
+{
+  const ms = times.slice().sort((a, b) => a - b);
+  const q = (p) => ms[Math.min(ms.length - 1, Math.floor((ms.length - 1) * p))];
+  console.log(`\nالاستجابة (كل الطلبات، نفس العملية): p50 ${q(0.5)} ms · p95 ${q(0.95)} ms · p99 ${q(0.99)} ms · أقصى ${ms[ms.length - 1]} ms`);
+  console.log(`أول طلب بعد cold start (بناء الفهرس جواه): ${times[0]} ms · تاني طلب: ${times[1]} ms · تالت: ${times[2]} ms`);
+}
 // ── the three numbers he asked for ──────────────────────────────────────────────────────────────────────
 const realCases = results.filter((r) => !r.nonsense);
 const realErrors = realCases.filter((r) => !r.hit && !r.fault);
@@ -248,7 +254,7 @@ const below = [...kinds].filter(([, g]) => pct(g.hit, g.n) < 80).map(([k, g]) =>
 console.log('\nتحت الهدف (٨٠٪): ' + (below.join(' | ') || 'مفيش'));
 // Dump every case with what came back, so a floor/margin can be swept offline instead of re-running the suite.
 writeFileSync('/tmp/first-try-cases.json', JSON.stringify(realCases.map((r) => ({
-  q: r.q, target: r.target, name: r.name, sector: r.sector, kind: r.kind, hit: r.hit, fault: r.fault, half: r.half,
+  q: r.q, ms: r.ms, target: r.target, name: r.name, sector: r.sector, kind: r.kind, hit: r.hit, fault: r.fault, half: r.half,
   items: (r.asked?.items || []).map((i) => ({ id: i.product_id, name: i.name, name_en: i.name_en, approx: !!i.approximate })),
 }))));
 for (const l of out) if (l.startsWith('FAIL')) console.log(l);

@@ -1171,10 +1171,22 @@ async function handle(req, env, url) {
       if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
       const rawQuery = String(url.searchParams.get('q') || '').trim().slice(0, 200);
       const T = { start: Date.now() };
-      const q = doseExpanded(normalizeAsk(rawQuery)
+      let q = doseExpanded(normalizeAsk(rawQuery)
         .replace(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+/u, '')
         .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, ''));
       if (!q) return bad('السؤال ناقص', 400);
+      // A bare number at the end is boxes or a strength: «باراسيتامول 4», «شيبسي 2». It is taken off the search and kept
+      // aside. If what comes back is a drug the answer is the question «تقصد 4 علب ولا 4 مجم؟»; on any other shelf the
+      // number is how many he wants. Searched as part of the name it matched nothing, so «باراسيتامول 4» answered
+      // «مش لاقي» instead of asking.
+      const bareTrail = (() => {
+        const ws = q.split(/\s+/u).filter(Boolean);
+        const last = ws[ws.length - 1] || '';
+        if (ws.length < 2 || !/^\d{1,3}$/u.test(last)) return null;
+        const v = Number(last);
+        return v >= 1 && v <= 999 ? v : null;
+      })();
+      if (bareTrail) q = q.replace(/\s*\d{1,3}\s*$/u, '').trim() || q;
       const flix = flixQuery(q);
       const typo = /^(?:فيلكس(?: بخاخ)?|بخاخ فيلكس)$/u.test(flix);
       const exactFlix = /^(?:flix|فليكس(?: بخاخ)?|بخاخ فليكس)$/u.test(flix);
@@ -1345,9 +1357,11 @@ async function handle(req, env, url) {
       if (scopeOn && scopeId && items.length) items = items.filter((i) => Number(i.merchant_id) === scopeId);
       // A bare number after a name is either how many boxes or the dose («باريتافا 4»). The owner's rule, 13 Dec:
       // ask one short question instead of guessing. It is only asked when the rows are drugs.
-      const bareQty = bareNumberIn(q);
+      const bareQty = bareTrail || bareNumberIn(q);
       const qtyQuestion = bareQty && items.length && items.every((i) => i.rx || isPharmacyRow(i))
         ? `تقصد ${bareQty} علب ولا ${bareQty} مجم؟` : null;
+      // Not a drug shelf: the number he ended with is how many he wants, and it is said once on every row.
+      if (bareQty && items.length && !qtyQuestion) for (const it of items) if (it.requested_qty === 1) it.requested_qty = bareQty;
       // He named something the shelf carries but cannot price. «مش موجود» would be false, so those rows come back
       // with no price and the answer says the pharmacist confirms it (his instruction, 13 Dec).
       let onRequest = [];
