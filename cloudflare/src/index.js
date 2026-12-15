@@ -815,6 +815,8 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
       if (fuzzy.length) { ids = fuzzy.map(([, id]) => id); conf = fuzzy[0][0] <= 1 ? 0.6 : 0.5; level = 'fuzzy'; }
     }
   }
+  const dbg = (m) => { if (env && env.SKEL_DEBUG) console.error('[skel]', q, m); };
+  dbg(`level=${level} conf=${conf} ids=${ids.length} byName=${byName.length} close=${close.length} exact=${exact ? exact[1].length : 0}`);
   const weak = level === 'suffix' || level === 'phonetic';
   // A weak key is common - «#نل» is 306 rows - so the whole key is ranked by how close each name is to what he said,
   // and only then cut. Taking the first few before ranking was taking them in catalogue order.
@@ -854,6 +856,7 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
   out.sort((a, b) => ((useSector ? (inSector(b) ? 1 : 0) - (inSector(a) ? 1 : 0) : 0))
     || (dist.get(a) - dist.get(b))
     || (Number(a.price_cents) - Number(b.price_cents)));
+  dbg(`rows=${rows.length} out=${out.length} first=${rows.slice(0,8).map(r=>r.name_ar).join(' | ')}`);
   if (out.length) return out.map((r) => ({ ...r, _conf: conf, _level: level })).slice(0, limit);
   // The key that was chosen brought nothing the shelf still sells: the name is tried before the miss stands.
   if (level !== 'name') {
@@ -1264,6 +1267,7 @@ async function handle(req, env, url) {
         cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents),
         in_stock: !!r.in_stock,
         rx: !!r.rx,
+        _level: r._level || '',
         // The word he said is not on the shelf and this row is the same word with the feminine ending cut off.
         // The model may talk about it, but it may not add it without asking him first.
         // A word the catalogue corrected by one letter is a question when the row is a medicine, never an answer:
@@ -1368,7 +1372,7 @@ async function handle(req, env, url) {
       await countLive(env, outItems.length ? 'live-search' : 'live-search-miss');
       const who = await consoleOwner(req, env);
       env.__console = { tools: 'search_products:' + outItems.length, userId: who && who.userId, text: null };
-      const timing = env.LIVE_TEST === '1' ? { search: T.search || 0, skeleton: T.skeleton || 0, total: Date.now() - T.start } : undefined;
+      const timing = env.LIVE_TEST === '1' ? { search: T.search || 0, skeleton: T.skeleton || 0, total: Date.now() - T.start, levels: outItems.map((x) => x._level || '') } : undefined;
       return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(correctedOut ? { corrected: correctedOut } : {}) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
