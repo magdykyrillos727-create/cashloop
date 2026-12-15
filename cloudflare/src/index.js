@@ -1,4 +1,5 @@
 import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
+import { KEYS as MODULE_KEYS, NAMES as MODULE_NAMES } from './skel_data.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
@@ -663,6 +664,29 @@ async function loadShardIndex(env, q) {
     *[Symbol.iterator]() { for (const p of parts) for (const k of Object.keys(p)) yield [k, p[k]]; },
   };
 }
+// The index arrives with the module: the deploy builds it (scripts/build_index_module.mjs) and the Worker parses it
+// while the file is being imported, which is startup - a full second on the free plan - instead of a request, which
+// has ten milliseconds. Everything below sees the same two structures it built from D1 before.
+function indexFromModule() {
+  const map = new Map();
+  for (const line of MODULE_KEYS.split('\n')) {
+    const t = line.indexOf('\t');
+    if (t > 0) map.set(line.slice(0, t), line.slice(t + 1).split(',').map(Number));
+  }
+  const names = [];
+  for (const line of MODULE_NAMES.split('\n')) {
+    if (!line) continue;
+    const p = line.split('\t');
+    if (p.length < 4) continue;
+    const brand = p[1] || '';
+    const brandEn = p[2] || '';
+    const key = brand || brandEn;
+    names.push([Number(p[0]), brand, brandEn, p[3] || '', key[0] || '', key[key.length - 1] || '', Number(p[4]) || 0]);
+  }
+  return { map, names };
+}
+const MODULE_INDEX = MODULE_KEYS && MODULE_NAMES ? indexFromModule() : null;
+if (MODULE_INDEX) { SKEL_IDX = MODULE_INDEX.map; SKEL_NAMES = MODULE_INDEX.names; buildTokIndex(SKEL_NAMES); }
 async function loadSkelIndex(env) {
   if (SKEL_IDX) return SKEL_IDX;
   if (!SKEL_LOADING) SKEL_LOADING = buildSkelIndex(env).catch(() => null);
