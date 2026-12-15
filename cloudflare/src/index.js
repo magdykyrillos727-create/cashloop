@@ -422,8 +422,14 @@ function skelOf(x) {
     .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
     .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/[اوي]/g, '')
-    .replace(/[^\u0621-\u064A0-9]/g, '');
+    // The Latin letters stay: the catalogue carries an English name for 95% of its rows, and a name heard in either
+    // script has to find its row.
+    .replace(/[^\u0621-\u064A0-9a-z]/g, '');
 }
+// The same two extra levels the build writes: the last two letters of a word (a mistake in its first letters), and
+// the sound-alike form of a short word (ق↔ك، ث↔س، ذ↔ز، ض↔د، ط↔ت).
+const mergePhon = (k) => String(k || '').replace(/[قثذضط]/g, (c) => ({ 'ق': 'ك', 'ث': 'س', 'ذ': 'ز', 'ض': 'د', 'ط': 'ت' }[c]));
+const suffixKey = (k) => (String(k || '').length >= 3 ? '#' + String(k).slice(-2) : '');
 // One letter more, fewer or different, and nothing more: two names that differ by a whole syllable are not the same
 // name, and a medicine is never offered for another because it looked close.
 function withinOneEdit(a, b) {
@@ -532,14 +538,27 @@ async function skeletonSuggest(env, q, limit = 6) {
   // The rarest key he said is the most specific: «برجدرف» hits one row, «كبسول» hits half the pharmacy.
   let ids = [];
   let conf = 1;
-  const hits = keys.map((k) => [k, map.get(k) || []]).filter(([, a]) => a.length)
-    .sort((a, b) => (a[1].length - b[1].length) || (b[0].length - a[0].length));
-  if (hits.length) ids = hits[0][1];
-  else if (joined.length >= 5 && joined.length <= 24) {
-    // One edit of a 200-character sentence is nobody's shelf: the near pass is for short spoken names.
-    const pre = joined.slice(0, 2);
-    for (const [k, a] of map) if (k.startsWith(pre) && withinOneEdit(joined, k)) ids.push(...a);
-    conf = 0.8;
+  let level = 'exact';
+  const best = (list) => list.map((k) => [k, map.get(k) || []]).filter(([, a]) => a.length)
+    .sort((a, b) => (a[1].length - b[1].length) || (b[0].length - a[0].length))[0];
+  const exact = best(keys);
+  if (exact) ids = exact[1];
+  else {
+    // A mistake in the first letters still leaves the tail of the word: «نتزابكس» is «نيزابكس».
+    const sfx = best([...new Set(keys.map(suffixKey).filter(Boolean))]);
+    if (sfx) { ids = sfx[1]; conf = 0.65; level = 'suffix'; }
+    else if (joined.length >= 5 && joined.length <= 24) {
+      // One edit of a 200-character sentence is nobody's shelf: the near pass is for short spoken names.
+      const pre = joined.slice(0, 2);
+      for (const [k, a] of map) if (k.startsWith(pre) && withinOneEdit(joined, k)) ids.push(...a);
+      conf = 0.8; level = 'near';
+    }
+    if (!ids.length) {
+      // The third level, for short words only: letters that sound alike are the same letter. It is a question, and
+      // the pharmacy never gets it - a sound-alike drug is not a drug.
+      const ph = best([...new Set(keys.filter((k) => k.length >= 2 && k.length < 5).map((k) => '~' + mergePhon(k)))]);
+      if (ph) { ids = ph[1]; conf = 0.5; level = 'phonetic'; }
+    }
   }
   ids = [...new Set(ids.map(Number))].slice(0, limit * 4);
   if (!ids.length) return [];
@@ -558,8 +577,9 @@ async function skeletonSuggest(env, q, limit = 6) {
   const asked = digitsOf(q);
   const out = rows
     .filter((r) => !asked.length || !isPharmacyRow(r) || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
+    .filter((r) => level !== 'phonetic' || !isPharmacyRow(r))
     .sort((a, b) => (Number(a.price_cents) - Number(b.price_cents)));
-  return out.map((r) => ({ ...r, _conf: conf })).slice(0, limit);
+  return out.map((r) => ({ ...r, _conf: conf, _level: level })).slice(0, limit);
 }
 // The folding the trigram index was built with (migration 0022), so a lookup in it uses the same letters.
 function looseFold(x) {
@@ -953,7 +973,11 @@ async function handle(req, env, url) {
         rx: !!r.rx,
         // The word he said is not on the shelf and this row is the same word with the feminine ending cut off.
         // The model may talk about it, but it may not add it without asking him first.
-        approximate: r._approx ? { from: r._approx.from, to: r._approx.to } : null,
+        // A word the catalogue corrected by one letter is a question when the row is a medicine, never an answer:
+        // «قولش» was handed back as «كولش 20 قرص» with nothing to confirm it. The other shelves keep the correction.
+        approximate: (r._approx || (r._fix && isPharmacyRow(r)))
+          ? { from: (r._approx && r._approx.from) || (r._fix && r._fix.from) || String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf }
+          : null,
       }));
       // A bare number after a name is either how many boxes or the dose («باريتافا 4»). The owner's rule, 13 Dec:
       // ask one short question instead of guessing. It is only asked when the rows are drugs.
@@ -991,7 +1015,7 @@ async function handle(req, env, url) {
       // patterns over every row in the catalogue and cost three seconds on a phone, and the consonant index above
       // already answers a long name better than this does.
       if (!items.length && String(q || '').trim().split(/\s+/).filter(Boolean).length <= 3) {
-        const por = await priceOnRequestMatches(env, q, 3).catch(() => []);
+        const por = (await priceOnRequestMatches(env, q, 3).catch(() => [])).filter((r) => livePharmacyMatch(r, q));
         onRequest = por.map((r) => ({
           product_id: r.id, ask_index: 0, requested_qty: 1, sale_grams: null, requested_pack_qty: null,
           requested_total_egp: null, requested_grams: null, merchant_id: r.merchant_id, name: r.name_ar,

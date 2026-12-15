@@ -51,7 +51,8 @@ const ask = async (q) => {
 const ids = (b) => (b.items || []).map((i) => i.product_id);
 const names = (b) => (b.items || []).map((i) => i.name);
 
-check('the index is at most 4 packed rows, under the 2 MB row limit', parts <= 4 && bytes < 2000000, `${parts} row(s), ${(bytes / 1048576).toFixed(2)} MB`);
+const perRow = Math.max(...db.prepare('SELECT length(payload) n FROM product_skel_pack').all().map((r) => r.n));
+check('the index is at most 4 packed rows, every row under the 2 MB limit', parts <= 4 && perRow < 2000000, `${parts} row(s), ${(bytes / 1048576).toFixed(2)} MB total, largest row ${(perRow / 1048576).toFixed(2)} MB`);
 check('product_skel has no rows in this database', db.prepare('SELECT count(*) c FROM product_skel').get().c === 0, `${db.prepare('SELECT count(*) c FROM product_skel').get().c} rows`);
 
 // ── first search builds the map; every number below is read from the packed row ─────────────────────────

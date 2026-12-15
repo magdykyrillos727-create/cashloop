@@ -16,9 +16,16 @@ export function skel(x) {
     .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
     .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/[اوي]/g, '')
-    .replace(/[^\u0621-\u064A0-9]/g, '');
+    // The Latin letters stay: 95% of the catalogue carries an English name, and a name heard in either script has to
+    // find its row.
+    .replace(/[^\u0621-\u064A0-9a-z]/g, '');
 }
-export const wordsOf = (name) => String(name || '').split(/[^\u0621-\u064A0-9]+/u).filter(Boolean);
+export const wordsOf = (name) => String(name || '').split(/[^\u0621-\u064A0-9a-z]+/u).filter(Boolean);
+// The third level: letters that sound alike in Egyptian Arabic are the same letter. ق↔ك، ث↔س، ذ↔ز، ض↔د، ط↔ت. It is
+// for short words only - a long word does not need it - and it is a question, never an answer.
+export const mergePhon = (k) => String(k || '').replace(/[قثذضط]/g, (c) => ({ 'ق': 'ك', 'ث': 'س', 'ذ': 'ز', 'ض': 'د', 'ط': 'ت' }[c]));
+// The last two letters of a word, so a mistake in the first two is still a match: «نتزابكس» for «نيزابكس».
+export const suffixKey = (k) => (String(k || '').length >= 3 ? '#' + String(k).slice(-2) : '');
 // Every word, and every run of two or three words: «كلير اير» is two words of «كلير اير 10 مجم 7 أقراص» and it is
 // the whole ask «كيلر اي ار». The window is stored with its place (start * 10 + length) so a row can say which
 // words of its name were the match.
@@ -33,6 +40,11 @@ export function skeletonRows(name) {
       acc += ws[i + k];
       if (acc.length >= 2) out.push([acc, i * 10 + (k + 1)]);
     }
+    // Two more keys per word, in their own word_no band so they never collide with the plain runs: the tail of the
+    // word (a mistake in its first letters) and, for a short word, its sound-alike form.
+    const sfx = suffixKey(ws[i]);
+    if (sfx) out.push([sfx, 100 + i]);
+    if (ws[i].length >= 2 && ws[i].length < 5) out.push(['~' + mergePhon(ws[i]), 200 + i]);
   }
   return out;
 }

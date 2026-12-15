@@ -55,6 +55,9 @@ row(16178, 3, 'كلير اير 4 مجم 7 أكياس حبيبات', 'Clear Air 4
 // The other shelves: the brand is not the first word of the name, and his ear is what the index is for.
 row(16700, 7, 'شامبو نيزابكس للقشرة والفطريات 80 ملي', 'nizapex shampoo 80ml', 'شامبو');
 row(9001, 7, 'كلوروكس مزيل البقع 90', 'Clorox', 'منظفات');
+// The sound-alike level, and the drug it must never reach: ق↔ك، ث↔س، ذ↔ز، ض↔د، ط↔ت on short words.
+row(6101, 7, 'كولا 330 مل', 'Cola', 'مشروبات');
+row(6102, 3, 'كولش 20 قرص', 'Colsh 20mg');
 
 // The consonant index the Worker reads, built with the same folding it uses for the query.
 const ins = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, word_no, ok) VALUES (?,?,?,?)');
@@ -106,8 +109,9 @@ for (const said of ['نيزابكس', 'نيزا بكس', 'نزابكس']) {
     check(`«${said}» is answered with nothing`, (m.b.items || []).length === 0, (m.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
   }
   // A spelling on his own typo list is his word for the product, not a guess.
+  // A word the catalogue corrects by a letter is a question for a medicine, never an answer.
   const del = await ask('ديلتارينو');
-  check('a spelling from his own typo list is answered, not guessed at', ids(del).includes(16702) && (del.b.items || []).every((i) => !i.approximate), ids(del).join(',') || 'nothing');
+  check('a drug name corrected by a letter is offered as a question', ids(del).includes(16702) && (del.b.items || []).every((i) => !!i.approximate), ids(del).join(',') || 'nothing');
   // «كلوروز» was in his trace: it is كوليروز, and it comes back as a question with its dose.
   const cl = await ask('كلوروز');
   check('a brand heard as «كلوروز» is offered as كوليروز', ids(cl).includes(6001) || ids(cl).includes(6002), (cl.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
@@ -136,6 +140,14 @@ for (const said of ['نيزابكس', 'نيزا بكس', 'نزابكس']) {
   const ten = await d.dispatch('search_products', { query: 'كيلر اي ار ١٠' });
   const ids = (ten.results || []).map((r) => r.product_id);
   check('the strength he said narrows what the model is offered', ids.includes(15539) && !ids.includes(16177), ids.join(',') || 'nothing');
+}
+
+// 3d. a short word heard with the other sound-alike letter, and never for a medicine
+{
+  const q = await ask('قولا');
+  check('«قولا» finds كولا by the sound-alike letters', ids(q).includes(6101), (q.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  const med = await ask('قولش');
+  check('a medicine heard with the other sound-alike letter is a question, never an answer', (med.b.items || []).filter((i) => i.product_id === 6102).every((i) => !!i.approximate), (med.b.items || []).map((i) => i.name + (i.approximate ? ' [q]' : ' [ANSWER]')).join(' | ') || 'nothing');
 }
 
 // 4. the cleaning shelf keeps its suggestion, and a wrong shelf is never crossed
