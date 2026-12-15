@@ -28,7 +28,18 @@ for (const r of db.prepare('SELECT id, name_ar, name_en FROM products').all()) {
 db.exec('COMMIT');
 
 const stmt = (s) => { let a = []; const st = { bind(...x) { a = x; return st; }, async first() { return db.prepare(s).get(...a) ?? null; }, async all() { return { results: db.prepare(s).all(...a) }; }, async run() { return { success: true, meta: db.prepare(s).run(...a) }; } }; return st; };
-const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: process.env.ASK_FLOOR || '' };
+// SHARD_INDEX=1 runs the sample against the ready-made shards instead of the in-memory build, with the shard files
+// served the way static assets serve them.
+if (process.env.SHARD_INDEX === '1') {
+  globalThis.fetch = async (u) => {
+    const m = String(u).match(/\/shards\/([^/]+\.json)$/);
+    if (!m) return new Response('{}', { status: 404 });
+    try { return new Response(readFileSync('/tmp/shards/' + decodeURIComponent(m[1]), 'utf8'), { status: 200 }); }
+    catch { return new Response('{}', { status: 404 }); }
+  };
+}
+const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', ASK_FLOOR: process.env.ASK_FLOOR || '',
+  SHARD_INDEX: process.env.SHARD_INDEX || '', SITE_ORIGIN: 'https://cashloop.test' };
 const ask = async (q, sector = '') => {
   const at = Date.now();
   const url = 'https://cashloop.test/api/live/search?q=' + encodeURIComponent(q) + (sector ? '&sector=' + encodeURIComponent(sector) : '');

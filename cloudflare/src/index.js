@@ -627,13 +627,39 @@ async function loadShard(env, letters) {
   SHARD_CACHE.set(key, obj);
   return obj;
 }
+async function loadShardNames(env, letters) {
+  const key = `names:${String(letters || '').slice(0, 2)}`;
+  if (SHARD_CACHE.has(key)) return SHARD_CACHE.get(key);
+  const at = String((env && env.SITE_ORIGIN) || '') || 'https://cashloop.pages.dev';
+  let rows = [];
+  try {
+    const url = `${at.replace(/\/$/, '')}/shards/names-${encodeURIComponent(String(letters || '').slice(0, 2))}.json`;
+    const r = await fetch(url);
+    if (r.ok) rows = await r.json();
+  } catch (e) { rows = []; }
+  SHARD_CACHE.set(key, rows);
+  return rows;
+}
 async function loadShardIndex(env, q) {
   const said = skelOf(String(q || '').replace(/\s+/g, ''));
-  const letters = [said.slice(0, 2), said.slice(0, 1), '#'].filter(Boolean);
-  const parts = await Promise.all(letters.map((l) => loadShard(env, l)));
+  // The keys the search looks up do not all start where the ask does: the tail of a brand is «#xx», the sound-alike
+  // form is «~…», so those two shards come along. The names of the same letters come too, or the whole-name pass -
+  // which is what finds «انان سى» for «انكان سى» - would see no names at all.
+  // A key is looked up by its own first letters, not the ask's: «شامبو نيزابكس» is searched by «نيزابكس» too, which
+  // lives under «ني». So one shard per key the search will look up, and the two the tail and sound-alike forms use.
+  const wq = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter(Boolean);
+  const brand = wq.find((w) => stripGeneric(w).length >= 3) || wq[0] || '';
+  const wanted = [...skeletonKeys(q), suffixKey(brand), prefixKey(brand), brand.length >= 2 && brand.length < 5 ? '~' + mergePhon(brand) : '', said]
+    .filter(Boolean).map((k) => k.slice(0, 2));
+  const letters = [...new Set([...wanted, '#', '~'])].slice(0, 10);
+  const [parts, names] = await Promise.all([
+    Promise.all(letters.map((l) => loadShard(env, l))),
+    Promise.all([...new Set(wanted)].slice(0, 4).map((l) => loadShardNames(env, l))),
+  ]);
   const get = (k) => { for (const p of parts) { const a = p[k]; if (a) return a; } return []; };
   return {
     get,
+    names: names.flat(),
     *[Symbol.iterator]() { for (const p of parts) for (const k of Object.keys(p)) yield [k, p[k]]; },
   };
 }
@@ -694,8 +720,8 @@ function fuzzyBrandHits(q, limit) {
 // The whole name, word by word. The brand alone misses a name whose words are all there in another order, and misses
 // a Latin name whose first word is not the one he said. Every word he said is compared to the closest word in the
 // name: coverage first (how many of his words the shelf has), then how far they are, then the dose he said.
-function fuzzyNameHits(q, limit, shop = 0) {
-  const names = SKEL_NAMES || [];
+function fuzzyNameHits(q, limit, shop = 0, namesIn = null) {
+  const names = namesIn || SKEL_NAMES || [];
   if (!names.length) return [];
   const toks = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf)
     .filter((t) => t.length >= 2 && stripGeneric(t).length >= 2);
@@ -704,7 +730,7 @@ function fuzzyNameHits(q, limit, shop = 0) {
   // One pass with the longest word he said: it is the most selective, and it keeps the scan to a single substring
   // test per name instead of one per word. The rest of the words are counted only on the names that survive it.
   // The token index, when it is there: a lookup per word instead of a walk over every name.
-  if (SKEL_TOK) {
+  if (SKEL_TOK && !namesIn) {
     const allToks = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter((t) => t.length >= 2);
     // Two passes: the words that carry meaning, then - only when those find nothing - every word he said. A name heard
     // one letter wrong can lose the only word that survived the first pass: «انسو 315مل» kept «نس» alone, and the six
@@ -834,7 +860,7 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
   const exact = best(keys);
   // Nothing exact: the whole name is compared word by word before the key levels, because a name heard wrong rarely
   // keeps a whole key but usually keeps most of its words.
-  const byName = exact ? [] : fuzzyNameHits(q, limit, shop);
+  const byName = exact ? [] : fuzzyNameHits(q, limit, shop, map.names || null);
   const close = (exact || byName.length) ? [] : fuzzyBrandHits(q, limit).filter(([d]) => d <= 1);
   if (exact) ids = exact[1];
   else if (byName.length) { ids = byName; conf = 0.7; level = 'name'; }
