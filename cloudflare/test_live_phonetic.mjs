@@ -64,7 +64,7 @@ const ins = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, wo
 for (const r of db.prepare('SELECT p.id, p.name_ar, p.name_en, p.category, m.sector FROM products p JOIN merchants m ON m.id=p.merchant_id').all()) {
   for (const name of [r.name_ar, r.name_en]) for (const [sk, i] of skeletonRows(name)) ins.run(sk, r.id, i, notMedicine(r));
 }
-const env = { DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key' };
+const env = { DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', SKEL_FROM_DB: '1' };
 const ask = async (q) => {
   const r = await worker.fetch(new Request('https://cashloop.test/api/live/search?q=' + encodeURIComponent(q), { headers: { authorization: 'Bearer tok-owner' } }), env);
   return { s: r.status, b: await r.json().catch(() => ({})) };

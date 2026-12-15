@@ -686,9 +686,18 @@ function indexFromModule() {
   return { map, names };
 }
 const MODULE_INDEX = MODULE_KEYS && MODULE_NAMES ? indexFromModule() : null;
-if (MODULE_INDEX) { SKEL_IDX = MODULE_INDEX.map; SKEL_NAMES = MODULE_INDEX.names; buildTokIndex(SKEL_NAMES); }
+// Adopting it is two assignments: the parse already happened while the module was imported. A database that is not
+// the one the module was built from - every test with its own catalogue - asks for SKEL_FROM_DB and gets the old
+// path, so a test can never be measuring the deploy's shelf.
+function adoptModuleIndex() {
+  SKEL_IDX = MODULE_INDEX.map;
+  SKEL_NAMES = MODULE_INDEX.names;
+  buildTokIndex(SKEL_NAMES);
+  return SKEL_IDX;
+}
 async function loadSkelIndex(env) {
   if (SKEL_IDX) return SKEL_IDX;
+  if (MODULE_INDEX && String((env && env.SKEL_FROM_DB) || '') !== '1') return adoptModuleIndex();
   if (!SKEL_LOADING) SKEL_LOADING = buildSkelIndex(env).catch(() => null);
   return await SKEL_LOADING;
 }

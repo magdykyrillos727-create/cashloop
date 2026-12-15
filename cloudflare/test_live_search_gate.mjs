@@ -35,7 +35,7 @@ addUser('u-customer', '01272788080', 'tok-customer');
 db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback,emoji) VALUES(3,'صيدلية الشفاء','pharmacy','صيدلية',200,1,'💊')").run();
 db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,category,price_cents,in_stock,hidden) VALUES(15544,3,'S15544','فليكس بخاخ أنفي 50 مكجم/بخة 16 جم','أدوية',7600,1,0)").run();
 
-const env = { DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', LIVE_OWNER_IDS: 'u-owner' };
+const env = { DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key', LIVE_OWNER_IDS: 'u-owner', SKEL_FROM_DB: '1' };
 const ask = async (token, q = 'بخاخة فليكس') => {
   const headers = {};
   if (token) headers.authorization = 'Bearer ' + token;
