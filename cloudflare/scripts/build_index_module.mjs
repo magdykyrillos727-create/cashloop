@@ -42,7 +42,8 @@ if (liveRows) {
   }
   for (const a of byKey.values()) a.sort((x, y) => x - y);
 } else {
-  for (const r of db.prepare('SELECT skel, product_id FROM product_skel ORDER BY skel, product_id').all()) {
+  // A pair can sit in the table twice, once per word position; the map holds it once.
+  for (const r of db.prepare('SELECT DISTINCT skel, product_id FROM product_skel ORDER BY skel, product_id').all()) {
     const k = String(r.skel || '');
     if (!k) continue;
     const a = byKey.get(k);
