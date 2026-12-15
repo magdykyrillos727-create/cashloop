@@ -6,29 +6,58 @@
 // on a request cost ~1 s of CPU and could never fit; the same work done while the module is imported is startup, not
 // a request. Two strings come out, and the Worker builds the same two structures it built before from them.
 import Database from 'better-sqlite3';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
-const dbPath = args[args.indexOf('--db') + 1];
-const outPath = args[args.indexOf('--out') + 1] || 'src/skel_data.js';
-if (!dbPath) { console.error('usage: build_index_module.mjs --db FILE [--out FILE]'); process.exit(2); }
-const db = new Database(dbPath, { readonly: true });
+const flag = (name, fallback = null) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
+const dbPath = flag('--db');
+const jsonIn = flag('--from-json');
+const outPath = flag('--out', 'src/skel_data.js');
+if (!dbPath && !jsonIn) { console.error('usage: build_index_module.mjs --db FILE | --from-json rows.json  [--out FILE]'); process.exit(2); }
+const { skel, wordsOf, skeletonRows } = await import('./build_skeleton.mjs');
+// The deploy path: the live rows come out of D1 as JSON, and the same folding runs here.
+// wrangler d1 execute --json answers [{results:[...], success:true}], and a plain array of rows is accepted too.
+const liveRows = jsonIn ? (() => {
+  const p = JSON.parse(readFileSync(jsonIn, 'utf8'));
+  if (Array.isArray(p) && p.length && p[0] && Array.isArray(p[0].results)) return p[0].results;
+  return Array.isArray(p) ? p : (p && p.results) || [];
+})() : null;
+const db = dbPath ? new Database(dbPath, { readonly: true }) : null;
 
 // One line per key, its product ids after a tab: 198k lines instead of 858k pairs, and the same map comes out.
 const byKey = new Map();
-for (const r of db.prepare('SELECT skel, product_id FROM product_skel ORDER BY skel, product_id').all()) {
-  const k = String(r.skel || '');
-  if (!k) continue;
-  const a = byKey.get(k);
-  if (a) a.push(r.product_id); else byKey.set(k, [r.product_id]);
+if (liveRows) {
+  const seen = new Set();
+  for (const r of liveRows) {
+    for (const name of [r.name_ar, r.name_en]) {
+      for (const [k2] of skeletonRows(name)) {
+        const tag = k2 + '|' + r.id;
+        if (seen.has(tag)) continue;
+        seen.add(tag);
+        const a = byKey.get(k2);
+        if (a) a.push(Number(r.id)); else byKey.set(k2, [Number(r.id)]);
+      }
+    }
+  }
+  for (const a of byKey.values()) a.sort((x, y) => x - y);
+} else {
+  for (const r of db.prepare('SELECT skel, product_id FROM product_skel ORDER BY skel, product_id').all()) {
+    const k = String(r.skel || '');
+    if (!k) continue;
+    const a = byKey.get(k);
+    if (a) a.push(r.product_id); else byKey.set(k, [r.product_id]);
+  }
 }
+// Sorted, so the file the deploy builds is the same file a local build writes: the two can be compared.
 let keys = '';
-for (const [k, ids] of byKey) keys += `${k}\t${ids.join(',')}\n`;
+for (const k of [...byKey.keys()].sort()) keys += `${k}\t${byKey.get(k).join(',')}\n`;
 
 // One line per product: id, brand skeleton, English brand skeleton, the whole name's skeleton words, the shop.
-const { skel, wordsOf } = await import('./build_skeleton.mjs');
 let names = '';
-for (const r of db.prepare('SELECT id, name_ar, name_en, merchant_id FROM products WHERE in_stock = 1 AND COALESCE(hidden,0) = 0 ORDER BY id').all()) {
+const nameRows = liveRows
+  ? liveRows.filter((r) => r.in_stock === undefined || (Number(r.in_stock) === 1 && !Number(r.hidden))).sort((a, b) => a.id - b.id)
+  : db.prepare('SELECT id, name_ar, name_en, merchant_id FROM products WHERE in_stock = 1 AND COALESCE(hidden,0) = 0 ORDER BY id').all();
+for (const r of nameRows) {
   const brand = skel(wordsOf(r.name_ar)[0] || '');
   const brandEn = skel(wordsOf(r.name_en)[0] || '');
   const full = wordsOf(r.name_ar).map(skel).join(' ') + ' ' + wordsOf(r.name_en).map(skel).join(' ');
