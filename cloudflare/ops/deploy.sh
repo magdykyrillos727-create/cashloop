@@ -60,6 +60,15 @@ case "${1:-}" in
   # Worker uses for the query. Read the rows from the live database, write the INSERTs back, in two statements.
   # One packed row, not 270,494: the free plan allows 100,000 rows written a day and an index counts again on
   # write, so the pairs are folded here, gzipped and base64'd into a row the Worker reads once and keeps in memory.
+  # The name index the Worker imports: built here, from the live rows, so what ships is the shelf that is live. It is
+  # a binary blob in src/skel_data.js (base64 of sorted key bytes + ids), and the Worker loads it while the module is
+  # imported - startup, not a request. Building it on a request cost ~1 s of CPU against a 10 ms budget.
+  index)
+    need_token; check_scopes
+    npx -y wrangler@3.114.0 d1 execute "$DB" --remote --json \
+      --command "SELECT id, name_ar, name_en, merchant_id, in_stock, COALESCE(hidden,0) AS hidden FROM products" > /tmp/live-rows.json
+    node scripts/build_index_module.mjs --from-json /tmp/live-rows.json --bin --out src/skel_data.js
+    ;;
   skeletons)
     need_token; check_scopes
     python3 migrate.py --remote
@@ -69,10 +78,10 @@ case "${1:-}" in
     npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=/tmp/skeleton-pack.sql
     ;;
   seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
-  worker)  require_pushed; run_tests; need_token; bash "$0" skeletons; deploy_worker; ./ops/parity.sh ;;
+  worker)  require_pushed; run_tests; need_token; bash "$0" skeletons; bash "$0" index; deploy_worker; ./ops/parity.sh ;;
   # The storefront and the Worker carry the same commit stamp: a change to a stylesheet moves HEAD too, and
   # a live Worker still reporting yesterday's commit would make parity a lie. The Worker deploy is seconds.
-  pages)   require_pushed; run_tests; need_token; bash "$0" skeletons; deploy_worker; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
+  pages)   require_pushed; run_tests; need_token; bash "$0" skeletons; bash "$0" index; deploy_worker; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
   # The app shell only, when the change touches the page and not the catalogue. Rebuilding the catalogue needs
   # the database, and a shell fix should not have to wait for that: the data already in site/out is the
   # catalogue that is live, and it is republished untouched. The push check, the suite and the commit stamp
