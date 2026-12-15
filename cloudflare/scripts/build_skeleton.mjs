@@ -40,6 +40,8 @@ const isCli = (() => { try { return String(process.argv[1] || '').endsWith('buil
 const args = isCli ? process.argv.slice(2) : [];
 if (!isCli) { /* imported: the folding above is the whole export */ }
 const dbPath = isCli ? args[args.indexOf('--db') + 1] : null;
+// The same rule the worker applies: a medicine is never offered a consonant guess.
+export const notMedicine = (r) => (r && (r.sector === 'pharmacy' || r.category === 'أدوية')) ? 0 : 1;
 const jsonIn = isCli && args.includes('--from-json') ? args[args.indexOf('--from-json') + 1] : null;
 const sqlOut = args.includes('--sql') ? args[args.indexOf('--sql') + 1] : null;
 if (isCli && !dbPath && !jsonIn) { console.error('usage: build_skeleton.mjs --db FILE [--sql OUT] | --from-json rows.json --sql OUT'); process.exit(2); }
@@ -55,7 +57,7 @@ if (isCli && jsonIn) {
         const k = s2 + '|' + r.id + '|' + i;
         if (seen.has(k)) continue;
         seen.add(k);
-        inserts.push(`INSERT OR REPLACE INTO product_skel(skel,product_id,word_no) VALUES('${s2.replace(/'/g, "''")}',${r.id},${i});`);
+        inserts.push(`INSERT OR REPLACE INTO product_skel(skel,product_id,word_no,ok) VALUES('${s2.replace(/'/g, "''")}',${r.id},${i},${notMedicine(r)});`);
       }
     }
   }
@@ -66,9 +68,9 @@ if (isCli && jsonIn) {
 }
 if (isCli) {
 const db = new Database(dbPath);
-const rows = db.prepare('SELECT id, name_ar, name_en FROM products').all();
+const rows = db.prepare('SELECT p.id, p.name_ar, p.name_en, p.category, m.sector FROM products p LEFT JOIN merchants m ON m.id = p.merchant_id').all();
 const inserts = [];
-const stmt = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, word_no) VALUES (?,?,?)');
+const stmt = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, word_no, ok) VALUES (?,?,?,?)');
 const seen = new Set();
 db.exec('BEGIN');
 for (const r of rows) {
@@ -77,8 +79,8 @@ for (const r of rows) {
       const k = s + '|' + r.id + '|' + i;
       if (seen.has(k)) continue;
       seen.add(k);
-      if (sqlOut) inserts.push(`INSERT OR REPLACE INTO product_skel(skel,product_id,word_no) VALUES('${s.replace(/'/g, "''")}',${r.id},${i});`);
-      else stmt.run(s, r.id, i);
+      if (sqlOut) inserts.push(`INSERT OR REPLACE INTO product_skel(skel,product_id,word_no,ok) VALUES('${s.replace(/'/g, "''")}',${r.id},${i},${notMedicine(r)});`);
+      else stmt.run(s, r.id, i, notMedicine(r));
     }
   }
 }

@@ -1,8 +1,10 @@
-// A name the transcriber spelled by ear still finds its own medicine - as a question, never as an answer.
+// A name the transcriber spelled by ear still finds its product - as a question, never as an answer - and in the
+// pharmacy it is not offered at all.
 //
-// «كيلر اي ار» is what «كلير اير» looked like in his trace. No word of it is on the shelf, so every exact rule missed
-// and the model said «not available» for a medicine that is on the shelf. The consonants are compared instead, and the
-// rows that come back are marked approximate: the page offers «تقصد ...؟» and the cart tools refuse them.
+// «كيلر اي ار» is what «كلير اير» looked like in his trace, and «نيزابكس» is how he says a shampoo. On the other
+// shelves the consonants are compared and the rows that come back are marked approximate: the page offers
+// «تقصد ...؟» and the cart tools refuse them. The pharmacy is exact only - a consonant match offered «يونديرماكان»
+// for «تويسونايد» and «ايجي فيرون» for «جاافيرونا», and a wrong drug offered to someone is worse than «مش لاقي».
 //
 //   node test_live_phonetic.mjs
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -10,7 +12,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import worker from './src/index.js';
-import { skel, skeletonRows } from './scripts/build_skeleton.mjs';
+import { skeletonRows, notMedicine } from './scripts/build_skeleton.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FILE = '/tmp/cashloop-live-phonetic.db';
@@ -27,21 +29,23 @@ const DB = { prepare: stmt, async batch(l) { return Promise.all(l.map((x) => x.a
 const now = new Date().toISOString();
 db.prepare('INSERT INTO users(id,phone,name,created_at,active,token,token_issued_at) VALUES(?,?,?,?,1,?,?)').run('u-owner', '01000000001', 'owner', now, 'tok-owner', now);
 db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback,emoji) VALUES(3,'صيدلية الشفاء','pharmacy','صيدلية',200,1,'💊')").run();
-const row = (id, name, en = '') => db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,name_en,category,price_cents,in_stock,hidden) VALUES(?,3,?,?,?,'أدوية',5000,1,0)").run(id, 'S' + id, name, en);
-row(15539, 'كلير اير 10 مجم 7 أقراص (شريط)', 'Clear Air 10 mg');
-row(16177, 'كلير اير 4 مجم 14 قرص', 'Clear Air 4 mg');
-row(3548, 'كلير ميكس 10 مجم 20 قرص');
-row(2201, 'كليراديرم كريم 30 جم');
-row(9001, 'كلوروكس مزيل البقع 90');
-// The brand is not the first word of the name: the shelf writes «شامبو نيزابكس …», and his trace said «نيزابكس».
-row(16700, 'شامبو نيزابكس للقشرة والفطريات 80 ملي', 'nizapex shampoo 80ml');
-row(16701, 'بنادول اكسترا اوبتيزورب 24 قرص', 'Panadol Extra');
-row(16702, 'دلتارينو بخاخ للأنف 15مل', 'Deltarhino Nasal Spray 15ml');
+db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,cashback_bp,show_cashback,emoji) VALUES(7,'سوبر ماركت النور','grocery','سوبر ماركت',100,1,'🛒')").run();
+const row = (id, mid, name, en = '', cat = 'أدوية') => db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,name_en,category,price_cents,in_stock,hidden) VALUES(?,?,?,?,?,?,5000,1,0)").run(id, mid, 'S' + id, name, en, cat);
+// The pharmacy: answered by its exact name, or not at all.
+row(15539, 3, 'كلير اير 10 مجم 7 أقراص (شريط)', 'Clear Air 10 mg');
+row(16177, 3, 'كلير اير 4 مجم 14 قرص', 'Clear Air 4 mg');
+row(3548, 3, 'كلير ميكس 10 مجم 20 قرص');
+row(2201, 3, 'كليراديرم كريم 30 جم');
+row(16701, 3, 'بنادول اكسترا اوبتيزورب 24 قرص', 'Panadol Extra');
+row(16702, 3, 'دلتارينو بخاخ للأنف 15مل', 'Deltarhino Nasal Spray 15ml');
+// The other shelves: the brand is not the first word of the name, and his ear is what the index is for.
+row(16700, 7, 'شامبو نيزابكس للقشرة والفطريات 80 ملي', 'nizapex shampoo 80ml', 'شامبو');
+row(9001, 7, 'كلوروكس مزيل البقع 90', 'Clorox', 'منظفات');
 
 // The consonant index the Worker reads, built with the same folding it uses for the query.
-const ins = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, word_no) VALUES (?,?,?)');
-for (const r of db.prepare('SELECT id, name_ar, name_en FROM products').all()) {
-  for (const name of [r.name_ar, r.name_en]) for (const [sk, i] of skeletonRows(name)) ins.run(sk, r.id, i);
+const ins = db.prepare('INSERT OR REPLACE INTO product_skel(skel, product_id, word_no, ok) VALUES (?,?,?,?)');
+for (const r of db.prepare('SELECT p.id, p.name_ar, p.name_en, p.category, m.sector FROM products p JOIN merchants m ON m.id=p.merchant_id').all()) {
+  for (const name of [r.name_ar, r.name_en]) for (const [sk, i] of skeletonRows(name)) ins.run(sk, r.id, i, notMedicine(r));
 }
 const env = { DB, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key' };
 const ask = async (q) => {
@@ -53,47 +57,42 @@ let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
 const ids = (r) => (r.b.items || []).map((i) => i.product_id);
 
-// 1. the mis-spelled name finds its own medicine
+// 1. the other shelves: a name spelled by ear reaches its product, as a question
 {
-  const r = await ask('كيلر اي ار');
-  check('a name spelled by ear still finds the medicine', r.s === 200 && ids(r).includes(15539), `${r.b.count} rows: ${ids(r).join(',')}`);
-  check('every row it finds is marked approximate', (r.b.items || []).every((i) => !!i.approximate), (r.b.items || []).map((i) => i.approximate).join(','));
-  check('and it never names another family', !ids(r).includes(3548) && !ids(r).includes(2201) && !ids(r).includes(9001), ids(r).join(','));
+  // A letter the transcriber swapped, so no folding rule reaches it: the consonant index does, and the row comes
+  // back marked approximate so the page asks and the cart tools refuse it.
+  const r = await ask('كلروكص');
+  check('a bleach name spelled by ear still finds it', r.s === 200 && ids(r).includes(9001), `${r.b.count} rows: ${ids(r).join(',')}`);
+  check('and every row it finds is marked approximate', (r.b.items || []).every((i) => !!i.approximate), (r.b.items || []).map((i) => i.approximate).join(',') || 'nothing');
+  const sp = await ask('شمبو نزبكس');
+  check('a shampoo said without its vowels is offered, not answered', ids(sp).includes(16700) && (sp.b.items || []).every((i) => !!i.approximate), (sp.b.items || []).map((i) => i.product_id + (i.approximate ? ' [approx]' : '')).join(','));
 }
-// 2. a strength he did say narrows it
-{
-  const r = await ask('كيلر اي ار ١٠');
-  check('the strength he said still narrows the suggestion', ids(r).includes(15539) && !ids(r).includes(16177), ids(r).join(','));
-  check('and it stays a suggestion', (r.b.items || []).every((i) => !!i.approximate), (r.b.items || []).map((i) => i.approximate).join(','));
+// 2. every way he says it, and the strength he did say narrows it
+for (const said of ['نيزابكس', 'نيزا بكس', 'نزابكس']) {
+  const r = await ask(said);
+  check(`«${said}» reaches شامبو نيزابكس`, ids(r).includes(16700), ids(r).join(',') || 'none');
+  check(`«${said}» never reaches a medicine`, !ids(r).includes(15539) && !ids(r).includes(16701) && !ids(r).includes(16702), ids(r).join(','));
 }
-// 3. the correct name is answered exactly, not approximately
+// 3. the pharmacy: the exact name answers, a near one does not
 {
   const r = await ask('كلير اير');
   check('the name as the shelf writes it is an exact answer', ids(r).includes(15539) && (r.b.items || []).every((i) => !i.approximate), `${ids(r).join(',')} approx: ${(r.b.items || []).map((i) => i.approximate).join(',')}`);
-}
-// 3b. the brand inside the name, spelled every way he says it
-for (const said of ['نيزابكس', 'نيزابيكس', 'نزابكس', 'نيزا بكس']) {
-  const r = await ask(said);
-  check(`«${said}» reaches شامبو نيزابكس`, r.s === 200 && ids(r).includes(16700), `${r.b.count} rows: ${ids(r).join(',')}`);
-  check(`«${said}» never reaches another brand`, !ids(r).includes(16701) && !ids(r).includes(16702) && !ids(r).includes(15539), ids(r).join(','));
-  if (said !== 'نيزابكس') check(`«${said}» is offered as a suggestion, not an answer`, (r.b.items || []).every((i) => !!i.approximate), (r.b.items || []).map((i) => i.approximate).join(','));
-}
-// 3c. the two spellings of the same brand the shelf carries both, and the nasal spray
-{
+  const ear = await ask('كيلر اي ار');
+  check('a medicine name spelled by ear is not guessed at', (ear.b.items || []).length === 0, (ear.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  check('and it never reaches another medicine', !ids(ear).includes(3548) && !ids(ear).includes(2201), ids(ear).join(',') || 'none');
+  for (const said of ['كلوروز', 'ديلتارينو', 'تويسونايد 0 05 كريم موضعي 20جم', 'جاافيرونا 300مجم 30 كبسولة']) {
+    const m = await ask(said);
+    check(`«${said}» is answered with nothing in the pharmacy`, (m.b.items || []).length === 0, (m.b.items || []).map((i) => i.name).join(' | ') || 'nothing');
+  }
   const pan = await ask('بنادول');
   check('«بنادول» finds the panadol row', ids(pan).includes(16701), ids(pan).join(','));
-  const pan2 = await ask('بانادول');
-  check('«بانادول» reaches the same brand as a suggestion', ids(pan2).includes(16701) || (pan2.b.items || []).length > 0, ids(pan2).join(','));
-  const del = await ask('ديلتارينو');
-  check('«ديلتارينو» reaches دلتارينو as a suggestion', ids(del).includes(16702) && (del.b.items || []).every((i) => !!i.approximate), ids(del).join(','));
 }
-
-// 4. a word that matches nothing gets nothing, not a guess
+// 4. the cleaning shelf keeps its suggestion, and a wrong shelf is never crossed
 {
+  const cl = await ask('كلوروكس');
+  check('«كلوروكس» finds the bleach', ids(cl).includes(9001), ids(cl).join(','));
   const r = await ask('زغزغزغ');
   check('a word with no consonant match returns nothing', r.b.count === 0, `${r.b.count} rows`);
-  const other = await ask('كلوروز');
-  check('a different brand is not answered with the closest one', !ids(other).includes(15539), ids(other).join(',') || 'none');
 }
 
 console.log(out.join('\n'));

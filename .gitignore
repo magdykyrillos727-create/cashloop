@@ -6,3 +6,4 @@ cloudflare/site/out/
 cloudflare/.wrangler/
 __pycache__/
 *.pyc
+real.db

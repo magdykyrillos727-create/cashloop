@@ -460,7 +460,11 @@ function skeletonKeys(q) {
   if (joined.length >= 4 && !keys.includes(joined)) keys.unshift(joined);
   return keys.slice(0, 10);
 }
+// A dose is a medicine, whatever shelf it lands on: «امكسيسيلين 500 مجم» was answered with coffee capsules and
+// dishwasher tablets. An ask that carries a number and a unit is not offered a consonant guess at all.
+const DOSE_ASK = /\d[\d.,]*\s*(?:مجم|ملجم|ملغم|مج|mg|مل|ml|جم|g|%|٪|قرص|اقراص|أقراص|كبسول|شريط|امبول|أمبول|فيال|لبوس|نقط|بخاخ)/iu;
 async function skeletonSuggest(env, q, limit = 6) {
+  if (DOSE_ASK.test(String(q || ''))) return [];
   const keys = skeletonKeys(q);
   const joined = keys[0] || '';
   if (!joined || !/[\u0621-\u064A]/.test(joined)) return [];
@@ -476,9 +480,11 @@ async function skeletonSuggest(env, q, limit = 6) {
     const ph0 = keys.map(() => '?').join(',');
     // Which of his consonant runs the shelf actually carries, and how many products each one hits: the rarest is the
     // most specific thing he said. «كبسولة» alone hits half the pharmacy; «برجدرف» hits one row, and that row is his.
+    // Pharmacy is closed to this: a drug is answered by its exact name or not at all. A consonant match on a
+    // medicine offered «يونديرماكان» for «تويسونايد» and «ايجي فيرون» for «جاافيرونا», and a wrong drug offered to
+    // someone is worse than «مش لاقي». The other shelves - groceries, restaurants, clothes - keep the suggestion.
     const counts = await env.DB.prepare(
-      `SELECT s.skel AS skel, count(*) AS c FROM product_skel s JOIN products p ON p.id = s.product_id
-        WHERE s.skel IN (${ph0}) AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 GROUP BY s.skel`
+      `SELECT skel, count(*) AS c FROM product_skel WHERE skel IN (${ph0}) AND ok = 1 GROUP BY skel`
     ).bind(...keys).all();
     const ranked = ((counts && counts.results) || [])
       .sort((a, b) => (Number(a.c) - Number(b.c)) || (String(b.skel).length - String(a.skel).length));
@@ -487,7 +493,7 @@ async function skeletonSuggest(env, q, limit = 6) {
       const exact = await env.DB.prepare(
         `SELECT ${COLS} FROM product_skel s JOIN products p ON p.id = s.product_id
            JOIN merchants m ON m.id = p.merchant_id
-          WHERE s.skel = ? AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
+          WHERE s.skel = ? AND s.ok = 1 AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT ?`
       ).bind(String(pick.skel), limit * 4).all();
       const rows = ((exact && exact.results) || [])
         .sort((a, b) => String(a.name_ar || '').length - String(b.name_ar || '').length);
@@ -495,7 +501,9 @@ async function skeletonSuggest(env, q, limit = 6) {
     }
     if (found.size < limit && !found.size && joined.length >= 5) {
       const near = await env.DB.prepare(
-        `SELECT s.skel, s.product_id FROM product_skel s WHERE s.skel LIKE ? LIMIT 400`
+        `SELECT s.skel, s.product_id FROM product_skel s JOIN products p ON p.id = s.product_id
+           JOIN merchants m ON m.id = p.merchant_id
+          WHERE s.skel LIKE ? AND s.ok = 1 AND p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 LIMIT 400`
       ).bind(joined.slice(0, 2) + '%').all();
       const ids = [...new Set((near && near.results || []).filter((x) => withinOneEdit(joined, x.skel)).map((x) => Number(x.product_id)))].slice(0, limit * 4);
       if (ids.length) {
