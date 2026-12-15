@@ -151,9 +151,9 @@ bash ops/deploy.sh worker             # بيرفض لو HEAD ≠ origin/main
 
 ### الفهرس المولّد قبل التشغيل
 
-`cloudflare/src/skel_data.generated.js` ملف **مولّد** ومش في الريبو (١٢ ميجا بايتات). أي clone جديد بيشتغل من غيره:
-`src/skel_data.js` بيحاول يستورده، ولو مش موجود الـWorker بيبني نفس الفهرس من D1 عند أول استخدام — فالتستات كلها
-بتشتغل عادي بعد `npm i` من غير أي خطوة زيادة.
+`cloudflare/src/skel_data.generated.js` هو الفهرس (١٢ ميجا بايتات) ومتتبَّع في git عشان أي clone يشتغل من غير بناء.
+`src/skel_data.js` بيستورده، ولو الملف مش موجود (clone ناقص أو build ناقص) الـWorker بيبني نفس الفهرس من D1 عند
+أول استخدام — فالتستات بتشتغل في الحالتين.
 
 قبل أي نشر، `bash ops/deploy.sh index` بيبنيه من صفوف D1 الحية:
 
