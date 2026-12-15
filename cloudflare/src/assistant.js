@@ -1448,8 +1448,16 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
   if (opts.cheap) CHEAP_SEARCH = true;
   try {
     const rows = await searchProductsInner(env, q, limit, opts);
-    // The retry that repeated the search without its form word is gone: the name key carries the units and pack
-    // counters already out (migration 0029), so «قطرة هاي فريش 10 مل» is found on the first pass, not the second.
+    // The retry that re-worded the question is gone. What is left is one fallback on the name key, where the units and
+    // pack counters are already out (migration 0029): «قطرة هاي فريش 10 مل» is answered there when the passes above
+    // came back empty, and nothing that already found a row is touched.
+    if (!(rows && rows.length) && !opts.__keyRetry && keySaysSize(q)) {
+      const k = await nameKeyIds(env, q, 300);
+      if (k) {
+        const again = await searchProductsInner(env, q, limit, { ...opts, __keyIds: k, __keyRetry: 1 });
+        if (again && again.length) return again;
+      }
+    }
     // One exit point, so no search path escapes the band: the exact pass, the loose letters and the consonant index
     // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot
     // judge another's row.
@@ -1486,10 +1494,6 @@ async function searchProductsInner(env, q, limit = 6, opts = {}) {
   // «لبن وبيض وجبنة» ranked all three asks together and cut it at the first 300 ids. Each asked word is looked
   // up as the stem the SQL searches (article cut) AND as it was said.
   const siteIdsFor = async (part) => {
-    // A question that names a unit goes to the name key first: the key already has the unit out, so the row he named
-    // is found by the words he used and not by the pack size the shelf writes it with.
-    const byKey = await nameKeyIds(env, part, 300);
-    if (byKey) return byKey;
     if (env.AI_SEARCH_INDEX !== '1' || /\d+[.,]\d+/.test(part)) return null;
     const glueToks = [];
     const ws = splitWords(part);
@@ -1505,11 +1509,15 @@ async function searchProductsInner(env, q, limit = 6, opts = {}) {
     return merged.length ? merged : null;
   };
   for (let i = 0; i < parts.length; i++) {
-    const siteIds = await siteIdsFor(parts[i]);
+    // A question that names a unit asks the name key first, where the unit is already out, so the row he named is
+    // found by the words he used and not by the pack size the shelf writes it with. It is a first pass, not a gate:
+    // when it finds nothing the search falls through to the same index and the same full read as before.
+    const keyIds = opts.__keyIds || null;
+    const siteIds = keyIds ? null : await siteIdsFor(parts[i]);
     // The candidate ids belong to the ask they came from: one sentence's words must not narrow another
     // sentence's shelf. «وحاجة ساقعة للعيال» is answered by the drinks shelf, and the milk and the eggs it
     // was said with are in no drink's name.
-    const found = siteIds ? { ids: siteIds, exact: false } : await ftsIds(env, parts[i]);
+    const found = keyIds ? { ids: keyIds, exact: false } : siteIds ? { ids: siteIds, exact: false } : await ftsIds(env, parts[i]);
     const ids = found.ids;
     const want = quantityOf(parts[i]);
     let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, ids, found.exact);
