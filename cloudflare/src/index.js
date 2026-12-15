@@ -838,13 +838,22 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
   const brandOf = (r) => skelOf(String(r.name_ar || '').trim().split(/\s+/u)[0] || '');
   const out = rows
     .filter((r) => !asked.length || asked.every((n) => digitsOf(`${r.name_ar || ''} ${r.unit || ''}`).includes(n)))
-    // A known sector is a preference, not a filter: the row from the shop he is standing in comes first.
-    .sort((a, b) => ((sector && (b.merchant_sector === sector ? 1 : 0)) - (sector && (a.merchant_sector === sector ? 1 : 0))))
     // One letter apart at most: the weak levels are for a name heard slightly wrong, not for the nearest thing.
     .filter((r) => !weak || skelDistance(brand, brandOf(r)) <= 1)
-    .filter((r) => level !== 'phonetic' || !isPharmacyRow(r) || asked.length)
-    // A weak key is common: the row he meant is the one whose name is closest to what he said.
-    .sort((a, b) => (weak ? (near(a) - near(b)) : 0) || (Number(a.price_cents) - Number(b.price_cents)));
+    .filter((r) => level !== 'phonetic' || !isPharmacyRow(r) || asked.length);
+  // The sector is a preference, not a filter, and it never gets the last word. A row from the sector he is standing
+  // in leads while it is nearly as close to what he said as the best name in the whole catalogue; once the sector's
+  // best is more than SECTOR_TOL edits behind, the sector is set aside and the catalogue answers on its own.
+  const dist = new Map();
+  for (const r of rows) dist.set(r, near(r));
+  const inSector = (r) => !!sector && r.merchant_sector === sector;
+  let bestAll = Infinity, bestSec = Infinity;
+  for (const r of out) { const d = dist.get(r); if (d < bestAll) bestAll = d; if (inSector(r) && d < bestSec) bestSec = d; }
+  const SECTOR_TOL = 2;
+  const useSector = !!sector && bestSec <= bestAll + SECTOR_TOL;
+  out.sort((a, b) => ((useSector ? (inSector(b) ? 1 : 0) - (inSector(a) ? 1 : 0) : 0))
+    || (dist.get(a) - dist.get(b))
+    || (Number(a.price_cents) - Number(b.price_cents)));
   if (out.length) return out.map((r) => ({ ...r, _conf: conf, _level: level })).slice(0, limit);
   // The key that was chosen brought nothing the shelf still sells: the name is tried before the miss stands.
   if (level !== 'name') {
