@@ -91,6 +91,10 @@ const PER_CELL = 26;
 const results = [];   // { sector, kind, q, name, hit, fault, answerWrong }
 // Two halves: one to tune on, one held back, so the number is not fitted to the same examples.
 let caseNo = 0;
+// The half is decided by the product id, not by the order the cases were made: an alternating split put one set of
+// products in each half and the two halves came out at 88.7% and 84.3%, which is a difference in the products, not in
+// the rule. Hashing the id keeps every sector and every kind on both sides.
+const halfOf = (id) => { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) % 100000; return h % 2 ? 'eval' : 'tune'; };
 const times = [];
 for (const [sector, label] of SECTORS) {
   const pool = bySector.get(sector) || [];
@@ -102,7 +106,7 @@ for (const [sector, label] of SECTORS) {
       const r = await ask(q, p.sector);
       times.push(r.ms);
       const hit = (r.b.items || []).some((i) => i.product_id === p.id);
-      results.push({ sector: label, kind, q, name: p.name_ar, target: p.id, hit, fault: hit ? '' : notFromApp(p, q), half: (caseNo++ % 2 ? 'eval' : 'tune'), asked: r.b });
+      results.push({ sector: label, kind, q, name: p.name_ar, target: p.id, hit, fault: hit ? '' : notFromApp(p, q), half: halfOf(p.id), asked: r.b });
     }
   }
   // And the Latin name the catalogue itself carries, plus a mixed one.
@@ -111,14 +115,14 @@ for (const [sector, label] of SECTORS) {
       const r = await ask(p.name_en.trim(), p.sector);
       times.push(r.ms);
       const hit = (r.b.items || []).some((i) => i.product_id === p.id);
-      results.push({ sector: label, kind: 'لاتيني (الاسم الإنجليزي)', q: p.name_en.trim(), name: p.name_ar, target: p.id, hit, fault: hit ? '' : notFromApp(p, p.name_en.trim()), half: (caseNo++ % 2 ? 'eval' : 'tune'), asked: r.b });
+      results.push({ sector: label, kind: 'لاتيني (الاسم الإنجليزي)', q: p.name_en.trim(), name: p.name_ar, target: p.id, hit, fault: hit ? '' : notFromApp(p, p.name_en.trim()), half: halfOf(p.id), asked: r.b });
     }
     const w = firstWord(p.name_ar);
     const mixed = [w, ...String(p.name_ar).trim().split(/\s+/u).slice(1)].join(' ');
     const r2 = await ask(mixed, p.sector);
     times.push(r2.ms);
     const hit2 = (r2.b.items || []).some((i) => i.product_id === p.id);
-    results.push({ sector: label, kind: 'مخلوط عربي/لاتيني', q: mixed, name: p.name_ar, target: p.id, hit: hit2, fault: hit2 ? '' : notFromApp(p, mixed), half: (caseNo++ % 2 ? 'eval' : 'tune'), asked: r2.b });
+    results.push({ sector: label, kind: 'مخلوط عربي/لاتيني', q: mixed, name: p.name_ar, target: p.id, hit: hit2, fault: hit2 ? '' : notFromApp(p, mixed), half: halfOf(p.id), asked: r2.b });
   }
 }
 
@@ -244,8 +248,9 @@ const below = [...kinds].filter(([, g]) => pct(g.hit, g.n) < 80).map(([k, g]) =>
 console.log('\nتحت الهدف (٨٠٪): ' + (below.join(' | ') || 'مفيش'));
 // Dump every case with what came back, so a floor/margin can be swept offline instead of re-running the suite.
 writeFileSync('/tmp/first-try-cases.json', JSON.stringify(realCases.map((r) => ({
-  q: r.q, target: r.target, name: r.name, sector: r.sector, hit: r.hit, fault: r.fault,
-  items: (r.asked?.items || []).map((i) => ({ id: i.product_id, name: i.name, approx: !!i.approximate })),
+  q: r.q, target: r.target, name: r.name, sector: r.sector, hit: r.hit, fault: r.fault, half: r.half,
+  items: (r.asked?.items || []).map((i) => ({ id: i.product_id, name: i.name, name_en: i.name_en, approx: !!i.approximate })),
 }))));
+for (const l of out) if (l.startsWith('FAIL')) console.log(l);
 console.log(`\n${out.length - failed}/${out.length} checks passed`);
 process.exit(failed ? 1 : 0);
