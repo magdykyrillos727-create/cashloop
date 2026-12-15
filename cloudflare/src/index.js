@@ -677,40 +677,56 @@ function fuzzyNameHits(q, limit, shop = 0) {
   // test per name instead of one per word. The rest of the words are counted only on the names that survive it.
   // The token index, when it is there: a lookup per word instead of a walk over every name.
   if (SKEL_TOK) {
-    const counts = new Map();
-    for (const t of toks) {
-      const direct = SKEL_TOK.get(t);
-      if (direct) { for (const id of direct.slice(0, 3000)) counts.set(id, (counts.get(id) || 0) + 1); continue; }
-      const maxT = t.length <= 6 ? 1 : 2;
-      const bucket = [...(SKEL_TOK_BY_FIRST.get(t[0]) || []), ...(SKEL_TOK_BY_LAST.get(t[t.length - 1]) || [])];
-      for (const k of bucket) {
-        if (Math.abs(k.length - t.length) > maxT) continue;
-        if (damerau(t, k, maxT) > maxT) continue;
-        for (const id of (SKEL_TOK.get(k) || []).slice(0, 600)) counts.set(id, (counts.get(id) || 0) + 0.8);
-      }
-    }
+    const allToks = String(q || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).map(skelOf).filter((t) => t.length >= 2);
+    // Two passes: the words that carry meaning, then - only when those find nothing - every word he said. A name heard
+    // one letter wrong can lose the only word that survived the first pass: «انسو 315مل» kept «نس» alone, and the six
+    // rows that word found were dropped by the size filter, so the shelf answered nothing at all.
+    const passes = [toks];
+    const relaxed = allToks.filter((t) => !toks.includes(t));
+    if (relaxed.length) passes.push(relaxed);
     const saidBrand = skelOf(String(q).trim().split(/\s+/u)[0] || '');
-    // A size he said is a filter, not a preference: «315 مل» cannot be answered with a 500 ml bottle.
     const sizes = sizeAsks(q);
-    const out2 = [];
-    for (const [id, cov] of counts) {
-      const n = SKEL_BY_ID.get(id);
-      if (!n) continue;
-      if (shop && Number(n[6]) !== shop) continue;
-      const full = n[3] || '';
-      if (!sizeOk(sizes, full)) continue;
-      const bd = n[1] ? damerau(saidBrand, n[1], 3) : (n[2] ? damerau(saidBrand, n[2], 3) : 3);
-      // The length of the name is the tie-breaker after the distance: of two brands one letter away, the one whose
-      // whole name is closest in size to what he said is the better guess.
-      out2.push([bd, -cov, Math.abs(full.length - skelOf(q).length), id]);
+    for (const pass of passes) {
+      // The second pass is looser on words, so it is held tight on the brand: the first word he said has to be one
+      // letter from the row's brand. Without that, «زغزغزغ 30 قرص» found a shelf of 30-count boxes and stopped
+      // answering «مش لاقي» at all.
+      const maxBd = pass === toks ? 99 : 1;
+      const counts = new Map();
+      for (const t of pass) {
+        const direct = SKEL_TOK.get(t);
+        if (direct) { for (const id of direct.slice(0, 3000)) counts.set(id, (counts.get(id) || 0) + 1); continue; }
+        const maxT = t.length <= 6 ? 1 : 2;
+        const bucket = [...(SKEL_TOK_BY_FIRST.get(t[0]) || []), ...(SKEL_TOK_BY_LAST.get(t[t.length - 1]) || [])];
+        for (const k of bucket) {
+          if (Math.abs(k.length - t.length) > maxT) continue;
+          if (damerau(t, k, maxT) > maxT) continue;
+          for (const id of (SKEL_TOK.get(k) || []).slice(0, 600)) counts.set(id, (counts.get(id) || 0) + 0.8);
+        }
+      }
+      if (globalThis.__SKEL_DEBUG) console.error('[name-in]', q, 'pass=' + JSON.stringify(pass), 'counts=' + counts.size);
+      const out2 = [];
+      for (const [id, cov] of counts) {
+        const n = SKEL_BY_ID.get(id);
+        if (!n) continue;
+        if (shop && Number(n[6]) !== shop) continue;
+        const full = n[3] || '';
+        if (!sizeOk(sizes, full)) continue;
+        const bd = n[1] ? damerau(saidBrand, n[1], 3) : (n[2] ? damerau(saidBrand, n[2], 3) : 3);
+        if (bd > maxBd) continue;
+        // The length of the name is the tie-breaker after the distance: of two brands one letter away, the one whose
+        // whole name is closest in size to what he said is the better guess.
+        out2.push([bd, -cov, Math.abs(full.length - skelOf(q).length), id]);
+      }
+      out2.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+      if (globalThis.__SKEL_DEBUG) console.error('[name]', q, 'out2=' + out2.length, 'sizes=' + JSON.stringify(sizes));
+      if (!out2.length) continue;
+      // Everything at the best distance and the best coverage is one answer, not a ranking: he is asked «تقصد كذا ولا
+      // كذا؟» and the page shows them together. Picking one of them would be a guess dressed as a match.
+      const [bestBd, bestCov] = [out2[0][0], out2[0][1]];
+      const tied = out2.filter(([bd, cov]) => bd === bestBd && cov === bestCov).map(([, , , id]) => id);
+      return (tied.length ? tied : out2.map(([, , , id]) => id)).slice(0, Math.max(limit, 3));
     }
-    out2.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
-    if (!out2.length) return [];
-    // Everything at the best distance and the best coverage is one answer, not a ranking: he is asked «تقصد كذا ولا
-    // كذا؟» and the page shows them together. Picking one of them would be a guess dressed as a match.
-    const [bestBd, bestCov] = [out2[0][0], out2[0][1]];
-    const tied = out2.filter(([bd, cov]) => bd === bestBd && cov === bestCov).map(([, , , id]) => id);
-    return (tied.length ? tied : out2.map(([, , , id]) => id)).slice(0, Math.max(limit, 3));
+    return [];
   }
   const byLen = toks.slice().sort((a, b) => b.length - a.length);
   const scored = [];
@@ -815,7 +831,8 @@ async function skeletonSuggest(env, q, limit = 6, sector = '', merchantId = 0) {
       if (fuzzy.length) { ids = fuzzy.map(([, id]) => id); conf = fuzzy[0][0] <= 1 ? 0.6 : 0.5; level = 'fuzzy'; }
     }
   }
-  const dbg = (m) => { if (env && env.SKEL_DEBUG) console.error('[skel]', q, m); };
+  globalThis.__SKEL_DEBUG = String((env && env.SKEL_DEBUG) || '') === '1';
+  const dbg = (m) => { if (globalThis.__SKEL_DEBUG) console.error('[skel]', q, m); };
   dbg(`level=${level} conf=${conf} ids=${ids.length} byName=${byName.length} close=${close.length} exact=${exact ? exact[1].length : 0}`);
   const weak = level === 'suffix' || level === 'phonetic';
   // A weak key is common - «#نل» is 306 rows - so the whole key is ranked by how close each name is to what he said,
