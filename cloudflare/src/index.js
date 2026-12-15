@@ -1666,6 +1666,14 @@ async function handle(req, env, url) {
         // 0.85 is the similarity a row needs to be an answer at all, 0.04 the margin it must clear over the runner-up,
         // and under 0.30 nothing comes back and the answer is «مش لاقي».
         const ACCEPT = Number(env.ASK_ACCEPT || 0.85), MARGIN = Number(env.ASK_MARGIN || 0.04), LOW = Number(env.ASK_LOW || 0.3);
+        // The owner's rule (15 Dec): a name that is not letter for letter the name he said is the question «تقصد …؟»,
+        // never an answer. The folded similarity above drops the vowels, so «بنادل» and «بنادول» measure 1.000 and the
+        // band cannot see the difference; this comparator keeps every letter and compares the whole name.
+        const STRICT = String((env && env.ASK_STRICT) || '') === '1';
+        const strictOf = (x) => String(x || '').normalize('NFKC').toLowerCase()
+          .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+          .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+          .replace(/[^\u0621-\u064A0-9a-z]/g, '');
         // Every row the answer could be built from, whichever path made it: the plain search, the consonant pass, or
         // the pharmacist's price-on-request rows. A rule that only guards one path is a rule with a hole in it.
         const scored = [...items, ...onRequest].map((i) => [i, sim(i)]).sort((a, b) => b[1] - a[1]);
@@ -1674,6 +1682,18 @@ async function handle(req, env, url) {
         const clear = best >= 1 || second <= best - MARGIN;
         if (best < LOW) { items = []; onRequest = []; }
         else for (const [i, sc] of scored) {
+          if (i.approximate) continue;
+          // The owner's rule for the pharmacy (15 Dec, final): a medicine is answered only by the name he said, letter
+          // for letter after the normalisation, and every other name is the question «تقصد …؟» with the closest row -
+          // never a refusal while a candidate is close, never an answer he did not say. Other shelves keep the band.
+          if (STRICT && isPharmacyRow(i)) {
+            const saidStrict = strictOf(String(q || ''));
+            const own = [strictOf(i.name), strictOf(i.name_en)].filter(Boolean);
+            if (!own.includes(saidStrict)) {
+              i.approximate = { from: String(q || '').slice(0, 60), to: String(i.name || ''), unit: i.unit || '', confidence: Math.round(sc * 100) / 100 };
+            }
+            continue;
+          }
           if (i.approximate) continue;
           if (sc < ACCEPT || !clear) {
             i.approximate = { from: String(q || '').slice(0, 60), to: String(i.name || ''), unit: i.unit || '', confidence: Math.round(sc * 100) / 100 };
