@@ -29,9 +29,10 @@ db.exec('COMMIT');
 
 const stmt = (s) => { let a = []; const st = { bind(...x) { a = x; return st; }, async first() { return db.prepare(s).get(...a) ?? null; }, async all() { return { results: db.prepare(s).all(...a) }; }, async run() { return { success: true, meta: db.prepare(s).run(...a) }; } }; return st; };
 const env = { DB: { prepare: stmt }, LIVE_TEST: '1', GEMINI_API_KEY: 'test-key' };
-const ask = async (q) => {
+const ask = async (q, sector = '') => {
   const at = Date.now();
-  const r = await worker.fetch(new Request('https://cashloop.test/api/live/search?q=' + encodeURIComponent(q), { headers: { authorization: 'Bearer tok-owner' } }), env);
+  const url = 'https://cashloop.test/api/live/search?q=' + encodeURIComponent(q) + (sector ? '&sector=' + encodeURIComponent(sector) : '');
+  const r = await worker.fetch(new Request(url, { headers: { authorization: 'Bearer tok-owner' } }), env);
   const b = await r.json().catch(() => ({}));
   return { b, ms: Date.now() - at };
 };
@@ -56,6 +57,29 @@ const DISTORT = {
   'حروف متشابهة صوتيًا': (n) => withFirst(n, firstWord(n).replace(/[كق]/u, (c) => (c === 'ك' ? 'ق' : 'ك')).replace(/[تط]/u, (c) => (c === 'ت' ? 'ط' : 'ت'))),
 };
 const SECTORS = [['pharmacy', 'صيدلية'], ['hyper', 'هايبر'], ['restaurant', 'مطعم'], ['clothes', 'ملابس']];
+// What the catalogue itself makes impossible, before the app is asked anything:
+//   - the name he said is on no shelf at all (a brand the catalogue does not carry),
+//   - two products share the same name (the row he meant cannot be told from its twin),
+//   - an English name that belongs to another product of the same family.
+const allNames = db.prepare('SELECT id, name_ar, name_en FROM products').all();
+const tokensInCatalog = new Set();
+const byName = new Map();
+for (const r of allNames) {
+  for (const w of String(r.name_ar || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u)) if (w.length >= 2) tokensInCatalog.add(w);
+  const k = String(r.name_ar || '').trim();
+  byName.set(k, (byName.get(k) || 0) + 1);
+}
+const enOwners = new Map();
+for (const r of allNames) { const e = String(r.name_en || '').trim(); if (e) enOwners.set(e, (enOwners.get(e) || 0) + 1); }
+function notFromApp(p, asked) {
+  if (String(p.name_ar || '').trim() !== String(asked).trim() && (byName.get(String(p.name_ar || '').trim()) || 0) > 1) return 'اسم مكرر في الكتالوج';
+  if (asked === String(p.name_en || '').trim() && (enOwners.get(asked) || 0) > 1) return 'الاسم الإنجليزي على أكتر من منتج';
+  // The brand of the product itself, not of the ask: a damaged name is never a token in the catalogue, that is the
+  // point of the damage. What matters is whether the shelf's own name is a word the catalogue carries.
+  const brand = String(p.name_ar || '').toLowerCase().split(/[^\u0621-\u064A0-9a-z]+/u).filter(Boolean)[0] || '';
+  if (brand && brand.length >= 3 && !tokensInCatalog.has(brand) && !/[a-z]/.test(brand)) return 'اسم المنتج نفسه مش كلمة في الكتالوج';
+  return '';
+}
 
 const rows = db.prepare(`SELECT p.id, p.name_ar, p.name_en, m.sector FROM products p JOIN merchants m ON m.id = p.merchant_id
   WHERE p.in_stock = 1 AND COALESCE(p.hidden,0) = 0 AND length(p.name_ar) >= 8 AND p.name_ar GLOB '*[ء-ي]*' ORDER BY p.id`).all();
@@ -73,24 +97,26 @@ for (const [sector, label] of SECTORS) {
     for (const p of take(pool, PER_CELL)) {
       const q = distort(p.name_ar).trim();
       if (!q || q === p.name_ar) continue;
-      const r = await ask(q);
+      const r = await ask(q, p.sector);
       times.push(r.ms);
       const hit = (r.b.items || []).some((i) => i.product_id === p.id);
-      results.push({ sector: label, kind, q, name: p.name_ar, hit });
+      results.push({ sector: label, kind, q, name: p.name_ar, hit, fault: hit ? '' : notFromApp(p, q) });
     }
   }
   // And the Latin name the catalogue itself carries, plus a mixed one.
   for (const p of take(pool, PER_CELL)) {
     if (p.name_en && p.name_en.trim()) {
-      const r = await ask(p.name_en.trim());
+      const r = await ask(p.name_en.trim(), p.sector);
       times.push(r.ms);
-      results.push({ sector: label, kind: 'لاتيني (الاسم الإنجليزي)', q: p.name_en.trim(), name: p.name_ar, hit: (r.b.items || []).some((i) => i.product_id === p.id) });
+      const hit = (r.b.items || []).some((i) => i.product_id === p.id);
+      results.push({ sector: label, kind: 'لاتيني (الاسم الإنجليزي)', q: p.name_en.trim(), name: p.name_ar, hit, fault: hit ? '' : notFromApp(p, p.name_en.trim()) });
     }
     const w = firstWord(p.name_ar);
     const mixed = [w, ...String(p.name_ar).trim().split(/\s+/u).slice(1)].join(' ');
-    const r2 = await ask(mixed);
+    const r2 = await ask(mixed, p.sector);
     times.push(r2.ms);
-    results.push({ sector: label, kind: 'مخلوط عربي/لاتيني', q: mixed, name: p.name_ar, hit: (r2.b.items || []).some((i) => i.product_id === p.id) });
+    const hit2 = (r2.b.items || []).some((i) => i.product_id === p.id);
+    results.push({ sector: label, kind: 'مخلوط عربي/لاتيني', q: mixed, name: p.name_ar, hit: hit2, fault: hit2 ? '' : notFromApp(p, mixed) });
   }
 }
 
@@ -104,15 +130,24 @@ for (const [k, g] of [...kinds].sort((a, b) => pct(b[1].hit, b[1].n) - pct(a[1].
   console.log(`  ${String(pct(g.hit, g.n)).padStart(5)}%  (${g.hit}/${g.n})  ${k}`);
 }
 console.log('\nلكل قسم:');
-for (const [k, g] of group((r) => r.sector)) console.log(`  ${String(pct(g.hit, g.n)).padStart(5)}%  (${g.hit}/${g.n})  ${k}`);
+const appResults = results.filter((r) => !r.fault);
+const appGroup = (() => { const m = new Map(); for (const r of appResults) { const g = m.get(r.sector) || { hit: 0, n: 0 }; g.hit += r.hit ? 1 : 0; g.n++; m.set(r.sector, g); } return m; })();
+for (const [k, g] of group((r) => r.sector)) {
+  const a = appGroup.get(k) || { hit: 0, n: 0 };
+  console.log(`  ${String(pct(g.hit, g.n)).padStart(5)}%  (${g.hit}/${g.n})  ${k}   |  من التطبيق بس: ${pct(a.hit, a.n)}%  (${a.hit}/${a.n})`);
+}
+const faultCounts = new Map();
+for (const r of results) if (r.fault) faultCounts.set(r.fault, (faultCounts.get(r.fault) || 0) + 1);
+console.log('\nمش من التطبيق: ' + (results.length - appResults.length) + ' حالة — ' + [...faultCounts].map(([k, v]) => `${k}: ${v}`).join(' | '));
 
 const total = { hit: results.filter((r) => r.hit).length, n: results.length };
 const sorted = [...times].sort((a, b) => a - b);
 const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? sorted.at(-1);
-console.log(`\nالإجمالي: ${pct(total.hit, total.n)}%  (${total.hit}/${total.n})   p95 ${p95} ms`);
+const appTotal = { hit: appResults.filter((r) => r.hit).length, n: appResults.length };
+console.log(`\nالإجمالي: ${pct(total.hit, total.n)}%  (${total.hit}/${total.n})   |  من التطبيق بس: ${pct(appTotal.hit, appTotal.n)}%  (${appTotal.hit}/${appTotal.n})   p95 ${p95} ms`);
 
-const worst = results.filter((r) => !r.hit).slice(0, 10);
-if (worst.length) console.log('\nأعلى حالات فشل:\n' + worst.map((r) => `  «${r.q}»  ←  ${r.name}  [${r.sector} / ${r.kind}]`).join('\n'));
+const worst = results.filter((r) => !r.hit && !r.fault).slice(0, 10);
+if (worst.length) console.log('\nأعلى ١٠ فشل (من التطبيق):\n' + worst.map((r) => `  «${r.q}»  ←  ${r.name}  [${r.sector} / ${r.kind}]`).join('\n'));
 
 check('the sample is large enough to mean something', results.length >= 1000, `${results.length} cases`);
 // The floor is what the shelf does today, so a regression fails the suite. The target is 80% per kind and 90% in the

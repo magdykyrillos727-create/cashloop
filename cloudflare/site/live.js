@@ -910,7 +910,18 @@
       offered = null; offeredGroup = []; offeredThisTurn = false; weightedOffer=false; lastHits.clear(); renderLive();
       let result;
       try {
-        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery), { headers: authHeaders() });
+        // The shop he is standing in, when the page knows it: the cart's shop, or the shop of the last result. The
+        // Worker uses it as a preference - a row from his own shop comes first - never as a filter.
+        const sectorNow = (() => {
+          try {
+            const line = cartLines()[0];
+            const fromCart = line && typeof PC === 'object' && PC ? (PC[line.product_id] || {}).sector : '';
+            if (fromCart) return String(fromCart);
+            const hit = (liveState.hits || []).find((h) => h && h.sector);
+            return hit ? String(hit.sector) : '';
+          } catch (e) { return ''; }
+        })();
+        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
         result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
