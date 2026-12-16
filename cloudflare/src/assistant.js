@@ -1483,7 +1483,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
 async function searchProductsInner(env, q, limit = 6, opts = {}) {
   // «10مل» is a number and a unit written together, and every pass below reads words: the split happens once, here,
   // so the row matcher sees «10 مل» the same way the key does.
-  q = String(q || '').replace(/([0-9\u0660-\u0669])(?=[\p{L}])/gu, '$1 ');
+  q = String(q || '').replace(/([0-9\u0660-\u0669])(ملجم|مليجرام|مجم|مليلتر|كيلو|كجم|جرام|مل|جم|لتر|اقراص|كبسولات|كبسوله|امبولات|امبول|اكياس|عبوه|علبه|زجاجه|شرايط|شريط|قرص|كيس|ml|mg|gm|kg|tab|tabs|cap|caps)/giu, '$1 $2');
   // An ask is a thing the customer wants, so the sentence is split where they pause and where they say
   // "and": "لبن وبيض وجبنة رومي" is three asks, and only then can each one be answered, or honestly
   // reported as not there.
