@@ -1859,6 +1859,9 @@
   // his tap, so a failed session start must not throw away the one we already have: the next attempt (or the retry)
   // reuses it instead of needing a new gesture, which is the difference between a hiccup and a dead call.
   function teardown(reason, keepInput = false) {
+    // Which of the four callers tore the call down: without this line the trace showed the input context closing and
+    // no way to say why.
+    traceEvent('teardown', reason);
     stopPlayback(reason);
     if (micNode) { try { micNode.port.onmessage = null; micNode.disconnect(); } catch (e) {} micNode = null; }
     if (srcNode) { try { srcNode.disconnect(); } catch (e) {} srcNode = null; }
