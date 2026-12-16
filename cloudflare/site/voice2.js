@@ -58,7 +58,7 @@ function ai2WarmVoice() {
 // Charon is the voice he picked, and the server voice is the default now: a sentence comes back in about two
 // seconds, so the phone's own voice is the fallback and not the other way round. The toggle stays for the case
 // where the day's spoken allowance is spent or the network is too slow to wait for it.
-const AI2_VOICE = 'Charon';
+const AI2_VOICE = 'Achird';
 function ai2VoiceEngine() { try { return localStorage.voiceEngine === 'device' ? 'device' : 'gemini'; } catch (e) { return 'gemini'; } }
 function ai2SpeakDevice(text, finish) {
   if (!window.speechSynthesis) return false;
@@ -136,7 +136,7 @@ async function ai2Speak(text, onend) {
   AI2.speaking = true;
   let ended = false;
   const finish = () => { if (ended) return; ended = true; AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend(); };
-  // The server voice: Charon, generated on the Worker (the key never reaches the phone).
+  // The server voice: Achird, generated on the Worker (the key never reaches the phone).
   if (ai2VoiceEngine() === 'gemini') {
     const node = ai2BotNode();
     const full = node ? node.textContent : text;   // the whole line, kept before it is cleared for the reveal
@@ -148,8 +148,12 @@ async function ai2Speak(text, onend) {
       const ok = await ai2SpeakGemini(text, () => { ai2RevealAt(full, text, 1); finish(); }, f => ai2RevealAt(full, text, f));
       if (ok) return;
     } catch (e) {}
-    // No audio (the day's allowance is spent, or the network refused): the words go up whole, at once.
+    // No audio (the day's allowance is spent, or the network refused): the words go up whole, at once, and the
+    // phone's own voice does not step in. A second voice reading the same sentence is not a fallback, it is a
+    // different person - the text is the fallback.
     ai2RevealAt(full, text, 1);
+    AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); onend && onend();
+    return;
   }
   // The phone speaks, or - when it has no Arabic voice - stays quiet and lets the text do the talking.
   if (ai2SpeakDevice(text, finish)) return;
@@ -157,7 +161,7 @@ async function ai2Speak(text, onend) {
 }
 function ai2ToggleVoice() {
   try { localStorage.voiceEngine = ai2VoiceEngine() === 'gemini' ? 'device' : 'gemini'; } catch (e) {}
-  toast(ai2VoiceEngine() === 'gemini' ? 'الصوت: شارون' : 'الصوت: الموبايل');
+  toast(ai2VoiceEngine() === 'gemini' ? 'الصوت: أكيرد' : 'الصوت: الموبايل');
   ai2Render();
 }
 function ai2BargeIn() { if (AI2.speaking) { try { AI2.audio && AI2.audio.pause(); } catch (e) {} try { window.speechSynthesis.cancel(); } catch (e) {} AI2.speaking = false; orbSet(AI2.armed ? 'listening' : 'idle'); } }

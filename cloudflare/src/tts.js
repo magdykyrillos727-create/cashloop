@@ -7,10 +7,12 @@
 // directed instead of hoped for.
 export const TTS_MODEL = 'gemini-3.8-flash-tts';
 export const TTS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-export const TTS_VOICE = 'Charon';
+// Achird is the voice he hears from Instinct, and the style below is the part that makes it sound the same:
+// the same voice read flat is a different person. Short on purpose - a long direction is read as acting.
+export const TTS_VOICE = 'Achird';
 // Sustained delivery belongs in the style, not in the transcript: a transcript with stage directions in it
 // is read out loud as words.
-export const TTS_STYLE = 'speaking Egyptian Arabic to a customer at a shop counter: quick, warm, ordinary speech between two people, not an announcement, not reading aloud';
+export const TTS_STYLE = 'calm and confident, unhurried; warm but not sugary; natural Egyptian colloquial Arabic; short sentences; no salesmanship';
 
 export function ttsBody({ text, voice = TTS_VOICE, style = TTS_STYLE, model = TTS_MODEL }) {
   return {

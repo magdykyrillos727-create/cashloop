@@ -2,7 +2,7 @@
 // and the flag that keeps the route shut.
 //   node cloudflare/test_tts.mjs
 import worker from './src/index.js';
-import { ttsBody, pickAudio, TTS_MODEL, TTS_URL } from './src/tts.js';
+import { ttsBody, pickAudio, TTS_MODEL, TTS_URL, TTS_VOICE, TTS_STYLE } from './src/tts.js';
 
 const out = [];
 const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' - ' + extra : ''}`); return ok; };
@@ -12,7 +12,11 @@ check('the model is the TTS one', body.model === TTS_MODEL, body.model);
 check('the transcript is the text, verbatim', body.input[0].content[0].text.includes('هاتلي تلات مياه نستله'), body.input[0].content[0].text);
 check('the style rides in speech_metadata, not in the transcript',
   body.input[0].content[0].annotations[0].type === 'speech_metadata' && body.input[0].content[0].annotations[0].style === 'casual');
-check('the voice is configured', body.generation_config.speech_config[0].voice.length > 0, JSON.stringify(body.generation_config));
+check('the voice is the one he hears from Instinct', body.generation_config.speech_config[0].voice === 'Achird', JSON.stringify(body.generation_config));
+check('the style direction is the short one, not a paragraph', (() => {
+  const st = ttsBody({}).input[0].content[0].annotations[0].style;
+  return /calm and confident/.test(st) && /Egyptian/.test(st) && st.length < 160;
+})(), ttsBody({}).input[0].content[0].annotations[0].style);
 check('the answer is asked for as WAV', body.response_format.type === 'audio' && body.response_format.mime_type === 'audio/wav');
 
 const ok = { steps: [{ content: [{ mime_type: 'audio/wav', data: 'UklGRg==' }] }] };

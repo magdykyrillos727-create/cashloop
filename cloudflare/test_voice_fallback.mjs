@@ -74,7 +74,15 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
   check('a mic switched off does nothing at all', D({ armed: false }) === 'ignore', D({ armed: false }));
   check('a long silence closes quietly instead of erroring', D({ sinceHeardMs: 16000 }) === 'quiet', D({ sinceHeardMs: 16000 }));
   check('the long silence is 15 seconds', /AI2_SILENT_LIMIT = 15000/.test(src), '15 s');
-  check('the quiet close speaks a normal sentence', /QUIET_CLOSE/.test(src) && /ai2Speak\(QUIET_CLOSE\)/.test(src), 'spoken, not an error');
+  // The server voice is the only voice. When the TTS call fails or the day's allowance is spent, the words go up as
+// text and the phone's own voice does not step in: a second voice reading the same line is a different person.
+check('a failed server voice falls back to text, not to the phone voice', (() => {
+  const fail = src.indexOf('ai2RevealAt(full, text, 1);');
+  const device = src.indexOf('if (ai2SpeakDevice(text, finish))');
+  const returns = /ai2RevealAt\(full, text, 1\);\s*\n\s*AI2\.speaking = false;[\s\S]{0,160}?return;/.test(src);
+  return fail > 0 && device > fail && returns;
+})(), 'the failure branch has to end before the device voice is reached');
+check('the quiet close speaks a normal sentence', /QUIET_CLOSE/.test(src) && /ai2Speak\(QUIET_CLOSE\)/.test(src), 'spoken, not an error');
   check('three sessions that end in a blink are the only failure', D({ sessionMs: 100, quickEnds: 3 }) === 'fail', D({ sessionMs: 100, quickEnds: 3 }));
   check('and one blink on its own is just a restart', D({ sessionMs: 100, quickEnds: 1 }) === 'restart', D({ sessionMs: 100, quickEnds: 1 }));
   check('speech that was heard resets the silence clock', D({ heard: true, sinceHeardMs: 20000 }) === 'restart', D({ heard: true, sinceHeardMs: 20000 }));
