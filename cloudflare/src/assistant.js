@@ -1451,7 +1451,10 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     // The retry that re-worded the question is gone. What is left is one fallback on the name key, where the units and
     // pack counters are already out (migration 0029): «قطرة هاي فريش 10 مل» is answered there when the passes above
     // came back empty, and nothing that already found a row is touched.
-    if (!(rows && rows.length) && !opts.__keyRetry && keySaysSize(q)) {
+    // A strength ask never takes this fallback: the key drops the unit, and «فيزرت 100 مجم» minus its dose word found
+    // the 50 mg row - a substitute for a dose he named. A dose is the drug, not a pack.
+    const asksStrength = /[0-9\u0660-\u0669]\s*(?:مجم|ملجم|مليجرام|ملىجرام)/u.test(String(q || ''));
+    if (!(rows && rows.length) && !opts.__keyRetry && !asksStrength && keySaysSize(q)) {
       const k = await nameKeyIds(env, q, 300);
       if (k) {
         const again = await searchProductsInner(env, q, limit, { ...opts, __keyIds: k, __keyRetry: 1 });
