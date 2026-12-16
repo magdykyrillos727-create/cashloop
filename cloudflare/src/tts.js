@@ -12,7 +12,10 @@ export const TTS_URL = 'https://generativelanguage.googleapis.com/v1beta/interac
 export const TTS_VOICE = 'Achird';
 // Sustained delivery belongs in the style, not in the transcript: a transcript with stage directions in it
 // is read out loud as words.
-export const TTS_STYLE = 'calm and confident, unhurried; warm but not sugary; natural Egyptian colloquial Arabic; short sentences; no salesmanship';
+// The shape is part of the direction, not a hope: he picked a reply that carries the product and its price in one
+// short sentence and ends with one question. A voice model left to itself drifts back to a chatty register - a
+// greeting, a repeat of what he said, a filler - so the shape is written where the delivery is directed.
+export const TTS_STYLE = 'calm and confident, unhurried; warm but not sugary; natural Egyptian colloquial Arabic; one short sentence with the product and its price, then one question; no greeting, no preamble, no repeating what he said, no filler';
 
 export function ttsBody({ text, voice = TTS_VOICE, style = TTS_STYLE, model = TTS_MODEL }) {
   return {

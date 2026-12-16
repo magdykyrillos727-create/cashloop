@@ -15,7 +15,9 @@ check('the style rides in speech_metadata, not in the transcript',
 check('the voice is the one he hears from Instinct', body.generation_config.speech_config[0].voice === 'Achird', JSON.stringify(body.generation_config));
 check('the style direction is the short one, not a paragraph', (() => {
   const st = ttsBody({}).input[0].content[0].annotations[0].style;
-  return /calm and confident/.test(st) && /Egyptian/.test(st) && st.length < 160;
+  return /calm and confident/.test(st) && /Egyptian/.test(st) && st.length < 260
+    && /product and its price/.test(st) && /then one question/.test(st)
+    && /no greeting/.test(st) && /no filler/.test(st);
 })(), ttsBody({}).input[0].content[0].annotations[0].style);
 check('the answer is asked for as WAV', body.response_format.type === 'audio' && body.response_format.mime_type === 'audio/wav');
 

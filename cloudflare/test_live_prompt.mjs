@@ -17,5 +17,9 @@ check('the sentence lives in the product rule, not in a rule that blocks tools',
   return /ابحث تاني في نفس اللحظة/.test(rule);
 })());
 
+check('the spoken shape is one line with the product and its price, then a question', /جملة قصيرة واحدة فيها الصنف وسعره، وبعدها سؤال واحد/.test(LIVE_SYSTEM));
+check('and the greeting and the preamble are named as forbidden', /ممنوع التحية أو المقدمة/.test(LIVE_SYSTEM));
+check('and repeating what he said is forbidden', /ممنوع تعيد كلامه/.test(LIVE_SYSTEM));
+
 console.log(failed ? `\n${failed} failed` : '\nALL PASS');
 process.exit(failed ? 1 : 0);
