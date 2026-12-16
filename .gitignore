@@ -12,3 +12,12 @@ backups/
 # The name index is a build artifact (12 MB), rebuilt at deploy from the live catalogue; the repo keeps only
 # the checksum of the build it measured, so a deploy cannot ship an index nobody measured.
 cloudflare/src/skel_data.generated.js
+
+# Database files stay out of the repo: the catalogue is the only thing that belongs in git. What is already in
+# history stays there; nothing new gets added. Remove a tracked copy with `git rm --cached`, never with `git rm`.
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/cashloop.db
