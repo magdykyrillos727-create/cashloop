@@ -33,6 +33,39 @@ const loose = s => norm(s).split(' ')
   .replace(/[\u0634\u0635]/g,'\u0633')
   .replace(/[\u0636\u062A]/g,'\u0637');
 
+// The query is cleaned before it is searched. Only the query: the index is built from the names and is
+// never touched, so a product whose name carries one of these words is still reachable by it.
+// Four steps, in this order - the same folding the index uses, punctuation off the ends of a word, a word
+// written twice written once, then the words that say what the customer wants but not what they want.
+// Two rules keep it from doing harm: the query is never emptied, and a two-letter filler word is never
+// read as the start of a longer one.
+const FILLER = new Set(['عايز','عاوز','عايزه','عاوزة','محتاج','محتاجه','ممكن','لو','سمحت','فضلك','من','ارسل','ارسلي','شرب','هات','اديني','عندكم','عندك','فيه','في','بليز','please','ابعت','ابعته','بتاع','بتاعة','بتاعي','دوا','دواء','علاج','حاجه','حاجة','اللي','انا','انت','هو','هي','ياريت','بقى','كمان','برضه']);
+// Off the ends of a word, never out of the middle of it: the point in 12.5 belongs to the number.
+const EDGE_PUNCT = /^[.,!?;:،؛؟'"«»()\[\]{}\-–—_*\/\\|+=~`^%$#@&<>…]+|[.,!?;:،؛؟'"«»()\[\]{}\-–—_*\/\\|+=~`^%$#@&<>…]+$/g;
+const ARABIC_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
+const foldWord = w => String(w||'').toLowerCase()
+  .replace(ARABIC_DIGITS, d => String(d.charCodeAt(0) & 15))
+  .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
+  .replace(/[\u0623\u0625\u0622\u0671]/g,'\u0627')
+  .replace(/\u0649/g,'\u064A').replace(/\u0629/g,'\u0647')
+  .replace(/\u0624/g,'\u0648').replace(/\u0626/g,'\u064A');
+function cleanQuery(q){
+  const words = [];
+  for(const raw of String(q||'').split(/\s+/)){
+    const w = foldWord(raw).replace(EDGE_PUNCT,'');
+    if(w && words[words.length-1] !== w) words.push(w);
+  }
+  if(!words.length) return '';
+  const keep = words.map(w => !FILLER.has(w));
+  // Never remove the last word left: a query of «في» stays «في» instead of becoming nothing to search.
+  if(keep.some(Boolean)) return words.filter((w,i)=>keep[i]).join(' ');
+  return words.slice(-1).join(' ');
+}
+// A two-letter word is never read as the start of a longer one: «في» must not reach «فيوسيدين». Only the
+// filler words are held to this - a word the customer is still typing keeps its prefix, so the box answers
+// on the second letter the way it always has.
+const mayPrefix = t => t.length >= 3 || !FILLER.has(t);
+
 const resp = (body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const img = u => { if(!u) return u; return (IMG_BASE && u.startsWith('/img/')) ? IMG_BASE+u : u; };
 // Photos are served with a version tag. A phone that loaded a photo while the asset store was still answering
@@ -60,7 +93,7 @@ async function searchIds(tokens, fresh, mid){
       if(!mp) continue;
       for(const k in mp){
         if(k===tok){ for(const id of mp[k]) exact.add(id); }
-        else if(k.startsWith(tok)){ for(const id of mp[k]) pref.add(id); }
+        else if(mayPrefix(tok) && k.startsWith(tok)){ for(const id of mp[k]) pref.add(id); }
       }
     }
     const set = new Set([...exact, ...[...pref].filter(x=>!exact.has(x))]);
@@ -102,8 +135,9 @@ async function doSearch(q, mid){
 }
 async function searchOnce(q, fresh, mid){
   const man = await manifestP;
-  const tokens = norm(q).split(' ').filter(t=>t.length>=1);
-  const stores = man.merchants.filter(m=>norm(m.name).includes(norm(q)) || norm(m.sector_ar||'').includes(norm(q)));
+  const cq = norm(cleanQuery(q));
+  const tokens = cq.split(' ').filter(t=>t.length>=1);
+  const stores = man.merchants.filter(m=>norm(m.name).includes(cq) || norm(m.sector_ar||'').includes(cq));
   if(!tokens.length) return {products:[],stores};
   const ids = await searchIds(tokens, fresh, mid);
   // The results page shows a hundred and twenty at most. When the index holds more than that, say so
@@ -111,13 +145,13 @@ async function searchOnce(q, fresh, mid){
   const CAP = 120;
   const byId = Object.fromEntries(man.merchants.map(m=>[m.id,m]));
   let prods = (await loadProds(ids, CAP, fresh)).filter(p=>wholeDrugWords(p,tokens,byId));
-  const nq = norm(q);
+  const nq = cq;
   prods.sort(rankFn(nq));
   // Nothing exact: look once more with the loose letters, then keep only rows whose own loose name carries
   // the word. The index is a first-letter lookup, so the candidates are read from it and filtered here.
   let wasLoose = false;
   if (!prods.length) {
-    const lt = loose(q).split(' ').filter((t) => t.length >= 3);
+    const lt = loose(cleanQuery(q)).split(' ').filter((t) => t.length >= 3);
     if (lt.length) {
       const lids = await searchIds(lt, fresh, mid);
       const cand = await loadProds(lids, 60, fresh);
@@ -204,7 +238,7 @@ const nearScoreCmp = (a, b) => { for(let i=0;i<a.length;i++){ if(a[i]!==b[i]) re
 async function nearFor(q, opt){
   const fresh = !!(opt && opt.fresh), byId = (opt && opt.byId) || {};
   const mid = opt && opt.mid ? Number(opt.mid) : 0;
-  const tokens = norm(q).split(' ').filter(Boolean);
+  const tokens = norm(cleanQuery(q)).split(' ').filter(Boolean);
   if(!tokens.length || tokens.length>6 || tokens.some(t=>t.length>32)) return null;
   const flixTypo = tokens.some(t=>/^(?:فيلكس|فيليكس)$/u.test(t));
   const validFlix = p => /(?:^| )flix nasal spray(?: |$)/.test(norm(p.name_en || ''));
@@ -314,15 +348,15 @@ async function shelf(mid, q, cat, grid, limit, offset, fresh){
     // filtered shelf: walk this merchant's own index (q) or its chunks (category / tile)
     let rows = [];
     if(q){
-      const toks = norm(q).split(' ').filter(Boolean);
+      const toks = norm(cleanQuery(q)).split(' ').filter(Boolean);
       let acc=null;
       for(const tok of toks){
         const set=new Set(); const mp=await idxChar(mid, tok[0], fresh);
-        if(mp) for(const k in mp) if(k.startsWith(tok)) for(const id of mp[k]) set.add(id);
+        if(mp) for(const k in mp) if(mayPrefix(tok) && k.startsWith(tok)) for(const id of mp[k]) set.add(id);
         acc = acc===null?set:new Set([...acc].filter(x=>set.has(x)));
       }
       rows = (await loadProds([...(acc||[])], 2000, fresh)).filter(p=>wholeDrugWords(p,toks,{[m.id]:m}));
-      rows.sort(rankFn(norm(q)));
+      rows.sort(rankFn(norm(cleanQuery(q))));
     } else {
       for(let i=0;i<m.chunks;i++){
         const arr = await j(`/data/m/${mid}/${i}.json`);
