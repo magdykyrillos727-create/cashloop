@@ -1,13 +1,9 @@
 node_modules/
-data/cashloop.db-shm
-data/cashloop.db-wal
 data/catalogue-changes/last-report.json
 cloudflare/site/out/
 cloudflare/.wrangler/
 __pycache__/
 *.pyc
-real.db
-backups/
 
 # The name index is a build artifact (12 MB), rebuilt at deploy from the live catalogue; the repo keeps only
 # the checksum of the build it measured, so a deploy cannot ship an index nobody measured.
