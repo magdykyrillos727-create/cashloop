@@ -38,13 +38,20 @@ const bad = (msg, status = 400) => json({ error: msg }, status);
 // a device id. The token is the only thing trusted to name a user - a header that simply claims a
 // user id is not accepted, because anyone can type one. The cart is keyed by whichever is present,
 // and the device cart is adopted on sign-in, so nothing is lost by signing in later.
+// One request asks who is calling more than once (the route, the cart, the tool), and each ask was a separate
+// SELECT on users: three of the nine statements a search spends. The request object is the key, so the answer is
+// cached for that one request and never across two.
+const identityCache = new WeakMap();
 async function identity(req, env) {
+  const cached = identityCache.get(req);
+  if (cached !== undefined) return cached;
   const token = tokenFrom(req);
   const session = token ? await userForToken(env, token) : null;
   const userId = session ? session.id : null;
   const deviceId = req.headers.get('x-device-id') || null;
-  if (!userId && !deviceId) return null;
-  return { userId, deviceId, session };
+  const who = (!userId && !deviceId) ? null : { userId, deviceId, session };
+  identityCache.set(req, who);
+  return who;
 }
 
 // A confirmation belongs to the basket it was read back from. Any change to the basket - a line added, a
