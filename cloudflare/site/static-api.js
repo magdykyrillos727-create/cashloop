@@ -66,6 +66,30 @@ function cleanQuery(q){
 // on the second letter the way it always has.
 const mayPrefix = t => t.length >= 3 || !FILLER.has(t);
 
+// The unit table: every way the shelf and the customer write a strength, and the one unit each of them is.
+// «ملغ» is a milligram, and it is not «مل»: the tokenizer used to read the «مل» inside it as millilitres, so a
+// 50 mg tablet was searched as a 50 ml one. A unit is read as a whole word, and every spelling of a unit is
+// the same word - the shelf writes «ملغ» and the customer says «مجم», and they are asking for the same pack.
+const UNIT_ALIAS = {
+  'مجم':'مجم','ملجم':'مجم','ملغم':'مجم','ملغ':'مجم','مج':'مجم','مليجرام':'مجم','ملليجرام':'مجم','ميلليجرام':'مجم','mg':'مجم',
+  'مل':'مل','ملل':'مل','ملي':'مل','ml':'مل',
+  'جم':'جم','جرام':'جم','غم':'جم','g':'جم','gm':'جم',
+  'مكجم':'مكجم','ميكروجرام':'مكجم','mcg':'مكجم',
+};
+const unitOf = w => UNIT_ALIAS[w] || '';
+const UNIT_KEYS = Object.keys(UNIT_ALIAS);
+// The strength a name or a question states: the number and the unit together, read with the table above.
+// «50 ملغ» is 50 mg and never 50 ml, and «156 مجم/5 مل» states two strengths. A decimal keeps its point.
+const UNIT_WORDS = UNIT_KEYS.slice().sort((a,b)=>b.length-a.length).join('|');
+const STRENGTH_RE = new RegExp('(\\d+(?:[.,]\\d+)?)\\s*(' + UNIT_WORDS + ')(?![\\p{L}\\p{N}])', 'giu');
+const AR_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
+function strengths(text){
+  const s = String(text||'').toLowerCase().replace(AR_DIGITS, d => String(d.charCodeAt(0) & 15)).replace(/[\u064B-\u065F\u0670]/g,'');
+  const out = new Set();
+  for(const m of s.matchAll(STRENGTH_RE)) out.add(unitOf(m[2]) + ':' + m[1].replace(',', '.'));
+  return out;
+}
+
 const resp = (body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const img = u => { if(!u) return u; return (IMG_BASE && u.startsWith('/img/')) ? IMG_BASE+u : u; };
 // Photos are served with a version tag. A phone that loaded a photo while the asset store was still answering
@@ -87,13 +111,21 @@ async function searchIds(tokens, fresh, mid){
     // a whole word that is the query beats a word that merely starts with it:
     // searching "لبن" must find milk before "خبز لبناني".
     const exact = new Set(), pref = new Set();
+    const u = unitOf(tok);
+    // A unit is looked up under every first letter its spellings start with ("مجم" and "mg"), and the
+    // word a customer is still typing still answers as a prefix - but a prefix never crosses into a unit of
+    // another kind: "مل" must not reach "ملغ", which is a milligram.
+    const chars = u ? [...new Set([tok[0], ...UNIT_KEYS.filter(k=>UNIT_ALIAS[k]===u).map(k=>k[0])])] : [tok[0]];
     for(const m of man.merchants){
       if(mid && Number(m.id)!==Number(mid)) continue;
-      const mp = await idxChar(m.id, tok[0], fresh);
-      if(!mp) continue;
-      for(const k in mp){
-        if(k===tok){ for(const id of mp[k]) exact.add(id); }
-        else if(mayPrefix(tok) && k.startsWith(tok)){ for(const id of mp[k]) pref.add(id); }
+      for(const ch of chars){
+        const mp = await idxChar(m.id, ch, fresh);
+        if(!mp) continue;
+        for(const k in mp){
+          const ku = unitOf(k);
+          if(k===tok || (u && ku===u)){ for(const id of mp[k]) exact.add(id); }
+          else if(mayPrefix(tok) && k.startsWith(tok) && !(ku && ku!==u)){ for(const id of mp[k]) pref.add(id); }
+        }
       }
     }
     const set = new Set([...exact, ...[...pref].filter(x=>!exact.has(x))]);
@@ -145,6 +177,18 @@ async function searchOnce(q, fresh, mid){
   const CAP = 120;
   const byId = Object.fromEntries(man.merchants.map(m=>[m.id,m]));
   let prods = (await loadProds(ids, CAP, fresh)).filter(p=>wholeDrugWords(p,tokens,byId));
+  // A strength the question states narrows the candidates to that strength: «اوست 60 مجم» must not come back
+  // with the 30 mg box on top. It only ever narrows a list that already has rows, so it can never turn an
+  // answer into nothing, and it reads both sides with the unit table above - «ملغ» in the question and «مجم»
+  // on the shelf are the same strength, «مل» is not.
+  const qStrength = strengths(cq);
+  if (qStrength.size && prods.length) {
+    const keep = prods.filter(p => {
+      const ps = strengths(`${p.name_ar||p.name||''} ${p.unit||''}`);
+      return ps.size && [...qStrength].some(x => ps.has(x));
+    });
+    if (keep.length) prods = keep;
+  }
   const nq = cq;
   prods.sort(rankFn(nq));
   // Nothing exact: look once more with the loose letters, then keep only rows whose own loose name carries
@@ -187,7 +231,11 @@ const FORM_WORD = /^(?:بخاخ|بخاخه|بخاخات|اقراص|قرص|شرا
 function wholeDrugWords(p, tokens, shops){
   if(!isDrugRow(p,shops) || !tokens.some(w=>w.length>=3&&!FORM_WORD.test(w)&&/\p{L}/u.test(w))) return true;
   const name=norm(`${p.name_ar||p.name||''} ${p.name_en||''} ${p.unit||''}`).split(' ');
-  return tokens.every(w=>name.includes(w));
+  // A unit the customer wrote is the unit the name carries, whatever its spelling: «50 مجم» asked for a row
+  // whose name says «50 ملغ» is asking for that row, and the row's own words must not be compared letter by
+  // letter where the two sides are the same unit. Every other word is still compared exactly.
+  const has = w => name.includes(w) || (unitOf(w) !== '' && name.some(x=>unitOf(x) === unitOf(w)));
+  return tokens.every(has);
 }
 const VOWELS = ['ا', 'ي', 'و', 'ه'];
 const ALIKE = {
