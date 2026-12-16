@@ -624,10 +624,21 @@ function foldName(t) {
 // is found by lookup. Three letters is also its floor, and a database without the migration answers as it
 // always did - the LIKE path stays as the fallback, so nothing disappears from the catalogue.
 const triReady = new WeakMap();
+// Which optional indexes this database has. One question for all three, asked once: the separate
+// «SELECT rowid ... LIMIT 1» probes were two more statements on every search that used more than one index.
+function indexTables(env) {
+  if (!env.__idxTables) {
+    env.__idxTables = Promise.resolve()
+      .then(() => env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('products_tri','products_loose_tri','products_name_key')").all())
+      .then((r) => new Set(((r && r.results) || []).map((x) => String(x.name))))
+      .catch(() => new Set());
+  }
+  return env.__idxTables;
+}
 function triAvailable(env) {
   let p = triReady.get(env);
   if (!p) {
-    p = Promise.resolve().then(() => env.DB.prepare('SELECT rowid FROM products_tri LIMIT 1').first()).then(() => true).catch(() => false);
+    p = indexTables(env).then((t) => t.has('products_tri'));
     triReady.set(env, p);
   }
   return p;
@@ -656,10 +667,7 @@ function keyOf(q) {
 const keySaysSize = (q) => gluedWords(q).some((w) => NAME_KEY_WORD.has(w));
 function nameKeyAvailable(env) {
   if (env.__nameKey !== undefined) return env.__nameKey;
-  env.__nameKey = Promise.resolve()
-    .then(() => env.DB.prepare('SELECT rowid FROM products_name_key LIMIT 1').first())
-    .then(() => true)
-    .catch(() => false);
+  env.__nameKey = indexTables(env).then((t) => t.has('products_name_key'));
   return env.__nameKey;
 }
 // The ids whose key carries every word of the question with the unit taken out. A lookup, and only for a question
@@ -730,10 +738,7 @@ async function triExists(env, toks) {
 // pass is a lookup; when it is not, the LIKE below is still the answer, just an expensive one.
 function looseTriAvailable(env) {
   if (env.__looseTri !== undefined) return env.__looseTri;
-  env.__looseTri = Promise.resolve()
-    .then(() => env.DB.prepare('SELECT rowid FROM products_loose_tri LIMIT 1').first())
-    .then(() => true)
-    .catch(() => false);
+  env.__looseTri = indexTables(env).then((t) => t.has('products_loose_tri'));
   return env.__looseTri;
 }
 
