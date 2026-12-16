@@ -992,9 +992,9 @@
       // never a substitution made for him. «مش هو» drops it, and nothing is added until he says yes.
       const near = result.items.find(it => it.approximate);
       if (!liveState.hits.length && near && !spelling) spelling = { prompt: `ملقتش «${String(heard || '').trim()}»، تقصد «${near.name}»؟`, q: near.name, ready: localDisplay };
-      // A search that found nothing must take the previous rows off the screen: the trace showed فولتارين still drawn
-      // while the model answered «مش موجود» about كونكور, because the old batch stayed and the new one was empty.
-      if (!liveState.hits.length) resultBatches.length = 0;
+      // A search that found nothing keeps the rows already drawn and adds its own empty batch, which is what the
+      // page's own test requires: a miss marks itself as unavailable instead of wiping what he was looking at. What
+      // fixes the trace's contradiction is the payload below - the model is told the rows still on screen.
       resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
 
       weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
