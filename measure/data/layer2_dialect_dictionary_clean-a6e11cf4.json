@@ -1,0 +1,3121 @@
+{
+ "meta": {
+  "model": "gemini-3.5-flash-lite",
+  "calls": 18,
+  "entries_expected": 155,
+  "category_entries": 128,
+  "pharmacy_classes": 25,
+  "generated_at": "2026-12-16 14:40:47",
+  "cleanup": {
+   "calls_for_topup": 4,
+   "removed": [
+    [
+     "منظفات/ارضيات",
+     "ديزل"
+    ],
+    [
+     "مشروبات/شاي",
+     "ناعط"
+    ],
+    [
+     "مخبوزات/معجنات",
+     "منين"
+    ],
+    [
+     "البان/كريمة ولبنة",
+     "سير كريم"
+    ],
+    [
+     "أدوية/اعصاب نفسية",
+     "هدئي الاعصاب"
+    ],
+    [
+     "أدوية/تنفس وربو",
+     "موسم شعبان"
+    ]
+   ],
+   "still_thin": 0,
+   "total_dialect_words": 861,
+   "total_brand_words": 24
+  }
+ },
+ "categories": [
+  {
+   "key": "3|أدوية|",
+   "category": "أدوية",
+   "subcategory": "-",
+   "products_in_catalogue": 11471,
+   "need_phrases": [
+    "حاجة للسخونية للعيال",
+    "دوا للصداع والدوخة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "برشام",
+    "مسكن",
+    "فوار",
+    "لبوس",
+    "شرب عيال",
+    "مرهم",
+    "قطرة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1||",
+   "category": "-",
+   "subcategory": "-",
+   "products_in_catalogue": 596,
+   "need_phrases": [
+    "حاجة سريعة ناكلها",
+    "حلويات للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "حاجة ساقعة",
+    "مقرمشات",
+    "بسكوت",
+    "شوكولاتة",
+    "لب",
+    "سوداني"
+   ],
+   "brand_words": [
+    "شيبسي"
+   ]
+  },
+  {
+   "key": "1|مشروبات|قهوة",
+   "category": "مشروبات",
+   "subcategory": "قهوة",
+   "products_in_catalogue": 507,
+   "need_phrases": [
+    "بن مظبوط للرايقين",
+    "حاجة تفوق الصبح"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بن",
+    "سادة",
+    "محوج",
+    "فاتح",
+    "غوامق",
+    "فرنساوي",
+    "تركي"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|منظفات|غسيل",
+   "category": "منظفات",
+   "subcategory": "غسيل",
+   "products_in_catalogue": 339,
+   "need_phrases": [
+    "حاجة للغسيل البيض",
+    "مسحوق للغسالة الأوتوماتيك"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "مسحوق",
+    "اوبر",
+    "جل",
+    "كلور",
+    "نصف أواتوماتيك"
+   ],
+   "brand_words": [
+    "داوني"
+   ]
+  },
+  {
+   "key": "1|عناية شخصية|مزيل عرق",
+   "category": "عناية شخصية",
+   "subcategory": "مزيل عرق",
+   "products_in_catalogue": 264,
+   "need_phrases": [
+    "مزيل عرق حلو للصيف",
+    "حاجة ريحتها حلوة للجسم"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "رول",
+    "اسبراي",
+    "معطر",
+    "ديودرنت",
+    "ستيك",
+    "رول أون"
+   ],
+   "brand_words": [
+    "بيزلين",
+    "دوف"
+   ],
+   "topped_up": true
+  },
+  {
+   "key": "1|منظفات|ارضيات",
+   "category": "منظفات",
+   "subcategory": "ارضيات",
+   "products_in_catalogue": 261,
+   "need_phrases": [
+    "حاجة لتطهير البيت",
+    "مسحوق لتنظيف السيراميك"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "معطر",
+    "مسحوق بلاط",
+    "جل سيراميك",
+    "كلور الوان"
+   ],
+   "brand_words": [
+    "ديتول"
+   ]
+  },
+  {
+   "key": "1|عناية شخصية|شامبو وشعر",
+   "category": "عناية شخصية",
+   "subcategory": "شامبو وشعر",
+   "products_in_catalogue": 219,
+   "need_phrases": [
+    "حاجة للقشرة",
+    "حاجة لتساقط الشعر"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "حمای شعر",
+    "بلسم",
+    "حمام كريم",
+    "زيت شعر",
+    "سيروم",
+    "صابون وش"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|وجبات خفيفة|شوكولاتة وحلويات",
+   "category": "وجبات خفيفة",
+   "subcategory": "شوكولاتة وحلويات",
+   "products_in_catalogue": 214,
+   "need_phrases": [
+    "حاجة مسكرة للعيال",
+    "بسكوت للمدرسة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "شيكولاتة",
+    "بسكوت",
+    "حلاوة",
+    "مللبن",
+    "كيكة",
+    "لبان"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مشروبات|شاي",
+   "category": "مشروبات",
+   "subcategory": "شاي",
+   "products_in_catalogue": 176,
+   "need_phrases": [
+    "باكيت شاي للبيت",
+    "حاجة نشربها ع الصبح"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "فتلة",
+    "فرط",
+    "ناعمه",
+    "أحمر"
+   ],
+   "brand_words": [
+    "أحمد",
+    "ليبتون",
+    "عروسة"
+   ],
+   "topped_up": true
+  },
+  {
+   "key": "1|بقالة|صلصات ومعلبات",
+   "category": "بقالة",
+   "subcategory": "صلصات ومعلبات",
+   "products_in_catalogue": 176,
+   "need_phrases": [
+    "حاجة للطبيخ",
+    "صلصة للمكرونة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "صلصة",
+    "برطمان",
+    "كاتشب",
+    "مايونيز",
+    "م مربي",
+    "طحينة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|البان|لبن",
+   "category": "البان",
+   "subcategory": "لبن",
+   "products_in_catalogue": 170,
+   "need_phrases": [
+    "حاجة لعمل الشاي",
+    "لبن للعيال الصبح"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "حليب",
+    "خير وبركة",
+    "شوربة",
+    "علبة",
+    "كيس",
+    "جاموسي",
+    "بقري",
+    "خيرات"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|ورقيات|مناديل",
+   "category": "ورقيات",
+   "subcategory": "مناديل",
+   "products_in_catalogue": 162,
+   "need_phrases": [
+    "حاجة لمسح التراب",
+    "مناديل للسفرة"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "باكت",
+    "ورق",
+    "مطبخ",
+    "جيب",
+    "بكرة",
+    "رول"
+   ],
+   "brand_words": [
+    "كلينكس"
+   ]
+  },
+  {
+   "key": "1|بقالة|سكر وملح وتوابل",
+   "category": "بقالة",
+   "subcategory": "سكر وملح وتوابل",
+   "products_in_catalogue": 139,
+   "need_phrases": [
+    "حاجة للأكل",
+    "شوية بهارات للطبخ"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "سكر",
+    "ملح",
+    "بهارات",
+    "كمون",
+    "فلفل",
+    "شطة",
+    "كركم"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|وجبات خفيفة|شيبسي",
+   "category": "وجبات خفيفة",
+   "subcategory": "شيبسي",
+   "products_in_catalogue": 135,
+   "need_phrases": [
+    "حاجة تسالي للعيال",
+    "مسليات السهرة"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "مقرمشات",
+    "بسكوت",
+    "مسليات",
+    "مكسرات",
+    "لب",
+    "سوداني",
+    "مقرمش"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مشروبات|عصائر",
+   "category": "مشروبات",
+   "subcategory": "عصائر",
+   "products_in_catalogue": 108,
+   "need_phrases": [
+    "حاجة تروي العطش",
+    "عصير للضيوف"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "عصير",
+    "ازازة",
+    "ساقع",
+    "كنز",
+    "فراولة",
+    "مانجا",
+    "برتقال"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|بقالة|زيوت",
+   "category": "بقالة",
+   "subcategory": "زيوت",
+   "products_in_catalogue": 96,
+   "need_phrases": [
+    "حاجة للقلي والطبخ",
+    "زيت للبيت"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "زيت",
+    "سمنة",
+    "طبخ",
+    "قلي",
+    "ازازة",
+    "جركن",
+    "ذرة",
+    "عباد"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|عناية شخصية|عناية بالبشرة",
+   "category": "عناية شخصية",
+   "subcategory": "عناية بالبشرة",
+   "products_in_catalogue": 93,
+   "need_phrases": [
+    "حاجة لترطيب الوش",
+    "كريم للبشرة الحساسة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مرطب",
+    "غسول",
+    "كريم",
+    "مية ورد",
+    "تونر",
+    "جل",
+    "صن بلوك",
+    "مصحح"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|منظفات|اطباق",
+   "category": "منظفات",
+   "subcategory": "اطباق",
+   "products_in_catalogue": 79,
+   "need_phrases": [
+    "حاجة لغسيل المواعين",
+    "دواء صابون للحلل"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "صوتاج",
+    "سائل",
+    "جل",
+    "ليمون",
+    "ريحة",
+    "رغوة",
+    "اسبونج",
+    "تلميع"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|ورقيات|حفاضات",
+   "category": "ورقيات",
+   "subcategory": "حفاضات",
+   "products_in_catalogue": 74,
+   "need_phrases": [
+    "حفاضات للعيال الصغار",
+    "بامبرز لحديثي الولادة"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "بانتس",
+    "كيس",
+    "جامبو",
+    "مقاس",
+    "أطفال",
+    "بيبي"
+   ],
+   "brand_words": [
+    "بامبرز"
+   ]
+  },
+  {
+   "key": "1|خضار|خضروات طازجة",
+   "category": "خضار",
+   "subcategory": "خضروات طازجة",
+   "products_in_catalogue": 73,
+   "need_phrases": [
+    "حاجة لطبخة الغدا",
+    "خضار فريش للبيت"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "سوق",
+    "كيلو",
+    "نص",
+    "قفص",
+    "طماطم",
+    "بصل"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|عناية شخصية|صابون واستحمام",
+   "category": "عناية شخصية",
+   "subcategory": "صابون واستحمام",
+   "products_in_catalogue": 67,
+   "need_phrases": [
+    "حاجة للاستحمام",
+    "صابون للوش"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "صمغ",
+    "شاور",
+    "ليفة",
+    "حجر",
+    "كيس رغوة"
+   ],
+   "brand_words": [
+    "لوكس"
+   ]
+  },
+  {
+   "key": "1|دواجن|دواجن طازجة",
+   "category": "دواجن",
+   "subcategory": "دواجن طازجة",
+   "products_in_catalogue": 66,
+   "need_phrases": [
+    "فرخة بلدي للغدا",
+    "كيلو بانيه"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "فرخة",
+    "وراك",
+    "صدور",
+    "بانيه",
+    "هياكل",
+    "كبد وقوانص"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "9|أحذية|صندل",
+   "category": "أحذية",
+   "subcategory": "صندل",
+   "products_in_catalogue": 66,
+   "need_phrases": [
+    "شبشب للخروج",
+    "صندل للبحر"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "خروج",
+    "شاطئ",
+    "بلاستيك",
+    "بشريط",
+    "مفتوح",
+    "جلد"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "9|أحذية|شباشب",
+   "category": "أحذية",
+   "subcategory": "شباشب",
+   "products_in_catalogue": 61,
+   "need_phrases": [
+    "شبشب للبيت",
+    "شبشب حمام طري"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "زنوبة",
+    "بيت",
+    "حمام",
+    "طري",
+    "خفيف",
+    "فلافي"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "9|أحذية|سنيكرز",
+   "category": "أحذية",
+   "subcategory": "سنيكرز",
+   "products_in_catalogue": 60,
+   "need_phrases": [
+    "كوتشي للمدرسة",
+    "جزمة خروج مريحة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "كوتشي",
+    "جزمة",
+    "رياضي",
+    "خروج",
+    "باعبوات",
+    "تنيس"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|بقالة|مكرونة",
+   "category": "بقالة",
+   "subcategory": "مكرونة",
+   "products_in_catalogue": 58,
+   "need_phrases": [
+    "كيس مكرونة",
+    "شوية مكرونة اسباجتي"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مرمرية",
+    "اقلام",
+    "اسباجتي",
+    "حلقات",
+    "شعرية",
+    "لسان عصفور"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "9|أحذية|بوت",
+   "category": "أحذية",
+   "subcategory": "بوت",
+   "products_in_catalogue": 56,
+   "need_phrases": [
+    "جزمة شتوي",
+    "بوت للبنات"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "شتوي",
+    "طويل",
+    "جلد",
+    "شمواه",
+    "بكعب"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|وجبات خفيفة|بسكويت وكيك",
+   "category": "وجبات خفيفة",
+   "subcategory": "بسكويت وكيك",
+   "products_in_catalogue": 55,
+   "need_phrases": [
+    "بسكوت للشاي",
+    "حاجة حلوة للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بسكوت",
+    "شيكولاتة",
+    "ويفر",
+    "كيكة",
+    "باتيه"
+   ],
+   "brand_words": [
+    "مولتو"
+   ]
+  },
+  {
+   "key": "4|رجالي|بنطلون",
+   "category": "رجالي",
+   "subcategory": "بنطلون",
+   "products_in_catalogue": 55,
+   "need_phrases": [
+    "بنطلون جينز",
+    "بنطلون واسع للخروج"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "جينز",
+    "قماش",
+    "تراكسوت",
+    "شروال",
+    "واسع"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مجمدات|خضروات وفواكه مجمدة",
+   "category": "مجمدات",
+   "subcategory": "خضروات وفواكه مجمدة",
+   "products_in_catalogue": 54,
+   "need_phrases": [
+    "حاجة للطبخ سريعة",
+    "كيس بامية للغدا"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بامية",
+    "بامية كيس",
+    "ملوخية",
+    "بسلة",
+    "فراولة",
+    "بامية زبدة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مجمدات|دواجن مجمدة",
+   "category": "مجمدات",
+   "subcategory": "دواجن مجمدة",
+   "products_in_catalogue": 54,
+   "need_phrases": [
+    "عايز فرخة للغدا",
+    "حاجة للأكل سريعة للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "فرخة",
+    "فرخة مجمدة",
+    "ناجتس",
+    "بانيه",
+    "جوانح",
+    "فراخ مجمدة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مجمدات|لحوم مجمدة",
+   "category": "مجمدات",
+   "subcategory": "لحوم مجمدة",
+   "products_in_catalogue": 54,
+   "need_phrases": [
+    "عايز لحمة مفرومة",
+    "حاجة للعمل سندوتشات"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "برجر",
+    "لحمة مفرومة",
+    "كفتة",
+    "برجر كيس",
+    "مفروم",
+    "بفتيك"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "9|أحذية|كوتشي رياضي",
+   "category": "أحذية",
+   "subcategory": "كوتشي رياضي",
+   "products_in_catalogue": 54,
+   "need_phrases": [
+    "عايز كوتشي للشغل",
+    "حاجة للجيم أو الخروج"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "جزمة خروج",
+    "كوتشي جري",
+    "شوز",
+    "كوتشي ابيض",
+    "كوتشي اسود"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|فاكهة|فواكه طازجة",
+   "category": "فاكهة",
+   "subcategory": "فواكه طازجة",
+   "products_in_catalogue": 54,
+   "need_phrases": [
+    "كيلو موز",
+    "فاكهة للضيوف"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "موز",
+    "رمان",
+    "اناناس",
+    "تفاح",
+    "برتقال",
+    "مانجا"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مجمدات|بطاطس ومقبلات",
+   "category": "مجمدات",
+   "subcategory": "بطاطس ومقبلات",
+   "products_in_catalogue": 52,
+   "need_phrases": [
+    "حاجة نقنقة بالليل",
+    "بطاطس للتحمير للعيال"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "فرم فريتس",
+    "سبرنج رول",
+    "بطاطس نص فري مخلي",
+    "بطاطس كيس"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|رجالي|تيشيرت",
+   "category": "رجالي",
+   "subcategory": "تيشيرت",
+   "products_in_catalogue": 52,
+   "need_phrases": [
+    "عايز تيشيرت للخروج",
+    "حاجة طريّة للصيف"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "تيشرت قطن",
+    "قميص نص كم",
+    "فانلة",
+    "نصف كم",
+    "رقبة دائرية",
+    "صيفي"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|منظفات|معطرات",
+   "category": "منظفات",
+   "subcategory": "معطرات",
+   "products_in_catalogue": 46,
+   "need_phrases": [
+    "معطر للبيت",
+    "ريحة حلوة للصالة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "معطر جو",
+    "بخاخ ريحة",
+    "معطر شقة",
+    "فواحة",
+    "معطر مفروشات",
+    "ريحة جو"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "3||",
+   "category": "-",
+   "subcategory": "-",
+   "products_in_catalogue": 44,
+   "need_phrases": [
+    "حاجة للصداع الشديد",
+    "دوا للبرد والسخونية"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "دوا",
+    "شريط برشام",
+    "امبولات",
+    "دوا برد",
+    "مسكن",
+    "حقن"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|رجالي|طقم رياضي",
+   "category": "رجالي",
+   "subcategory": "طقم رياضي",
+   "products_in_catalogue": 43,
+   "need_phrases": [
+    "عايز تريننج للبيت",
+    "طقم رياضي للخروج"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "تريننج",
+    "طقم خروج",
+    "تريننج قطن",
+    "بدلة رياضية",
+    "طقم بيت"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مخبوزات|خبز بلدي وشامي",
+   "category": "مخبوزات",
+   "subcategory": "خبز بلدي وشامي",
+   "products_in_catalogue": 42,
+   "need_phrases": [
+    "عايز عيش للفطار",
+    "عيش سندوتشات للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "عيش شامي",
+    "عيش تورتيلا",
+    "عيش ابيض",
+    "عيش طرى",
+    "عيشاي",
+    "قرص عيش"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مخبوزات|تورت وكيك",
+   "category": "مخبوزات",
+   "subcategory": "تورت وكيك",
+   "products_in_catalogue": 41,
+   "need_phrases": [
+    "حاجة حلوة لضيوف",
+    "تورتة لعيد ميلاد الواد"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "تورتة عيد ميلاد",
+    "جاتوه",
+    "كيكة الشوكولاتة",
+    "تورتة شوكولاتة",
+    "كب كيك",
+    "تورتة فواكه"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مخبوزات|معجنات",
+   "category": "مخبوزات",
+   "subcategory": "معجنات",
+   "products_in_catalogue": 41,
+   "need_phrases": [
+    "فطار عالسريع للمدارس",
+    "حاجة نشرب بيها الشاي الصبح"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "باتيه",
+    "كرواسون",
+    "قرص",
+    "فايش",
+    "بسكوت",
+    "بقسماط"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|رجالي|قميص",
+   "category": "رجالي",
+   "subcategory": "قميص",
+   "products_in_catalogue": 40,
+   "need_phrases": [
+    "قميص للخروج والمناسبات",
+    "عايز قميص مقاس مظبوط"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "شميز",
+    "جالابية",
+    "تيشرت كلاسيك",
+    "كلاسيك",
+    "أكمام طويلة",
+    "رسمي"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|نسائي|فستان",
+   "category": "نسائي",
+   "subcategory": "فستان",
+   "products_in_catalogue": 40,
+   "need_phrases": [
+    "فستان للخروج مفصل",
+    "طقم شيك للمناسبات"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "عباية",
+    "دريس",
+    "جلابية بيتي",
+    "طقم خروج",
+    "عباية خرج"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|البان|أجبان",
+   "category": "البان",
+   "subcategory": "أجبان",
+   "products_in_catalogue": 38,
+   "need_phrases": [
+    "جبنة للعشا والسحور",
+    "حاجة للفطار عالي الصبح"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "جبنة بيضاء",
+    "جبنة رومي",
+    "قريش",
+    "جبنة فلاحي",
+    "حلاوة",
+    "موتزاريلا",
+    "شيدر"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|البان|رايب ومشروبات زبادي",
+   "category": "البان",
+   "subcategory": "رايب ومشروبات زبادي",
+   "products_in_catalogue": 38,
+   "need_phrases": [
+    "حاجة تهدي البطن",
+    "عصير طري على العطش"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "لبن رايب",
+    "زبادي مكسرات",
+    "لبن قاطع",
+    "مشروب زبادي",
+    "ايسي",
+    "لبن حامض"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|خضار|ورقيات وأعشاب",
+   "category": "خضار",
+   "subcategory": "ورقيات وأعشاب",
+   "products_in_catalogue": 37,
+   "need_phrases": [
+    "خضرة للمحشي وللصواني",
+    "حلقة سلطة للغدا"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "خضرة",
+    "جرجير",
+    "كزبرة",
+    "بقدونس",
+    "شبت",
+    "ملوخية",
+    "نعناع"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|البان|زبادي",
+   "category": "البان",
+   "subcategory": "زبادي",
+   "products_in_catalogue": 37,
+   "need_phrases": [
+    "زبادي عشان الهضم بالليل",
+    "علبتين زبادي للعيال"
+   ],
+   "dropped_name_echoes": 5,
+   "dialect_words": [
+    "بلدي",
+    "شركة",
+    "طبيعي",
+    "فواكه"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|البان|زبادي يوناني",
+   "category": "البان",
+   "subcategory": "زبادي يوناني",
+   "products_in_catalogue": 36,
+   "need_phrases": [
+    "علبة زبادي دايت",
+    "حاجة خفيفة على المعدة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "زبادي تقيل",
+    "زبادي غالي",
+    "زبادي بالفواكه",
+    "زبادي مكسرات"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|رجالي|شورت",
+   "category": "رجالي",
+   "subcategory": "شورت",
+   "products_in_catalogue": 36,
+   "need_phrases": [
+    "شورت للصيف والحر",
+    "شورت قطن للبيت"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "برمودا",
+    "بنطلون قصير",
+    "تريننج قصير",
+    "بيجامة",
+    "رياضي",
+    "بحري"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|أطفال|هودي",
+   "category": "أطفال",
+   "subcategory": "هودي",
+   "products_in_catalogue": 33,
+   "need_phrases": [
+    "حاجة دافية للعيال",
+    "بلوفر للمدرسة"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "سويتشيرت",
+    "بلوفر",
+    "جاكيت عيال",
+    "سويتشيرت شتوي",
+    "بلوفر عيال"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|أطفال|تيشيرت",
+   "category": "أطفال",
+   "subcategory": "تيشيرت",
+   "products_in_catalogue": 32,
+   "need_phrases": [
+    "تيشيرت للخروج",
+    "فانلة بيتي للعيال"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "فانلة",
+    "قميص صيفي",
+    "فانلة نص كم",
+    "قطارية"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|عناية شخصية|اسنان",
+   "category": "عناية شخصية",
+   "subcategory": "اسنان",
+   "products_in_catalogue": 31,
+   "need_phrases": [
+    "معجون سنان",
+    "حاجة لتبييض الاسنان"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "معجون",
+    "فرشة",
+    "سيجنال",
+    "غسول بق"
+   ],
+   "brand_words": [
+    "سنسوداين"
+   ]
+  },
+  {
+   "key": "1|البان|كريمة ولبنة",
+   "category": "البان",
+   "subcategory": "كريمة ولبنة",
+   "products_in_catalogue": 31,
+   "need_phrases": [
+    "علبة لبنة للفطار",
+    "كريمة للطبخ"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "كريمة حامضة",
+    "قشطة",
+    "جبنة كريمة",
+    "لبنة تركي"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|تونيك",
+   "category": "نسائي",
+   "subcategory": "تونيك",
+   "products_in_catalogue": 31,
+   "need_phrases": [
+    "تونيك للخروج",
+    "بلوزة طويلة للجامعة"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "بلوزة طويلة",
+    "قميص طويل",
+    "جلباب بيتي",
+    "بلوزة",
+    "عباية خروج"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|تريكو",
+   "category": "نسائي",
+   "subcategory": "تريكو",
+   "products_in_catalogue": 31,
+   "need_phrases": [
+    "بلوفر شتوي",
+    "كارديجان طويل للخروج"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "بلوفر",
+    "جبردين",
+    "كارديجان",
+    "جاكيت صوف",
+    "بلوفر حريمي"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|رجالي|تريكو",
+   "category": "رجالي",
+   "subcategory": "تريكو",
+   "products_in_catalogue": 31,
+   "need_phrases": [
+    "بلوفر دافي للشتاء",
+    "حاجة صوف للبرد"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "صوف",
+    "جاكيت صوف",
+    "سويتشيرت صوف",
+    "بلوفر بسحاب"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|بقالة|ارز",
+   "category": "بقالة",
+   "subcategory": "ارز",
+   "products_in_catalogue": 30,
+   "need_phrases": [
+    "كيلو رز للغداء",
+    "عايز رز بسمتي"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "رز",
+    "كيلو رز",
+    "رز بسمتي",
+    "شكارة رز",
+    "رز السا"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|رجالي|جاكيت",
+   "category": "رجالي",
+   "subcategory": "جاكيت",
+   "products_in_catalogue": 29,
+   "need_phrases": [
+    "جاكيت دافي للشتاء",
+    "بالطو للخروج"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "بالطو",
+    "مونتون",
+    "جبردين",
+    "كوتشينة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|قميص",
+   "category": "نسائي",
+   "subcategory": "قميص",
+   "products_in_catalogue": 26,
+   "need_phrases": [
+    "شميز للخروج",
+    "قميص للجامعة"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "بلوزة",
+    "شميز",
+    "شميز كاجوال",
+    "بلوزة سادة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|أطفال|بنطلون",
+   "category": "أطفال",
+   "subcategory": "بنطلون",
+   "products_in_catalogue": 26,
+   "need_phrases": [
+    "حاجة لبس للمدرسة",
+    "بنطلون للخروج للعيال"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "تريننج",
+    "سروال",
+    "شلته",
+    "سروال ولادي",
+    "بنطال"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مخبوزات|خبز فينو وبرجر",
+   "category": "مخبوزات",
+   "subcategory": "خبز فينو وبرجر",
+   "products_in_catalogue": 25,
+   "need_phrases": [
+    "عيش عشان سندوتشات المدرسة",
+    "شوية فينو للعيال"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "عيش كايزر",
+    "عيش برجر",
+    "شوابير",
+    "عيش طازة",
+    "عيش سياحي"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مجمدات|مأكولات بحرية مجمدة",
+   "category": "مجمدات",
+   "subcategory": "مأكولات بحرية مجمدة",
+   "products_in_catalogue": 25,
+   "need_phrases": [
+    "عايز سمك فيليه للعشا",
+    "حاجة سمك سريعة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "سمك فيليه",
+    "سلمون",
+    "جمبري مجمد",
+    "سبيط مجمد",
+    "سمك مجمد",
+    "فيليه"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|أطفال|شورت",
+   "category": "أطفال",
+   "subcategory": "شورت",
+   "products_in_catalogue": 25,
+   "need_phrases": [
+    "شورت للبحر",
+    "حاجة طري للبيت للصيف"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "برمودا",
+    "مايوه",
+    "سروال قصير",
+    "جينز قطن",
+    "خروج"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|أطفال|جاكيت",
+   "category": "أطفال",
+   "subcategory": "جاكيت",
+   "products_in_catalogue": 25,
+   "need_phrases": [
+    "جاكيت يدفى العيال",
+    "حاجة للبرد الشديد"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "بالطو",
+    "جبردين",
+    "مبلط",
+    "سويتر",
+    "معطف"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|أطفال|قميص",
+   "category": "أطفال",
+   "subcategory": "قميص",
+   "products_in_catalogue": 24,
+   "need_phrases": [
+    "طقم للخروج للواد",
+    "هدوم للعيد للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "تلييز",
+    "بلوفر",
+    "سويت شيرت",
+    "ترنج",
+    "بيجامة",
+    "بنطلون"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|لحوم|لحوم بقري",
+   "category": "لحوم",
+   "subcategory": "لحوم بقري",
+   "products_in_catalogue": 23,
+   "need_phrases": [
+    "كيلو لحمة للغدا",
+    "حاجة لحمة مفرومة للعزومة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "لحمة بلدي",
+    "مفروم",
+    "مكعبات لحمة",
+    "ممبار",
+    "كفتة",
+    "لحمة حمراء"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|أسماك|أسماك مدخنة ومملحة",
+   "category": "أسماك",
+   "subcategory": "أسماك مدخنة ومملحة",
+   "products_in_catalogue": 23,
+   "need_phrases": [
+    "رنجة وفسيخ للشم النسيم",
+    "حاجة مُمَدحة للأكل"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "رنجة",
+    "فسيخ",
+    "ملوحة",
+    "رنجة فيليه",
+    "سردين",
+    "بطارخ"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|باستا|",
+   "category": "باستا",
+   "subcategory": "-",
+   "products_in_catalogue": 23,
+   "need_phrases": [
+    "كيس مكرونة للغدا",
+    "حاجة عمل صينية مكرونة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مكرونة قلم",
+    "مكرونة اسباجتي",
+    "مرمرية",
+    "شعرية",
+    "لسان عصفور",
+    "مكرونة حواء"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "9|أحذية|حذاء نسائي بكعب",
+   "category": "أحذية",
+   "subcategory": "حذاء نسائي بكعب",
+   "products_in_catalogue": 23,
+   "need_phrases": [
+    "جزمة كعب للخروج",
+    "حاجة شيك للمناسبات"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بوت",
+    "كعب عالي",
+    "جزمة نسائي",
+    "صندل بكعب",
+    "هاف بوت",
+    "شوز كعب"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|رجالي|جينز",
+   "category": "رجالي",
+   "subcategory": "جينز",
+   "products_in_catalogue": 23,
+   "need_phrases": [
+    "بنطلون للخروج",
+    "طقم كامل للشغل"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بنطلون",
+    "قماش",
+    "جبردين",
+    "قشاط",
+    "قميص",
+    "تيشرت"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|أسماك|أسماك طازجة",
+   "category": "أسماك",
+   "subcategory": "أسماك طازجة",
+   "products_in_catalogue": 22,
+   "need_phrases": [
+    "حاجة للغدا سمك",
+    "عايز كيلو سمك طازج"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "سمك بلطي",
+    "سمك بورى",
+    "جمبري",
+    "سبيط",
+    "سمك مقلي",
+    "سمك صينى"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "3|أسماء لاتينية فقط|",
+   "category": "أسماء لاتينية فقط",
+   "subcategory": "-",
+   "products_in_catalogue": 22,
+   "need_phrases": [
+    "حاجة للصداع الشديد",
+    "عايز دوا للبرد"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "ديكلاك",
+    "شريط برشام",
+    "مسكن للصداع",
+    "بنسلين",
+    "حبوب منع الحمل",
+    "فوار"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|جينز",
+   "category": "نسائي",
+   "subcategory": "جينز",
+   "products_in_catalogue": 22,
+   "need_phrases": [
+    "عايز بنطلون جينز خروج",
+    "حاجة للبنات مقاس مظبوط"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "بوي فريند",
+    "بنطلون بناتى",
+    "استريتش",
+    "واسع",
+    "عالي",
+    "مقطوع"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|نسائي|عباية",
+   "category": "نسائي",
+   "subcategory": "عباية",
+   "products_in_catalogue": 22,
+   "need_phrases": [
+    "عايز عباية سودة للبيت",
+    "حاجة واسعة للخروج"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "جلابية بيتي",
+    "جلابية خروج",
+    "اسدال",
+    "عباية استقبال",
+    "ملاية سرير",
+    "فستان صلاة"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|مخبوزات|توست",
+   "category": "مخبوزات",
+   "subcategory": "توست",
+   "products_in_catalogue": 21,
+   "need_phrases": [
+    "عايز كيس توست للفطار",
+    "عيش دايت للرجيم"
+   ],
+   "dropped_name_echoes": 5,
+   "dialect_words": [
+    "عيش ريتش بيك",
+    "عيش فينو",
+    "شريحة توست",
+    "عيش ساندوتشات",
+    "عيش توست"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|نسائي|هودي",
+   "category": "نسائي",
+   "subcategory": "هودي",
+   "products_in_catalogue": 21,
+   "need_phrases": [
+    "حاجة ثقيلة للبرد",
+    "هودي شتوي للبنات"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "سويتشيرت",
+    "جاكيت بوليرو",
+    "بلوفر",
+    "كردجان"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|تيشيرت",
+   "category": "نسائي",
+   "subcategory": "تيشيرت",
+   "products_in_catalogue": 21,
+   "need_phrases": [
+    "حاجة للخروج سهلة",
+    "تيشيرت بيتي طري"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بلوزة",
+    "شيميز",
+    "موتيف",
+    "صيفي",
+    "قطن",
+    "توب"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "9|أحذية|حذاء كلاسيك",
+   "category": "أحذية",
+   "subcategory": "حذاء كلاسيك",
+   "products_in_catalogue": 21,
+   "need_phrases": [
+    "جزمة للشغل والمناسبات",
+    "حاجة كلاسيك مريحة للرجل"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "كوتشينة",
+    "جزمة جلد",
+    "فرملة",
+    "كلسون",
+    "شوز",
+    "لوفر"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|لحوم|لحوم بلدي",
+   "category": "لحوم",
+   "subcategory": "لحوم بلدي",
+   "products_in_catalogue": 21,
+   "need_phrases": [
+    "حاجة للطبخ والغدا",
+    "لحمة طازجة للشوربة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "حته لحمة",
+    "موزة",
+    "فرمة",
+    "كندوز",
+    "شقف",
+    "استسكالوب"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|البان|لبن طازج",
+   "category": "البان",
+   "subcategory": "لبن طازج",
+   "products_in_catalogue": 20,
+   "need_phrases": [
+    "عايز كيلو لبن صباحي",
+    "لبن طازج للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "حليب",
+    "ازازة اللبن",
+    "خير بلدنا",
+    "قشطة",
+    "مرتة",
+    "لبن بخيره"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|بنطلون",
+   "category": "نسائي",
+   "subcategory": "بنطلون",
+   "products_in_catalogue": 20,
+   "need_phrases": [
+    "بنطلون للخروج محترم",
+    "حاجة مريحة للبيت"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "سروال",
+    "لكس",
+    "استك",
+    "بنطلون حريمي",
+    "بنطلون قماشة",
+    "بنطلون بيتي",
+    "بنطلون استك"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|أطفال|جينز",
+   "category": "أطفال",
+   "subcategory": "جينز",
+   "products_in_catalogue": 20,
+   "need_phrases": [
+    "بنطلون للمدرسة واللعب",
+    "حاجة متينة للعيال الشقية"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "بنطلون عيالي",
+    "برمودا",
+    "تكساس",
+    "بنطلون ولد",
+    "بنطلون بنت"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|بيتزا|",
+   "category": "بيتزا",
+   "subcategory": "-",
+   "products_in_catalogue": 20,
+   "need_phrases": [
+    "عايز عشاء سريع للعيال",
+    "حاجة تاكلها والمستعجل"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "صينية وسط بالفراخ",
+    "واحدة مشكل لحوم",
+    "سوبر سبيشال",
+    "عائلي باللحمة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|ورقيات|اكياس",
+   "category": "ورقيات",
+   "subcategory": "اكياس",
+   "products_in_catalogue": 19,
+   "need_phrases": [
+    "حاجة لجمع الزبالة",
+    "أكياس للمطبخ"
+   ],
+   "dropped_name_echoes": 6,
+   "dialect_words": [
+    "اكياس سودا",
+    "اكياس بلاستيك",
+    "شنط بلاستيك",
+    "اكياس زبالة"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|أطفال|تريكو",
+   "category": "أطفال",
+   "subcategory": "تريكو",
+   "products_in_catalogue": 18,
+   "need_phrases": [
+    "حاجة تتدفي الواد في السقعة",
+    "طقم شتوي للعيال الصغيرين"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بلوفر ولادي",
+    "جاكيت صوف",
+    "چاكيت عيال",
+    "هدية مولود",
+    "لبس شتوي للبيبي",
+    "كارديجان بناتي"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "7|بيتزا|",
+   "category": "بيتزا",
+   "subcategory": "-",
+   "products_in_catalogue": 17,
+   "need_phrases": [
+    "عايز غدا من برة للعيال",
+    "أكل سريع وطازة"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "واحدة رانش فراخ",
+    "زنجر حار",
+    "تشيكن سبيشال",
+    "وسط بالزنجر"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|كريب فراخ|",
+   "category": "كريب فراخ",
+   "subcategory": "-",
+   "products_in_catalogue": 17,
+   "need_phrases": [
+    "عايز سندوتش يمشي الحال في الشارع",
+    "عشاء خفيف ع الطاش"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "كريب بانيه",
+    "كريب زنجر",
+    "واحد شاورما",
+    "كريب مشكل دجاج",
+    "ساندوتش كريب",
+    "كريب مقرمش"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|مشروبات|مياه",
+   "category": "مشروبات",
+   "subcategory": "مياه",
+   "products_in_catalogue": 16,
+   "need_phrases": [
+    "عطشان وعايز إزازة مية",
+    "حاجة أروي بيها عطشي"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "إزازة معدنية",
+    "مية معدنية",
+    "ازازة مية كبيرة",
+    "كرتونة مية",
+    "مية ساقعة",
+    "مية زجاج"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "7|كريب|",
+   "category": "كريب",
+   "subcategory": "-",
+   "products_in_catalogue": 15,
+   "need_phrases": [
+    "عايز ساندوتش سريع",
+    "حاجة ناكلها واحنا واقفين"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "ساندوتش مشكل",
+    "سندوتش جبنة",
+    "واحد حادق",
+    "واحد حلو"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|طقم رياضي",
+   "category": "نسائي",
+   "subcategory": "طقم رياضي",
+   "products_in_catalogue": 15,
+   "need_phrases": [
+    "طقم رياضي للخروج",
+    "بدلة رياضية خفيفه"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "تريننج",
+    "بدلة رياضية",
+    "لبس خروج بيتي",
+    "طقم خروج",
+    "تريننج قطن",
+    "طقم خروج ستاتى"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|جاكيت",
+   "category": "نسائي",
+   "subcategory": "جاكيت",
+   "products_in_catalogue": 15,
+   "need_phrases": [
+    "جاكيت دافئ للخروج",
+    "حاجة تفيض البرد"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "بالطو",
+    "بليزر",
+    "جملة صيفي",
+    "جواكت حريمي",
+    "جاكيت شتوي",
+    "جملة شتوي",
+    "جاكيت خروج"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|أطفال|فستان",
+   "category": "أطفال",
+   "subcategory": "فستان",
+   "products_in_catalogue": 14,
+   "need_phrases": [
+    "فستان للخروج للبنات",
+    "فستان شيك للعيد"
+   ],
+   "dropped_name_echoes": 5,
+   "dialect_words": [
+    "عباية بناتي",
+    "فستان صغار",
+    "فستان سهرة",
+    "فستان عيد",
+    "فستان بنوتة"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|بقالة|بقوليات وحبوب",
+   "category": "بقالة",
+   "subcategory": "بقوليات وحبوب",
+   "products_in_catalogue": 13,
+   "need_phrases": [
+    "حاجة للشوربة",
+    "حبوب للطبخ"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "فريك",
+    "برغل",
+    "شوفان",
+    "عدس",
+    "فول",
+    "لوبيا"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|رجالي|هودي",
+   "category": "رجالي",
+   "subcategory": "هودي",
+   "products_in_catalogue": 12,
+   "need_phrases": [
+    "سويت شيرت دافئ للشباب",
+    "حاجة للبرد رجالي"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "سويت شيرت",
+    "بلوفر",
+    "سويت شيرت بطاقية",
+    "جاكيت شبابي",
+    "تيشيرت ثقيل"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|بيض|بيض",
+   "category": "بيض",
+   "subcategory": "بيض",
+   "products_in_catalogue": 12,
+   "need_phrases": [
+    "طبق بيض للفطار",
+    "عايز بيض للبيت"
+   ],
+   "dropped_name_echoes": 6,
+   "dialect_words": [
+    "طبق بيض",
+    "بيض أبيض",
+    "بيض أحمر",
+    "كرتونة بيض"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|أطفال|طقم رياضي",
+   "category": "أطفال",
+   "subcategory": "طقم رياضي",
+   "products_in_catalogue": 12,
+   "need_phrases": [
+    "تريننج للعيال للمدرسة",
+    "طقم رياضي مريح للاطفال"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "طقم شورت",
+    "طقم ولادي",
+    "تريننج بناتي",
+    "طقم خروج",
+    "تريننج ولادي",
+    "طقم رياضه",
+    "بدلة رياضي"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "4|نسائي|شورت",
+   "category": "نسائي",
+   "subcategory": "شورت",
+   "products_in_catalogue": 12,
+   "need_phrases": [
+    "شورت للبيت طري",
+    "شورت قطن نسائي"
+   ],
+   "dropped_name_echoes": 5,
+   "dialect_words": [
+    "برمودا",
+    "شورت بيتي",
+    "شورت كوتشينة",
+    "شورت ميني",
+    "شورت قطن"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|مجمدات|مجمدات",
+   "category": "مجمدات",
+   "subcategory": "مجمدات",
+   "products_in_catalogue": 12,
+   "need_phrases": [
+    "حاجة سريعة للعشاء",
+    "أكل مجمد للغداء"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "برجر مجمد",
+    "بطاطس نص فري",
+    "مرقة دجاج",
+    "بانيه",
+    "مكعبات مرقة",
+    "تتبيلة برجر"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "7|الكنالكو|",
+   "category": "الكنالكو",
+   "subcategory": "-",
+   "products_in_catalogue": 11,
+   "need_phrases": [
+    "حاجة غداء سريعة",
+    "طبق مكرونة سخن"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مكرونة بالجبنة",
+    "طبق مكرونة",
+    "مكرونة وايت صوص",
+    "مكرونة محمرة",
+    "طاسة مكرونة",
+    "مكرونة بالبشاميل"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|برجر|",
+   "category": "برجر",
+   "subcategory": "-",
+   "products_in_catalogue": 11,
+   "need_phrases": [
+    "عايز سندوتش برجر",
+    "عشا خفيف للعيال"
+   ],
+   "dropped_name_echoes": 3,
+   "dialect_words": [
+    "سندوتش لحمة",
+    "سندوتش تكتك",
+    "سندوتش ع السريع",
+    "سندوتش همبرجر",
+    "سندوتش بارتي",
+    "سندوتش برجر دوبل",
+    "سندوتش جبنة وسجق"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|مشروبات|مياه غازية",
+   "category": "مشروبات",
+   "subcategory": "مياه غازية",
+   "products_in_catalogue": 11,
+   "need_phrases": [
+    "حاجة ساقعة تروي",
+    "إزازة سقعة للغداء"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "حاجة سقعة",
+    "إزازة كوكاكولا",
+    "إزازة فمتو",
+    "كانز",
+    "ازازة بيبسي",
+    "حاجة حمرا",
+    "حاجة صفرا"
+   ],
+   "brand_words": [
+    "كنز بيبسي",
+    "ميرندا ليمون",
+    "سفن أب"
+   ],
+   "topped_up": true
+  },
+  {
+   "key": "9|أحذية|حذاء مدرسة",
+   "category": "أحذية",
+   "subcategory": "حذاء مدرسة",
+   "products_in_catalogue": 10,
+   "need_phrases": [
+    "جزمة للمدرسة",
+    "كوتشي للدرس"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "كوتشي اسود",
+    "جزمة المدارس",
+    "كوتشي العيال",
+    "كوتشي خروج",
+    "حذاء صيني",
+    "كوتشي بناتى"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|سندوتشات|",
+   "category": "سندوتشات",
+   "subcategory": "-",
+   "products_in_catalogue": 10,
+   "need_phrases": [
+    "عايز سندوتشين ع السريع",
+    "عشا للعيال برا البيت"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "سندوتش شاورما",
+    "كايزر سجق",
+    "سندوتش حواوشي",
+    "عيش فينو",
+    "سندوتش طعمية",
+    "سندوتش فراخ"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "7|الإضافات|",
+   "category": "الإضافات",
+   "subcategory": "-",
+   "products_in_catalogue": 9,
+   "need_phrases": [
+    "حاجة جنب الأكل",
+    "زوادة للسندوتشات"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "صوابع جبنة",
+    "طبق بطاطس",
+    "صوص ثومية",
+    "عيش تركي",
+    "مخلل مشكل",
+    "كاتشب ومايونيز"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|تشيكن فيليه|",
+   "category": "تشيكن فيليه",
+   "subcategory": "-",
+   "products_in_catalogue": 8,
+   "need_phrases": [
+    "عايز فراخ كرسبي",
+    "سندوتش فراخ مشوي"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "سندوتش بانيه",
+    "قطع دجاج",
+    "سندوتش كرسبي",
+    "فراخ مقرمشة",
+    "استربس حار",
+    "صدور فراخ"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|الوجبات|",
+   "category": "الوجبات",
+   "subcategory": "-",
+   "products_in_catalogue": 8,
+   "need_phrases": [
+    "وجبة غداء كاملة",
+    "طلب غداء للبيت"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "وجبة فراخ",
+    "طبق سجق",
+    "سيخ شيش",
+    "وجبة مشويات",
+    "نص فرخة",
+    "طبق رز وفراخ"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|إضافات ومقبلات|",
+   "category": "إضافات ومقبلات",
+   "subcategory": "-",
+   "products_in_catalogue": 8,
+   "need_phrases": [
+    "مقبلات جنب الأكل",
+    "مقرمشات للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "قطع ناجتس",
+    "بطاطس محمرة",
+    "صوص حار",
+    "حلقات بصل",
+    "عيش بيتي",
+    "سلطة كول سلو"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|كريب مكس|",
+   "category": "كريب مكس",
+   "subcategory": "-",
+   "products_in_catalogue": 7,
+   "need_phrases": [
+    "عايز كريب محترم",
+    "عشا طري وسريع"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "كريب شاورما",
+    "كريب محشي",
+    "عيش كريب",
+    "كريب فراخ ولحمة",
+    "كريب بالجبنة",
+    "كريب مقرمش"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|بطاطس|",
+   "category": "بطاطس",
+   "subcategory": "-",
+   "products_in_catalogue": 7,
+   "need_phrases": [
+    "حاجة نقنقة",
+    "طبق محمر جنب الأكل"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "صوابع",
+    "محمر",
+    "مقرمشة",
+    "فرايز",
+    "سخنة"
+   ],
+   "brand_words": [
+    "شيبسي"
+   ]
+  },
+  {
+   "key": "7|وجبات سوبراستس|",
+   "category": "وجبات سوبراستس",
+   "subcategory": "-",
+   "products_in_catalogue": 7,
+   "need_phrases": [
+    "عايز غداء سريع",
+    "أكل للعيال يكفي"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "كومبو",
+    "سندوتشات العيلة",
+    "أكل سريع",
+    "اوردر كبير",
+    "وجبة تكفي",
+    "تجميعة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "7|إضافات الكريب|",
+   "category": "إضافات الكريب",
+   "subcategory": "-",
+   "products_in_catalogue": 7,
+   "need_phrases": [
+    "كتر الجبنة",
+    "زود الحشو جوه"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "جبنة سايحة",
+    "تزويد",
+    "حشوة زيادة",
+    "مكس جبن",
+    "صوصات"
+   ],
+   "brand_words": [
+    "تكات"
+   ]
+  },
+  {
+   "key": "1|البان|جبن",
+   "category": "البان",
+   "subcategory": "جبن",
+   "products_in_catalogue": 7,
+   "need_phrases": [
+    "حاجة للفطار والعشا",
+    "جبنة تبقس للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "رومي",
+    "اسطنبولي",
+    "بيضا",
+    "قديمة",
+    "شيدر",
+    "موتزاريلا"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|فتة|",
+   "category": "فتة",
+   "subcategory": "-",
+   "products_in_catalogue": 6,
+   "need_phrases": [
+    "عايز وجبة مشبعة",
+    "غداء دسم للبيت"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بالعيش المقرمش",
+    "بالشوربة",
+    "رز وخل وته",
+    "بالسجق",
+    "بالشاورما",
+    "بالستربس"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|طاست|",
+   "category": "طاست",
+   "subcategory": "-",
+   "products_in_catalogue": 5,
+   "need_phrases": [
+    "عايز طاسة سخنة",
+    "أكل بالعيش طازة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "طاسة",
+    "بالجبنة الموتزاريلا",
+    "سجق صاور",
+    "برجر في طاسة",
+    "استربس سايح",
+    "سخنة مولعة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "8|حواوشي|",
+   "category": "حواوشي",
+   "subcategory": "-",
+   "products_in_catalogue": 4,
+   "need_phrases": [
+    "عايز عيش لحمة",
+    "سندوتشات عشا سريعة"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "باللحمة المفرومة",
+    "بالفراخ",
+    "بالسجق",
+    "مقرمش",
+    "حار"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|أطفال|عباية",
+   "category": "أطفال",
+   "subcategory": "عباية",
+   "products_in_catalogue": 3,
+   "need_phrases": [
+    "لبس بيتي للبنوتة",
+    "جلابية للبيت للعيد"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "جلابية بناتي",
+    "فستان صغير",
+    "لبس بيت للبنات",
+    "سودا",
+    "ملون"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "7|وجبات استربس|",
+   "category": "وجبات استربس",
+   "subcategory": "-",
+   "products_in_catalogue": 3,
+   "need_phrases": [
+    "عايز وجبة فراخ مقرمشة",
+    "غداء استربس للعيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "فراخ مقرمشة",
+    "قطع بانيه",
+    "وجبة بانيه",
+    "استربس حار",
+    "اوردر فراخ",
+    "تجميعة استربس"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "7|راب|",
+   "category": "راب",
+   "subcategory": "-",
+   "products_in_catalogue": 3,
+   "need_phrases": [
+    "عاوز عشاء سريع للعيال",
+    "ساندوتشين على ما أخلص شغلي"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "ساندوتش كرسبي",
+    "تورتيلا فاهيتا",
+    "رول بطاطس",
+    "ساندوتش سوري",
+    "لفة شاورما",
+    "ساندوتش دجاج"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|لحوم|لحوم ضاني",
+   "category": "لحوم",
+   "subcategory": "لحوم ضاني",
+   "products_in_catalogue": 2,
+   "need_phrases": [
+    "حاجة لعمل صينية طبيخ",
+    "عايز لحمة طازجة للغدا"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "لحمة ضاني",
+    "ريش ضاني",
+    "كتف ضاني",
+    "حباية ضاني",
+    "لحمة بلدي",
+    "موزة ضاني"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|ألبان|بيض",
+   "category": "ألبان",
+   "subcategory": "بيض",
+   "products_in_catalogue": 1,
+   "need_phrases": [
+    "حاجة لفطور العيال الصبح",
+    "بيض عشان العشا"
+   ],
+   "dropped_name_echoes": 6,
+   "dialect_words": [
+    "طبق بيض",
+    "كرتونة بيض",
+    "بيض أبيض",
+    "بيض أحمر"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|ألبان|لبن",
+   "category": "ألبان",
+   "subcategory": "لبن",
+   "products_in_catalogue": 1,
+   "need_phrases": [
+    "حاجة لعمل الشاي بلبن",
+    "لبن سخن عشان العيال تنام"
+   ],
+   "dropped_name_echoes": 6,
+   "dialect_words": [
+    "كيس لبن",
+    "لبن بخيره",
+    "لبن سايب",
+    "لبن طبيعي"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|بقالة|حبوب",
+   "category": "بقالة",
+   "subcategory": "حبوب",
+   "products_in_catalogue": 1,
+   "need_phrases": [
+    "حاجة لطبخ الغدا",
+    "عايز أكل للبيت"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "رز مصري",
+    "رز الضحى",
+    "كيلو رز",
+    "رز مفلفل",
+    "شكارة رز",
+    "رز حبة و حبة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "4|نسائي|كوتشي رياضي",
+   "category": "نسائي",
+   "subcategory": "كوتشي رياضي",
+   "products_in_catalogue": 1,
+   "need_phrases": [
+    "حاجة للخروج والمشي الكتير",
+    "حاجة مريحة للرجلين"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "كوتشي حريمي",
+    "جزمة رياضي",
+    "كوتشي خروج",
+    "كوتشي مريح",
+    "كوتشي بناتى",
+    "جزمة فلات"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|ألبان|جبن",
+   "category": "ألبان",
+   "subcategory": "جبن",
+   "products_in_catalogue": 1,
+   "need_phrases": [
+    "حاجة لسندوتشات المدرسة",
+    "فطار سريع على الصبح"
+   ],
+   "dropped_name_echoes": 6,
+   "dialect_words": [
+    "جبنة براميلي",
+    "جبنة رومي",
+    "جبنة قريش",
+    "جبنة حادقة"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "1|بقالة|سكر وملح",
+   "category": "بقالة",
+   "subcategory": "سكر وملح",
+   "products_in_catalogue": 1,
+   "need_phrases": [
+    "حاجة لعمل الشاي",
+    "حاجة لتظبيط أكل الغدا"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "كيلو سكر",
+    "كيس ملح",
+    "سكر الناعم",
+    "ملح طعام",
+    "باكو سكر",
+    "ملح خشن"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "1|منظفات|منزل",
+   "category": "منظفات",
+   "subcategory": "منزل",
+   "products_in_catalogue": 1,
+   "need_phrases": [
+    "حاجة لتنظيف البيت",
+    "حاجة لتطهير الحمام والأرضيات"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "جل أرضيات",
+    "مساح الأرضيات",
+    "كلور الوان",
+    "فلاش",
+    "معطر البيت"
+   ],
+   "brand_words": [
+    "ديتول"
+   ]
+  },
+  {
+   "key": "9|أحذية|رجالي",
+   "category": "أحذية",
+   "subcategory": "رجالي",
+   "products_in_catalogue": 1,
+   "need_phrases": [
+    "حاجة للخروج والشغل",
+    "جزمة جديدة للعيد"
+   ],
+   "dropped_name_echoes": 4,
+   "dialect_words": [
+    "كوتشي شبابي",
+    "حذاء خروج",
+    "شبشب صيفى",
+    "صندل رجالي",
+    "شبشب بلاستيك",
+    "شباشب بحر"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  }
+ ],
+ "pharmacy_classes": [
+  {
+   "key": "pharmacy|ادوية عيون والتهابات",
+   "category": "أدوية",
+   "subcategory": "ادوية عيون والتهابات",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لالحمرار العين",
+    "قطرة عشان وجع العين"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "قطرة رمد",
+    "مرهم عين",
+    "قطرة حساسية",
+    "غسول عين",
+    "زرقان العين",
+    "رمد ربيعي"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|ادوية معدة متقدمة ومناظير",
+   "category": "أدوية",
+   "subcategory": "ادوية معدة متقدمة ومناظير",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "دوا لحموضة المعدة",
+    "حاجة للمغص والانتفاخ"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "فوار معدة",
+    "اقراص حموضة",
+    "دوا القولون",
+    "مهضم",
+    "ملين",
+    "لبوس قبض"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|اسهال ونزلة معوية",
+   "category": "أدوية",
+   "subcategory": "اسهال ونزلة معوية",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "علاج النزلة المعوية",
+    "دوا لإسهال العيال"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مطهر معوي",
+    "أكياس محلول",
+    "حبوب إسهال",
+    "دواء مغص",
+    "فوار بطن",
+    "قطرة مغص",
+    "كبسولات مطهر"
+   ],
+   "brand_words": [
+    "انتروجرمينا"
+   ],
+   "topped_up": true
+  },
+  {
+   "key": "pharmacy|اعصاب نفسية",
+   "category": "أدوية",
+   "subcategory": "اعصاب نفسية",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة تساعد على النوم",
+    "دوا لتهدئة الاعصاب"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "برشام النوم",
+    "دوا الاعصاب",
+    "منوم",
+    "دوا الراحة",
+    "برشام الصداع"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|امساك وملينات",
+   "category": "أدوية",
+   "subcategory": "امساك وملينات",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للإمساك المزمن",
+    "علاج لبطن ناشفة"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "نقط بطن",
+    "لبوس جليسرين",
+    "أكياس فوار",
+    "ملين بطن",
+    "شربة زيت ricinus"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "pharmacy|تنفس وربو",
+   "category": "أدوية",
+   "subcategory": "تنفس وربو",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لضيق التنفس",
+    "بخاخة للصدر",
+    "دوا للكحة والبلغم"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "بخاخة",
+    "بخاخة الربو",
+    "دوا الصدر",
+    "برشام الحساسية",
+    "شراب الكحة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|جروح ومطهرات",
+   "category": "أدوية",
+   "subcategory": "جروح ومطهرات",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لجرح مفتوح",
+    "مطهر وشاش للجرح"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "شاش وقطن",
+    "بيتادين",
+    "بلاستر",
+    "مطهر الجروح",
+    "شاش حروق",
+    "مرهم الحروق"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|حبوب تخسيس وتغذية",
+   "category": "أدوية",
+   "subcategory": "حبوب تخسيس وتغذية",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لسد الشهية",
+    "فيتامينات عشان الخمول"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "برشام رجيم",
+    "حارق دهون",
+    "فيتامين مقوي",
+    "كبسولات طاقة",
+    "فاتح شهية",
+    "أوميجا"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|حبوب منع حمل",
+   "category": "أدوية",
+   "subcategory": "حبوب منع حمل",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "شريط حبوب منع الحمل",
+    "حاجة لتنظيم الخلفه"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "شريط الحبوب",
+    "حبوب التنظيم",
+    "برشام الحمل",
+    "شريط المنع",
+    "حبوب منع الخلفه",
+    "دوا الحمل"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|حساسية",
+   "category": "أدوية",
+   "subcategory": "حساسية",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للهرش والحساسية",
+    "علاج حكة الجلد"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "مرهم",
+    "قطرة",
+    "حبوب رشح",
+    "تاريود"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|حساسية جلد وفطريات جلدية",
+   "category": "أدوية",
+   "subcategory": "حساسية جلد وفطريات جلدية",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للهرش والسلخ",
+    "دوا للحساسية بتاعة الجو"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مرهم حكة",
+    "حشاشة",
+    "تسلخات",
+    "رشح الجلد",
+    "حبوب الظهر",
+    "بقع حمراء"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|حمل ورضاعة",
+   "category": "أدوية",
+   "subcategory": "حمل ورضاعة",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لفيتامينات الحمل",
+    "برشام كالسيوم للرضاعة"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "فيتامينات الحمل",
+    "حديد الحمل",
+    "برشام الكالسيوم",
+    "فوليك اسيد",
+    "فيتامينات اللبن",
+    "مقوي الحمل"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|سكر",
+   "category": "أدوية",
+   "subcategory": "سكر",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "علاج لظبط السكر",
+    "أشرطة قياس السكر"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "شريط تحليل",
+    "جلاركين",
+    "انسولين",
+    "دواء السكر",
+    "أقراص جلوكوفاج",
+    "حبوب السكر"
+   ],
+   "brand_words": [],
+   "topped_up": true
+  },
+  {
+   "key": "pharmacy|شراب ولبوس اطفال",
+   "category": "أدوية",
+   "subcategory": "شراب ولبوس اطفال",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للسخونية للعيال",
+    "دوا مغص للرضع"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "لبوس خافض",
+    "شراب سخونية",
+    "نقط عيال",
+    "شرب العيال",
+    "خافض حرارة",
+    "فاتح شهية"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|ضغط",
+   "category": "أدوية",
+   "subcategory": "ضغط",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "دوا الضغط العالي",
+    "شريط للضغط الواطي"
+   ],
+   "dropped_name_echoes": 2,
+   "dialect_words": [
+    "منظم",
+    "حبوب الضغط",
+    "قرص للضغط",
+    "دواء الضغط العالي"
+   ],
+   "brand_words": [
+    "الكونكور"
+   ],
+   "topped_up": true
+  },
+  {
+   "key": "pharmacy|عظام ومفاصل",
+   "category": "أدوية",
+   "subcategory": "عظام ومفاصل",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لالم الظهر والركب",
+    "مرهم لالم العظام"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مرهم الظهر",
+    "دوا الظهر",
+    "برشام العظام",
+    "مرهم الركبة",
+    "لبوس الظهر",
+    "دوا المفاصل"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|فيتامينات ومكملات",
+   "category": "أدوية",
+   "subcategory": "فيتامينات ومكملات",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للمجاهرة والدوخة",
+    "فيتامينات للأطفال"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "مقوي عام",
+    "حديد",
+    "كالسيوم",
+    "أوميجا"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|قطرة عين واذن",
+   "category": "أدوية",
+   "subcategory": "قطرة عين واذن",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لالم الودن",
+    "قطرة لالتهاب العين"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "قطرة العين",
+    "قطرة الودن",
+    "غسول العين",
+    "مرهم العين",
+    "نقط الودن",
+    "قطرة الحساسية"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|قلب وكوليسترول",
+   "category": "أدوية",
+   "subcategory": "قلب وكوليسترول",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للضغط العالي",
+    "دوا يظبط الضغط",
+    "حاجة للكوليسترول"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "برشام الضغط",
+    "دوا الضغط",
+    "دوا الكوليسترول",
+    "حباية الضغط",
+    "برشام القلب",
+    "دوا القلب"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|كحة وبرد",
+   "category": "أدوية",
+   "subcategory": "كحة وبرد",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "دوا كحة وبلغم",
+    "علاج للرشح والبرد"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "شرب كحة",
+    "نقط",
+    "بخاخ",
+    "جلسة",
+    "تفل",
+    "مذيب"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|كورتيزون ومضاد التهاب",
+   "category": "أدوية",
+   "subcategory": "كورتيزون ومضاد التهاب",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للورم والالتهاب",
+    "مرهم للحساسية والهرش"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مرهم الحساسية",
+    "دوا الالتهاب",
+    "برشام الورم",
+    "حقنة الحساسية",
+    "مرهم الحكة",
+    "دوا الحساسية"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|مسكن وخافض حرارة",
+   "category": "أدوية",
+   "subcategory": "مسكن وخافض حرارة",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للسخونية للعيال",
+    "عايز شريط مسكن للصداع"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "برشام صداع",
+    "لبوس",
+    "حقنة",
+    "حاجة للسخونية",
+    "دواء وجع",
+    "شرب عيال باراسيتامول"
+   ],
+   "brand_words": [
+    "ريفو",
+    "بنادول"
+   ],
+   "topped_up": true
+  },
+  {
+   "key": "pharmacy|مضاد حيوي",
+   "category": "أدوية",
+   "subcategory": "مضاد حيوي",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة للالتهاب",
+    "دوا للزور الملتهب"
+   ],
+   "dropped_name_echoes": 1,
+   "dialect_words": [
+    "كبسولات",
+    "علاج اللوز",
+    "حقن",
+    "شراب",
+    "أוגمنتين"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|مضاد فطري",
+   "category": "أدوية",
+   "subcategory": "مضاد فطري",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لالتهابات الحفاض",
+    "مرهم للفطريات الجلدية"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "مرهم الحفاض",
+    "قطرة الحساسية",
+    "مرهم الحبوب",
+    "كريم الطفح",
+    "دوا الحبوب",
+    "مرهم الحكة"
+   ],
+   "brand_words": []
+  },
+  {
+   "key": "pharmacy|معدة وحموضة",
+   "category": "أدوية",
+   "subcategory": "معدة وحموضة",
+   "products_in_catalogue": 0,
+   "need_phrases": [
+    "حاجة لحموضة المعدة",
+    "علاج المغص والوجع"
+   ],
+   "dropped_name_echoes": 0,
+   "dialect_words": [
+    "فوار",
+    "حبوب معدة",
+    "شراب حموضة",
+    "بانتوبرازول"
+   ],
+   "brand_words": [
+    "جافيسكون"
+   ]
+  }
+ ]
+}

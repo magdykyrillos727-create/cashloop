@@ -1,0 +1,153 @@
+"""Served index: dedupe and meaningless rows removed, then the ask path measured with the three fixes."""
+import json, sys, random, collections, bisect, re, urllib.request, time
+sys.path.insert(0,'/tmp/cl/pilot')
+import phon_key
+from qnorm import parse, normalise
+from ts_measure import create, import_rows, HOST, KEY
+from brandmod import brand, words, allrows, FORMS, UNITS
+W=json.load(open('/tmp/cl/pilot/writings_killed.json'))
+EMPTY=set('ادويه دواء دوا منتجات منتج اصناف صنف اخرى اخر اخري عام'.split())
+NUM=re.compile(r'^\d+(\.\d+)?$')
+PACK=re.compile(r'(\d+)\s*(قرص|اقراص|كبسولة|كبسولات|كيس|اكياس|أكياس|امبول|امبولات|فيال|شريط|قطعة|قطعه|اقلام|سرنجة|سرنجات|باتشات)')
+def pack_of(nm):
+    m=PACK.search(nm or ''); return normalise(m.group(0)) if m else ''
+# --- removals
+groups=collections.defaultdict(list)
+for r in allrows:
+    nm=r.get('name_ar') or ''; p=parse(nm)
+    groups[(normalise(nm),normalise(p['strength']),normalise(p['form']),pack_of(nm))].append(r)
+removed=set()
+for k,v in groups.items():
+    if len(v)>1 and len({r['merchant_id'] for r in v})==1 and (v[0].get('category') or '').startswith('أدوي'):
+        for r in sorted(v,key=lambda r:(r.get('price_cents') or 0))[1:]: removed.add(str(r['id']))
+meaningless=set()
+for r in allrows:
+    toks=[t for t in words(r.get('name_ar') or '') if t]
+    if toks and all(NUM.match(t) or t in UNITS or t in FORMS or t in EMPTY for t in toks): meaningless.add(str(r['id']))
+served=[r for r in allrows if str(r['id']) not in removed and str(r['id']) not in meaningless]
+print('catalogue %d · dedupe removed %d · meaningless removed %d · served %d'%(len(allrows),len(removed),len(meaningless),len(served)))
+HO=json.load(open('/tmp/cl/pilot/heldout.json'))
+ho_ids={x['exp_id'] for x in HO['clean']}|{x['exp_id'] for x in HO['mutated']}
+print('held-out expected products that the removals delete: %d of %d'%(len(ho_ids&(removed|meaningless)),len(ho_ids)))
+docs=[]
+for r in served:
+    p=parse(r.get('name_ar') or '')
+    docs.append(dict(id=str(r['id']),name_ar=r.get('name_ar') or '',name_en=r.get('name_en') or '',
+        brand_key=brand(r.get('name_ar') or ''),strength=p['strength'],form=p['form'],pack=p.get('pack') or '',
+        category=r.get('category') or '',merchant_id=r['merchant_id'],price=r.get('price_cents') or 0,
+        in_stock=1 if r.get('in_stock') else 0,writings=[w for w in W.get(str(r['id']),[]) if w][:16]))
+schema={'name':'gB','fields':[{'name':'name_ar','type':'string'},{'name':'name_en','type':'string'},
+  {'name':'brand_key','type':'string','facet':True},{'name':'strength','type':'string'},{'name':'form','type':'string'},
+  {'name':'pack','type':'string'},{'name':'category','type':'string'},{'name':'merchant_id','type':'int32'},
+  {'name':'price','type':'int32'},{'name':'in_stock','type':'int32'},{'name':'writings','type':'string[]'}]}
+for a in range(30):
+    try:
+        create('gB',schema); break
+    except Exception: time.sleep(1)
+ok=0
+for i in range(0,len(docs),2000): ok+=import_rows('gB',docs[i:i+2000])[0]
+print('indexed %d'%ok)
+bybrand=collections.defaultdict(list)
+for r in served:
+    b=brand(r.get('name_ar') or '')
+    if b: bybrand[b].append(r)
+BRANDS=sorted(bybrand); ALPHA=sorted({c for t in BRANDS for c in t})
+def lev1(t):
+    out={t}
+    for i in range(len(t)): out.add(t[:i]+t[i+1:])
+    for i in range(len(t)):
+        for c in ALPHA:
+            if c!=t[i]: out.add(t[:i]+c+t[i+1:])
+    for i in range(len(t)+1):
+        for c in ALPHA: out.add(t[:i]+c+t[i:])
+    return out
+def sp(t,minb=4,minc=4):
+    out=set()
+    if len(t)>=minb:
+        for i in range(minb,len(t)+1):
+            if t[:i] in bybrand: out.add(t[:i])
+    if len(t)>=minc:
+        lo=bisect.bisect_left(BRANDS,t)
+        for b in BRANDS[lo:lo+200]:
+            if not b.startswith(t): break
+            if b!=t: out.add(b)
+    return out
+def cands(q):
+    for T in words(q)[:3]:
+        if len(T)<4: continue
+        if T in bybrand: return [T]
+        hit=[b for b in lev1(T) if b in bybrand]
+        if hit: return hit[:8]
+        s=list(sp(T))
+        if s: return s[:8]
+    return []
+def qq(body):
+    r=urllib.request.Request(HOST+'/multi_search',data=json.dumps({'searches':[body]}).encode(),method='POST',
+        headers={'X-TYPESENSE-API-KEY':KEY,'Content-Type':'application/json'})
+    with urllib.request.urlopen(r,timeout=60) as resp: return json.loads(resp.read().decode())['results'][0]
+F='id,name_ar,brand_key,strength,form,pack,merchant_id,price,in_stock,text_match'
+BASE={'collection':'gB','query_by':'name_ar,name_en','prefix':False,'per_page':120,'include_fields':F}
+def conv(r):
+    return [dict(id=str(h['document']['id']),name=h['document'].get('name_ar',''),brand=h['document'].get('brand_key',''),
+                 strength=h['document'].get('strength',''),form=h['document'].get('form',''),pack=h['document'].get('pack',''),
+                 merchant=h['document'].get('merchant_id'),price=h['document'].get('price',0),
+                 stock=h['document'].get('in_stock',0),score=float(h.get('text_match') or 0)) for h in r.get('hits',[])]
+def raw(text): return conv(qq(dict(BASE,q=text,query_by='name_ar,name_en,writings',query_by_weights='10,6,6')))
+def known_brands(text):
+    known=set()
+    for T in words(text)[:4]:
+        if len(T)>=4:
+            known.add(T); known|={b for b in lev1(T) if b in bybrand}; known|=sp(T)
+    return known
+def rule_hits(text):
+    first=raw(text)
+    if first and first[0]['brand'] in known_brands(text): return first
+    c=cands(text)
+    if not c: return first
+    return conv(qq(dict(BASE,q=' '.join(c),query_by='name_ar',filter_by='brand_key:=['+','.join(c)+']')))
+byid={str(r['id']):r for r in allrows}
+def qs(q):
+    p=parse(q); return set(p['strength'].split('+')) if p['strength'] else set()
+def strength_filter(text,h):
+    q=qs(text)
+    if not q: return h,False
+    f=[y for y in h if y['strength'] and set(y['strength'].split('+'))&q]
+    return (f,True) if not f else (f,False)
+def decide(text):
+    """returns dict(state, cards, expected_ok) where state in pick/ask/notfound"""
+    h=rule_hits(text)
+    h,ask_strength=strength_filter(text,h)
+    if not h: return dict(state='notfound',cards=[])
+    if ask_strength: return dict(state='ask',cards=h[:2])
+    if len(h)>=2 and h[0]['score']>0:
+        s1,s2=h[0]['score'],h[1]['score']
+        if (s1-s2)/s1==0: return dict(state='ask',cards=h[:2])
+    return dict(state='pick',cards=h[:1])
+def distinguishable(a,b):
+    if a['merchant']!=b['merchant']: return True
+    if (a['name'],a['strength'],a['form'],a['pack'])!=(b['name'],b['strength'],b['form'],b['pack']): return True
+    return False
+for label,corp in (('clean',[(x['exp_id'],x['q']) for x in HO['clean']]),('mutated',[(x['exp_id'],x['q']) for x in HO['mutated']])):
+    st=collections.Counter(); detail=[]
+    for exp,text in corp:
+        d=decide(text); cards=d['cards']; ids=[c['id'] for c in cards]
+        if d['state']=='pick':
+            st['auto']+=1
+            if ids and ids[0]==exp: st['auto correct']+=1
+            else: st['auto wrong']+=1
+        elif d['state']=='notfound':
+            st['not found']+=1
+        else:
+            st['ask']+=1
+            if exp not in ids: st['ask -> neither -> not found']+=1; detail.append(('notfound',text,cards,exp))
+            elif len(cards)>=2 and distinguishable(cards[0],cards[1]): st['ask answerable']+=1
+            else: st['ask shown but not distinguishable']+=1
+    print('\n%s (n=%d)'%(label,len(corp)))
+    for k,v in sorted(st.items()): print('   %-38s %d'%(k,v))
+    if label=='mutated':
+        print('   the ask path, as the customer meets it:')
+        print('     asks: %d · of those answerable in one turn: %d · ending in not found: %d'%(
+            st['ask'],st['ask answerable'],st['ask -> neither -> not found']))
+        answered=st['ask answerable']+st['auto']
+        print('     of everything the customer actually answers (auto picks plus answerable asks), correct: %d of %d'%(st['auto correct']+st['ask answerable'],answered))
+        print('     of the auto picks alone, correct: %d of %d'%(st['auto correct'],st['auto']))

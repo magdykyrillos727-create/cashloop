@@ -1,0 +1,1365 @@
+[
+ {
+  "id": 48,
+  "name_ar": "اجارفال 10 اكياس",
+  "name_en": "AGARVAL 10SACHETS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "اجارفال",
+   "اجار فال"
+  ]
+ },
+ {
+  "id": 58,
+  "name_ar": "ارموويك 150مجم 10 اقراص",
+  "name_en": "ARMOWAKE 150 MG 10 TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ارمويك"
+  ]
+ },
+ {
+  "id": 116,
+  "name_ar": "انوفكا جل 30 جم",
+  "name_en": "ANOVCA TOOTH GEL 30 GM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "انوفكا",
+   "انوفكا جل"
+  ]
+ },
+ {
+  "id": 198,
+  "name_ar": "اكسليانس 2مجم 28 قرص",
+  "name_en": "EXLIANCE 2MG 28 TAB",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "اكسليانس",
+   "اكسليانز"
+  ]
+ },
+ {
+  "id": 571,
+  "name_ar": "ستيجمايد 60مجم/5مل شراب 120مل",
+  "name_en": "STIGMIDE 60MG/5ML SYRUP 120ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ستيجمايد",
+   "استيجمايد"
+  ]
+ },
+ {
+  "id": 789,
+  "name_ar": "كاربونيكول 30 كبسولة",
+  "name_en": "CARBONECOL 30 H.G. CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "كاربونيكول"
+  ]
+ },
+ {
+  "id": 813,
+  "name_ar": "كروتاميتكس 10جم/100جم كريم موضعي 30جم",
+  "name_en": "CROTAMITEX 10GM/100GM TOP. CREAM 30 GM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "كروتاميتكس"
+  ]
+ },
+ {
+  "id": 820,
+  "name_ar": "كلاويدول 50مجم 30 قرص",
+  "name_en": "CLAUDOL 50 MG 30 TAB",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "كلاودول",
+   "كلاويدول",
+   "قرص"
+  ]
+ },
+ {
+  "id": 919,
+  "name_ar": "ميوكافيت 50 جم كريم",
+  "name_en": "MUKAVIT 50 GM CREAM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ميوكافيت",
+   "ميوكافيت كريم",
+   "ميوكافيت مرهم",
+   "ميوكافيت دهان",
+   "ميوكافيت علبة",
+   "ميوكافيت انبوبة",
+   "ميوكافيت كبير",
+   "ميوكافيت اصفر",
+   "ميوكافيت ابيض",
+   "ميوكافيت جل"
+  ]
+ },
+ {
+  "id": 1191,
+  "name_ar": "بيموزد 4مجم 20 اقراص",
+  "name_en": "PIMOZIDE 4 MG 20 TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "بيموزيد",
+   "بيموزد",
+   "بيموزايد"
+  ]
+ },
+ {
+  "id": 1221,
+  "name_ar": "دولوكسبرين 20مجم 28 كبسولة",
+  "name_en": "DULOXEPRIN 20 MG 28 CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "دولوكسبيرين",
+   "دولوكستين"
+  ]
+ },
+ {
+  "id": 1317,
+  "name_ar": "سيمبالتا 60مجم 28 كبسولة",
+  "name_en": "CYMBALTA 60 MG 28 CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سيمبالتا",
+   "دولوكستين"
+  ]
+ },
+ {
+  "id": 1368,
+  "name_ar": "كارليدوبا بلس 100/25/200مجم 30 قرص",
+  "name_en": "CARLEDOPA PLUS 100/25/200MG 30 F.C. TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "كارليدوبا",
+   "كارليدوپا",
+   "كارليدوبا بلس",
+   "ليفودوبا",
+   "كاربيدوبا"
+  ]
+ },
+ {
+  "id": 1601,
+  "name_ar": "زوميلوما 3.5 ملجم فيال",
+  "name_en": "ZOMILOMA 3.5MG POWDER IN VIAL FOR S.C./I.V. INJ",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "زوميلوما",
+   "زوميلوم"
+  ]
+ },
+ {
+  "id": 1735,
+  "name_ar": "بامبيكس سبراي 30 مل",
+  "name_en": "PUMPEX 30 ML ORAL SPRAY",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "بامبيكس",
+   "بامبيس",
+   "بمبيكس",
+   "بخاخة بامبيكس"
+  ]
+ },
+ {
+  "id": 1787,
+  "name_ar": "فلوسيدوركس 10 اكياس",
+  "name_en": "FLUSEDOREX 10 PWD. ORAL SACHETS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "فلوسيدوركس",
+   "فلوسيدوركس اكياس",
+   "فلوسيدوركس فوار",
+   "فلوسيدوركس بودرة",
+   "فلوسيدوركس كيس",
+   "فلوسيدوركس علبة"
+  ]
+ },
+ {
+  "id": 1802,
+  "name_ar": "زيكامكولد 20 كبسولة",
+  "name_en": "XECAMCOLD 20 CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "زيكام",
+   "زكام كولد",
+   "زيكام كولد"
+  ]
+ },
+ {
+  "id": 1873,
+  "name_ar": "اميلوفير شراب 60 مل",
+  "name_en": "AMYLOVER 60 ML SYRUP",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "اميلوفير",
+   "اميلافير"
+  ]
+ },
+ {
+  "id": 1988,
+  "name_ar": "ايموفلورا 2/125مجم 20 قرص",
+  "name_en": "IMOFLORA 2/125MG 20 TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ايموفلورا"
+  ]
+ },
+ {
+  "id": 2067,
+  "name_ar": "تروجيستيف 20 كبسولة",
+  "name_en": "TRUGESTIVE 20 CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "تروجيستيف",
+   "تروجيستف"
+  ]
+ },
+ {
+  "id": 2160,
+  "name_ar": "سيرفيبيب 20مجم 14 قرص",
+  "name_en": "SERVIPEP 20MG 14 F.C.TAB",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سيرفيبيب",
+   "سرفيبيب",
+   "سرفبيب",
+   "قرص"
+  ]
+ },
+ {
+  "id": 2433,
+  "name_ar": "جاناجليب 100مجم 28 قرص",
+  "name_en": "JANAGLIP 100 MG 28 F.C. TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "جاناجليب",
+   "جاناجلب"
+  ]
+ },
+ {
+  "id": 2655,
+  "name_ar": "زياويت شراب 120مل",
+  "name_en": "ZIAWET SYRUP 120ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "زياويت",
+   "زياويت شراب",
+   "زياويت اطفال",
+   "زياويت فيتامين",
+   "زياويت مكمل",
+   "زياويت طعم",
+   "زياويت ازازة"
+  ]
+ },
+ {
+  "id": 2823,
+  "name_ar": "د 3 سورس بخاخ بالفم 30مل",
+  "name_en": "D3 SOURCE 30 ML SPRAY",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "د تري سورس",
+   "دي ثري سورس",
+   "د ثري سورس",
+   "كوليكالسيفيرول",
+   "د ثري",
+   "د تري"
+  ]
+ },
+ {
+  "id": 2956,
+  "name_ar": "كالسيتونين ستادا 50 وحدة/مل 5 امبولات",
+  "name_en": "CALCITONIN STADA 50 I.U./ML 5 AMPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "كالسيتونين",
+   "كالسيتونين ستادا",
+   "ستادا",
+   "كالسيتونين امبول",
+   "كالسيتونين حقن",
+   "كالسيتونين ستادا امبول",
+   "كالسيتونين ستادا حقن",
+   "كالسيتونين الماني",
+   "كالسيتونين مستورد"
+  ]
+ },
+ {
+  "id": 3017,
+  "name_ar": "ليمتلس ام اس ام يو سي تي2 30 قرص",
+  "name_en": "LIMITLESS MSM UCT2 30 TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ليمتلس",
+   "ليمتليس",
+   "ليميتلس",
+   "ليمتلس ام اس ام",
+   "ليميتليس",
+   "ليمتلس يو سي تي",
+   "ليمتلس الازرق",
+   "ليمتلس المفاصل",
+   "ليمتلس ام اس",
+   "ليمتلس ام"
+  ]
+ },
+ {
+  "id": 3108,
+  "name_ar": "اليجون 200مل",
+  "name_en": "ALEJON TAN OIL 200 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "اليجون",
+   "اليجن"
+  ]
+ },
+ {
+  "id": 3128,
+  "name_ar": "ارجنت بلس 50جم كريم",
+  "name_en": "URGENT MASSAGE CREAM 50 GM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "ارجنت",
+   "ارجنت بلس",
+   "ارجنت بلس كريم",
+   "ارجنت كريم"
+  ]
+ },
+ {
+  "id": 3240,
+  "name_ar": "بوباي سبراي لوشن 200 مل",
+  "name_en": "BOBAI SPORT WATER RESISTANT SUNSCREEN SPRAY 200 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "بوباي",
+   "بوبى",
+   "صانسكرين",
+   "بوباي لوشن",
+   "صن بلوك",
+   "بوباي سبراي"
+  ]
+ },
+ {
+  "id": 3464,
+  "name_ar": "سيتوليزا 120 مل سبراي",
+  "name_en": "SITOLLEZA LOTION SPRAY 120 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سيتوليزا",
+   "سيتوليزا سبراي",
+   "سيتوليزا بخاخ",
+   "سيتوليزا رش",
+   "سيتوليزا ازرق",
+   "سيتوليزا شعر",
+   "سيتوليزا فروة",
+   "سيتوليزا محلول",
+   "سيتوليزا سائل",
+   "سيتوليزا جديد"
+  ]
+ },
+ {
+  "id": 3495,
+  "name_ar": "فاست كريم 60جم",
+  "name_en": "FAST CREAM 60 GM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "فاست",
+   "فاست كريم"
+  ]
+ },
+ {
+  "id": 3523,
+  "name_ar": "فيتشي مينراليزينج ثيرمال سبا 150 جرام",
+  "name_en": "VICHY MINERALIZING THERMAL SPA WATER 150 GM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "فيتشي",
+   "مياه فيشي",
+   "فيشي سبراي",
+   "فيشي حراري",
+   "مياه حرارية",
+   "فيشي مينرال",
+   "فيشي سبا",
+   "فيشي مية",
+   "فيشي بخاخ",
+   "فيشي"
+  ]
+ },
+ {
+  "id": 3600,
+  "name_ar": "مون شاين غسول 250مل",
+  "name_en": "MOONSHINE FACIAL CLEANSER LIQUID 250 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "مونشاين",
+   "مون",
+   "شاين",
+   "مونشين"
+  ]
+ },
+ {
+  "id": 3849,
+  "name_ar": "كومبليت 150مل شامبو",
+  "name_en": "COMPLETE HAIR SHAMPOO 150 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "كومبليت",
+   "كمبليت"
+  ]
+ },
+ {
+  "id": 3886,
+  "name_ar": "اد-موك مرهم 10 جرام",
+  "name_en": "AD-MUC ORAL OINT. 10 GM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ادموك",
+   "اد موك"
+  ]
+ },
+ {
+  "id": 4126,
+  "name_ar": "ادروبيجا 80 مجم 10 قرص",
+  "name_en": "ADROBEGA 80MG 10 F.C. TAB",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ادروبيجيا",
+   "ادروبيا"
+  ]
+ },
+ {
+  "id": 4252,
+  "name_ar": "تينورمين 50مجم 28 قرص",
+  "name_en": "TENORMIN 50MG 28 F.C.TAB",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "تنورمين",
+   "اتينولول"
+  ]
+ },
+ {
+  "id": 4287,
+  "name_ar": "رونيكارد 150مجم/3 مل امبول",
+  "name_en": "RONECARD 150MG/3ML I.V. AMP",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "رونيكارد",
+   "روني كارد"
+  ]
+ },
+ {
+  "id": 4415,
+  "name_ar": "ليسيتينز 20\\12.5مجم 30 قرص",
+  "name_en": "LISITENS 20/12.5MG 30 TAB",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ليسيتينز",
+   "ليسينوبريل"
+  ]
+ },
+ {
+  "id": 4495,
+  "name_ar": "ايزو جل 300 مل",
+  "name_en": "ISO ANTISEPTIC HAND GEL 300 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "ايزوجيل"
+  ]
+ },
+ {
+  "id": 4769,
+  "name_ar": "ايزاكارد 75مج 30 قرص",
+  "name_en": "EZACARD 75 MG 30 E.C. TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ايزاكارد",
+   "ازاكارد",
+   "ايزكارد",
+   "ازكارد",
+   "ايزا كارد",
+   "ايز كارد",
+   "اسبرين ايزاكارد",
+   "ايزاكارد قلب",
+   "ايزاكارد الصغير",
+   "ايزاكارد ابيض"
+  ]
+ },
+ {
+  "id": 4823,
+  "name_ar": "جاوتيفيد 120مجم 30 قرص",
+  "name_en": "GOUTIFADE 120 MG 30 F.C. TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "جاوتيفيد",
+   "جوتيفيد",
+   "اتوريكوكسيب"
+  ]
+ },
+ {
+  "id": 5045,
+  "name_ar": "وينزوكسيب 60مجم 20 قرص",
+  "name_en": "WINZOXIB 60 MG 20 F.C.TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "وينزوكسيب",
+   "اتوريكوكسيب"
+  ]
+ },
+ {
+  "id": 5065,
+  "name_ar": "امبيسللين 250مجم 12 كبسولة مصر",
+  "name_en": "AMPICILLIN-MISR 250 MG 12 CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "امبيسلين"
+  ]
+ },
+ {
+  "id": 5095,
+  "name_ar": "اونسيم 500 مجم فيال",
+  "name_en": "ONSIME 500MG I.M/I.V VIAL",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "اونسيم"
+  ]
+ },
+ {
+  "id": 5241,
+  "name_ar": "زيثروبرو 500مجم 6 أقراص",
+  "name_en": "ZITHROPRO 500 MG 6 F.C. TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "زيثروبرو",
+   "زيثروبرو اقراص",
+   "زيثروبرو شريط",
+   "زيثروبرو حبوب",
+   "زيثروبرو مضاد",
+   "ازيثرومايسين",
+   "زيثرو برو",
+   "زيثروبرو علبة"
+  ]
+ },
+ {
+  "id": 5280,
+  "name_ar": "سيفادرول 250مجم/5مل معلق 60 مل",
+  "name_en": "CEPHADROL 250 MG/5 ML SUSP. 60 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سيفادرول",
+   "سيفادورل",
+   "سيفادورول"
+  ]
+ },
+ {
+  "id": 5839,
+  "name_ar": "بيرتو بلس 30 قرص",
+  "name_en": "PYRTO 30 TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "بيرتو بلس",
+   "بيرتو",
+   "بيرتو بلس اقراص",
+   "بيرتو بلس شريط",
+   "بيرتو بلس علبة",
+   "بيرتو بلس فيتامين",
+   "بيرتو بلس مكمل",
+   "بيرتو بلس اصفر",
+   "بيرتو بلس جديد",
+   "بيرتو بلس مستورد"
+  ]
+ },
+ {
+  "id": 5889,
+  "name_ar": "ثيوتاسيد أوريجينال 600مجم 30 قرص",
+  "name_en": "THIOTACID 600 ORIGINAL 30 F.C.TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ثيوتاسيد",
+   "تيوتازيد"
+  ]
+ },
+ {
+  "id": 5910,
+  "name_ar": "جروديزايز شراب 120مل",
+  "name_en": "GRODESIRE SYRUP 120 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "جروديزايز",
+   "جروديزيز"
+  ]
+ },
+ {
+  "id": 5982,
+  "name_ar": "روباس 10 اكياس 3 جم",
+  "name_en": "ROPAS 10 SACHETS 3 GM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "روباس"
+  ]
+ },
+ {
+  "id": 6012,
+  "name_ar": "زنكوريا شراب 80مل",
+  "name_en": "ZINCORHEA SYRUP 80 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "زنكوريا"
+  ]
+ },
+ {
+  "id": 6032,
+  "name_ar": "سانسوفيت كالسيوم شراب 320مل",
+  "name_en": "SANSOVIT CALCIUM SYRUP 320 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سانسوفيت",
+   "سنسوفيت",
+   "كالسيوم",
+   "سانسوفيت كالسيوم",
+   "شراب",
+   "فيتامينات"
+  ]
+ },
+ {
+  "id": 6142,
+  "name_ar": "فيتالوكس 30 قرص",
+  "name_en": "VITALOX COMPLETE A-Z 30 TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "فيتالوكس",
+   "فيتالكس",
+   "فيتلوكس",
+   "فيتلكس"
+  ]
+ },
+ {
+  "id": 6164,
+  "name_ar": "فيرو-6 تركيبة متكاملة 24 كبسولة",
+  "name_en": "FERRO-6-N 24 S.G. CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "فيرو سيكس",
+   "فيرو سيكس حديد"
+  ]
+ },
+ {
+  "id": 6174,
+  "name_ar": "فيروفلاف شراب حديد وفيتامينات بطعم الكريز 120مل",
+  "name_en": "FERROFLAV 120ML SYRUP",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "فيروفلاف",
+   "فيرو فلاف",
+   "حديد"
+  ]
+ },
+ {
+  "id": 6196,
+  "name_ar": "كابوميجا 20 كيس",
+  "name_en": "CAPOMEGA 20 SACHET",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "كابوميجا",
+   "كابو ميجا"
+  ]
+ },
+ {
+  "id": 6355,
+  "name_ar": "اوبيكس نيرف 20 قرص",
+  "name_en": "NERVOMORE 20 F.C. TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "اوبيكس",
+   "اوبكس",
+   "اوبكس نيرف",
+   "اوبيكس نيرف"
+  ]
+ },
+ {
+  "id": 12117,
+  "name_ar": "زونداجيستا 20 قرص",
+  "name_en": "ZONDAGESTA 20 TABLETS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "زونداجيستا"
+  ]
+ },
+ {
+  "id": 12198,
+  "name_ar": "ليفرايد 240 مجم 30 كبسولة",
+  "name_en": "LIVERAID 240 MG 30 CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ليفرايد"
+  ]
+ },
+ {
+  "id": 12213,
+  "name_ar": "ماكسي مام كيو 10 200 مجم 30 قرص",
+  "name_en": "MAXI-MUM Q10 200 MG 30 TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "ماكسيمام",
+   "كيو",
+   "تن",
+   "ماكسيمم",
+   "عشره",
+   "ماكس"
+  ]
+ },
+ {
+  "id": 12606,
+  "name_ar": "روزونيثيو 600مجم 20 قرص",
+  "name_en": "ROZONETHIO 600 MG 20 F.C.TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "روزونيثيو",
+   "روزنيثيو",
+   "روزنيث"
+  ]
+ },
+ {
+  "id": 12787,
+  "name_ar": "وارنيكس د3 200 وحدة دولية  نقط فم 15 مل",
+  "name_en": "WARNEX D3 200 I.U./DROP ORAL DROPS 15 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "وارنكس",
+   "ورنيكس",
+   "فيتامين د",
+   "وارنيكس"
+  ]
+ },
+ {
+  "id": 12845,
+  "name_ar": "يو ريتشي غسول للوجه الدهني والحساس 50 مل",
+  "name_en": "U-RICHI FACE WASH FOR OILY & SENS. SKIN 50 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "يوريتشي",
+   "يو ريتشي",
+   "يوريتشي غسول"
+  ]
+ },
+ {
+  "id": 12891,
+  "name_ar": "انتيجرول رول اون 75 مل",
+  "name_en": "INTEGROL ROLL ON 75 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "انتيجرول",
+   "انتيچيرول",
+   "انتيجرول رول",
+   "رول اون",
+   "انتيجيرول"
+  ]
+ },
+ {
+  "id": 12963,
+  "name_ar": "بيزلاين ماسك تفتيج الوجه 10 اكياس ×8 مل",
+  "name_en": "BEESLINE FACIAL WHITENING MASK 10 SACHETS X 8 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "بيزلاين",
+   "بيزلين",
+   "بيز لاين"
+  ]
+ },
+ {
+  "id": 13086,
+  "name_ar": "سافي سكار جل 30 جم",
+  "name_en": "SAVI SCAR GEL 30 GM",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سافي سكار",
+   "سيفي سكار",
+   "سفي سكار",
+   "سافي اسكار",
+   "سيفي اسكار",
+   "جل سافي",
+   "سكار جل",
+   "سيفي سكر",
+   "سافي سكر",
+   "سفي سكر"
+  ]
+ },
+ {
+  "id": 13232,
+  "name_ar": "فينتامور 30 مل كريم",
+  "name_en": "VENTAMOR EYE CONTOUR CREAM 30 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "فينتامور"
+  ]
+ },
+ {
+  "id": 13559,
+  "name_ar": "ديستريكت لوسيون للشعر 100 مل",
+  "name_en": "DISTRICT HAIR LOTION 100 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ديستريكت",
+   "دستريكت",
+   "ديستريكت لوشن",
+   "ديس تريكت",
+   "دستريكت لوسيون",
+   "ديستركت"
+  ]
+ },
+ {
+  "id": 13896,
+  "name_ar": "سوكابريكسام 5مجم/1.25مجم/5مجم 30 قرص",
+  "name_en": "SOKAPRIXAM 5MG/1.25MG/5MG 30 F.C. TABS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سوكابريكس",
+   "سوكابريكسام"
+  ]
+ },
+ {
+  "id": 13926,
+  "name_ar": "مانيتول 10% اوتوسوكا محلول وريدي 250 مل بغطاء مطاطي",
+  "name_en": "MANNITOL 10% (OTSUKA) I.V. INF. 250 ML (RUBBER CAP)",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "مانيتول",
+   "محلول"
+  ]
+ },
+ {
+  "id": 14052,
+  "name_ar": "صوديوم كلوريد 0.18% و جلوكوز 5% المتحدون محلول وريدي 500 مل",
+  "name_en": "SODIUM CHLORIDE 0.45% & GLUCOSE 5% (MOTTAHEDOON) I.V. INF. 500 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "محلول ملح",
+   "جلوكوز",
+   "ملح وجلوكوز"
+  ]
+ },
+ {
+  "id": 14523,
+  "name_ar": "اوميجا 3-6-9 1200مجم 90 سوفتجل",
+  "name_en": "OMEGA 3-6-9 COMPLEX 1200 MG 90 SOFTGELS (NATROL)",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "اوميجا",
+   "اوميجا تلاتة",
+   "زيت سمك"
+  ]
+ },
+ {
+  "id": 14636,
+  "name_ar": "بريمير لاكتوفيرين +فيتامين سي 14 كيس",
+  "name_en": "PREMIER LACTOFERRIN+VITAMIN C 14 SACHETS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "لاكتوفيرين"
+  ]
+ },
+ {
+  "id": 14671,
+  "name_ar": "بيلانجاجيست 20 كبسولة",
+  "name_en": "BILANGAGEST 20 CAP",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "بيلانجا جيست",
+   "بيلانجيست",
+   "بيلانجا",
+   "بيلانجا جست"
+  ]
+ },
+ {
+  "id": 14717,
+  "name_ar": "تونو 20 قطعة",
+  "name_en": "TONO (CHOCOLATE) 20 PIECES",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "تونو",
+   "توني",
+   "تونو بونبوني",
+   "تونو ملبس",
+   "تونو فيتامين",
+   "تونو جيلي",
+   "تونو اطفال",
+   "تونو قطع",
+   "تونو علبة"
+  ]
+ },
+ {
+  "id": 14731,
+  "name_ar": "جامبس اجيليتا 10 كبسولات",
+  "name_en": "GAMPS AGILITA 10 CAPSULES",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "جامبس",
+   "اجيليتا",
+   "جامبس اجيليتا"
+  ]
+ },
+ {
+  "id": 14773,
+  "name_ar": "جينيكا سليم 30 كبسولة",
+  "name_en": "GENICA SLIM 30 CAPSULES",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "جينيكا",
+   "جينيكا سليم",
+   "جنيكا"
+  ]
+ },
+ {
+  "id": 14837,
+  "name_ar": "رويال ريجيم شاي اخضر 2جم 25 كيس",
+  "name_en": "ROYAL REGIME HERBAL TEA 2 GM*25 FILTER BAGS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 9,
+  "words": [
+   "رويال ريجيم",
+   "رويال ريجيم شاي",
+   "رويال",
+   "شاي رويال"
+  ]
+ },
+ {
+  "id": 15083,
+  "name_ar": "زيرودوكس بلس 30 كبسولة",
+  "name_en": "XERODOX PLUS 30 CAPS",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "زيرودوكس",
+   "دوكسيسيكلين"
+  ]
+ },
+ {
+  "id": 15201,
+  "name_ar": "ميث شامبو للشعر 200 مل",
+  "name_en": "MYTH HAIR SHAMPOO 200 ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ميث",
+   "ميس"
+  ]
+ },
+ {
+  "id": 15315,
+  "name_ar": "توريكسافا 120 مجم | شريط 10 أقراص",
+  "name_en": "Torixava",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "توريكسافا",
+   "ايتوريكوكسيب"
+  ]
+ },
+ {
+  "id": 15317,
+  "name_ar": "أنسيلاكوكس 120 مجم",
+  "name_en": "Anselacox 120mg",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "انسيلاكوكس",
+   "انسيلاكوس",
+   "اتوريكوكسيب"
+  ]
+ },
+ {
+  "id": 15356,
+  "name_ar": "Peritoneal Dialysis Solution (acetate in glucose 1.7%)",
+  "name_en": "Peritoneal Dialysis Solution (acetate in glucose 1.7%)",
+  "merchant_id": 3,
+  "category": "أسماء لاتينية فقط",
+  "n_raw": 10,
+  "words": [
+   "محلول غسيل",
+   "محلول بريتوني",
+   "محلول غسيل كلى",
+   "محلول كلى",
+   "جلوكوز غسيل",
+   "محلول بي دي",
+   "محلول غسيل بطن",
+   "محلول غسيل بريتوني"
+  ]
+ },
+ {
+  "id": 15405,
+  "name_ar": "Stopadol 1000mg",
+  "name_en": "Stopadol 1000mg",
+  "merchant_id": 3,
+  "category": "أسماء لاتينية فقط",
+  "n_raw": 10,
+  "words": [
+   "ستوبادول",
+   "باراسيتامول",
+   "قرص"
+  ]
+ },
+ {
+  "id": 16151,
+  "name_ar": "الليرجيتون 10مجم 20 قرص",
+  "name_en": null,
+  "merchant_id": 3,
+  "category": null,
+  "n_raw": 10,
+  "words": [
+   "الليرجيتون",
+   "اليرجيتون"
+  ]
+ },
+ {
+  "id": 16156,
+  "name_ar": "اوجمنتين مضاد حيوي 457 مج 70 مل شراب",
+  "name_en": null,
+  "merchant_id": 3,
+  "category": null,
+  "n_raw": 10,
+  "words": [
+   "اوجمينتين",
+   "اوچمنتين",
+   "اوجمنتين",
+   "اموكسيسيللين",
+   "كلافولانات"
+  ]
+ },
+ {
+  "id": 16170,
+  "name_ar": "ديكلوفين 50مج 20 قرص",
+  "name_en": null,
+  "merchant_id": 3,
+  "category": null,
+  "n_raw": 10,
+  "words": [
+   "ديكلوفين",
+   "ديكلوفيناك",
+   "قرص"
+  ]
+ },
+ {
+  "id": 16171,
+  "name_ar": "شيسلاف 1 جرام 14 قرص مغلف",
+  "name_en": null,
+  "merchant_id": 3,
+  "category": null,
+  "n_raw": 10,
+  "words": [
+   "سيسلاف",
+   "سيثلاف",
+   "شيشلاف"
+  ]
+ },
+ {
+  "id": 16172,
+  "name_ar": "فانجيفري 100000 وحدة دولية/مل نقط 30 مل",
+  "name_en": null,
+  "merchant_id": 3,
+  "category": null,
+  "n_raw": 10,
+  "words": [
+   "فانجفري",
+   "فانجيفري",
+   "نقط",
+   "نيوستاتين"
+  ]
+ },
+ {
+  "id": 16265,
+  "name_ar": "مرهم فاكتو للبواسير والناسور والشرخ faktu ointment | ٣٠ جم",
+  "name_en": "Faktu Ointment For Internal and External Hemorrhoids | 30gm",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "فاكتو",
+   "فاكتو مرهم"
+  ]
+ },
+ {
+  "id": 16359,
+  "name_ar": "ابيكسيدون لعلاج الأضطرابات النفسية 4مج | 30 قرص",
+  "name_en": "Apexidone Mental Disorders 4mg | 30 Tabs",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ابيكسيدون",
+   "ابيكسيدوم",
+   "ابيك سيدون"
+  ]
+ },
+ {
+  "id": 16472,
+  "name_ar": "كال هيبارين لزيادة سيولة الدم 5000 وحدة دولية | 3حقن",
+  "name_en": "CalHeparine To Increase Blood Fluidity 5000 IU | 3Amp",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "كال هيبارين",
+   "هيبارين",
+   "سيولة"
+  ]
+ },
+ {
+  "id": 16946,
+  "name_ar": "دواء ايفيروسبان للاطفال شراب كحة ivyrospan syrup | ١٠٠ مل",
+  "name_en": "Ivyrospan Syrup for Cough | 100ml",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ايفيروسبان",
+   "ايفيرسبان",
+   "لبلاب",
+   "شراب"
+  ]
+ },
+ {
+  "id": 17054,
+  "name_ar": "نيورب | سبراى كريم مساج | 100جم",
+  "name_en": "Neorub | Massage Cream Spray | 100gm",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "نيورب",
+   "نيورب سبراي"
+  ]
+ },
+ {
+  "id": 17327,
+  "name_ar": "اولابيكس لعلاج الفصام 10مج | 30 قرص",
+  "name_en": "Olapex Schizophrenia 10mg | 30 Tabs",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "اولابكس",
+   "اولابيكس"
+  ]
+ },
+ {
+  "id": 17387,
+  "name_ar": "ريسبينزو 600مجم | 10قرص",
+  "name_en": "Respenzo 600mg | 10Tab",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "ريسبينزو",
+   "ريسبينسوا"
+  ]
+ },
+ {
+  "id": 17444,
+  "name_ar": "سوبراكس | شراب مضاد حيوى 100مج/5مل | 60مل",
+  "name_en": "Suprax | Susp Antibiotic 100mg/5ml | 60ml",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سوبراكس",
+   "سوبراك",
+   "سوباركس"
+  ]
+ },
+ {
+  "id": 17549,
+  "name_ar": "بخاخ سينومارين اي ان تي - بخاخ ماء البحر للانف للكبار | 200 مل",
+  "name_en": "Sinomarin | ENT nasal spray | 200ml",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "سينومارين",
+   "مية بحر",
+   "بخاخ مية بحر",
+   "سينومارين بخاخ",
+   "سينومارين اي ان تي",
+   "سينومارين كبير",
+   "سينومارين مية",
+   "سينومارين الازرق",
+   "سينومارين انف"
+  ]
+ },
+ {
+  "id": 17596,
+  "name_ar": "هيموكلين | جل للبواسير | 45مل",
+  "name_en": "Hemoclin | Rapid Relief Gel | 45ML",
+  "merchant_id": 3,
+  "category": "أدوية",
+  "n_raw": 10,
+  "words": [
+   "هيموكلين",
+   "هيموكلين جل",
+   "كريم هيموكلين",
+   "هيموكلين للبواسير",
+   "هيموكلين انبوبة",
+   "هيموكلين جيل",
+   "هيموكلين الجديد",
+   "هيموكلين الموف",
+   "هيموكلين اصلي"
+  ]
+ }
+]
