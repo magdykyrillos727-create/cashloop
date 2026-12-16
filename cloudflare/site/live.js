@@ -661,6 +661,9 @@
         }
       }
     };
+    // What the screen actually drew, and out of how many rows: the trace had no event for this at all, so a session
+    // where the cards never appeared looked exactly like one where they did.
+    traceEvent('cards.render', [resultBatches.length, liveState.hits.length, renderedBatches, resultHost.hidden ? 1 : 0]);
     while (renderedBatches < resultBatches.length) {
       const batch = resultBatches[renderedBatches++];
       const cards = el('section', '', 'lv-search');
