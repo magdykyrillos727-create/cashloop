@@ -2,9 +2,16 @@
 
 ## The rule
 
-Source, schema and migrations live in this repository. Raw data does not. No product rows,
-no order rows, no wallet entries, no customer records go into git, not even a private
-repository. The database backup is a private file that stays outside the repo.
+Source, schema, migrations and the database files all live in this repository. The owner's
+decision of 16 Dec 2026 is that every database file, old and new, is tracked: `real.db` at the
+root, the dumps under `backups/`, and any snapshot a later step writes. There is no `.gitignore`
+exception for a database file and none is to be added.
+
+That reverses what this file said before - that raw data never enters git. The reversal is
+written down here instead of left as a difference to rediscover: he wants the shelf he can
+restore from to sit next to the code that reads it, in a private repository, and he accepted
+that this puts product rows, order rows and wallet entries in git. Do not re-add an exception
+on the old reasoning; the old reasoning was overruled, not forgotten.
 
 ## What a backup is
 
@@ -17,8 +24,8 @@ Two independent layers, both needed:
        npx wrangler d1 time-travel info cashloop
        npx wrangler d1 time-travel restore cashloop --timestamp "2026-12-07T08:56:00Z"
 
-2. **A private dump.** A full SQL export, kept off the repo, for the case where the
-   Cloudflare account itself is lost:
+2. **A private dump.** A full SQL export, kept somewhere private as well as in the repo, for the
+   case where the Cloudflare account itself is lost:
 
        npx wrangler d1 export cashloop --remote --output=cashloop.sql
        gzip -9 cashloop.sql
