@@ -1519,9 +1519,10 @@ async function searchProductsInner(env, q, limit = 6, opts = {}) {
     // The glued form is asked first and kept first: «مجم» on its own is a prefix of «مجموعة», and a cap filled
     // with household sets would hide every 5 mg tablet the index holds.
     const stems = words(part).map(bare), said = words(part, true).map(bare);
-    const glueIds = glueToks.length ? await siteIndexIds(env, glueToks, 300) : null;
-    const wordIds = await siteIndexIds(env, stems.map((t, i) => (said[i] && said[i] !== t ? [t, said[i]] : t)), 300);
-    const merged = [...new Set([...(glueIds || []), ...(wordIds || [])])];
+    // One lookup, not two: the glued form goes first in the same ask, so its rows still come back first and the
+    // second round trip - a statement on every search - is gone.
+    const toks = [...glueToks, ...stems.map((t, i) => (said[i] && said[i] !== t ? [t, said[i]] : t))];
+    const merged = [...new Set((await siteIndexIds(env, toks, 300)) || [])];
     return merged.length ? merged : null;
   };
   for (let i = 0; i < parts.length; i++) {
