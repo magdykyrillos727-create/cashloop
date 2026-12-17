@@ -29,7 +29,7 @@ PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 's
 OPTIONAL_COLS = ['active_ingredient', 'strength', 'form', 'pack_count', 'size', 'usage']
 # Where the name-parsed fields come from, and which of them are merged into the row.
 FIELDS_CSV = os.environ.get('FIELDS_CSV', '/tmp/fields_by_sku.csv')
-EXTRA_FIELDS = ['product_type', 'brand', 'strength', 'form', 'pack_count', 'size', 'barcode']
+EXTRA_FIELDS = ['product_type', 'brand', 'strength', 'form', 'pack_count', 'size', 'barcode', 'active_ingredient']
 # A brand is only a brand where the shelf has brands. The parser's rule is «the first words before a form word or a
 # number», which on a pharmacy row gives the maker and on a hyper row gives the product itself: «أرز مصري» and
 # «زيت عباد الشمس» are types, not brands. A wrong brand on a card is worse than an empty one, so it is written
