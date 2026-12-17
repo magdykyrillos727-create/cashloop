@@ -5,6 +5,7 @@
 // takes a database with the packed row and NO rows in product_skel, and runs the same cases the page runs.
 //
 //   node test_skeleton_pack.mjs
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,13 @@ import { packSql } from './scripts/build_skeleton.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SRC = '/tmp/cashloop-skeleton-real.db';
-if (!existsSync(SRC)) { console.error('run test_skeleton_real.mjs first: it builds ' + SRC); process.exit(2); }
+// The database this test reads is built by test_skeleton_real.mjs, and run_tests.mjs runs the files in name
+// order - where "pack" comes before "real". So build it here when it is missing: a suite must not depend on the
+// order of its own file names, and this file has to work when somebody runs it alone.
+if (!existsSync(SRC)) {
+  spawnSync(process.execPath, [join(here, 'test_skeleton_real.mjs')], { cwd: here, encoding: 'utf8' });
+  if (!existsSync(SRC)) { console.error('run test_skeleton_real.mjs first: it builds ' + SRC); process.exit(2); }
+}
 const FILE = '/tmp/cashloop-skeleton-pack.db';
 rmSync(FILE, { force: true });
 
