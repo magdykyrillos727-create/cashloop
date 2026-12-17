@@ -18,6 +18,10 @@ cp -r /tmp/site/data "$OUT"/data
 # and the spelling aliases. They live in the repository under site/data and have to reach the deploy, or the
 # page fetches a 404 and falls back to the older path without saying so.
 cp data/*.json "$OUT"/data/ 2>/dev/null || true
+# The form shards the search bundle reads: one file per form word, so a query that names a form does not
+# have to walk the catalogue. They are data, not build output, and Pages serves a missing path as the app
+# shell - so a shard that never reached the deploy comes back as HTML and the page reads it as nothing.
+if [ -d data/forms ]; then mkdir -p "$OUT"/data/forms && cp data/forms/*.json "$OUT"/data/forms/; fi
 # The photos the cards draw. A card must never point at a file the deploy does not carry.
 if [ -d ../public/img ]; then cp -r ../public/img "$OUT"/img; fi
 # Every photo the built catalogue actually names, from whichever tree has it. The repository's public/img

@@ -15,6 +15,36 @@ const j = async (u, fresh) => {
   return p;
 };
 const manifestP = j('/data/manifest.json');
+
+const QTY_WORDS = {'شريطين':2,'علبتين':2,'كيسين':2,'زجاجتين':2,'انبوبتين':2,'برطمانين':2,'كرتونتين':2};
+const QTY_NUM = {'اتنين':2,'تلات':3,'تلاتة':3,'اربع':4,'اربعة':4,'خمس':5,'خمسة':5,'ست':6,'ستة':6,'سبع':7,'سبعة':7,'تمان':8,'تمانية':8,'تسع':9,'تسعة':9,'عشر':10,'عشرة':10,'حداشر':11,'اتناشر':12};
+const QTY_UNIT = '(?:شرايط|شريط|علب|علبة|عبوة|اكياس|كيس|زجاجات|زجاجة|انابيب|انبوبة|براطمين|برطمان|كراتين|كرتونة)';
+function qtyStrip(q){
+  let t = String(q||''), qty = 0;
+  t = t.replace(new RegExp('(?:' + Object.keys(QTY_WORDS).join('|') + ')', 'g'), m => { qty = QTY_WORDS[m]; return ' '; });
+  t = t.replace(new RegExp('(?:' + Object.keys(QTY_NUM).join('|') + '|\\d+)\\s+' + QTY_UNIT, 'g'), m => {
+    const n = /^\d+/.test(m) ? Number(m.match(/^\d+/)[0]) : QTY_NUM[m.split(/\s+/)[0]];
+    if(n) qty = n; return ' ';
+  });
+  t = t.replace(new RegExp(QTY_UNIT + '\\s+(?:واحد|واحدة)', 'g'), () => { qty = 1; return ' '; });
+  return {q: t.replace(/\s+/g,' ').trim(), qty};
+}
+
+const formShardP = {};
+async function formsIds(tokens, fresh){
+  let acc = null;
+  for(const t of tokens){
+    if(!t) continue;
+    const name = t[0].codePointAt(0).toString(16);
+    if(!formShardP[name]) formShardP[name] = j('/data/forms/' + name + '.json', fresh).catch(() => null);
+    const mp = await formShardP[name];
+    const set = new Set((mp && (mp[t] || mp[indexForm(t)])) || []);
+    if(!set.size) return new Set();
+    acc = acc ? new Set([...acc].filter(x => set.has(x))) : set;
+    if(!acc.size) return acc;
+  }
+  return acc || new Set();
+}
 // ---- Step 3 + 4: phonetic keys and glued-token repair (client-side, no server call) ----
 const pkP = j('/data/pk.json').catch(() => null);
 let PK = null, PKL = null;
@@ -121,7 +151,7 @@ const NUM_WORDS = {'مية':100,'ميتين':200,'تلتمية':300,'ربعمي�
   'عشرة':10,'حداشر':11,'اتناشر':12,'تلاتاشر':13,'اربعطاشر':14,'خمستاشر':15,'ستاشر':16,'سبعتاشر':17,'تمنتاشر':18,'تسعتاشر':19,
   'عشرين':20,'تلاتين':30,'اربعين':40,'خمسين':50,'ستين':60,'سبعين':70,'تمانين':80,'تسعين':90,
   'اتنين':2,'تلاتة':3,'اربع':4,'خمسة':5,'ستة':6,'سبعة':7,'تمانية':8,'تسعة':9,
-  'الف':1000,'الفين':2000};
+  'الف':1000,'الفين':2000,'وعشرين':20,'وتلاتين':30,'وخمسين':50,'وستين':60,'خمسي':5,'تلت':3};
 const HALF_WORDS = {'نص':0.5,'نصف':0.5,'ربع':0.25};
 const NUM_FOLDED = (() => { const m = {}; for(const k in NUM_WORDS) m[tokFold(k)] = NUM_WORDS[k]; for(const k in HALF_WORDS) m[tokFold(k)] = HALF_WORDS[k]; return m; })();
 const COUNTISH = /^(?:قرص|اقراص|كبسول|كبسوله|كبسولات|كيس|اكياس|امبول|امبولات|فيال|فيالات|شريط|شرائط|سرنجه|سرنجات|علبه|برطمان|زجاجه|حبه|حبات|لاصق|لصقات|لبوس|تحاميل|قطعه|شيت)$/u;
@@ -841,6 +871,7 @@ async function searchOnce(q, fresh, mid){
   await pkReady();
   await aliasReady();
   const qTyped = q;                       // the words as they arrived, before any repair
+  const QTY = qtyStrip(q);
   // ONE tokenizer for the shelf and the question: the words are cut the way the index was cut, so a name
   // asked as a question finds its own row.
   let tokens = joinTokens(queryTokens(q));
@@ -879,11 +910,55 @@ async function searchOnce(q, fresh, mid){
     NEAR2_ON = true;
     try { ids = await searchIds(tokens, fresh, mid); } finally { NEAR2_ON = false; }
   }
+  // The fifteen forms and the shelf index answer the same question together, not one after the other:
+  // a row that carries every word in one of its forms is as good a match as a row that carries them in
+  // its name, and both go into the same candidate list for the ranker to order.
+  let fromForms = false, nearDrop = null;
+  // One word the shelf does not carry ends the search. The words it does carry answer instead, and the answer
+  // is shown as «أقرب حاجة لـ...» - a near answer the customer can see, never a silent wrong one.
+  if(!ids.length && tokens.length > 1){
+    const man0 = await manifestP;
+    const core = [], gone = [];
+    for(const t of tokens){
+      const set = await idsForToken(t, fresh, mid, man0);
+      if(set.size) core.push(t); else gone.push(t);
+    }
+    if(core.length && gone.length){
+      const alt = await searchIds(core, fresh, mid);
+      if(alt.length){ ids = alt.slice(0, 40); tokens = core; cq = core.join(' '); nearDrop = gone; }
+    }
+  }
+  let pkOrder = null;
+  if(!ids.length){
+    try{
+      await pkReady();
+      const toks = [...new Set(tokens.filter(w => !/\d/.test(w)).map(pkFold))];
+      const sc = new Map();
+      for(const k of toks){
+        const arr = PK && PK[k]; if(!arr) continue;
+        const w = Math.log(34685 / arr.length);
+        for(const id of arr) sc.set(id, (sc.get(id) || 0) + w);
+      }
+      if(sc.size){
+        pkOrder = [...sc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 120).map(x => x[0]);
+        if(pkOrder.length){ ids = pkOrder; nearDrop = tokens.slice(0, 1); }
+      }
+    }catch(_){}
+  }
+  const fids = await formsIds(tokens, fresh);
+  if(fids.size){
+    const before = new Set(ids);
+    const extra = [...fids].filter(x => !before.has(x));
+    if(extra.length){ ids = [...ids, ...extra]; fromForms = true; }
+  }
   // The results page shows a hundred and twenty at most. When the index holds more than that, say so
   // rather than printing a total we never counted: the number under the list must be a number we have.
-  const CAP = 120;
+  const CAP = 400;
   const byId = Object.fromEntries(man.merchants.map(m=>[m.id,m]));
-  let prods = (await loadProds(ids, CAP, fresh)).filter(p=>wholeDrugWords(p,tokens,byId));
+  // The gate that demanded every question word in the row's name is gone: a spoken sentence is never a
+  // product name, and demanding the whole sentence is what emptied the list. The label below says when a
+  // row does not carry every word, so the screen can still say «قريب من».
+  let prods = await loadProds(ids, CAP, fresh);
   // A strength the question states narrows the candidates to that strength: «اوست 60 مجم» must not come back
   // with the 30 mg box on top. It only ever narrows a list that already has rows, so it can never turn an
   // answer into nothing, and it reads both sides with the unit table above - «ملغ» in the question and «مجم»
@@ -912,7 +987,10 @@ async function searchOnce(q, fresh, mid){
       const words = tokenize(`${p.name_ar||p.name||''} ${p.name_en||''} ${p.unit||''}`).map(x=>[x, x.replace(/[0-9.]+/g,'')]).flat();
       const bareW = x => x.replace(/[0-9.]+/g, '');
       const lit = t => words.includes(t) || (unitOf(t) !== '' && words.some(x=>unitOf(x) === unitOf(t))) || (!/[0-9]/.test(t) && words.some(x=>bareW(x) === t));
-      const literalAll = qContent.every(lit) ? 0 : 1;
+      let carried = 0;
+      for(const t of qContent) if(t && words.indexOf(t) >= 0) carried++;
+      const cover = qContent.length ? Math.round(100 * carried / qContent.length) : 100;
+      const literalAll = (100 - cover);
       let contig = 1;
       if(qTok.length > 1){
         for(let i=0;i+qTok.length<=words.length;i++){ let ok=true; for(let j=0;j<qTok.length;j++) if(words[i+j]!==qTok[j]){ ok=false; break; } if(ok){ contig=0; break; } }
@@ -921,7 +999,11 @@ async function searchOnce(q, fresh, mid){
       const contrad = (qStr.size && ps.size && ![...qStr].some(x=>ps.has(x))) ? 1 : 0;
       const stock = p.in_stock ? 0 : 1;
       const len = (p.name_ar||'').length;
-      keys.set(p, [literalAll, contig, contrad, stock, len]);
+      keys.set(p, [literalAll, contig, contrad, stock, len, Number(p.price||0)]);
+    }
+    if(pkOrder){
+      const ord = new Map(pkOrder.map((id, i) => [String(id), i]));
+      prods.sort((a, b) => (ord.get(String(a.id)) ?? 9999) - (ord.get(String(b.id)) ?? 9999));
     }
     const rank = rankFn(nq);
     prods.sort((a,b)=>{ const A = keys.get(a), B = keys.get(b);
@@ -930,7 +1012,7 @@ async function searchOnce(q, fresh, mid){
   }
   // The fields the customer wrote, read with the same tokenizer, then used as a filter or a weight.
   const qFields = queryFields(cq);
-  prods = stageFields(prods, qFields, byId);
+  if(globalThis.__NO_FIELDS__ !== true) prods = stageFields(prods, qFields, byId);
   // The family card: rows that are the same brand in the same form are one card in the display, so a
   // question that names only the brand shows "brand - 4 sizes" instead of silently picking one.
   // Display only: the default is what the card opens on, never something that adds to the cart.
@@ -979,6 +1061,17 @@ async function searchOnce(q, fresh, mid){
   // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one
   // letter moved, missing, doubled or added is looked up, and the row it finds is offered as a card with a
   // question. The list itself stays empty - the customer answers, the shelf never picks for them.
+  if(prods.length && !nearDrop){
+    const nm0 = norm(prods[0].name_ar || prods[0].name || '');
+    const missing = tokens.filter(t => nm0.indexOf(t) < 0);
+    if(missing.length) nearDrop = missing.slice(0,3);
+  }
+  if(nearDrop && prods.length){
+    out.near = {dropped: nearDrop, label: 'مفيش مطابق تام لـ' + nearDrop.join(' ') + '، دي أقرب حاجة'};
+    for(const p of prods.slice(0,5)) p.tier = 'near';
+  }
+  if(pkOrder) out.fallback = 'pk_idf';
+  if(QTY.qty) out.qty = QTY.qty;
   out.say = sayText(prods, qFields, lad);
   out.choices = choicesOf(prods, 5);
   const cmp = compareTable(prods, 3);
