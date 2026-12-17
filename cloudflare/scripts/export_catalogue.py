@@ -22,6 +22,11 @@ DB = os.environ.get('CATALOGUE_DB', 'cashloop')
 PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 'subcategory', 'unit',
                 'price_cents', 'image_url', 'emoji', 'in_stock', 'rx', 'price_on_request', 'updated_at', 'barcode',
                 'cashback_kind', 'cashback_value', 'photo_generated']
+# The columns that carry what the pack says about itself. They are asked of the database before they are
+# selected, because a column that is not there yet must not break the export and a column that is there must
+# not be dropped without anyone noticing - which is what happened to active_ingredient: it was written into D1
+# and the static build shipped without it, so 24,052 products carried an ingredient the site could not see.
+OPTIONAL_COLS = ['active_ingredient', 'strength', 'form', 'pack_count', 'size', 'usage']
 
 
 def query(sql):
@@ -44,7 +49,12 @@ def main():
         json.dump(rules, fh, ensure_ascii=False)
     # A hidden row is a duplicate the owner took off the shelf by name. It is not exported, so it is in
     # neither the shelf listing nor the site search - and the shelf and the search are built from this file.
-    rows = query('SELECT %s FROM products WHERE COALESCE(hidden,0)=0 ORDER BY id' % ', '.join(PRODUCT_COLS))
+    present = {r['name'] for r in query("SELECT name FROM pragma_table_info('products')")}
+    cols = PRODUCT_COLS + [c for c in OPTIONAL_COLS if c in present]
+    skipped = [c for c in OPTIONAL_COLS if c not in present]
+    if skipped:
+        print('not in the table yet, not exported:', ', '.join(skipped))
+    rows = query('SELECT %s FROM products WHERE COALESCE(hidden,0)=0 ORDER BY id' % ', '.join(cols))
     # One row on the shelf, one price per sellable unit. A meal sold in three sizes and a medicine sold as
     # a strip and as a box are both stored this way, and the storefront draws the units as chips and prices
     # the one the customer picks. The variants have to travel with the product or the shelf has no chips.
