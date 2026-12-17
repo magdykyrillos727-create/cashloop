@@ -109,6 +109,30 @@ def main():
     for p in rows:
         if vby.get(p['id']):
             p['variants'] = vby[p['id']]
+    # A clothes size and a meal size are not in the name and not in a column: they are the units the row is sold
+    # in, and the variants already carry them (every clothes variant has a size, every restaurant variant has
+    # its meal size in unit_label). They are flattened onto the row here, before the parser file is merged, so
+    # the order stays: a database column wins, then the variants, then what the parser read out of the name.
+    for p in rows:
+        vs = p.get('variants') or []
+        if not vs:
+            continue
+        if not (p.get('size') or ''):
+            seen = []
+            for v in vs:
+                s = (v.get('size') or v.get('unit_label') or '').strip()
+                if s and s not in seen:
+                    seen.append(s)
+            if seen:
+                p['size'] = ', '.join(seen[:8])
+        if not (p.get('colour') or ''):
+            seen = []
+            for v in vs:
+                c = (v.get('colour') or '').strip()
+                if c and c not in seen:
+                    seen.append(c)
+            if seen:
+                p['colour'] = ', '.join(seen[:8])
     cat = {}
     for m in merchants:
         cat[str(m['id'])] = {'meta': m, 'products': []}
