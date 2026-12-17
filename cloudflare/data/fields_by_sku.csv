@@ -1062,7 +1062,7 @@ PH-03815,1076,dose_drug,ويلنيرف,,tab,20,,,vit b1( benfotiamine)+vit b6+vi
 PH-03816,1077,dose_drug,ويلوكريبتاز,100mg,susp,1,5ml,,nitazoxanide,,,,ويلوكريبتاز 100مجم /5مل معلق 60 مل,ويلوكريبتاز,dose_drug|ويلوكريبتاز|5ml|1,
 PH-03819,1078,supplement,يور بيست كلينزر,,,,,,salicylic acid+glycolic acid+niacinamide+green tea extract+liquorice extract+vit c+vit e+allantoin+glycerin+aloe vera+panthenol+chamomile extract,,,,يور بيست كلينزر,يور بيست كلينزر,supplement|يور بيست كلينزر,
 PH-03820,1079,cosmetic,يوكان,,wash,1,200ml,,tranexamic acid+lactic acid+glycolic acid+salicylic acid+tea tree oil,,,,يوكان غسول 200 مل,يوكان,cosmetic|يوكان|200ml|1,
-PH-03824,1080,dose_drug,,,,,,,palmitoylethanolamide,,,,3 فلاي 1200 ملجم بالميتويل إيثانول أميد لدعم صحة الجهاز العصبي,,dose_drug,name_wins_over_registry
+PH-03824,1080,dose_drug,,1200mg,,,,,palmitoylethanolamide,,,,3 فلاي 1200 ملجم بالميتويل إيثانول أميد لدعم صحة الجهاز العصبي,,dose_drug,name
 PH-03826,1081,dose_drug,ثري فلاي,400mg,tab,20,,,palmitoylethanolamide,,,,ثري فلاي 400مجم 20 قرص,ثري فلاي,dose_drug|ثري فلاي|20,
 PH-03837,1082,dose_drug,ابيكسيدون,1mg,syr,1,100ml,,,,,,ابيكسيدون 1مجم/مل شراب 100 مل,ابيكسيدون,dose_drug|ابيكسيدون|100ml|1,
 PH-03838,1083,dose_drug,ابيليا,15mg,tab,30,,,aripiprazole,,,,ابيليا 15مجم 30 قرص,ابيليا,dose_drug|ابيليا|30,
@@ -22556,7 +22556,7 @@ reg26-04518,22616,dose_drug,زيرتك,10mg,tab,20,,6221045001829,cetirizine,,,,
 reg26-04519,22617,cosmetic,,,spray,1,,,sea water+eucalyptus+glycerin+hyaluronic acid,,,,2 ام وايتس بيجو مارين سبراي,,cosmetic|1,
 reg26-04520,22618,dose_drug,,,cap,14,,6222006504267,bifidobacterium lactis  lactobacillus acidophilus  bifidobacterium lactis  lactobacillus paracasei,,,,360 نيوتريشن بروبيوتيك 14 كبسولة,,dose_drug|14,
 reg26-04521,22619,cosmetic,فور ويت انتيميت,,gel,1,100ml,,,,,,فور ويت انتيميت جل 100 مل,فور ويت انتيميت,cosmetic|فور ويت انتيميت|100ml|1,
-reg26-04522,22620,dose_drug,,,vial,1,5ml,,fluorouracil,,,,5-فلورويوراسيل 250مجم/5مل فيال,,dose_drug|5ml|1,name_wins_over_registry
+reg26-04522,22620,dose_drug,,250mg,vial,1,5ml,,fluorouracil,,,,5-فلورويوراسيل 250مجم/5مل فيال,,dose_drug|5ml|1,name
 reg26-04523,22621,other,,,,,,,,,,,9999999999رر,,other,
 reg26-04524,22622,dose_drug,ايه تي جي,20mg,vial,1,5ml,,anti-t lymphocyte(anti-thymocyte) immunoglobulin=a.t.g.,,,,ايه تي جي فريسنيس 20مجم/مل فيال 5 مل,ايه تي جي,dose_drug|ايه تي جي|5ml|1,
 reg26-04525,22623,cosmetic,ايه وان بيبي,,cream,1,100g,6223003930479,castor oil+zinc oxide+arachis oil+bees wax,,,,ايه وان بيبي كريم 100جم,ايه وان بيبي,cosmetic|ايه وان بيبي|100g|1,
@@ -34684,3 +34684,4 @@ reg26-16646,34744,dose_drug,فيز اترا,10mg,cap,100,,,tretinoin,,,,فيز �
 reg26-16647,34745,dose_drug,فيوبيا,,cap,20,,,,,,,فيوبيا 20 كبسولة,فيوبيا,dose_drug|فيوبيا|20,
 reg26-16648,34746,dose_drug,زيباوند,12.5mg,inj,1,0.5ml,,tirzepatide,,,,زيباوند 12.5مجم/0.5مل قلم حقن,زيباوند,dose_drug|زيباوند|0.5ml|1,
 reg26-16649,34747,dose_drug,زنك,50mg,tab,100,,,zinc,,,,زنك 50مجم 100 قرص - مستورد,زنك,dose_drug|زنك|100,
+

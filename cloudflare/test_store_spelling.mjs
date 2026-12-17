@@ -35,6 +35,7 @@ const ROWS = [
   { id: 103, merchant_id: 3, name_ar: 'فلكس جرين كريم 50 جم', name_en: 'FLEX GREEN CREAM 50 GM', category: 'أدوية', price: 3500, in_stock: 1, image_url: '/img/flexgreen.webp' },
   { id: 104, merchant_id: 3, name_ar: 'فليكسونيز مائي بخاخ للانف 50مكجم/جرعة سبراي', name_en: 'FLIXONASE 50 MCG NASAL SPRAY', category: 'أدوية', price: 13300, in_stock: 1, image_url: '/img/flixonase.webp' },
   { id: 106, merchant_id: 3, name_ar: 'بيوريفامين أقراص 30 قرص', category:'أدوية', price:6300, in_stock:1, image_url:'/img/bioreva.webp' },
+  { id: 107, merchant_id: 3, name_ar: 'بيوريفامين أقراص 10 أقراص', category:'أدوية', price:2500, in_stock:1, image_url:'/img/bioreva10.webp' },
   { id: 105, merchant_id: 3, name_ar: 'بخاخ كابيكسي 250 مل', name_en: 'CAPEXY SPRAY 250 ML', category: 'أدوية', price: 9000, in_stock: 1, image_url: '/img/capexy.webp' },
   { id: 201, merchant_id: 1, name_ar: 'شيبسي غني بالكالسيوم 12 قطعة', name_en: 'CHIPS', category: 'وجبات خفيفة', price: 13800, in_stock: 1, image_url: '/img/chips.webp' },
   { id: 202, merchant_id: 1, name_ar: 'تيميز كورن فليكس 500 جم', name_en: 'TEMMYS CORN FLAKES', category: 'بقالة', price: 4445, in_stock: 1, image_url: '/img/flakes.webp' },
@@ -58,6 +59,18 @@ for (const shop of SHOPS) {
 const buckets = {};
 for (const p of ROWS) (buckets[p.id % NB] = buckets[p.id % NB] || {})[String(p.id)] = p;
 for (const [b, rows] of Object.entries(buckets)) put(`/data/p/${b}.json`, rows);
+// The key index the shop ships (data/pk.json): every word of every name, folded the way the file folds it, so a
+// word that is not on the shelf can be told apart from one that is. Without it the correction path never runs.
+const pkFold = (w) => String(w || '')
+  .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
+  .replace(/[چگ]/g, 'ج').replace(/ق/g, 'ك').replace(/ط/g, 'ت').replace(/ث/g, 'س').replace(/[ذظض]/g, 'ز');
+const PKB = {};
+for (const p of ROWS) for (const t of norm(`${p.name_ar || ''} ${p.name_en || ''}`).split(' ')) {
+  if (t.length < 2) continue;
+  const k = pkFold(t); (PKB[k] = PKB[k] || []); if (!PKB[k].includes(p.id)) PKB[k].push(p.id);
+}
+put('/data/pk.json', PKB);
 put('/data/aliases.json', []);
 put('/data/manifest.json', { merchants: SHOPS.map((s) => ({ ...s, chunks: 1, chunkSize: 40, total: ROWS.filter((r) => r.merchant_id === s.id).length })), settings: {}, total: ROWS.length, buckets: NB });
 
@@ -95,21 +108,31 @@ for (const q of ['فليكس', 'فليكسونيز']) {
 const exact = await search('فليكسونيز');
 check('and فليكسونيز is never answered with فليكس', names(exact.body).every((n) => n.includes('فليكسونيز')), JSON.stringify(names(exact.body)));
 
-// 2. one letter out is a question with a card, and the list stays empty: no product is swapped in
-for (const [q, want] of [['فيلكس', 101], ['فيليكس', 101], ['فيلكس بخاخ', 101], ['بخاخ فيلكس', 101]]) {
+// 2. one letter out is a question, never a substitution: the rows that come back are all the brand the
+//    spelling points at, the card names that brand, and the rows stay «قريب من» until the customer says yes.
+//    The rule the owner set on 2026-12-13, in the shape the shop actually answers with: seven sprays are a
+//    better answer than an empty page, but a different brand is never an answer at all.
+const correctedRows = (body) => (body.products || []);
+const namesOf = (body) => correctedRows(body).map((p) => `${p.name_ar || ''} ${p.name_en || ''}`);
+const isFlix = (s) => /فليكس|flix/i.test(s);
+for (const q of ['فيلكس', 'فيليكس', 'فيلكس بخاخ', 'بخاخ فيلكس', 'فيلكس بخاخة']) {
   const { body } = await search(q);
-  const items = (body.near && body.near.items) || [];
-  check(`«${q}» answers no product list`, names(body).length === 0, JSON.stringify(names(body)));
-  check(`«${q}» asks «تقصد ده؟» with a card`, items.length > 0, JSON.stringify(body));
-  check(`«${q}» offers the nasal spray first`, items[0] && items[0].id === want, JSON.stringify(items.map((i) => i.id)));
-  check(`«${q}» card carries photo, name, unit and price`, !!(items[0] && items[0].image_url && items[0].name_ar && items[0].price > 0), JSON.stringify(items[0] || {}));
-  check(`«${q}» card carries the word it was found under`, !!(items[0] && /فليكس/.test(items[0].correction || '')), JSON.stringify(items[0] && items[0].correction));
+  const corrected = (body.correction && body.correction.corrected) || (body.near && body.near.corrected) || '';
+  const label = (body.correction && body.correction.label) || (body.near && body.near.label) || '';
+  check(`«${q}» names the brand it answered for`, isFlix(corrected), JSON.stringify(corrected));
+  check(`«${q}» carries the correction card`, isFlix(label), JSON.stringify(label));
+  check(`«${q}» answers only فليكس rows`, namesOf(body).length > 0 && namesOf(body).every(isFlix), JSON.stringify(namesOf(body).slice(0, 4)));
+  check(`«${q}» marks those rows «قريب من»`, correctedRows(body).every((p) => p.tier === 'near'), JSON.stringify(correctedRows(body).map((p) => p.tier)));
 }
-const wrongLetter=await search('بيوريفاميم');
-check('one wrong letter is a suggestion, not a direct result', names(wrongLetter.body).length===0 && wrongLetter.body.near?.items[0]?.id===106, JSON.stringify(wrongLetter.body));
-// the row the folded-letter pass would have handed over is now only ever a question
+const wrongLetter = await search('بيوريفاميم');
+check('one wrong letter answers the right drug, not the fold', namesOf(wrongLetter.body).length > 0 && namesOf(wrongLetter.body).every((n) => n.includes('بيوريفامين')), JSON.stringify(namesOf(wrongLetter.body).slice(0, 3)));
+check('and it asks before it settles', !!(wrongLetter.body.correction || (wrongLetter.body.near || {}).corrected), JSON.stringify(wrongLetter.body.correction || wrongLetter.body.near));
 const typo = await search('فيلكس');
-check('«فيلكس» never answers «فلكس جرين» as a result', !names(typo.body).includes('فلكس جرين كريم 50 جم'), JSON.stringify(names(typo.body)));
+check('«فيلكس» never answers «فلكس جرين» as a result', !namesOf(typo.body).some((n) => n.includes('فلكس جرين')), JSON.stringify(namesOf(typo.body).slice(0, 5)));
+// A spelling that is right is answered as it is: no card, and nothing marked «قريب من».
+const right = await search('فليكس بخاخ');
+check('a correct spelling answers without a card', namesOf(right.body).length > 0 && !right.body.correction && !(right.body.near || {}).corrected, JSON.stringify(right.body.near || null));
+check('and no correction is offered for it', !right.body.correction && !(right.body.near || {}).corrected, JSON.stringify(right.body.near || null));
 
 // 3. a form word on its own still lists the shelf, and asks nothing: «بخاخ» is not a medicine name
 const generic = await search('بخاخ');

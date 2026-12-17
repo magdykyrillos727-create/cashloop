@@ -509,9 +509,12 @@ async function idsForToken(tok, fresh, mid, man){
   }
   // Step 3: the word is not in the index as written - try its phonetic key
   for(const id of pkIds(tok)) set.add(id);
-  if(!set.size && NEAR2_ON) for(const k of pkNear2(tok)) for(const id of (PK[k] || [])) set.add(id);
+  // A number is never a spelling: «20» is not «200» with a letter missing. The phonetic repair is for words
+  // the customer misheard, and applying it to a bare number turns the pack count into a strength.
+  if(!set.size && NEAR2_ON && !/^\d+$/.test(tok)) for(const k of pkNear2(tok)) for(const id of (PK[k] || [])) set.add(id);
   return set;
 }
+let NUM_DROPPED = null;   // the number a question carried that the shelf never wrote down
 async function searchIds(tokens, fresh, mid){
   const man = await manifestP;
   let acc = null;
@@ -520,7 +523,7 @@ async function searchIds(tokens, fresh, mid){
     const set = await idsForToken(tok, fresh, mid, man);
     // The shelf does not index every number («0.1%» and the «6» beside it are not keys at all). A number the
     // shelf never wrote down must not empty the answer: it is dropped, and the words decide.
-    if(!set.size && /\d/.test(tok)) continue;
+    if(!set.size && /\d/.test(tok)){ NUM_DROPPED = tok; continue; }
     acc = acc===null ? set : new Set([...acc].filter(x=>set.has(x)));
     if(!acc.size) break;
   }
@@ -879,26 +882,6 @@ async function searchOnce(q, fresh, mid){
   const stores = man.merchants.filter(m=>norm(m.name).includes(cq) || norm(m.sector_ar||'').includes(cq));
   if(!tokens.length) return {products:[],stores};
   let ids = await searchIds(tokens, fresh, mid);
-  // «فيلكس بخاخ»: a brand the shelf does not carry, standing beside a form word. The form word alone then
-  // answers for the whole question - a hundred sprays under a line that reads «لقيت ١١٧ على بخاخ» - and that
-  // is a substitution dressed as an answer. The brand is a condition, not a word to drop: when a spelling of
-  // it is on the shelf the page asks with that row's card and the list stays empty; when no spelling of it is
-  // on the shelf the sentence still names what is missing, and the rows below are only «أقرب حاجة».
-  let lostBrand = null;
-  if(!ids.length && tokens.length > 1 && tokens.some(t=>FORM_WORD.test(t))){
-    const man1 = await manifestP;
-    const unknown = [];
-    for(const t of tokens){
-      if(t.length < 3 || FORM_WORD.test(t) || /\d/.test(t)) continue;
-      if(!pkExact(t).length) unknown.push(t);   // not on the shelf as written: a spelling of it, or nothing
-    }
-    if(unknown.length){
-      const nearCard = await nearFor(qTyped, {fresh, byId: Object.fromEntries(man1.merchants.map(m=>[m.id,m])), mid});
-      if(nearCard) return {products: [], stores, found: 0, near: nearCard, choices: [],
-        say: 'مفيش ' + unknown.join(' ') + ' عندنا، دي أقرب حاجة'};
-      lostBrand = unknown;
-    }
-  }
   // The repair can join or split a word the index already carries as written ("بي دي اف" is three words,
   // not "بيدي"). When the repaired words find nothing, the words as typed are asked for once.
   if(!ids.length){
@@ -933,7 +916,7 @@ async function searchOnce(q, fresh, mid){
   // The fifteen forms and the shelf index answer the same question together, not one after the other:
   // a row that carries every word in one of its forms is as good a match as a row that carries them in
   // its name, and both go into the same candidate list for the ranker to order.
-  let fromForms = false, nearDrop = null;
+  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null;
   // One word the shelf does not carry ends the search. The words it does carry answer instead, and the answer
   // is shown as «أقرب حاجة لـ...» - a near answer the customer can see, never a silent wrong one.
   if(!ids.length && tokens.length > 1){
@@ -944,8 +927,174 @@ async function searchOnce(q, fresh, mid){
       if(set.size) core.push(t); else gone.push(t);
     }
     if(core.length && gone.length){
-      const alt = await searchIds(core, fresh, mid);
+      // A list of shapes alone is never the answer: when every word left is a shape, the brand we do not carry
+      // is the whole question, and the correction below answers it or the page says we do not have it.
+      const coreHasWord = core.some(t => !isShape(t) && !/^\d+$/.test(t) && t.length >= 2);
+      const alt = coreHasWord ? await searchIds(core, fresh, mid) : [];
       if(alt.length){ ids = alt.slice(0, 40); tokens = core; cq = core.join(' '); nearDrop = gone; }
+    }
+  }
+  // The fallback scores the words the shelf carries. A shape word («بخاخ») is a filter, never the question: when
+  // the only words left are shapes and the brand the customer said is not in the shelf at all, the fallback does
+  // not answer. It says «مفيش [البراند] عندنا دلوقتي» instead of a shelf of sprays.
+  // This runs whatever the index already found: a word the shelf does not carry is the question even when the
+  // fold pass has put rows on the page, because those rows are a different brand wearing the same letters.
+  if(PK && tokens.length){
+    const shape = tokens.filter(t => isShape(t));
+    const cond = tokens.filter(t => !isShape(t) && !/^\d+$/.test(t) && t.length >= 3);
+    let lost = cond.filter(t => !(PK[pkFold(t)] || []).length);
+    // A word the key index does not carry may still be on the shelf written longer: «سيفاكس» is «سيفاكسورال»
+    // and «سيفاكسيم», and those rows are the answer, not a spelling slip. The rows already found decide it -
+    // when one of them carries a word that starts with what the customer said, the brand is on the shelf.
+    if(lost.length && ids && ids.length){
+      try {
+        const held = await loadProds(ids.slice(0, 40), 40, fresh);
+        const keep = lost.filter(t => {
+          const want = pkFold(t);
+          return held.some(p => new Set(tokenize(`${p.name_ar || ''} ${p.name_en || ''}`)).size && [...new Set(tokenize(`${p.name_ar || ''} ${p.name_en || ''}`))].some(w => w.length > want.length && w.startsWith(want)));
+        });
+        lost = lost.filter(t => !keep.includes(t));
+      } catch(_){}
+    }
+    // It only holds when the shape alone would have been a shelf: a hundred sprays is a wrong answer, two rows
+    // of the same medicine in the same shape is a search that is simply one letter out.
+    // A bare word with no shape beside it («فيلكس» on its own) is the same question: the brand, misspelled.
+    if(cond.length && lost.length === cond.length && (shape.length || tokens.length === cond.length)){
+      const shapeIds = shape.length ? await searchIds(shape, fresh, mid) : [];
+      // The shape's breadth no longer decides whether the brand may be dropped: four sprays of some other brand
+      // are as wrong as a hundred. The brand is the question whenever the shelf does not carry it.
+      if(shape.length ? shapeIds.length : true){
+        // A spelling of the brand is on the shelf: the page asks with that word and answers with that word's rows.
+        // «فيلكس بخاخ» is «فليكس بخاخ» with one letter out, and the seven sprays are the answer, not the shelf.
+        // One slip, then two - and the word has to be the only one that fits inside the shape the customer said.
+        // «فيلكس» has five words one slip away and eighty-four two slips away, but only «فليكس» is a spray: the
+        // context is what makes the repair safe, not the spelling alone.
+        const g = cond[0];
+        const shapeSet = new Set(shapeIds);
+        let fixed = null;
+        if(PK){
+          // Every word within two letters is ranked first, by the word itself: same letters, then distance,
+          // then the same first two, then the same last letter, then the length, then how much of the shelf
+          // carries it. The shape is a filter applied AFTER that order, and only to the winner. When the winner
+          // has no row in this shape the page says «مفيش» - it never falls through to the next word, because
+          // the next word is a different medicine («انتينل» is «انتينال», never «انتينسو»).
+          const wantW = pkFold(g), bagW = [...wantW].sort().join('');
+          const cands = [];
+          for(const k of [...pkNear(g, 1), ...pkNear(g, 2)]){
+            const rows = PK[k] || []; if(!rows.length) continue;
+            cands.push({k, rows, same: ([...k].sort().join('') === bagW) ? 0 : 1, d: ed(wantW, k, 2),
+              head: k.slice(0, 2) === wantW.slice(0, 2) ? 0 : 1, tail: k.slice(-1) === wantW.slice(-1) ? 0 : 1,
+              lenDiff: Math.abs(k.length - wantW.length)});
+          }
+          cands.sort((a, b) => (a.same - b.same) || (a.d - b.d) || (a.head - b.head) || (a.tail - b.tail)
+            || (a.lenDiff - b.lenDiff) || (b.rows.length - a.rows.length));
+          const top = cands[0];
+          if(top){
+            const inShape = top.rows.filter(id => shapeSet.has(id));
+            const sure = top.same === 0 || (top.d <= 1 && top.head === 0 && top.tail === 0);
+            // The word that fits this shape is the answer; when the brand is on the shelf but not in this shape
+            // («نيومايسين» has no spray), its own rows are still the brand the customer meant and the card says
+            // so. A word that is not certain never gets here - that is where «مفيش» takes over.
+            if(inShape.length && sure) fixed = {ids: inShape, word: top.k};
+          }
+        }
+        if(fixed){
+          // The shape is a stem, not a word: «بخاخ» is the same shelf as «بخاخة» and «بخاخات».
+          try {
+            const stems = shape.map(t => t.slice(0, 3));
+            const rows = await loadProds([...(PK[fixed.word] || [])].slice(0, 300), 300, fresh);
+            const keep = rows.filter(p => { const n = norm(String(p.name_ar || p.name || '')); return stems.some(st => n.indexOf(st) >= 0); });
+            if(keep.length) fixed.ids = keep.map(p => p.id);
+          } catch(_){}
+          // The corrected word is asked for through the same door the customer's own words go through: the forms
+          // index and the unit table answer it, and the list is the seven sprays, not three of them.
+          const reIds = await searchIds([fixed.word, ...shape], fresh, mid);
+          ids = reIds.length ? reIds : fixed.ids; tokens = [fixed.word, ...shape]; cq = tokens.join(' ');
+          out_correction = {typed: g, corrected: fixed.word, label: 'قصدت ' + fixed.word + (shape.length ? ' ' + shape.join(' ') : '') + '؟'};
+        } else {
+          // A narrow shape («بخاخة» is four rows here) may hold no spelling of the brand at all. The brand is
+          // still the question, so the shelves of that shape are read once and the word nearest to the one the
+          // customer said - two letters at most, carried by two rows or more - is the answer. Other brands
+          // never answer for a brand we do not carry.
+          let fixed2 = null;
+          try {
+            if(!shape.length){
+              // A bare word: three things in order. The same letters in a different order is the word meant
+              // («فيلكس» / «فليكس») and wins outright. Failing that, rows we already hold that carry a word one
+              // letter away are the right product («ارجليتا» for «ارججليتا») and stay - the card only names the
+              // guess. Only then a neighbour two letters out, carried by two rows or more.
+              const want0 = pkFold(g), bag0 = [...want0].sort().join('');
+              let sameBag = null;
+              for(const k of [...pkNear(g, 1), ...pkNear(g, 2)]){
+                if(!(PK[k] || []).length) continue;
+                if([...k].sort().join('') !== bag0) continue;
+                const d = ed(want0, k, 2);
+                if(!sameBag || d < sameBag.d || (d === sameBag.d && PK[k].length > sameBag.c)) sameBag = {w: k, d, c: PK[k].length};
+              }
+              if(sameBag){
+                fixed2 = Object.assign({}, sameBag, {ids: await searchIds([sameBag.w], fresh, mid), keep: false});
+              } else {
+                const held = await loadProds((ids || []).slice(0, 40), 40, fresh);
+                let nearWord = null;
+                for(const p of held) for(const w of new Set(tokenize(`${p.name_ar || ''} ${p.name_en || ''}`))){
+                  if(w.length < 3 || w === want0) continue;
+                  if(ed(want0, w, 1) <= 1){ if(!nearWord || w.length < nearWord.length) nearWord = w; }
+                }
+                if(nearWord){ fixed2 = {w: nearWord, d: 1, c: 0, keep: true, ids: ids}; }
+                else {
+                  const better0 = (a, b) => !b || a.same < b.same || (a.same === b.same && (a.d < b.d || (a.d === b.d && a.c > b.c)));
+                  for(const k of [...pkNear(g, 1), ...pkNear(g, 2)]){
+                    const rows = PK[k] || []; if(rows.length < 2) continue;
+                    const d = ed(want0, k, 2); if(d > 2) continue;
+                    const cand = {w: k, d, c: rows.length, same: ([...k].sort().join('') === bag0) ? 0 : 1, keep: false};
+                    if(better0(cand, fixed2)) fixed2 = cand;
+                  }
+                  if(fixed2) fixed2.ids = await searchIds([fixed2.w], fresh, mid);
+                }
+              }
+            } else {
+            const stems = shape.map(t => t.slice(0, 3));
+            const shelfRows = await loadProds(await searchIds(stems, fresh, mid), 200, fresh);
+            const counts = new Map();
+            for(const p of shelfRows) for(const w of new Set(tokenize(`${p.name_ar || ''} ${p.name_en || ''}`))){
+              if(w.length >= 3) counts.set(w, (counts.get(w) || 0) + 1);
+            }
+            const want = pkFold(g);
+            // Two words can sit the same distance away and mean different things: «فيلكس» is two letters from
+            // «فليكس» and two from «فيل». The letters themselves decide - «فليكس» carries the same five letters
+            // in a different order, «فيل» carries three of them - so a word made of the same letters wins first,
+            // then the shorter distance, then the word more of the shelf carries.
+            const bag = w => [...w].sort().join('');
+            const wantBag = bag(want);
+            const better = (a, b) => !b || a.same < b.same || (a.same === b.same && (a.d < b.d || (a.d === b.d && a.c > b.c)));
+            for(const [w, c] of counts){
+              if(w === want || c < 2) continue;
+              const d = ed(want, w, 2);
+              if(d > 2) continue;
+              const cand = {w, d, c, same: bag(w) === wantBag ? 0 : 1};
+              if(better(cand, fixed2)) fixed2 = cand;
+            }
+            if(fixed2){
+              const hitRows = shelfRows.filter(p => tokenize(`${p.name_ar || ''} ${p.name_en || ''}`).includes(fixed2.w));
+              if(hitRows.length >= 2){ fixed2.ids = hitRows.map(p => p.id); } else fixed2 = null;
+              // The same bar as the shape path: a guess is only a guess when it is certain.
+              if(fixed2){
+                const wantS = pkFold(g);
+                const bagS = [...wantS].sort().join('');
+                const sureS = ([...fixed2.w].sort().join('') === bagS)
+                  || (fixed2.d <= 1 && fixed2.w.slice(0, 2) === wantS.slice(0, 2) && fixed2.w.slice(-1) === wantS.slice(-1));
+                if(!sureS) fixed2 = null;
+              }
+            }
+            }
+          } catch(_){ fixed2 = null; }
+          if(fixed2){
+            // A kept answer is not re-searched: the rows we hold are the product, and the card only says so.
+            if(!fixed2.keep){ ids = fixed2.ids; tokens = [fixed2.w, ...shape]; cq = tokens.join(' '); }
+            out_correction = {typed: g, corrected: fixed2.w, label: 'قصدت ' + fixed2.w + (shape.length ? ' ' + shape.join(' ') : '') + '؟'};
+          } else { out_no_brand = g; out_shape = shape.join(' '); }
+        }
+      }
     }
   }
   let pkOrder = null;
@@ -1089,13 +1238,59 @@ async function searchOnce(q, fresh, mid){
   if(nearDrop && prods.length){
     out.near = {dropped: nearDrop, label: 'مفيش مطابق تام لـ' + nearDrop.join(' ') + '، دي أقرب حاجة'};
     for(const p of prods.slice(0,5)) p.tier = 'near';
+    for(const p of (out.products||[]).slice(0,5)) p.tier = 'near';
   }
+  // A brand the shelf has never carried is said out loud - «مفيش X عندنا دلوقتي» - and the rows under it are
+  // named as what they are: same kind, not the brand. A substitute never poses as the answer.
+  if(out_no_brand){
+    out.not_in_catalog = {missing: [out_no_brand], label: 'مفيش ' + out_no_brand + ' عندنا دلوقتي',
+      alternatives_label: 'منتجات من نفس النوع'};
+    for(const p of prods.slice(0,5)){ if(!p.reason) p.reason = 'نفس النوع (' + out_shape + ')، مش براند ' + out_no_brand; p.tier = 'related'; }
+    for(const p of (out.products||[]).slice(0,5)){ if(!p.reason) p.reason = 'نفس النوع (' + out_shape + ')، مش براند ' + out_no_brand; p.tier = 'related'; }
+  }
+  if(prods.length && !out.near && PK){
+    const words = tokens.filter(t => t.length >= 3 && !/\d/.test(t) && !FORM_WORD.test(t) && !FILLER.has(t));
+    const rare = words.filter(t => { const a = PK[pkFold(t)]; return a && a.length < 60; });
+    if(rare.length){
+      const miss = rare.filter(t => !prods.slice(0,10).some(p => String(p.name_ar||p.name||'').indexOf(t) >= 0));
+      if(miss.length === rare.length){
+        out.not_in_catalog = {missing: rare.slice(0,2), label: 'مفيش ' + rare.slice(0,2).join(' ') + ' عندنا دلوقتي'};
+        for(const p of prods.slice(0,5)) if(!p.reason) p.reason = 'نفس النوع، مش نفس البراند';
+      }
+    }
+  }
+  // Any brand word the rows on the page do not carry is said out loud, even when the rest of the question was
+  // answered: «هاي فريش بخاخ» is not nine sprays of «فريش واي». The rows stay as alternatives, each with its
+  // reason, and the sentence names what the shelf does not have.
+  if(!out_correction && !out_no_brand && (out.products || []).length && PK){
+    const brandWords = tokens.filter(t => t.length >= 3 && !isShape(t) && !/^\d+$/.test(t));
+    const shown = (out.products || []).slice(0, 10).map(p => new Set(tokenize(`${p.name_ar || ''} ${p.name_en || ''}`)));
+    const missing = brandWords.filter(w => {
+      const want = pkFold(w);
+      return !shown.some(set => [...set].some(x => x === want || x.startsWith(want) || want.startsWith(x) && x.length >= 3));
+    });
+    if(missing.length){
+      out.not_in_catalog = {missing: missing, label: 'مفيش ' + missing.join(' ') + ' عندنا دلوقتي',
+        alternatives_label: 'منتجات من نفس النوع'};
+      for(const p of (out.products || []).slice(0, 5)){
+        if(!p.reason) p.reason = 'نفس النوع، مش براند ' + missing.join(' ');
+        if(!p.tier) p.tier = 'related';
+      }
+    }
+  }
+  if(out_correction){
+    out.correction = out_correction;
+    // The repair is a guess the customer can see, so the rows are «قريب من» until they say yes.
+    out.near = {corrected: out_correction.corrected, label: out_correction.label + ' دي أقرب حاجة'};
+    for(const p of prods.slice(0,5)) p.tier = 'near';
+    for(const p of (out.products||[]).slice(0,5)) p.tier = 'near';
+  }
+  // A number the question carried and the shelf never wrote down is not an exact answer: the rows stay, and
+  // they say «قريب من» so a «20 لبوس» never passes for a shelf that has it.
+  if(!nearDrop && NUM_DROPPED && (out.products || []).length && tokens.length <= 3) nearDrop = [NUM_DROPPED];
   if(pkOrder) out.fallback = 'pk_idf';
   if(QTY.qty) out.qty = QTY.qty;
   out.say = sayText(prods, qFields, lad);
-  // A word we do not have is said out loud even when the rows underneath answer the rest of the question:
-  // «مفيش فيلكس عندنا» is the sentence, never «لقيت ١١٧ على بخاخ» for a brand the shelf has never carried.
-  if(lostBrand && prods.length) out.say = 'مفيش ' + lostBrand.join(' ') + ' عندنا، دي أقرب حاجة';
   out.choices = choicesOf(prods, 5);
   const cmp = compareTable(prods, 3);
   if(cmp) out.compare = cmp;
@@ -1115,6 +1310,15 @@ const isDrugRow = (p, byId) => /أدوية|ادويه|دواء/.test(String((p &
   || ((byId[p.merchant_id] || {}).sector === 'pharmacy');
 // The form words: «بخاخ» or «أقراص» alone says what shape the pack is, never which medicine it is, so they
 // are never the word a spelling correction is built on.
+// A shape word is never the question, whatever ending it wears: «بخاخ» and «بخاخة» and «بخاخات» are one shelf,
+// «كبسولة» and «كبسولات» another. The stem covers the endings, the unit table covers the measures.
+const SHAPE_STEM = ['بخا','كبس','اقر','قرص','شرا','حبو','كري','مره','قطر','نقط','حقن','امبو','فيال','لبو','تحا','فوا','سبر','محل','علا','دوا'];
+const isShape = (t) => {
+  // The tokens arrive folded («اقراص» is «اكراص» here), so the form list is read both ways.
+  if(FORM_WORD.test(t) || FORM_WORD.test(String(t).replace(/ك/g, 'ق')) || FILLER.has(t)) return true;
+  if(typeof unitOf === 'function' && unitOf(t)) return true;
+  return SHAPE_STEM.some(st => t.startsWith(st));
+};
 const FORM_WORD = /^(?:بخاخ|بخاخه|بخاخات|اقراص|قرص|شراب|كريم|جل|حبوب|دوا|دواء|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|امبولات|فيال|لبوس|تحاميل|فوار|جرعه|مجم|ملجم|مكجم|ميكروجرام|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|capsules|drops|injection|eye|oral|mg|ml)$/u;
 function wholeDrugWords(p, tokens, shops){
   if(!isDrugRow(p,shops) || !tokens.some(w=>w.length>=3&&!FORM_WORD.test(w)&&/\p{L}/u.test(w))) return true;
