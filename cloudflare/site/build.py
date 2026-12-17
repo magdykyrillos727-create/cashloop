@@ -84,9 +84,15 @@ print('images: %d from the product, %d bound by code, %d placeholder, %d none (%
 _aliases={}
 _alias_rows=[]
 _al_path=_cat.replace('.json','.aliases.json')
+# A product is indexed under at most this many written spellings. The measurement found the gain flat after
+# ten, and a spelling no query ever matched only makes the index bigger and the phone read more of it. The
+# generation is not touched: this only refuses to carry more than ten of what it produced.
+ALIAS_CAP=10
 if os.path.exists(_al_path):
     for _r in json.load(open(_al_path)):
-        _aliases.setdefault(int(_r['product_id']),[]).append(_r['alias'])
+        _p=int(_r['product_id'])
+        if len(_aliases.get(_p,[])) < ALIAS_CAP:
+            _aliases.setdefault(_p,[]).append(_r['alias'])
 site='/tmp/site'
 # Every photo ships in this project (about 11k small webp files, well under the 20k-file limit), so image URLs stay
 # site-relative. The hyper photos used to be pointed at a second Pages project; that project does not carry them.
