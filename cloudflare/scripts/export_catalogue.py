@@ -27,6 +27,9 @@ PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 's
 # not be dropped without anyone noticing - which is what happened to active_ingredient: it was written into D1
 # and the static build shipped without it, so 24,052 products carried an ingredient the site could not see.
 OPTIONAL_COLS = ['active_ingredient', 'strength', 'form', 'pack_count', 'size', 'usage']
+# Where the name-parsed fields come from, and which of them are merged into the row.
+FIELDS_CSV = os.environ.get('FIELDS_CSV', '/tmp/fields_by_sku.csv')
+EXTRA_FIELDS = ['strength', 'form', 'pack_count', 'size', 'barcode']
 
 
 def query(sql):
@@ -55,6 +58,25 @@ def main():
     if skipped:
         print('not in the table yet, not exported:', ', '.join(skipped))
     rows = query('SELECT %s FROM products WHERE COALESCE(hidden,0)=0 ORDER BY id' % ', '.join(cols))
+    # What the pack says about itself is not all in the database: strength, form, pack count and size are read
+    # out of the name by the search agent's parser, which writes them to a CSV keyed by sku. They are merged
+    # here so the static build carries them, because a field the site cannot see is a field the customer never
+    # gets. No file, no column or no value is not an error: the row carries what it has and the build measures
+    # the coverage instead of assuming it.
+    extra = {}
+    if os.path.exists(FIELDS_CSV):
+        import csv as _csv
+        with open(FIELDS_CSV, encoding='utf-8-sig', newline='') as fh:
+            for r in _csv.DictReader(fh):
+                sku = (r.get('sku') or '').strip()
+                if not sku:
+                    continue
+                got = {k: (r.get(k) or '').strip() for k in EXTRA_FIELDS if (r.get(k) or '').strip()}
+                if got:
+                    extra[sku] = got
+        print('fields csv %s: %d skus with a value' % (FIELDS_CSV, len(extra)))
+    else:
+        print('no fields csv at %s - strength/form/pack_count/size left out' % FIELDS_CSV)
     # One row on the shelf, one price per sellable unit. A meal sold in three sizes and a medicine sold as
     # a strip and as a box are both stored this way, and the storefront draws the units as chips and prices
     # the one the customer picks. The variants have to travel with the product or the shelf has no chips.
@@ -94,6 +116,11 @@ def main():
         slot = cat.get(str(p['merchant_id']))
         if slot is None:
             continue
+        # The database wins and the file only fills what is empty: a parsed value must never overwrite a value
+        # that came from the record. An empty stays empty - nothing here guesses a strength or a pack count.
+        for k, v in (extra.get(p.get('sku')) or {}).items():
+            if not (p.get(k) or ''):
+                p[k] = v
         p['price'] = p['price_cents']
         slot['products'].append(p)
     # The chips the store page draws above the shelf, in the order the printed menu has them. The old app
