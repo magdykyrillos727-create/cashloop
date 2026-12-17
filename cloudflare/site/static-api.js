@@ -879,6 +879,26 @@ async function searchOnce(q, fresh, mid){
   const stores = man.merchants.filter(m=>norm(m.name).includes(cq) || norm(m.sector_ar||'').includes(cq));
   if(!tokens.length) return {products:[],stores};
   let ids = await searchIds(tokens, fresh, mid);
+  // «فيلكس بخاخ»: a brand the shelf does not carry, standing beside a form word. The form word alone then
+  // answers for the whole question - a hundred sprays under a line that reads «لقيت ١١٧ على بخاخ» - and that
+  // is a substitution dressed as an answer. The brand is a condition, not a word to drop: when a spelling of
+  // it is on the shelf the page asks with that row's card and the list stays empty; when no spelling of it is
+  // on the shelf the sentence still names what is missing, and the rows below are only «أقرب حاجة».
+  let lostBrand = null;
+  if(!ids.length && tokens.length > 1 && tokens.some(t=>FORM_WORD.test(t))){
+    const man1 = await manifestP;
+    const unknown = [];
+    for(const t of tokens){
+      if(t.length < 3 || FORM_WORD.test(t) || /\d/.test(t)) continue;
+      if(!pkExact(t).length) unknown.push(t);   // not on the shelf as written: a spelling of it, or nothing
+    }
+    if(unknown.length){
+      const nearCard = await nearFor(qTyped, {fresh, byId: Object.fromEntries(man1.merchants.map(m=>[m.id,m])), mid});
+      if(nearCard) return {products: [], stores, found: 0, near: nearCard, choices: [],
+        say: 'مفيش ' + unknown.join(' ') + ' عندنا، دي أقرب حاجة'};
+      lostBrand = unknown;
+    }
+  }
   // The repair can join or split a word the index already carries as written ("بي دي اف" is three words,
   // not "بيدي"). When the repaired words find nothing, the words as typed are asked for once.
   if(!ids.length){
@@ -1073,6 +1093,9 @@ async function searchOnce(q, fresh, mid){
   if(pkOrder) out.fallback = 'pk_idf';
   if(QTY.qty) out.qty = QTY.qty;
   out.say = sayText(prods, qFields, lad);
+  // A word we do not have is said out loud even when the rows underneath answer the rest of the question:
+  // «مفيش فيلكس عندنا» is the sentence, never «لقيت ١١٧ على بخاخ» for a brand the shelf has never carried.
+  if(lostBrand && prods.length) out.say = 'مفيش ' + lostBrand.join(' ') + ' عندنا، دي أقرب حاجة';
   out.choices = choicesOf(prods, 5);
   const cmp = compareTable(prods, 3);
   if(cmp) out.compare = cmp;
