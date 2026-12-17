@@ -29,7 +29,12 @@ PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 's
 OPTIONAL_COLS = ['active_ingredient', 'strength', 'form', 'pack_count', 'size', 'usage']
 # Where the name-parsed fields come from, and which of them are merged into the row.
 FIELDS_CSV = os.environ.get('FIELDS_CSV', '/tmp/fields_by_sku.csv')
-EXTRA_FIELDS = ['strength', 'form', 'pack_count', 'size', 'barcode']
+EXTRA_FIELDS = ['brand', 'strength', 'form', 'pack_count', 'size', 'barcode']
+# A brand is only a brand where the shelf has brands. The parser's rule is «the first words before a form word or a
+# number», which on a pharmacy row gives the maker and on a hyper row gives the product itself: «أرز مصري» and
+# «زيت عباد الشمس» are types, not brands. A wrong brand on a card is worse than an empty one, so it is written
+# for the pharmacy only; the other sections keep the field empty.
+BRAND_SECTORS = {'pharmacy'}
 
 
 def query(sql):
@@ -134,6 +139,7 @@ def main():
             if seen:
                 p['colour'] = ', '.join(seen[:8])
     cat = {}
+    sector_of = {str(m['id']): m.get('sector') for m in merchants}
     for m in merchants:
         cat[str(m['id'])] = {'meta': m, 'products': []}
     for p in rows:
@@ -143,6 +149,8 @@ def main():
         # The database wins and the file only fills what is empty: a parsed value must never overwrite a value
         # that came from the record. An empty stays empty - nothing here guesses a strength or a pack count.
         for k, v in (extra.get(p.get('sku')) or {}).items():
+            if k == 'brand' and sector_of.get(str(p.get('merchant_id'))) not in BRAND_SECTORS:
+                continue
             if not (p.get(k) or ''):
                 p[k] = v
         p['price'] = p['price_cents']
