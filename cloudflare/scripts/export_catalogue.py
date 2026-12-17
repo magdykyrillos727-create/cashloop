@@ -39,6 +39,11 @@ EXTRA_FIELDS = ['product_type', 'brand', 'strength', 'form', 'pack_count', 'size
 # «زيت عباد الشمس» are types, not brands. A wrong brand on a card is worse than an empty one, so it is written
 # for the pharmacy only; the other sections keep the field empty.
 BRAND_SECTORS = {'pharmacy'}
+# Completeness on each type's own fields, measured on the built catalogue (34,685 rows, field file v6):
+# 76.66% when the brand is not required outside the pharmacy, 68.23% when it is. The second figure is the
+# stricter reading of the applicability map and is lower than the number quoted in the v6 commit message
+# (74.85%) - that one was wrong; the measured figure is 68.23% and it is recorded here so the repository
+# carries the right number even though the commit message cannot be rewritten.
 
 
 def query(sql):
