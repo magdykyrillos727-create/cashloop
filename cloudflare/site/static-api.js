@@ -879,19 +879,6 @@ async function searchOnce(q, fresh, mid){
     NEAR2_ON = true;
     try { ids = await searchIds(tokens, fresh, mid); } finally { NEAR2_ON = false; }
   }
-  // Nothing exact: one word at a time is taken out of the sentence and the shelf is asked again.
-  // What comes back is only ever shown under a line that names the word that was left out - it is never
-  // counted as a match, and the answer above it still says there is none.
-  let nearRows = null;
-  if(!ids.length && tokens.length > 1){
-    const tries = tokens.length <= 6 ? tokens.map((_, i) => i) : tokens.map((t, i) => [t.length, i]).sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
-    for(const drop of tries){
-      const kept = tokens.filter((_, i) => i !== drop);
-      if(!kept.some(t => t.length >= 4)) continue;
-      const alt = await searchIds(kept, fresh, mid);
-      if(alt.length && alt.length <= 25){ nearRows = {rows: alt.slice(0,3), dropped: [tokens[drop]]}; break; }
-    }
-  }
   // The results page shows a hundred and twenty at most. When the index holds more than that, say so
   // rather than printing a total we never counted: the number under the list must be a number we have.
   const CAP = 120;
@@ -992,14 +979,6 @@ async function searchOnce(q, fresh, mid){
   // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one
   // letter moved, missing, doubled or added is looked up, and the row it finds is offered as a card with a
   // question. The list itself stays empty - the customer answers, the shelf never picks for them.
-  if(!prods.length && nearRows){
-    const rows = (await loadProds(nearRows.rows, nearRows.rows.length, fresh)).filter(Boolean);
-    if(rows.length) out.closest = {
-      dropped: nearRows.dropped,
-      label: 'مفيش مطابق لـ' + nearRows.dropped.join(' ') + '، دي أقرب حاجة',
-      rows: rows.map(p => ({id: p.id, name: p.name, brand: p.brand, price: p.price, strength: p.strength, form: p.form, size: p.size}))
-    };
-  }
   out.say = sayText(prods, qFields, lad);
   out.choices = choicesOf(prods, 5);
   const cmp = compareTable(prods, 3);
