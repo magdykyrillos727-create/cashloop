@@ -28,7 +28,10 @@ PRODUCT_COLS = ['id', 'merchant_id', 'sku', 'name_ar', 'name_en', 'category', 's
 # and the static build shipped without it, so 24,052 products carried an ingredient the site could not see.
 OPTIONAL_COLS = ['active_ingredient', 'strength', 'form', 'pack_count', 'size', 'usage']
 # Where the name-parsed fields come from, and which of them are merged into the row.
-FIELDS_CSV = os.environ.get('FIELDS_CSV', '/tmp/fields_by_sku.csv')
+# The field file travels with the repository: a build on CI has no /tmp copy, and a deploy that silently
+# shipped without the fields would be worse than no deploy. FIELDS_CSV still overrides it for a one-off run.
+FIELDS_CSV = os.environ.get('FIELDS_CSV') or os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                         '..', 'data', 'fields_by_sku.csv')
 EXTRA_FIELDS = ['product_type', 'brand', 'strength', 'form', 'pack_count', 'size', 'barcode', 'active_ingredient',
                 'colour', 'type', 'meal', 'dish']
 # A brand is only a brand where the shelf has brands. The parser's rule is «the first words before a form word or a
