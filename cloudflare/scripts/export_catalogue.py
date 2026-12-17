@@ -33,7 +33,7 @@ OPTIONAL_COLS = ['active_ingredient', 'strength', 'form', 'pack_count', 'size', 
 FIELDS_CSV = os.environ.get('FIELDS_CSV') or os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                          '..', 'data', 'fields_by_sku.csv')
 EXTRA_FIELDS = ['product_type', 'brand', 'strength', 'form', 'pack_count', 'size', 'barcode', 'active_ingredient',
-                'colour', 'type', 'meal', 'dish']
+                'colour', 'type', 'meal', 'dish', 'brand_index', 'match_key', 'strength_source']
 # A brand is only a brand where the shelf has brands. The parser's rule is «the first words before a form word or a
 # number», which on a pharmacy row gives the maker and on a hyper row gives the product itself: «أرز مصري» and
 # «زيت عباد الشمس» are types, not brands. A wrong brand on a card is worse than an empty one, so it is written
@@ -153,8 +153,13 @@ def main():
         # The database wins and the file only fills what is empty: a parsed value must never overwrite a value
         # that came from the record. An empty stays empty - nothing here guesses a strength or a pack count.
         for k, v in (extra.get(p.get('sku')) or {}).items():
-            if k == 'brand' and sector_of.get(str(p.get('merchant_id'))) not in BRAND_SECTORS:
-                continue
+            if k in ('brand', 'brand_index') and sector_of.get(str(p.get('merchant_id'))) not in BRAND_SECTORS:
+                # Outside the pharmacy the parser's brand is the product, not the maker. The one exception is
+                # the official generic marker: a row whose brand is exactly «generic» is a row the catalogue
+                # knows has no brand, and that is a fact worth carrying. Its brand_index stays empty, so the
+                # word never reaches an index that would match everything with everything.
+                if not (k == 'brand' and v.strip().lower() == 'generic'):
+                    continue
             if not (p.get(k) or ''):
                 p[k] = v
         p['price'] = p['price_cents']
