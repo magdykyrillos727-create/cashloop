@@ -1232,10 +1232,14 @@ async function searchOnce(q, fresh, mid){
   // question. The list itself stays empty - the customer answers, the shelf never picks for them.
   if(prods.length && !nearDrop){
     const nm0 = norm(prods[0].name_ar || prods[0].name || '');
-    const missing = tokens.filter(t => nm0.indexOf(t) < 0);
+    const missing = tokens.filter(t => !QTY_WORD.test(t) && !QTY_WORD.test(String(t).replace(/ك/g, 'ق')) && nm0.indexOf(t) < 0);
     if(missing.length) nearDrop = missing.slice(0,3);
   }
   if(nearDrop && prods.length){
+    // A count or a shape is never what the answer is «قريب من»: «شريطين بنادول» is six Panadols, not a near miss.
+    nearDrop = nearDrop.filter(t => !QTY_WORD.test(t) && !QTY_WORD.test(String(t).replace(/ك/g, 'ق')) && !isShape(t));
+  }
+  if(nearDrop && nearDrop.length && prods.length){
     out.near = {dropped: nearDrop, label: 'مفيش مطابق تام لـ' + nearDrop.join(' ') + '، دي أقرب حاجة'};
     for(const p of prods.slice(0,5)) p.tier = 'near';
     for(const p of (out.products||[]).slice(0,5)) p.tier = 'near';
@@ -1263,7 +1267,7 @@ async function searchOnce(q, fresh, mid){
   // answered: «هاي فريش بخاخ» is not nine sprays of «فريش واي». The rows stay as alternatives, each with its
   // reason, and the sentence names what the shelf does not have.
   if(!out_correction && !out_no_brand && (out.products || []).length && PK){
-    const brandWords = tokens.filter(t => t.length >= 3 && !isShape(t) && !/^\d+$/.test(t));
+    const brandWords = tokens.filter(t => t.length >= 3 && !isShape(t) && !QTY_WORD.test(t) && !QTY_WORD.test(String(t).replace(/ك/g, 'ق')) && !/^\d+$/.test(t) && !/^\d+(\.\d+)?$/.test(t));
     const shown = (out.products || []).slice(0, 10).map(p => new Set(tokenize(`${p.name_ar || ''} ${p.name_en || ''}`)));
     const missing = brandWords.filter(w => {
       const want = pkFold(w);
@@ -1312,6 +1316,9 @@ const isDrugRow = (p, byId) => /أدوية|ادويه|دواء/.test(String((p &
 // are never the word a spelling correction is built on.
 // A shape word is never the question, whatever ending it wears: «بخاخ» and «بخاخة» and «بخاخات» are one shelf,
 // «كبسولة» and «كبسولات» another. The stem covers the endings, the unit table covers the measures.
+// A count is not a brand. «شريطين بنادول» is six Panadols, and a page that says «مفيش شريطين عندنا» beside them
+// is telling the customer it did not understand a word it understood perfectly.
+const QTY_WORD = /^(?:شريط|شريطين|شرايط|شرائط|علبه|علبتين|علب|تلات|تلاته|ثلاثه|اتنين|اثنين|واحد|واحده|نص|ربع|كيلو|كيلوجرام|كيلوغرام|جرام|جرامات|عبوه|عبوتين|باكت|باكيت|كرتونه|دسته|دستتين|برشامه|برشامين|امبول|امبولات|ازازه|زجاجه|كيس|اكياس|شوال|شكاره)$/u;
 const SHAPE_STEM = ['بخا','كبس','اقر','قرص','شرا','حبو','كري','مره','قطر','نقط','حقن','امبو','فيال','لبو','تحا','فوا','سبر','محل','علا','دوا'];
 const isShape = (t) => {
   // The tokens arrive folded («اقراص» is «اكراص» here), so the form list is read both ways.
