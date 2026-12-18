@@ -48,7 +48,14 @@ async function formsIds(tokens, fresh){
 // ---- Step 3 + 4: phonetic keys and glued-token repair (client-side, no server call) ----
 let pkPMemo = null;
 const pkP = () => (pkPMemo || (pkPMemo = j('/data/pk.json').catch(() => null)));
-let BR_CACHE = null, HEAD = null, PURPOSE = null;
+let BR_CACHE = null, HEAD = null, PURPOSE = null, HEAD_CAT = null, EXACT = null, PWORDS = null;
+j('/data/purpose_words.json').then(m => { PWORDS = m || null; }).catch(() => {});
+let INTENT = null;
+j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {});
+// The shelf's own names, by their first word, arrive in the background: a question that contains a name as written
+// is a lookup, not a ranking problem.
+j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {});
+j('/data/head_cat.json').then(m => { HEAD_CAT = m || null; }).catch(() => {});
 j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {});
 j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {});
 j('/data/brands.json').then(m => { BR_CACHE = m; }).catch(() => {});
@@ -80,7 +87,20 @@ function pkDecode(s){
   }
   return out;
 }
+// The correction index is not needed to answer a plain question: it is started in the background the first time a
+// search runs, and the search that is running reads the shelf index instead of waiting for it.
+let PK_BOOT = null;
 async function pkReady(){
+  if(PK) return PK;
+  if(!PK_BOOT) PK_BOOT = (async () => {
+    const packed = await j('/data/pk_v.json').catch(() => null);
+    if(packed){ const o = {}; for(const k in packed) o[k] = pkDecode(packed[k]); PK = o; PKL = Object.keys(PK); return o; }
+    const m = await pkP();
+    PK = m || {}; PKL = Object.keys(PK); return PK;
+  })().catch(() => ({}));
+  return PK || {};
+}
+async function pkReadyBlocking(){
   if(PK) return PK;
   const packed = await j('/data/pk_v.json').catch(() => null);
   if(packed){
@@ -968,8 +988,20 @@ async function doSearch(q, mid){
     try { return await searchOnce(q, true, mid); } catch(_) { return { products: [], stores: [], soft: true }; }
   }
 }
+// The rows are 14.75 MB raw and about 1.5 MB on the wire, and every search today pays for the six buckets its
+// candidates land in. They are pulled once, in the background, the moment the first search runs: after that every
+// search reads from memory.
+let PREFETCHED = false;
+async function prefetchRows(){
+  if(PREFETCHED) return; PREFETCHED = true;
+  try{
+    const man = await manifestP; const NB = man.buckets;
+    for(let b = 0; b < NB; b++){ await j('/data/p/' + b + '.json').catch(() => null); }
+  }catch(_){}
+}
 async function searchOnce(q, fresh, mid){
   const man = await manifestP;
+  setTimeout(() => { prefetchRows(); }, 0);
   await pkReady();
   await aliasReady();
   const qTyped = q;                       // the words as they arrived, before any repair
@@ -1282,6 +1314,7 @@ async function searchOnce(q, fresh, mid){
     }catch(_){}
   }
   let prods = await loadProds(ids, CAP, fresh);
+  const PRODS0 = prods.slice();
   // A strength the question states narrows the candidates to that strength: «اوست 60 مجم» must not come back
   // with the 30 mg box on top. It only ever narrows a list that already has rows, so it can never turn an
   // answer into nothing, and it reads both sides with the unit table above - «ملغ» in the question and «مجم»
@@ -1534,6 +1567,108 @@ async function searchOnce(q, fresh, mid){
           const inCat = prods.filter(p => String((META6[String(p.id)] || [])[1] || '') === want);
           if(inCat.length) prods = inCat;
         }
+      }
+    }catch(_){}
+  }
+  // A word that names a category points at that category's shelf: «شامبو» is hair care, and «شامبو السجاد» is a
+  // cleaning product. The category comes from meta.json (the taxonomy name), not from the merchant's own label.
+  if(prods.length > 1 && HEAD_CAT){
+    try{
+      const rawT2 = tokenize(String(q || ''));
+      let wantCat = null;
+      for(const t of rawT2){ const hv = HEAD_CAT[t]; if(hv){ wantCat = (typeof hv === "string") ? hv : (hv.cat || null); break; } }
+      if(wantCat){
+        const META8 = await j('/data/meta.json').catch(() => null);
+        if(META8){
+          const inCat2 = prods.filter(p => String((META8[String(p.id)] || [])[1] || '') === wantCat);
+          if(inCat2.length && inCat2.length < prods.length) prods = inCat2;
+        }
+      }
+    }catch(_){}
+  }
+  // A stated purpose is answered from the words that actually appear on that shelf: «عايز حاجة تنيمني» has no sleep
+  // shelf, but the shelf's own words (بابونج · ميلاتونين) are rows the customer can read. Only a question that says
+  // «حاجة» and names a purpose reaches this - a plain product question never does.
+  if(PWORDS && /حاج/.test(String(cq || ''))){
+    try{
+      const rawT4 = tokenize(String(q || ''));
+      let pw = null;
+      for(const t of rawT4){
+        const k4 = PWORDS[t] ? t : (PWORDS[String(t).replace(/^لل/, '')] ? String(t).replace(/^لل/, '') : null);
+        if(k4){ pw = PWORDS[k4]; break; }
+      }
+      if(pw){
+        const words4 = [...(pw.words || []), ...(pw.ingredients || [])].filter(Boolean).slice(0, 20);
+        const extra4 = new Set();
+        for(const w4 of words4){
+          const st4 = await idsForToken(w4, fresh, mid, man).catch(() => new Set());
+          for(const id4 of st4) extra4.add(String(id4));
+          if(extra4.size > 400) break;
+        }
+        if(extra4.size){
+          const have4 = new Set(prods.map(p => String(p.id)));
+          const add4 = [...extra4].filter(x => !have4.has(x)).slice(0, 200);
+          if(add4.length){
+            const rows4 = await loadProds(add4, 200, fresh);
+            if(rows4.length){ prods = [...rows4, ...prods]; out_purpose = { category: pw.cat, from_purpose_words: true }; }
+          }
+        }
+      }
+    }catch(_){}
+  }
+  // A purpose with no shelf of its own is answered from the shelf that treats it: «حاجة للصداع» is the painkiller
+  // shelf. Only a question that asks for «حاجة» (or says «عايز/محتاج» with a purpose word) reaches this.
+  const _exactHit = (() => { if(!EXACT) return false; const qn = norm(String(cq || "")); for(const t of tokens){ const L = EXACT[t]; if(!L) continue; for(const [k] of L){ if(k.length >= 6 && k.indexOf(' ') > 0 && qn.indexOf(k) >= 0) return true; } } return false; })();
+  const _symptom = /عندي|حاسس|بقالي|بتوجعني|بيوجعني|وجع|بكح|بعطس|حراره|حرارة/.test(String(q || ''));
+  if(INTENT && !_exactHit && (/(^|\s)حاج(ه|ة)(\s|$)/.test(String(q || "")) || _symptom)){
+    try{
+      const rawT5 = tokenize(String(q || ''));
+      let cat5 = null, gkey5 = null;
+      for(const t of rawT5){
+        const t2 = String(t).replace(/^(لل|بال|ال|ب)/, '');
+        const k5 = INTENT[t] ? t : (INTENT[t2] ? t2 : null);
+        if(k5){ cat5 = INTENT[k5]; gkey5 = k5; break; }
+      }
+      if(cat5){
+        const META10 = await j('/data/meta.json').catch(() => null);
+        if(META10){
+          const ids10 = [];
+          for(const k10 in META10){ if(String((META10[k10] || [])[1] || '') === cat5) ids10.push(k10); }
+          if(ids10.length){
+            const rows10 = await loadProds(ids10.slice(0, 200), 200, fresh);
+            if(rows10.length){
+              // Inside the shelf, the row that names the purpose comes first: «للصداع» is the painkiller, not the
+              // cheapest thing on the shelf. Then in stock, then cheaper.
+              const pw = String(gkey5 || '');
+              const rel = p => { const n = norm(String(p.name_ar || p.name || '')); return (pw && n.indexOf(pw) >= 0) ? 0 : 1; };
+              rows10.sort((a, b) => (rel(a) - rel(b)) || ((b.in_stock ? 1 : 0) - (a.in_stock ? 1 : 0)) || ((a.price_cents || 1e9) - (b.price_cents || 1e9)));
+              if(rel(rows10[0]) === 1) out_purpose_note = 'مفيش حاجة محددة لـ' + pw + '، دي أقرب حاجات';
+              prods = rows10.slice(0, 5);
+              out_purpose = { category: cat5, from_intent: true };
+            }
+          }
+        }
+      }
+    }catch(_){}
+  }
+  // A name the customer said in full is a lookup: the row goes first, and its twins with it, before any score is read.
+  if(EXACT && prods.length){
+    try{
+      const qn0 = norm(String(cq || ''));
+      let best = null;
+      for(const t of tokens){
+        const list = EXACT[t];
+        if(!list) continue;
+        for(const [k, nm, ids] of list){
+          if(k.length < 6) continue;
+          if(qn0.indexOf(k) >= 0 && (!best || k.length > best[0].length)) best = [k, nm, ids];
+        }
+      }
+      if(best){
+        const want = new Set(best[2].map(String));
+        const head = prods.filter(p => want.has(String(p.id)));
+        const rest = prods.filter(p => !want.has(String(p.id)));
+        if(head.length) prods = [...head, ...rest];
       }
     }catch(_){}
   }
