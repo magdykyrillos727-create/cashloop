@@ -870,7 +870,6 @@ async function doSearch(q, mid){
   }
 }
 async function searchOnce(q, fresh, mid){
-  NUM_DROPPED = null;   // one question never inherits the number another question lost
   const man = await manifestP;
   await pkReady();
   await aliasReady();
@@ -880,11 +879,6 @@ async function searchOnce(q, fresh, mid){
   // asked as a question finds its own row.
   let tokens = joinTokens(queryTokens(q));
   let cq = tokens.join(' ');
-  // A number the question carried that did not survive into the words («20 لبوس», «60 لبوس») was dropped on the
-  // way in. The answer under it is a near answer and has to say so: a shelf of every suppository is not the
-  // twenty the customer asked for.
-  const digitsInQ = (String(qTyped).match(/\d+(?:\.\d+)?/g) || []);
-  if(digitsInQ.length && !tokens.some(t => /\d/.test(t))) NUM_DROPPED = digitsInQ[0];
   const stores = man.merchants.filter(m=>norm(m.name).includes(cq) || norm(m.sector_ar||'').includes(cq));
   if(!tokens.length) return {products:[],stores};
   let ids = await searchIds(tokens, fresh, mid);
@@ -1236,13 +1230,6 @@ async function searchOnce(q, fresh, mid){
   // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one
   // letter moved, missing, doubled or added is looked up, and the row it finds is offered as a card with a
   // question. The list itself stays empty - the customer answers, the shelf never picks for them.
-  // The number the question carried has to be on the row that answers it. «20 لبوس» answered by a 200mg
-  // suppository is not the twenty the customer said, and it is a near answer, not an exact one.
-  if(prods.length && !nearDrop && digitsInQ.length){
-    const nmNums = new Set((norm(`${prods[0].name_ar || ''} ${prods[0].name_en || ''}`).match(/\d+(?:\.\d+)?/g) || []));
-    const gone = digitsInQ.find(d => !nmNums.has(d) && !nmNums.has(String(Number(d))));
-    if(gone) nearDrop = [gone];
-  }
   if(prods.length && !nearDrop){
     const nm0 = norm(prods[0].name_ar || prods[0].name || '');
     const missing = tokens.filter(t => !QTY_WORD.test(t) && !QTY_WORD.test(String(t).replace(/ك/g, 'ق')) && nm0.indexOf(t) < 0);
@@ -1260,17 +1247,10 @@ async function searchOnce(q, fresh, mid){
   // A brand the shelf has never carried is said out loud - «مفيش X عندنا دلوقتي» - and the rows under it are
   // named as what they are: same kind, not the brand. A substitute never poses as the answer.
   if(out_no_brand){
-    out.not_in_catalog = {missing: [out_no_brand], label: 'مفيش ' + out_no_brand + ' عندنا دلوقتي'};
-    if(out_shape){
-      // A shape word stands beside it, so the words left are the brand: a shelf of every other brand is a
-      // substitution with a label on it. Nothing is listed, and the sentence says what is missing.
-      out.products = []; out.choices = []; out.found = 0;
-      delete out.compare; delete out.order_line; delete out.clarify;
-      out.say = 'مفيش ' + out_no_brand + ' عندنا دلوقتي.';
-    } else {
-      for(const p of prods.slice(0,5)){ if(!p.reason) p.reason = 'نفس النوع (' + out_shape + ')، مش براند ' + out_no_brand; p.tier = 'related'; }
-      for(const p of (out.products||[]).slice(0,5)){ if(!p.reason) p.reason = 'نفس النوع (' + out_shape + ')، مش براند ' + out_no_brand; p.tier = 'related'; }
-    }
+    out.not_in_catalog = {missing: [out_no_brand], label: 'مفيش ' + out_no_brand + ' عندنا دلوقتي',
+      alternatives_label: 'منتجات من نفس النوع'};
+    for(const p of prods.slice(0,5)){ if(!p.reason) p.reason = 'نفس النوع (' + out_shape + ')، مش براند ' + out_no_brand; p.tier = 'related'; }
+    for(const p of (out.products||[]).slice(0,5)){ if(!p.reason) p.reason = 'نفس النوع (' + out_shape + ')، مش براند ' + out_no_brand; p.tier = 'related'; }
   }
   if(prods.length && !out.near && PK){
     const words = tokens.filter(t => t.length >= 3 && !/\d/.test(t) && !FORM_WORD.test(t) && !FILLER.has(t));
@@ -1288,35 +1268,17 @@ async function searchOnce(q, fresh, mid){
   // reason, and the sentence names what the shelf does not have.
   if(!out_correction && !out_no_brand && (out.products || []).length && PK){
     const brandWords = tokens.filter(t => t.length >= 3 && !isShape(t) && !QTY_WORD.test(t) && !QTY_WORD.test(String(t).replace(/ك/g, 'ق')) && !/^\d+$/.test(t) && !/^\d+(\.\d+)?$/.test(t));
-    // The word has to stand on its own in a row's name: «هاي فريش» is not answered by «هايبر», and a brand is a
-    // word, not a prefix of one.
-    const shown = (out.products || []).slice(0, 10).map(p => norm(`${p.name_ar || ''} ${p.name_en || ''}`));
+    const shown = (out.products || []).slice(0, 10).map(p => new Set(tokenize(`${p.name_ar || ''} ${p.name_en || ''}`)));
     const missing = brandWords.filter(w => {
       const want = pkFold(w);
-      const re = new RegExp('(?:^|\\s)' + want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:\\s|$)');
-      return !shown.some(nm => re.test(nm));
+      return !shown.some(set => [...set].some(x => x === want || x.startsWith(want) || want.startsWith(x) && x.length >= 3));
     });
-    // A brand of two words is a phrase, not two words: no row says «هاي فريش», and the page has to say so even
-    // when a row somewhere carries «هاي» and another carries «فريش».
-    if(!missing.length && brandWords.length >= 2){
-      for(let i = 0; i + 1 < brandWords.length; i++){
-        const phrase = pkFold(brandWords[i]) + ' ' + pkFold(brandWords[i + 1]);
-        if(!shown.some(nm => nm.indexOf(phrase) >= 0)){ missing.push(brandWords[i] + ' ' + brandWords[i + 1]); break; }
-      }
-    }
     if(missing.length){
-      out.not_in_catalog = {missing: missing, label: 'مفيش ' + missing.join(' ') + ' عندنا دلوقتي'};
-      // When the question named a shape, the words left are the brand, and a shelf of every other brand is a
-      // substitution with a label on it. The page answers nothing and says what it does not have.
-      if(tokens.some(t => isShape(t))){
-        out.products = []; out.choices = []; out.found = 0;
-        delete out.compare; delete out.order_line; delete out.clarify;
-        out.say = 'مفيش ' + missing.join(' ') + ' عندنا دلوقتي.';
-      } else {
-        for(const p of (out.products || []).slice(0, 5)){
-          if(!p.reason) p.reason = 'نفس النوع، مش براند ' + missing.join(' ');
-          if(!p.tier) p.tier = 'related';
-        }
+      out.not_in_catalog = {missing: missing, label: 'مفيش ' + missing.join(' ') + ' عندنا دلوقتي',
+        alternatives_label: 'منتجات من نفس النوع'};
+      for(const p of (out.products || []).slice(0, 5)){
+        if(!p.reason) p.reason = 'نفس النوع، مش براند ' + missing.join(' ');
+        if(!p.tier) p.tier = 'related';
       }
     }
   }
@@ -1329,11 +1291,7 @@ async function searchOnce(q, fresh, mid){
   }
   // A number the question carried and the shelf never wrote down is not an exact answer: the rows stay, and
   // they say «قريب من» so a «20 لبوس» never passes for a shelf that has it.
-  if(!out.near && NUM_DROPPED && (out.products || []).length && tokens.length <= 3){
-    // The number was dropped, so this is not an exact answer: the rows say «قريب من» until the customer picks.
-    out.near = {dropped: [NUM_DROPPED], label: 'مفيش مطابق تام لـ' + NUM_DROPPED + '، دي أقرب حاجة'};
-    for(const p of (out.products || []).slice(0, 5)) if(!p.tier) p.tier = 'near';
-  }
+  if(!nearDrop && NUM_DROPPED && (out.products || []).length && tokens.length <= 3) nearDrop = [NUM_DROPPED];
   if(pkOrder) out.fallback = 'pk_idf';
   if(QTY.qty) out.qty = QTY.qty;
   out.say = sayText(prods, qFields, lad);
