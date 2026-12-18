@@ -244,6 +244,15 @@ function countingDb(env, c) {
   return { ...env, DB };
 }
 
+// One sentence for "the shop cannot take anything right now", and one place it is written. It used to be three
+// different answers - «خطأ في السيرفر» with the database's own words, «مش متاحة» with a UTC date in the body, and
+// «فيه ضغط» - so the same situation read as a crash, a policy and a slowdown. The customer gets one sentence, no
+// internal detail, and a number of seconds he can act on.
+const BUSY_BODY = { error: 'الخدمة مشغولة دلوقتي، جرّب تاني بعد شوية', code: 'busy', retry_after_seconds: 600 };
+const busyResponse = () => new Response(JSON.stringify(BUSY_BODY), {
+  status: 503, headers: { 'content-type': 'application/json', 'retry-after': '600' },
+});
+
 export default {
   async fetch(req, env, ctx) {
     const started = Date.now();
@@ -267,17 +276,9 @@ export default {
       // sentence: the customer is told there is pressure and to try again, never shown a stack trace. This was
       // the 500 that took the assistant down on 15 Dec: 11 of 15 natural asks, all of them this error, all of
       // them rethrown because only the daily-allowance message was recognised here.
-      if (/D1 DB is overloaded|Too many resources consumed within a 10 second window/i.test(msg)) {
-        res = new Response(JSON.stringify({
-          error: 'فيه ضغط على الخدمة دلوقتي، جرّب تاني بعد لحظة',
-          code: 'D1_OVERLOADED',
-        }), { status: 503, headers: { 'content-type': 'application/json', 'retry-after': '2' } });
-      } else if (/exceeded D1's free tier/i.test(msg)) {
-        res = new Response(JSON.stringify({
-          error: 'الخدمة مش متاحة دلوقتي، جرب تاني بعد شوية',
-          code: 'SERVICE_UNAVAILABLE',
-          retry_after_utc: new Date(Date.now() + 86400000).toISOString().slice(0, 10) + 'T00:00:00Z',
-        }), { status: 503, headers: { 'content-type': 'application/json' } });
+      if (/D1 DB is overloaded|Too many resources consumed within a 10 second window/i.test(msg)
+          || /exceeded D1's free tier|row write limit|database is locked|SQLITE_BUSY/i.test(msg)) {
+        res = busyResponse();
       } else {
         throw e;
       }
@@ -2423,7 +2424,7 @@ async function handle(req, env, url) {
       // cashback) lands here, so the sentence is written once.
       const raw = String((e && e.message) || e || '');
       if (/D1_ERROR|exceeded|row write limit|database is locked|SQLITE_BUSY|too many/i.test(raw)) {
-        return json({ error: 'الخدمة مشغولة دلوقتي، جرّب تاني بعد شوية', code: 'busy', retry_after_seconds: 600 }, 503);
+        return json(BUSY_BODY, 503);
       }
       return json({ error: 'خطأ في السيرفر', code: 'server', ref: (env && env.__reqId) || null }, 500);
     }
