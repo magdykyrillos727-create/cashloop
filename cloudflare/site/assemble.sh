@@ -87,6 +87,10 @@ done
 # Every script and stylesheet link carries its own content hash. A fixed ?v= means a phone that cached
 # yesterday's script keeps it: the fix is live and the customer never sees it.
 python3 stamp_assets.py "$OUT"
+# The fingerprint is the last thing computed, over every file under data/ - including the ones this script wrote
+# after the build. It used to be computed in build.py, before r.json, boot.json, the merged letter index, the word
+# shards and the taxonomy shards existed, so one fingerprint could describe two different deployments.
+python3 ../scripts/stamp_fingerprint.py "$OUT"
 # A path that is not there must say so. Pages answers an unknown path with the app shell - 146 KB of HTML and a
 # 200 - so a missing data file looked like an answer and code could read HTML as JSON. A real 404 makes a wrong
 # path visible on the first request instead of costing every visitor a page.
