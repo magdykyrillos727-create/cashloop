@@ -823,9 +823,12 @@ export function dailyScanCap(env) {
 }
 // Set while the voice route is searching: a whole-catalogue read costs seconds, and the voice has the consonant
 // index to answer a miss instead. One request is one call stack, so a flag is enough to keep the read out of it.
+// Was a module-level flag, and a Worker isolate serves many requests at once: a cheap call set it for every
+// other request in the same isolate until it was reset, so the same question answered mode=search on one tap and
+// mode=question on the next. It belongs to the request, so it lives on env.
 let CHEAP_SEARCH = false;
 export async function reserveFullScan(env, key) {
-  if (CHEAP_SEARCH) return false;
+  if ((env && env.__cheap) || CHEAP_SEARCH) return false;
   if (!fullScanAllowed(env, key)) return false;
   const cap = dailyScanCap(env);
   if (cap === 0) return false;
@@ -1572,7 +1575,7 @@ async function lastResortByName(env, q, limit = 6) {
 }
 
 async function searchProducts(env, q, limit = 6, opts = {}) {
-  if (opts.cheap) CHEAP_SEARCH = true;
+  if (opts.cheap) { CHEAP_SEARCH = true; env.__cheap = true; }
   try {
     const rows = await searchProductsInner(env, q, limit, opts);
     // The retry that re-worded the question is gone. What is left is one fallback on the name key, where the units and
@@ -1667,7 +1670,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     }
     return rows;
   } finally {
-    CHEAP_SEARCH = false;
+    CHEAP_SEARCH = false; if (env) env.__cheap = false;
   }
 }
 async function searchProductsInner(env, q, limit = 6, opts = {}) {

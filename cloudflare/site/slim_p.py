@@ -17,7 +17,11 @@ KEEP = {'id','merchant_id','name_ar','name_en','category','price_cents','price',
 # form and strength are NOT here: the bundle filters and scores on both (qf.form, qf.strength - a form ask keeps
 # only the rows of that form and a strength match adds 4), and it reads nothing outside p/. Moving them out cost
 # 18 of 300 on top-1 before anyone noticed. A field is only page data when nothing in the search reads it.
-PAGE = ['manufacturer','active_ingredient','pack_count','subcategory']
+# The order here IS the contract with the page: index.html reads a[0] as form, a[1] as manufacturer, a[2] as
+# strength, a[3] as active_ingredient, a[4] as pack_count and a[5] as subcategory. Four fields in this list
+# against six readers shifted every value by two, and the live page showed the active ingredient as the maker
+# and the section as the ingredient. Six, in this order, is the only list that matches.
+PAGE = ['form','manufacturer','strength','active_ingredient','pack_count','subcategory']
 
 # Fields nothing reads: internal provenance and parser bookkeeping. They stay in the source catalogue and stop
 # being uploaded - 12.7 MB of the deploy carried no reader at all.
