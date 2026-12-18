@@ -15,7 +15,7 @@ import { siteIndexIds, wordInIndex } from './siteindex.js';
 // directions - the bundle stripped 31 words the assistant kept (اللي, أحسن, ترشحلي, تنصحني, بيه), which is
 // exactly what made «إيه اللي عندكم فيه» answer with a chicken wrap. `filler` and `nextQ` are the bundle's own
 // lists word for word; `assistant_only` holds the words only this file used, so nothing it knew is lost.
-import STOPWORDS from '../data/stopwords.json' with { type: 'json' };
+import STOPWORDS from '../data/stopwords.mjs';
 import { lineCashbackCents } from './orders.js';
 import { TOOL_DECLS, createCart, runToolLoop } from './tools.js';
 
