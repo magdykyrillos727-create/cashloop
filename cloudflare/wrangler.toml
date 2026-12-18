@@ -15,6 +15,9 @@ enabled = true
 # when this is "1". The index is rebuilt by the repo's build on every deploy, so the AI sees a change after
 # the next build, not instantly. SITE_ORIGIN is where that index is served from.
 [vars]
+# The assistant asks the storefront's own engine first (src/search-core-<bundle sha>.mjs). Off means the engine
+# it had before answers, and that fallback is kept either way.
+SEARCH_CORE = "1"
 AI_SEARCH_INDEX = "1"
 SITE_ORIGIN = "https://cashloop.pages.dev"
 # The TTS route is off unless this is "1": a deploy should never switch on a route that spends quota.
