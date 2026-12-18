@@ -49,7 +49,10 @@ async function formsIds(tokens, fresh){
 let pkPMemo = null;
 const pkP = () => (pkPMemo || (pkPMemo = j('/data/pk.json').catch(() => null)));
 let BR_CACHE = null, HEAD = null, PURPOSE = null, HEAD_CAT = null, EXACT = null, PWORDS = null;
-j('/data/purpose_words.json').then(m => { PWORDS = m || null; }).catch(() => {});
+let SYN = null;
+j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {});
+// purpose_words is optional and absent in every build today: it is not requested at all.
+PWORDS = null;
 let INTENT = null;
 j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {});
 // The shelf's own names, by their first word, arrive in the background: a question that contains a name as written
@@ -90,13 +93,27 @@ function pkDecode(s){
 // The correction index is not needed to answer a plain question: it is started in the background the first time a
 // search runs, and the search that is running reads the shelf index instead of waiting for it.
 let PK_BOOT = null;
-async function pkReady(){
+// The key index ships split by the first letter of the folded word, so a question reads only the letters it uses.
+// A shard that is not there falls back to the whole packed file, so the fast path can never become a broken one.
+const pkBucket = w => { const f = pkFold(w); if(!f) return null; const c = f[0]; return (c >= '0' && c <= '9') ? 'num' + c : c; };
+const pkShardCache = new Map();
+async function pkLoadShard(w){
+  const b = pkBucket(w); if(!b) return;
+  if(!pkShardCache.has(b)) pkShardCache.set(b, j('/data/pk_v/' + encodeURIComponent(b) + '.json').catch(() => null));
+  const m = await pkShardCache.get(b);
+  if(m){ PK = PK || {}; for(const k in m) PK[k] = pkDecode(m[k]); PKL = Object.keys(PK); }
+}
+async function pkReady(tokens){
   if(PK) return PK;
+  if(tokens && tokens.length){
+    await Promise.all(tokens.map(pkLoadShard));
+    if(PK && PKL.length) return PK;
+  }
   if(!PK_BOOT) PK_BOOT = (async () => {
     const packed = await j('/data/pk_v.json').catch(() => null);
-    if(packed){ const o = {}; for(const k in packed) o[k] = pkDecode(packed[k]); PK = o; PKL = Object.keys(PK); return o; }
+    if(packed){ const o = {}; for(const k in packed) o[k] = pkDecode(packed[k]); PK = Object.assign(PK || {}, o); PKL = Object.keys(PK); return PK; }
     const m = await pkP();
-    PK = m || {}; PKL = Object.keys(PK); return PK;
+    PK = Object.assign(PK || {}, m || {}); PKL = Object.keys(PK); return PK;
   })().catch(() => ({}));
   return PK || {};
 }
@@ -652,7 +669,7 @@ async function loadProds(ids, limit, fresh){
   const man = await manifestP; const NB = man.buckets;
   const take = ids.slice(0, limit);
   const buckets = [...new Set(take.map(i=>i%NB))];
-  const maps = await Promise.all(buckets.map(b=>j(`/data/p2/${b}.json`, fresh).catch(()=>j(`/data/p/${b}.json`, fresh))));
+  const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`, fresh).catch(() => j(`/data/p2/${b}.json`, fresh))));
   const all = Object.assign({}, ...maps);
   return take.map(i=>all[String(i)]).filter(Boolean);
 }
@@ -984,10 +1001,10 @@ function compareTable(prods, max){
 // order the customer said them, without duplicates.
 const SPLIT_RE = /\s*(?:,|،|\s+و(?=\S)|\s+وكمان\s+|\s+بعدين\s+|\s+مع\s+)\s*/;
 // A quantity belongs to the item after it: «٣ علب تونة» is three tuna, not a tuna with a 3 in it.
-const UNITS = ['علب','علبة','علبه','كيس','اكياس','أكياس','كرتونة','كرتونه','كيلو','كجم','عبوة','عبوه','باكو','برطمان','لتر','متر','جرام','جم'];
-const QTY_W = {'نص':0.5,'ربع':0.25,'علبتين':2,'كيسين':2,'كرتونتين':2};
+const UNITS = ['علب','علبة','علبه','كيس','اكياس','أكياس','كرتونة','كرتونه','كيلو','كجم','عبوة','عبوه','باكو','برطمان','لتر','متر','جرام','جم','شريط','شرايط','شرائط','امبول','فيال','قطرة','زجاجة'];
+const QTY_W = {'نص':0.5,'ربع':0.25,'علبتين':2,'كيسين':2,'كرتونتين':2,'شريطين':2,'كيلوين':2,'اتنين':2,'تنين':2,'تلاته':3,'تلات':3,'اربعه':4,'خمسه':5,'عشره':10};
 function readQty(part){
-  const t = String(part || '').trim();
+  const t = String(part || '').trim().replace(/^(عايز|عاوز|محتاج|هاتلي|أديني|اديني|لو سمحت|ممكن|وريني)\s+/, '');
   const toks = t.split(/\s+/);
   if(toks.length < 2) return { qty: 1, text: t };
   const w0 = toks[0];
@@ -1038,7 +1055,20 @@ async function doSearch(q, mid){
   // Search answers or it says nothing was found - it never hands the screen an error. A shard that will not
   // load is asked for once more past every cache, and if it still will not come, the answer is an empty list
   // rather than a failure the customer has to read.
-  try { return await searchOnce(q, false, mid); }
+  // «٣ علب تونة» and «شريطين بنادول» are one item with a quantity, not a compound sentence: the quantity is read off
+  // the whole question and carried on every row it answers with.
+  try {
+    const one = readQty(q);
+    const r = await searchOnce(q, false, mid);
+    if(one.qty !== 1 && r && (r.products || []).length && one.text && one.text !== String(q || '').trim()){
+      const alt = await searchOnce(one.text, false, mid).catch(() => null);
+      if(alt && (alt.products || []).length){
+        const rows = alt.products.map(p => Object.assign({}, p, { qty: one.qty }));
+        return Object.assign({}, alt, { products: rows });
+      }
+    }
+    return r;
+  }
   catch(e) {
     try { return await searchOnce(q, true, mid); } catch(_) { return { products: [], stores: [], soft: true }; }
   }
@@ -1057,7 +1087,7 @@ async function prefetchRows(){
 async function searchOnce(q, fresh, mid){
   const man = await manifestP;
   setTimeout(() => { prefetchRows(); }, 0);
-  await pkReady();
+  await pkReady(tokenize(String(q || '')));
   await aliasReady();
   const qTyped = q;                       // the words as they arrived, before any repair
   TRANS_USED = null;

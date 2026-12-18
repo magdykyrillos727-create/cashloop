@@ -526,12 +526,16 @@ function attributeAnswer(db, query) {
 // Which search answers a voice question. 'legacy' is the SQL path this file has always used; 'core' is the
 // storefront's own index read from disk. The flag exists so the switch is one environment variable and a restart,
 // not a deploy, and so the old path stays one word away until the new one has been measured on the same questions.
-const SEARCH_MODE = (process.env.ASSISTANT_SEARCH || 'legacy').toLowerCase() === 'core' ? 'core' : 'legacy';
+const SEARCH_MODE = (() => { const m = (process.env.ASSISTANT_SEARCH || 'legacy').toLowerCase(); return (m === 'core' || m === 'core-clean') ? m : 'legacy'; })();
 const searchFs = (() => { try { return require('./search-fs'); } catch (e) { return null; } })();
 
 // The storefront engine, hosted on this machine: same index, same ranking, same quantities.
 async function coreBasket(query) {
-  const host = (() => { try { return require('./search-core-host'); } catch (e) { return null; } })();
+  // 'core' runs the storefront bundle itself in a vm (identical to the page, intent path included);
+  // 'core-clean' runs the extracted core, which is faster but does not yet carry the intent step.
+  const host = SEARCH_MODE === 'core-clean'
+    ? await import('./search-core-host.mjs').catch(() => null)
+    : require('./search-core-host.js');
   const empty = { merchant_id: null, merchant_name: '', items: [], total: 0, missing: [String(query || '')] };
   if (!host) return empty;
   let res;
@@ -652,7 +656,7 @@ async function respond(db, q, { key = '', models = [] } = {}) {
 
   // In 'core' mode the storefront's own engine answers the plain search, and the basket keeps its quantities:
   // «شريطين بنادول» arrives as one row with qty 2 instead of a line of 1.
-  let basket = SEARCH_MODE === 'core' ? await coreBasket(query) : basketFromQuery(db, query);
+  let basket = SEARCH_MODE === 'legacy' ? basketFromQuery(db, query) : await coreBasket(query);
   // A customer says the strength with the name: "بينتوكسال 10مجم/5مل". The shelf has the product, the
   // dose is not part of its name, so a second pass without the dose finds what the first pass missed.
   if (!basket.items.length) {

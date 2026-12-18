@@ -51,7 +51,8 @@ const pkP = () => (pkPMemo || (pkPMemo = j('/data/pk.json').catch(() => null)));
 let BR_CACHE = null, HEAD = null, PURPOSE = null, HEAD_CAT = null, EXACT = null, PWORDS = null;
 let SYN = null;
 j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {});
-j('/data/purpose_words.json').then(m => { PWORDS = m || null; }).catch(() => {});
+// purpose_words is optional and absent in every build today: it is not requested at all.
+PWORDS = null;
 let INTENT = null;
 j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {});
 // The shelf's own names, by their first word, arrive in the background: a question that contains a name as written
@@ -668,7 +669,7 @@ async function loadProds(ids, limit, fresh){
   const man = await manifestP; const NB = man.buckets;
   const take = ids.slice(0, limit);
   const buckets = [...new Set(take.map(i=>i%NB))];
-  const maps = await Promise.all(buckets.map(b=>j(`/data/p2/${b}.json`, fresh).catch(()=>j(`/data/p/${b}.json`, fresh))));
+  const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`, fresh).catch(() => j(`/data/p2/${b}.json`, fresh))));
   const all = Object.assign({}, ...maps);
   return take.map(i=>all[String(i)]).filter(Boolean);
 }
