@@ -2416,7 +2416,16 @@ async function handle(req, env, url) {
       }
       return bad('مش موجود', 404);
     } catch (e) {
-      return json({ error: 'خطأ في السيرفر', detail: String(e && e.message || e) }, 500);
+      // A write that the database refuses for its own reasons is not the customer's mistake and not a crash: the
+      // shop is briefly unable to take anything, and that is what he is told. The message used to be «خطأ في
+      // السيرفر» with the database's own words next to it - the row-write limit, the table, the UTC reset time -
+      // which is both useless to him and none of his business. Every write path (order, cart, wallet, delivery,
+      // cashback) lands here, so the sentence is written once.
+      const raw = String((e && e.message) || e || '');
+      if (/D1_ERROR|exceeded|row write limit|database is locked|SQLITE_BUSY|too many/i.test(raw)) {
+        return json({ error: 'الخدمة مشغولة دلوقتي، جرّب تاني بعد شوية', code: 'busy', retry_after_seconds: 600 }, 503);
+      }
+      return json({ error: 'خطأ في السيرفر', code: 'server', ref: (env && env.__reqId) || null }, 500);
     }
   }
 }

@@ -57,6 +57,7 @@ python3 ../scripts/merge_boot.py "$OUT"
 # An empty bucket for every letter the page can ask about: a missing one is a 404 in the console on a phone.
 # It runs after every data file is in place, because a bucket written before the index lands is overwritten.
 python3 ../scripts/fill_idx_empty.py "$OUT/data"
+python3 ../scripts/swap_placeholder.py "$OUT/data"
 python3 ../scripts/copy_referenced_images.py "$OUT"
 # What every card will draw, and the one thing that must stop a publish: a card naming a photo the deploy
 # does not carry. The counts are printed on every build so a store losing its photos is visible, not
