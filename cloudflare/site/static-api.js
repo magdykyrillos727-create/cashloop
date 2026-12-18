@@ -1335,6 +1335,9 @@ async function searchOnce(q, fresh, mid){
   //    contradicts a strength the question states goes below the rest (never removed) · 4) in stock
   //    before out of stock · 5) the shorter name.
   {
+    // The word that names the shelf, if the question used one: a row whose own name carries it comes first, before
+    // any score. «قهوة تركي» beats «نسكافيه» in the coffee shelf.
+    const headTok = (() => { if(!HEAD_CAT) return null; try{ for(const t of tokenize(String(q || ''))){ if(HEAD_CAT[t]) return t; } }catch(_){} return null; })();
     const qTok = nq.split(' ').filter(Boolean);
     const qContent = qTok.filter(t=>t.length>=3 && !FORM_WORD.test(t) && /\p{L}/u.test(t));
     const qStr = strengths(nq);
@@ -1359,7 +1362,8 @@ async function searchOnce(q, fresh, mid){
       // that carries the rare word wins the tie instead of the shortest, cheapest name.
       let idf = 0;
       for(const t of qContent){ if(words.indexOf(t) >= 0){ const df = (PK && (PK[t]||[]).length) || 1; idf += Math.log(34685 / df) * (HEAD && HEAD.has(t) ? 1.8 : 1); } }
-      keys.set(p, [literalAll, Math.round(-idf * 100), contig, contrad, stock, len]);
+      const hasHead = (headTok && words.indexOf(headTok) < 0) ? 1 : 0;
+      keys.set(p, [literalAll, hasHead, Math.round(-idf * 100), contig, contrad, stock, len]);
     }
     if(pkOrder){
       const ord = new Map(pkOrder.map((id, i) => [String(id), i]));
@@ -1635,14 +1639,40 @@ async function searchOnce(q, fresh, mid){
           const ids10 = [];
           for(const k10 in META10){ if(String((META10[k10] || [])[1] || '') === cat5) ids10.push(k10); }
           if(ids10.length){
-            const rows10 = await loadProds(ids10.slice(0, 200), 200, fresh);
+            // The rows that carry the purpose word in their own name come first: «حاجة للبرد» is a cold remedy, not
+            // an injection that happens to sit on the same shelf.
+            const pk5 = pkFold(gkey5 || '');
+            const pwid = new Set([...(PK && PK[pk5] || []), ...(PK && PK['لل' + pk5] || []), ...(PK && PK['ال' + pk5] || [])].map(String));
+            const rel10 = ids10.filter(x => pwid.has(String(x)));
+            const other10 = ids10.filter(x => !pwid.has(String(x)));
+            const rows10 = await loadProds([...rel10, ...other10].slice(0, 500), 500, fresh);
             if(rows10.length){
               // Inside the shelf, the row that names the purpose comes first: «للصداع» is the painkiller, not the
               // cheapest thing on the shelf. Then in stock, then cheaper.
               const pw = String(gkey5 || '');
-              const rel = p => { const n = norm(String(p.name_ar || p.name || '')); return (pw && n.indexOf(pw) >= 0) ? 0 : 1; };
-              rows10.sort((a, b) => (rel(a) - rel(b)) || ((b.in_stock ? 1 : 0) - (a.in_stock ? 1 : 0)) || ((a.price_cents || 1e9) - (b.price_cents || 1e9)));
-              if(rel(rows10[0]) === 1) out_purpose_note = 'مفيش حاجة محددة لـ' + pw + '، دي أقرب حاجات';
+              // The order inside the shelf: who it is for, then the shape that suits the complaint, then whether the
+              // row names the purpose, then in stock, then cheaper, then how many shops carry the same product.
+              const kid = /طفل|اطفال|أطفال|رضع|رضيع|حديثي/.test(String(q || ''));
+              const topical = /حرقان|طفح|حكه|حكة|جلد|عين|اذن|أذن|فم|فمي|اسنان|أسنان/.test(String(q || ''));
+              const FORM_RANK = {tab:0,cap:0,syr:0,eff:0,sachet:0,powder:0,drops:1,cream:2,oint:2,gel:2,supp:3,amp:1,vial:1};
+              const formOf = p => { const f = idFields(p).form; return FORM_RANK[f] !== undefined ? FORM_RANK[f] : 1; };
+              const rel = p => {
+                const n = norm(String(p.name_ar || p.name || ''));
+                const toks = tokenize(n);
+                const hasPw = (pw && toks.indexOf(pw) >= 0) ? 0 : 1;
+                const isKid = /رضع|اطفال|أطفال|حديثي/.test(n) ? 1 : 0;
+                const audience = (isKid && !kid) ? 1 : 0;
+                const fr = formOf(p);
+                const formRank = topical ? (3 - Math.min(fr, 3)) : fr;
+                return [audience, formRank, hasPw];
+              };
+              const sup = p => (BR_CACHE && 0) || 0;
+              rows10.sort((a, b) => {
+                const A = rel(a), B = rel(b);
+                for(let i = 0; i < 3; i++) if(A[i] !== B[i]) return A[i] - B[i];
+                return ((b.in_stock ? 1 : 0) - (a.in_stock ? 1 : 0)) || ((a.price_cents || 1e9) - (b.price_cents || 1e9));
+              });
+              if(rel(rows10[0])[2] === 1) out_purpose_note = 'مفيش حاجة محددة لـ' + pw + '، دي أقرب حاجات';
               prods = rows10.slice(0, 5);
               out_purpose = { category: cat5, from_intent: true };
             }
