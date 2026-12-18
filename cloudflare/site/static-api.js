@@ -983,12 +983,29 @@ function compareTable(prods, max){
 // a product stays a product search and a purpose takes the purpose path - and the answers are put back in the
 // order the customer said them, without duplicates.
 const SPLIT_RE = /\s*(?:,|،|\s+و(?=\S)|\s+وكمان\s+|\s+بعدين\s+|\s+مع\s+)\s*/;
+// A quantity belongs to the item after it: «٣ علب تونة» is three tuna, not a tuna with a 3 in it.
+const UNITS = ['علب','علبة','علبه','كيس','اكياس','أكياس','كرتونة','كرتونه','كيلو','كجم','عبوة','عبوه','باكو','برطمان','لتر','متر','جرام','جم'];
+const QTY_W = {'نص':0.5,'ربع':0.25,'علبتين':2,'كيسين':2,'كرتونتين':2};
+function readQty(part){
+  const t = String(part || '').trim();
+  const toks = t.split(/\s+/);
+  if(toks.length < 2) return { qty: 1, text: t };
+  const w0 = toks[0];
+  const num = Number(String(w0).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(',', '.'));
+  let q = 0;
+  if(num > 0) q = num; else if(QTY_W[w0]) q = QTY_W[w0];
+  if(!q) return { qty: 1, text: t };
+  const rest = UNITS.indexOf(toks[1]) >= 0 ? toks.slice(2) : toks.slice(1);
+  if(!rest.length) return { qty: 1, text: t };
+  return { qty: q, text: rest.join(' ') };
+}
 function splitRequest(q){
   const t = String(q || '').trim();
   if(!t) return [t];
   const parts = t.split(SPLIT_RE).map(x => x.trim()).filter(x => x.length >= 2);
   const wantsPurpose = /حاج/.test(t);
-  return (parts.length >= 3 && wantsPurpose) ? parts.slice(0, 4) : [t];
+  const allQty = parts.length >= 2 && parts.every(p => { const w = p.replace(/^(عايز|عاوز|محتاج|هاتلي|أديني|اديني|لو سمحت)\s+/, '').split(/\s+/)[0]; return /^[٠-٩0-9]/.test(w) || QTY_W[w]; });
+  return ((parts.length >= 3 && wantsPurpose) || allQty) ? parts.slice(0, 4) : [t];
 }
 async function doSearch(q, mid){
   const parts = splitRequest(q);
@@ -1004,9 +1021,10 @@ async function doSearch(q, mid){
     const missed = [];
     for(const part of parts){
       try{
-        const r = await searchOnce(part, false, mid);
-        const rows = (r.products || []).slice(0, 3);
-        if(rows.length) answers.push(...rows); else missed.push(part);
+        const pq = readQty(part);
+        const r = await searchOnce(pq.text, false, mid);
+        const rows = (r.products || []).slice(0, 3).map(p => (pq.qty !== 1 ? Object.assign({}, p, { qty: pq.qty }) : p));
+        if(rows.length) answers.push(...rows); else missed.push(pq.text);
       }catch(_){ missed.push(part); }
     }
     if(answers.length){
