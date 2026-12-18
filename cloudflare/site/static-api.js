@@ -879,6 +879,10 @@ async function searchOnce(q, fresh, mid){
   // asked as a question finds its own row.
   let tokens = joinTokens(queryTokens(q));
   let cq = tokens.join(' ');
+  // A number the question carried that did not survive into the words («20 لبوس», «60 لبوس») was dropped on the
+  // way in. The rows under it are a near answer and have to say so - they are never hidden.
+  const digitsInQ = (String(qTyped).match(/\d+(?:\.\d+)?/g) || []);
+  if(digitsInQ.length && !tokens.some(t => /\d/.test(t))) NUM_DROPPED = digitsInQ[0];
   const stores = man.merchants.filter(m=>norm(m.name).includes(cq) || norm(m.sector_ar||'').includes(cq));
   if(!tokens.length) return {products:[],stores};
   let ids = await searchIds(tokens, fresh, mid);
@@ -1230,6 +1234,13 @@ async function searchOnce(q, fresh, mid){
   // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one
   // letter moved, missing, doubled or added is looked up, and the row it finds is offered as a card with a
   // question. The list itself stays empty - the customer answers, the shelf never picks for them.
+  // The number the question carried has to be on the row that answers it: «20 لبوس» answered by a 200mg
+  // suppository is a near answer, and it says so.
+  if(prods.length && !nearDrop && digitsInQ.length){
+    const nmNums = new Set((norm(`${prods[0].name_ar || ''} ${prods[0].name_en || ''}`).match(/\d+(?:\.\d+)?/g) || []));
+    const gone = digitsInQ.find(d => !nmNums.has(d) && !nmNums.has(String(Number(d))));
+    if(gone) nearDrop = [gone];
+  }
   if(prods.length && !nearDrop){
     const nm0 = norm(prods[0].name_ar || prods[0].name || '');
     const missing = tokens.filter(t => !QTY_WORD.test(t) && !QTY_WORD.test(String(t).replace(/ك/g, 'ق')) && nm0.indexOf(t) < 0);
@@ -1247,16 +1258,22 @@ async function searchOnce(q, fresh, mid){
   // A brand the shelf has never carried is said out loud - «مفيش X عندنا دلوقتي» - and the rows under it are
   // named as what they are: same kind, not the brand. A substitute never poses as the answer.
   if(out_no_brand){
+    // Rows stay, and each one says what it is: the same kind of pack, not the brand. The list is never emptied -
+    // an empty page is a worse answer than a labelled alternative.
     out.not_in_catalog = {missing: [out_no_brand], label: 'مفيش ' + out_no_brand + ' عندنا دلوقتي',
       alternatives_label: 'منتجات من نفس النوع'};
-    for(const p of prods.slice(0,5)){ if(!p.reason) p.reason = 'نفس النوع (' + out_shape + ')، مش براند ' + out_no_brand; p.tier = 'related'; }
-    for(const p of (out.products||[]).slice(0,5)){ if(!p.reason) p.reason = 'نفس النوع (' + out_shape + ')، مش براند ' + out_no_brand; p.tier = 'related'; }
+    const why = 'نفس النوع (' + (out_shape || 'نفس الشكل') + ')، مش براند ' + out_no_brand;
+    for(const p of prods.slice(0,5)){ if(!p.reason) p.reason = why; p.tier = 'near'; }
+    for(const p of (out.products||[]).slice(0,5)){ if(!p.reason) p.reason = why; p.tier = 'near'; }
   }
   if(prods.length && !out.near && PK){
     const words = tokens.filter(t => t.length >= 3 && !/\d/.test(t) && !FORM_WORD.test(t) && !FILLER.has(t));
     const rare = words.filter(t => { const a = PK[pkFold(t)]; return a && a.length < 60; });
     if(rare.length){
-      const miss = rare.filter(t => !prods.slice(0,10).some(p => String(p.name_ar||p.name||'').indexOf(t) >= 0));
+      // A row that carries the word one or two letters out is the product itself, spelled differently: a near
+      // answer, not a brand the shelf never had.
+      const closeTo = (t, rows) => { const want = pkFold(t); return rows.some(p => [...new Set(tokenize(`${p.name_ar || ''} ${p.name_en || ''}`))].some(w => w.length >= 3 && ed(want, w, 2) <= 2)); };
+      const miss = rare.filter(t => !prods.slice(0,10).some(p => String(p.name_ar||p.name||'').indexOf(t) >= 0) && !closeTo(t, prods.slice(0,10)));
       if(miss.length === rare.length){
         out.not_in_catalog = {missing: rare.slice(0,2), label: 'مفيش ' + rare.slice(0,2).join(' ') + ' عندنا دلوقتي'};
         for(const p of prods.slice(0,5)) if(!p.reason) p.reason = 'نفس النوع، مش نفس البراند';
