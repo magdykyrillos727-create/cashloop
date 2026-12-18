@@ -9,8 +9,12 @@ import json, os, sys
 
 # form and strength are search data: the bundle filters on qf.form, keeps only the rows of the form asked for,
 # scores a strength match +4 and reports a strength difference. They stay on every search shard.
+# The fields a search or a card reads, counted in the bundle, the core and every page file: id 44, name_ar 63,
+# name_en 16, category 2, price_cents 25, price 40 (the page), in_stock 10, image_url 2, unit 12, form 28,
+# strength 23, merchant_id 8, brand_ar 1. no_brand, code_type and sold_by_weight have no reader anywhere - not a
+# dot, not a bracket - so they stop travelling with every search shard.
 KEEP = {'id','merchant_id','name_ar','name_en','category','price_cents','price','in_stock','image_url','unit',
-        'brand_ar','no_brand','code_type','sold_by_weight','form','strength'}
+        'brand_ar','form','strength'}
 
 # The fields a product page draws and the search does not rank on. They go in their own thin file, one per
 # bucket, fetched when a product page opens.
