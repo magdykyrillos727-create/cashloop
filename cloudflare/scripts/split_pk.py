@@ -39,6 +39,43 @@ def bucket_of(word):
     return 'other'
 
 
+def split_meta(out):
+    """The taxonomy name file, split the same way: one file per product bucket.
+
+    meta.json is 2.81 MB and every search reads a handful of ids from it. Split by id % buckets, the page (and the
+    Worker) can fetch the one or two buckets its results fall in instead of the whole file. meta.json stays where
+    it is until the bundle reads the shards.
+    """
+    src = os.path.join(out, 'data', 'meta.json')
+    if not os.path.exists(src):
+        return
+    meta = json.load(open(src, encoding='utf-8'))
+    manifest = json.load(open(os.path.join(out, 'data', 'manifest.json'), encoding='utf-8'))
+    nb = int(manifest.get('buckets') or 24)
+    buckets = {}
+    for pid, v in meta.items():
+        try:
+            b = int(pid) % nb
+        except Exception:
+            b = 0
+        buckets.setdefault(b, {})[pid] = v
+    d = os.path.join(out, 'data', 'meta')
+    os.makedirs(d, exist_ok=True)
+    index = {}
+    total = 0
+    for b in range(nb):
+        rows = buckets.get(b, {})
+        body = json.dumps(rows, ensure_ascii=False, separators=(',', ':')).encode()
+        open(os.path.join(d, '%d.json' % b), 'wb').write(body)
+        index[str(b)] = {'rows': len(rows), 'bytes': len(body)}
+        total += len(body)
+    open(os.path.join(d, 'index.json'), 'w', encoding='utf-8').write(
+        json.dumps({'buckets': index, 'rows': len(meta), 'bytes': total}, ensure_ascii=False, indent=0))
+    big = max(index.values(), key=lambda v: v['bytes'])
+    print('split_meta: %d rows -> %d files, %d bytes (largest %d KB)'
+          % (len(meta), nb, total, big['bytes'] // 1024))
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out')
     src = os.path.join(out, 'data', 'pk_v.json')
@@ -61,6 +98,7 @@ def main():
     open(os.path.join(d, 'index.json'), 'w', encoding='utf-8').write(
         json.dumps({'buckets': index, 'words': len(words), 'bytes': total}, ensure_ascii=False, indent=0))
     big = sorted(index.items(), key=lambda kv: -kv[1]['bytes'])[:3]
+    split_meta(out)
     print('split_pk: %d words -> %d files, %d bytes (largest: %s)'
           % (len(words), len(index), total, ', '.join('%s %dKB' % (k, v['bytes'] // 1024) for k, v in big)))
     return 0
