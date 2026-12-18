@@ -704,9 +704,38 @@ async function coverageIds(tokens, fresh, mid){
   // A row that carries more of the question never ranks below a row that carries less, whatever the weights say.
   return ids.sort((a, b) => (matched.get(b) - matched.get(a)) || (scored.get(b) - scored.get(a)));
 }
-async function loadProds(ids, limit, fresh){
+// The rows the search and the card need, in one file: 48,700 rows of six fields, one request instead of one per
+// bucket. The bucket shards stay for the product page, which needs the whole row. A file that is missing or served
+// as HTML falls back to the shards, so the fast path can never become a broken one.
+let RROWS = null, RROWS_P = null;
+const RFIELDS = ['name_ar','price_cents','image_url','category','unit','in_stock'];
+function rRowsReady(){
+  if(!RROWS_P) RROWS_P = j('/data/r.json').then(m => {
+    if(!m || typeof m !== 'object' || Array.isArray(m) || !Object.keys(m).length) { RROWS = null; return null; }
+    const o = {};
+    for(const id in m){ const a = m[id]; if(!a || !Array.isArray(a)) continue;
+      o[id] = { id: Number(id), name_ar: a[0] || '', price_cents: a[1] || 0, image_url: a[2] || '',
+                category: a[3] || '', unit: a[4] || '', in_stock: a[5] ? 1 : 0,
+                name_en: '', form: '', merchant_id: a[6] || 0, price: a[1] || 0 };
+    }
+    RROWS = Object.keys(o).length ? o : null;
+    return RROWS;
+  }).catch(() => (RROWS = null));
+  return RROWS_P;
+}
+async function loadProds(ids, limit, fresh, full){
   const man = await manifestP; const NB = man.buckets;
-  const take = ids.slice(0, limit);
+  const take0 = ids.slice(0, limit);
+  // A product page needs the whole row, not the six fields the list and the ranking read: it asks for the shard.
+  const R = full ? null : await rRowsReady();
+  if(R){
+    return take0.map(i => R[String(i)]).filter(Boolean).map(p => {
+      const n = String(p.name_ar || p.name || '');
+      if(/[٠-٩]/.test(n)){ const fixed = n.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); return Object.assign({}, p, { name_ar: fixed, name: p.name_ar ? p.name : fixed }); }
+      return p;
+    });
+  }
+  const take = take0;
   const buckets = [...new Set(take.map(i=>i%NB))];
   const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`, fresh).catch(() => j(`/data/p2/${b}.json`, fresh))));
   const all = Object.assign({}, ...maps);
@@ -2722,7 +2751,7 @@ window.fetch = async function(u, o){
     // Only a row this snapshot does not carry goes on to the live API.
     const pm = path.match(/^p\/(\d+)\/(\d+)$/);
     if(pm){
-      const rows = await loadProds([+pm[2]], 1);
+      const rows = await loadProds([+pm[2]], 1, false, true);
       if(rows.length && String(rows[0].merchant_id) === pm[1]){
         // The page draws the shop it belongs to and decides from the shop whether to advertise cashback,
         // so the answer carries the merchant too. Without it the route read an undefined shop, threw, and

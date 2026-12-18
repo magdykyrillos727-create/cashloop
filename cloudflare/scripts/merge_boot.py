@@ -36,7 +36,8 @@ def main():
             if not isinstance(r, dict):
                 continue
             rank[pid] = [r.get('name_ar') or '', int(r.get('price_cents') or 0), r.get('image_url') or '',
-                         r.get('category') or '', r.get('unit') or '', 1 if r.get('in_stock') else 0]
+                         r.get('category') or '', r.get('unit') or '', 1 if r.get('in_stock') else 0,
+                         int(r.get('merchant_id') or 0)]
     body = json.dumps(rank, ensure_ascii=False, separators=(',', ':')).encode()
     open(os.path.join(data, 'r.json'), 'wb').write(body)
     print('r.json: %d rows, %d bytes' % (len(rank), len(body)))
