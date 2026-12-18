@@ -1108,6 +1108,15 @@ function stripCourtesy(q){
 async function doSearch(qRaw, mid){
   LAST_RAW = String(qRaw || '');
   const q = stripCourtesy(qRaw);
+  // A shape is not a product: «بخاخ» alone asks which spray, it does not ask for a hundred and thirteen of them. The
+  // page answers with the question the customer still has to answer.
+  {
+    const _t = tokenize(String(q || ''));
+    if(_t.length && _t.every(t => isShape(t) || /^(و|يا|من|في|علي|على)$/.test(t))){
+      const _qq = _t[0] + ' لإيه؟';
+      return {products: [], note: _qq, clarify: {question: _qq, kind: 'shape'}, found: 0};
+    }
+  }
   // A question made only of courtesy and question words names nothing: «ايه اللي عندكم بيه» is not a request for
   // chicken pie. An empty question gets an empty page and says so, never a row picked at random.
   if(!String(q || '').trim() && String(qRaw || '').trim()){
