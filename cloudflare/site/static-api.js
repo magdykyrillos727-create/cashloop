@@ -979,7 +979,44 @@ function compareTable(prods, max){
   return {fields: FIELDS, rows: rows.map(p => FIELDS.map(f => cell(p, f)))};
 }
 
+// One sentence can hold the whole order: «عايز لبن وعيش وبيض وحاجة للصداع». Each part is a request of its own -
+// a product stays a product search and a purpose takes the purpose path - and the answers are put back in the
+// order the customer said them, without duplicates.
+const SPLIT_RE = /\s*(?:,|،|\s+و(?=\S)|\s+وكمان\s+|\s+بعدين\s+|\s+مع\s+)\s*/;
+function splitRequest(q){
+  const t = String(q || '').trim();
+  if(!t) return [t];
+  const parts = t.split(SPLIT_RE).map(x => x.trim()).filter(x => x.length >= 2);
+  const wantsPurpose = /حاج/.test(t);
+  return (parts.length >= 3 && wantsPurpose) ? parts.slice(0, 4) : [t];
+}
 async function doSearch(q, mid){
+  const parts = splitRequest(q);
+  if(parts.length > 1){
+    // A sentence is only split when it does not answer as one request: a product question that already found its
+    // rows is never taken apart.
+    try{
+      const whole = await searchOnce(q, false, mid);
+      if(whole && (whole.products || []).length >= 4) return whole;
+    }catch(_){}
+
+    const answers = [];
+    const missed = [];
+    for(const part of parts){
+      try{
+        const r = await searchOnce(part, false, mid);
+        const rows = (r.products || []).slice(0, 3);
+        if(rows.length) answers.push(...rows); else missed.push(part);
+      }catch(_){ missed.push(part); }
+    }
+    if(answers.length){
+      const seen = new Set(), out = [];
+      for(const p of answers){ const k = String(p.id); if(seen.has(k)) continue; seen.add(k); out.push(p); }
+      const r = { products: out.slice(0, 12), stores: [], parts: parts.length, soft: false };
+      if(missed.length) r.missing_parts = missed;
+      return r;
+    }
+  }
   // Search answers or it says nothing was found - it never hands the screen an error. A shard that will not
   // load is asked for once more past every cache, and if it still will not come, the answer is an empty list
   // rather than a failure the customer has to read.
@@ -1629,7 +1666,7 @@ async function searchOnce(q, fresh, mid){
       const rawT5 = tokenize(String(q || ''));
       let cat5 = null, gkey5 = null;
       for(const t of rawT5){
-        const t2 = String(t).replace(/^(لل|بال|ال|ب)/, '');
+        const t2 = String(t).replace(/^(لل|بال|ال|ل|ب)/, '');
         const k5 = INTENT[t] ? t : (INTENT[t2] ? t2 : null);
         if(k5){ cat5 = INTENT[k5]; gkey5 = k5; break; }
       }
