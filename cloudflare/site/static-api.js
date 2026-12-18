@@ -41,8 +41,10 @@ async function formsIds(tokens, fresh){
   for(const t of tokens){
     if(!t) continue;
     const name = t[0].codePointAt(0).toString(16);
+    if(FORMS_OFF) return new Set();
     if(!formShardP[name]) formShardP[name] = j('/data/forms/' + name + '.json', fresh).catch(() => null);
     const mp = await formShardP[name];
+    if(!mp) FORMS_OFF = true;
     const set = new Set((mp && (mp[t] || mp[indexForm(t)])) || []);
     if(!set.size) return new Set();
     acc = acc ? new Set([...acc].filter(x => set.has(x))) : set;
@@ -58,17 +60,38 @@ let SYN = null, FAM = null;
 // families.json is 69 KB compressed and only a family card needs it: fetched when a search first has a family, not at boot.
 let FAM_P = null;
 const famReady = () => { if(!FAM_P) FAM_P = j('/data/families.json').then(m => { FAM = m || null; return FAM; }).catch(() => null); return FAM_P; };
-manifestP.then(() => { j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {}); });
+// The seven small boot tables ship as one file, so the first answer waits for one round trip instead of seven.
+// A boot.json that is missing leaves BOOT null and every table falls back to its own file, one by one.
+let BOOT = null, BOOT_P = null;
+function bootReady(){
+  if(!BOOT_P) BOOT_P = j('/data/boot.json').then(m => {
+    if(!m || typeof m !== 'object' || Array.isArray(m)) { BOOT = null; return null; }
+    BOOT = m;
+    if(m.synonyms) SYN = m.synonyms;
+    if(m.intent) INTENT = m.intent;
+    if(m.head_cat) HEAD_CAT = m.head_cat;
+    if(m.head) HEAD = new Set((m.head || []).map(x => pkFold(x)));
+    if(m.purpose) PURPOSE = m.purpose;
+    if(m.aliases2) { ALIAS = m.aliases2; ALIAS_P_DONE = true; }
+    if(m.stopwords) SW_FROM_BOOT = m.stopwords;
+    return BOOT;
+  }).catch(() => (BOOT = null));
+  return BOOT_P;
+}
+manifestP.then(() => bootReady().then(b => {
+  if(b) return;
+  j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {});
+}).catch(() => {}));
 // purpose_words is optional and absent in every build today: it is not requested at all.
 PWORDS = null;
 let INTENT = null;
-manifestP.then(() => { j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {}); });
+manifestP.then(() => bootReady().then(b => { if(b) return; j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {}); }).catch(() => {}));
 // The shelf's own names, by their first word, arrive in the background: a question that contains a name as written
 // is a lookup, not a ranking problem.
 manifestP.then(mf => { if(mf && mf.exact_first) return j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {}); }).catch(() => {});
-manifestP.then(() => { j('/data/head_cat.json').then(m => { HEAD_CAT = m || null; }).catch(() => {}); });
-manifestP.then(() => { j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {}); });
-manifestP.then(() => { j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {}); });
+manifestP.then(() => bootReady().then(b => { if(b) return; j('/data/head_cat.json').then(m => { HEAD_CAT = m || null; }).catch(() => {}); }).catch(() => {}));
+manifestP.then(() => bootReady().then(b => { if(b) return; j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {}); }).catch(() => {}));
+manifestP.then(() => bootReady().then(b => { if(b) return; j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {}); }).catch(() => {}));
 // brands is read once and shared: the same file asked for twice (once without the version) is two downloads.
 let BRANDS_P = null;
 const brandsReady = () => { if(!BRANDS_P) BRANDS_P = manifestP.then(() => j('/data/brands.json')).then(m => { BR_CACHE = m || null; return BR_CACHE; }).catch(() => (BR_CACHE = null)); return BRANDS_P; };
@@ -110,6 +133,8 @@ function pkDecode(s){
 // The correction index is not needed to answer a plain question: it is started in the background the first time a
 // search runs, and the search that is running reads the shelf index instead of waiting for it.
 let PK_BOOT = null;
+let FORMS_OFF = false;
+let ALIAS_P_DONE = false, SW_FROM_BOOT = null;
 // The key index ships split by the first letter of the folded word, so a question reads only the letters it uses.
 // A shard that is not there falls back to the whole packed file, so the fast path can never become a broken one.
 const pkBucket = w => { const f = pkFold(w); if(!f) return null; const c = f[0]; return (c >= '0' && c <= '9') ? 'num' + c : c; };
@@ -275,7 +300,7 @@ function spokenToDigits(tokens){
 let ALIAS = null, aliasP = null;
 function aliasReady(){
   if(ALIAS) return Promise.resolve(ALIAS);
-  if(!aliasP) aliasP = j('/data/aliases2.json').then(m => (ALIAS = m || {})).catch(() => (ALIAS = {}));
+  if(!aliasP) aliasP = bootReady().then(b => { if(b && ALIAS) return ALIAS; return j('/data/aliases2.json').then(m => (ALIAS = m || {})).catch(() => (ALIAS = {})); });
   return aliasP;
 }
 // An alias is a guess the catalogue wrote down; a transposition of the customer's own letters is not a guess.
@@ -346,7 +371,9 @@ function pkExact(tok){
   return PK[pkFold(tok)] || [];
 }
 // The spellings we wrote down ourselves, one per product. Only this list may produce a "did you mean".
-const aliasesP = manifestP.then(() => j('/data/aliases.json')).catch(() => []);
+// /data/aliases.json has never been served by any build; asking for it on every first search was one round trip
+// for a 404. The list is empty until a build ships it, and then it is read once and kept.
+const aliasesP = Promise.resolve([]);
 const norm = s => String(s||'').toLowerCase()
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
   .replace(/[\u0623\u0625\u0622\u0671]/g,'\u0627')
@@ -375,9 +402,13 @@ let FILLER = new Set(['عايز','عاوز','عايزه','عاوزة','محتا�
 // build time into data/stopwords.json. The literal below is the same 62 words, so a page that answers before the
 // file lands behaves exactly as it did; when the file lands, it is the only source.
 let NEXTQ = new Set(['اللي','أحسن','احسن','فيه','فيها','عندكم','ترشحلي','تنصحني','بيه']);
-manifestP.then(() => j('/data/stopwords.json').then(m => {
-  if(m && Array.isArray(m.filler) && m.filler.length) FILLER = new Set(m.filler);
-  if(m && Array.isArray(m.nextQ) && m.nextQ.length) NEXTQ = new Set(m.nextQ);
+manifestP.then(() => bootReady().then(b => {
+  const m = (b && b.stopwords) || null;
+  if(m){ if(Array.isArray(m.filler) && m.filler.length) FILLER = new Set(m.filler); if(Array.isArray(m.nextQ) && m.nextQ.length) NEXTQ = new Set(m.nextQ); return; }
+  return j('/data/stopwords.json').then(m2 => {
+    if(m2 && Array.isArray(m2.filler) && m2.filler.length) FILLER = new Set(m2.filler);
+    if(m2 && Array.isArray(m2.nextQ) && m2.nextQ.length) NEXTQ = new Set(m2.nextQ);
+  }).catch(() => {});
 }).catch(() => {}));// Off the ends of a word, never out of the middle of it: the point in 12.5 belongs to the number.
 const EDGE_PUNCT = /^[.,!?;:،؛؟'"«»()\[\]{}\-–—_*\/\\|+=~`^%$#@&<>…]+|[.,!?;:،؛؟'"«»()\[\]{}\-–—_*\/\\|+=~`^%$#@&<>…]+$/g;
 const ARABIC_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
@@ -504,6 +535,14 @@ async function idxChar(mid, ch, fresh){
   const hex = ch.codePointAt(0).toString(16);
   try { return await j(`/data/idx/${mid}/${hex}.json`, fresh); } catch(e){ return null; }
 }
+// The same shelf index, merged across the shops: one file per letter instead of one per shop per letter. Six round
+// trips for one letter became one. A letter that is not there falls back to the per-shop files.
+const idxMergedCache = new Map();
+async function idxMerged(ch, fresh){
+  const hex = ch.codePointAt(0).toString(16);
+  if(!idxMergedCache.has(hex)) idxMergedCache.set(hex, j(`/data/idx/${hex}.json`, fresh).catch(() => null));
+  return idxMergedCache.get(hex);
+}
 // Every spelling of the same word the shelf index is built to carry. The shelf writes a strength twice - in
 // Arabic letters («4مجم») and in Latin ones («4mg»), and it drops the point in the Latin form («05ml» for
 // «0.5ml»). These are one word written twice, never a different word.
@@ -599,7 +638,14 @@ async function idsForToken(tok, fresh, mid, man){
     if(mid && Number(m.id)!==Number(mid)) continue;
     for(const ch of chars) pairs.push([m.id, ch]);
   }
-  const maps = await Promise.all(pairs.map(([id, ch]) => idxChar(id, ch, fresh).catch(() => null)));
+  let maps;
+  if(!mid){
+    const mm = await Promise.all(chars.map(ch => idxMerged(ch, fresh).catch(() => null)));
+    if(mm.some(Boolean)){
+      maps = [];
+      for(const m of man.merchants){ if(mid && Number(m.id)!==Number(mid)) continue; for(let i = 0; i < chars.length; i++) maps.push(mm[i]); }
+    } else maps = await Promise.all(pairs.map(([id, ch]) => idxChar(id, ch, fresh).catch(() => null)));
+  } else maps = await Promise.all(pairs.map(([id, ch]) => idxChar(id, ch, fresh).catch(() => null)));
   for(let pi = 0; pi < pairs.length; pi++){
     {
       const mp = maps[pi];
@@ -716,7 +762,7 @@ function rRowsReady(){
     for(const id in m){ const a = m[id]; if(!a || !Array.isArray(a)) continue;
       o[id] = { id: Number(id), name_ar: a[0] || '', price_cents: a[1] || 0, image_url: a[2] || '',
                 category: a[3] || '', unit: a[4] || '', in_stock: a[5] ? 1 : 0,
-                name_en: '', form: '', merchant_id: a[6] || 0, price: a[1] || 0 };
+                name_en: a[6] || '', form: '', merchant_id: a[7] || 0, price: a[1] || 0 };
     }
     RROWS = Object.keys(o).length ? o : null;
     return RROWS;

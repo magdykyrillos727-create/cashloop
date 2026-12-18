@@ -64,7 +64,7 @@ export async function getCore(env) {
   };
   // The engine reads its configuration when the module is evaluated, so the module is imported after the data is
   // in hand, and re-imported never: one isolate, one build, one engine.
-  const mod = await import('./search-core-551a4df1.mjs');
+  const mod = await import('./search-core-e01cec31.mjs');
   // The prods the engine asks for are fetched by the same loader: give it the rows it is missing, then answer.
   const wrapped = {
     async search(q) {
