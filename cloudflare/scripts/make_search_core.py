@@ -85,7 +85,7 @@ export default { search: doSearch };
     # generated from a different bundle gets a different name, and a stale one cannot look current.
     import hashlib
     ver = hashlib.sha256(bundle.encode()).hexdigest()[:8]
-    path = os.path.join(ROOT, '..', 'src', 'search-core-%s.mjs' % ver)
+    path = os.path.join(ROOT, 'src', 'search-core-%s.mjs' % ver)
     open(path, 'w', encoding='utf-8').write(out)
     print('wrote %s (%d bytes, body %d lines)' % (path, len(out), body.count('\n')))
     return 0

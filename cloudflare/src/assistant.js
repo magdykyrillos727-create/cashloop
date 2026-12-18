@@ -1575,6 +1575,21 @@ async function lastResortByName(env, q, limit = 6) {
 }
 
 async function searchProducts(env, q, limit = 6, opts = {}) {
+  // One engine. The storefront's own search answers the assistant when SEARCH_CORE is on: the same file the page
+  // runs, generated from the same bundle, so a question cannot be answered two ways. If the engine cannot start -
+  // the site is unreachable, the data is not JSON, the build is mid-deploy - the code below is unchanged and
+  // answers exactly as it did before. Nothing here can take the assistant down.
+  if (env && env.SEARCH_CORE === '1' && !opts.__fromCore) {
+    try {
+      const { getCore } = await import('./search-core-worker.mjs');
+      const core = await getCore(env);
+      if (core) {
+        const res = await core.search(q);
+        const rows = (res && res.products) || [];
+        if (rows.length) return rows.slice(0, limit);
+      }
+    } catch (e) { /* the engine is a shortcut, never a dependency */ }
+  }
   if (opts.cheap) { CHEAP_SEARCH = true; env.__cheap = true; }
   try {
     const rows = await searchProductsInner(env, q, limit, opts);
