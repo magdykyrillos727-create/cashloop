@@ -21,6 +21,9 @@ cp data/*.json "$OUT"/data/ 2>/dev/null || true
 # A search result reads fourteen fields from p/; the rest of the record only matters when a product page opens.
 # slim_p.py splits them so the buckets a query downloads stay small, and writes the remainder to data/detail/.
 python3 slim_p.py "$OUT"
+# The bundle asks for /data/p2/<bucket>.json first and falls back to /data/p/. Serving both keeps that
+# fallback from costing a 404 on every product load; one copy is the same bytes under two names.
+cp -r "$OUT"/data/p "$OUT"/data/p2 2>/dev/null || true
 # The form shards the search bundle reads: one file per form word, so a query that names a form does not
 # have to walk the catalogue. They are data, not build output, and Pages serves a missing path as the app
 # shell - so a shard that never reached the deploy comes back as HTML and the page reads it as nothing.
