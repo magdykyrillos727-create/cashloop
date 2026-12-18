@@ -1,6 +1,5 @@
-// Cashloop search core - the whole engine, free of the browser. The host injects the data and a row loader, and
-// asks questions. The storefront bundle and the server both import this one file.
-const IMG_BASE = "";   // the host sets the image origin; the core never reads window
+// Cashloop search core - the whole engine, free of the browser. The host injects the data and a row loader.
+const IMG_BASE = "";
 let LOAD = async () => { throw new Error("no loader injected"); };
 let DATA = {};
 let fetchJson = async () => null;
@@ -40,7 +39,7 @@ async function formsIds(tokens, fresh){
 let pkPMemo = null;
 const pkP = () => (pkPMemo || (pkPMemo = j('/data/pk.json').catch(() => null)));
 let BR_CACHE = null, HEAD = null, PURPOSE = null, HEAD_CAT = null, EXACT = null, PWORDS = null;
-let SYN = null;
+let SYN = null, FAM = null;
 // purpose_words is optional and absent in every build today: it is not requested at all.
 PWORDS = null;
 let INTENT = null;
@@ -1153,7 +1152,7 @@ async function searchOnce(q, fresh, mid){
   // The fifteen forms and the shelf index answer the same question together, not one after the other:
   // a row that carries every word in one of its forms is as good a match as a row that carries them in
   // its name, and both go into the same candidate list for the ranker to order.
-  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null, out_alt = null, out_question = null, out_twin = null;
+  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null, out_alt = null, out_question = null, out_twin = null, out_families = null;
   // One word the shelf does not carry ends the search. The words it does carry answer instead, and the answer
   // is shown as «أقرب حاجة لـ...» - a near answer the customer can see, never a silent wrong one.
   if(!ids.length && tokens.length > 1){
@@ -1771,6 +1770,29 @@ async function searchOnce(q, fresh, mid){
       }
     }catch(_){}
   }
+  // Rows that differ only by size are one card: «سنيكرز 40 جم» and «سنيكرز 45 جم» are two sizes of one product, not two
+  // products. The card opens on the size the question named, else the one in stock, else the cheapest.
+  if(FAM && prods.length > 1){
+    try{
+      const famOf = new Map();
+      for(const k in FAM){ for(const id of FAM[k].ids) famOf.set(String(id), k); }
+      const seenFam = new Map();
+      const out3 = [];
+      for(const p of prods){
+        const k = famOf.get(String(p.id));
+        if(!k){ out3.push(p); continue; }
+        if(!seenFam.has(k)){ seenFam.set(k, [p]); out3.push(k); continue; }
+        seenFam.get(k).push(p);
+      }
+      const cards = {};
+      for(const [k, arr] of seenFam){
+        arr.sort((a, b) => ((b.in_stock ? 1 : 0) - (a.in_stock ? 1 : 0)) || ((a.price_cents || 1e9) - (b.price_cents || 1e9)));
+        cards[k] = { count: arr.length, sizes: arr.map(x => String(x.name_ar || x.name || '')).slice(0, 6), from: arr[arr.length - 1].price_cents || 0, to: arr[0].price_cents || 0 };
+      }
+      // The card is a display, not a filter: the rows stay in the list exactly as ranked, and the card rides along.
+      out_families = cards;
+    }catch(_){}
+  }
   // Exact-name guarantee: when the customer's own words contain a row's name as written, that row is the answer -
   // before any score, any weight, any tier. Twins of that name come with it, together, at the top.
   if(prods.length > 1){
@@ -1871,6 +1893,7 @@ async function searchOnce(q, fresh, mid){
   if(out_alt) out.alternatives = { label: 'بدائل أرخص من نفس النوع', items: out_alt };
   if(out_question) out.question = out_question;
   if(out_twin) out.twin_note = out_twin;
+  if(out_families) out.families = out_families;
   if(out_correction){
     out.correction = out_correction;
     // The repair is a guess the customer can see, so the rows are «قريب من» until they say yes.
@@ -2245,24 +2268,30 @@ const orderOut = o => ({
 });
 
 
-// The host wires the data in once, then asks questions.
 export function createSearchCore(opts){
   const o = opts || {};
   if(o.loadProds) LOAD = o.loadProds;
   if(o.data) DATA = o.data;
   if(o.fetchJson) fetchJson = o.fetchJson;
-  else fetchJson = async (u) => { const s = String(u).replace(/^\/data\//, ''); const im = s.match(/^idx\/(\d+)\/([0-9a-f]+)\.json$/); if(im) return (DATA.idx && DATA.idx[im[1]] && DATA.idx[im[1]][im[2]]) || null; const pm = s.match(/^p\/(\d+)\.json$/); if(pm) return (DATA.p && DATA.p[pm[1]]) || null; const k = s.replace(/\.json$/, '').split('/')[0]; return DATA[k] || null; };
+  else fetchJson = async (u) => { const s = String(u).replace(/^\/data\//, ""); let m;
+    if((m = s.match(/^idx\/(\d+)\/([0-9a-f]+)\.json$/))) return (DATA.idx && DATA.idx[m[1]] && DATA.idx[m[1]][m[2]]) || null;
+    if((m = s.match(/^p\/(\d+)\.json$/))) return (DATA.p && DATA.p[m[1]]) || null;
+    if((m = s.match(/^p2\/(\d+)\.json$/))) return (DATA.p2 && DATA.p2[m[1]]) || null;
+    if((m = s.match(/^forms\/(\d+)\.json$/))) return (DATA.forms && DATA.forms[m[1]]) || null;
+    const k = s.replace(/\.json$/, "").split("/")[0]; return DATA[k] || null; };
   manifestP = o.data && o.data.manifest ? Promise.resolve(o.data.manifest) : fetchJson("/data/manifest.json");
 
-  // These seven files are read when the engine starts, not when the module is parsed: the host injects fetchJson
-  // first, so a module-scope read would always come back null on the server.
-  for (const load of [    () => { j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {}); },
+  // These files are read when the engine starts, not when the module is parsed.
+  for (const load of [
+    () => { j('/data/families.json').then(m => { FAM = m || null; }).catch(() => {}); },
+    () => { j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {}); },
     () => { j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {}); },
     () => { j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {}); },
     () => { j('/data/head_cat.json').then(m => { HEAD_CAT = m || null; }).catch(() => {}); },
     () => { j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {}); },
     () => { j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {}); },
-    () => { j('/data/brands.json').then(m => { BR_CACHE = m; }).catch(() => {}); }]) { try { load(); } catch (e) {} }
+    () => { j('/data/brands.json').then(m => { BR_CACHE = m; }).catch(() => {}); }
+  ]) { try { load(); } catch (e) {} }
 
   return { search: doSearch, searchOnce, tokenize, pkFold, strengths, idFields, readQty, splitRequest, queryTokens };
 }

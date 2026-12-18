@@ -526,7 +526,7 @@ function attributeAnswer(db, query) {
 // Which search answers a voice question. 'legacy' is the SQL path this file has always used; 'core' is the
 // storefront's own index read from disk. The flag exists so the switch is one environment variable and a restart,
 // not a deploy, and so the old path stays one word away until the new one has been measured on the same questions.
-const SEARCH_MODE = (() => { const m = (process.env.ASSISTANT_SEARCH || 'legacy').toLowerCase(); return (m === 'core' || m === 'core-clean') ? m : 'legacy'; })();
+const SEARCH_MODE = (() => { const m = (process.env.ASSISTANT_SEARCH || 'core').toLowerCase(); return (m === 'core' || m === 'core-clean') ? m : 'legacy'; })();
 const searchFs = (() => { try { return require('./search-fs'); } catch (e) { return null; } })();
 
 // The storefront engine, hosted on this machine: same index, same ranking, same quantities.
