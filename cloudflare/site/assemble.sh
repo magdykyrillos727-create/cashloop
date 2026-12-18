@@ -39,6 +39,13 @@ cp -r "$OUT"/data/p "$OUT"/data/p2 2>/dev/null || true
 if [ -d data/forms ]; then mkdir -p "$OUT"/data/forms && cp data/forms/*.json "$OUT"/data/forms/; fi
 # The photos the cards draw. A card must never point at a file the deploy does not carry.
 if [ -d ../public/img ]; then cp -r ../public/img "$OUT"/img; fi
+# The character still the home page draws is a WebP now (360x450, 39 KB against the 378 KB PNG it replaces) and
+# index.html names it. The PNG stays in the repository as the source; it does not need to travel in the deploy.
+rm -f "$OUT"/img/char/cl-silver.png "$OUT"/img/char/cl-cut.png
+# The word index is one 1.78 MB file today, and a first search downloads all of it before it can answer. The same
+# words split by their first letter let the page fetch the two or three letters a question needs. pk_v.json stays
+# in place: the bundle still loads it until it reads the shards.
+python3 ../scripts/split_pk.py "$OUT"
 # Every photo the built catalogue actually names, from whichever tree has it. The repository's public/img
 # and this project's copy had drifted apart, so a photo that lived only in the repository's copy was named
 # by the data and missing from the deploy, and its card fell back to a grey placeholder. Copying what the

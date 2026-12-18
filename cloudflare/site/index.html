@@ -128,7 +128,7 @@ const S4=[['hyper',t('سوبر ماركت','Hypermarket')],['pharmacy',t('صيد
  <div id="results"></div>
  <a class="h-ai" href="#/voice" onclick="orbSet('listening')">
   <div class="h-ai-txt"><span class="h-chip"><i class="h-spark">✦</i><span>${t('كاش لوب AI','Cash Loop AI')}</span></span><b>${t('اطلب بصوتك','Order by voice')}</b><span class="h-ai-sub">${t('اتكلم عادي، وأنا أجهز السلة','Talk normally and I build the cart')}</span><em class="h-mic">${sv('mic')}<span>${t('اضغط واتكلم','Tap and talk')}</span></em></div>
-  <span class="char mini"><img src="/img/char/cl-silver.png" alt="Cash Loop" width="240" height="300"></span></a>
+  <span class="char mini"><img src="/img/char/cl-silver.webp" alt="Cash Loop" width="240" height="300"></span></a>
 
  <div class="h-wallet"><div class="h-w-main">
   <div class="h-w-top"><small>${t('محفظة الكاش باك','Cashback wallet')}</small>${me&&me.signed_in!==false?`<span class="h-w-chip">${t('متاح','Available')}</span>`:''}</div>
@@ -175,7 +175,7 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
    <b class="v-b-ttl">${t('مساعدك للطلب بالصوت','Your voice ordering assistant')}</b>
   </div>
   <div class="v-b-mascot"><div class="v-chips">${sv('cart')}${sv('fire')}${sv('note')}${sv('wallet')}</div><div class="v-bag">${sv('mic')}</div></div>
-  <div class="v-b-char"><img src="/img/char/cl-cut.png" alt=""></div>
+  <div class="v-b-char"><img src="/img/char/cl-cut.webp" alt=""></div>
   <small class="v-b-foot">${t('محرك كاش لوب للفهم الصوتي','Cash Loop voice engine')}</small>
  </div>
  <div id="ai2" class="v-log"></div>
