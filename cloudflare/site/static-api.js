@@ -1621,7 +1621,13 @@ async function searchOnce(q, fresh, mid){
       for(const t of qContent){ if(words.indexOf(t) >= 0){ const df = (PK && (PK[t]||[]).length) || 1; idf += Math.log(34685 / df) * (HEAD && HEAD.has(t) && df <= 400 ? 1.8 : 1); } }
       const hasHead = (headTok && words.indexOf(headTok) < 0) ? 1 : 0;
       const variant = (!qVariant && /(^|\s)(دايت|لايت|بديل|بدون|خالي|خالى)(\s|$)/.test(norm(String(p.name_ar || p.name || '')))) ? 1 : 0;
-      keys.set(p, [literalAll, variant, hasHead, Math.round(-idf * 100), contig, contrad, stock, len]);
+      // The plain pack before the variant: «بنادول» is «بنادول 500 مجم 12 قرص», not «بنادول جوينت». A word that
+      // only describes a pack - a number, a unit, a form, a count - is not an extra word; any other word is, and a
+      // name that carries one comes after a name that carries none. Length alone decided this before, and the
+      // shortest name is usually the variant.
+      const qsW = new Set(qContent);
+      const extraW = (tokens.length === 1) ? words.filter(w => w && !qsW.has(w) && !/^[\d.,%\/]+$/.test(w) && !FORM_WORD.test(w) && !QTY_WORD.test(w) && !TOK_UNIT.includes(w)).length : 0;
+      keys.set(p, [literalAll, variant, hasHead, Math.round(-idf * 100), contig, contrad, stock, extraW, len]);
     }
     if(pkOrder){
       const ord = new Map(pkOrder.map((id, i) => [String(id), i]));
