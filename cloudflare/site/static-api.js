@@ -47,7 +47,7 @@ async function formsIds(tokens, fresh){
 }
 // ---- Step 3 + 4: phonetic keys and glued-token repair (client-side, no server call) ----
 const pkP = j('/data/pk.json').catch(() => null);
-let PK = null, PKL = null;
+let PK = null, PKL = null, TRANS_USED = null;
 const pkFold = w => String(w||'')
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
   .replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/[ىئ]/g,'ي').replace(/ؤ/g,'و')
@@ -200,7 +200,19 @@ function aliasReady(){
   if(!aliasP) aliasP = j('/data/aliases2.json').then(m => (ALIAS = m || {})).catch(() => (ALIAS = {}));
   return aliasP;
 }
-const aliasTok = t => (ALIAS && ALIAS[t]) ? ALIAS[t] : t;
+// An alias is a guess the catalogue wrote down; a transposition of the customer's own letters is not a guess.
+// «كافلير» is aliased to «كافليس» in the alias file, but «كالفير» is on the shelf with the very same letters.
+const aliasTok = t => {
+  if(!ALIAS || !ALIAS[t]) return t;
+  if(PK && t.length >= 4 && !(PK[pkFold(t)] || []).length){
+    for(let i = 0; i < t.length - 1; i++){
+      if(t[i] === t[i+1]) continue;
+      const sw = t.slice(0, i) + t[i+1] + t[i] + t.slice(i + 2);
+      if((PK[pkFold(sw)] || []).length){ TRANS_USED = sw; return sw; }
+    }
+  }
+  return ALIAS[t];
+};
 
 function typedTokens(q){
   const t = spokenToDigits(tokenize(q)).map(aliasTok);
@@ -470,6 +482,16 @@ async function idsForToken(tok, fresh, mid, man){
     const own = pkExact(tok);
     if(own.length) return new Set(own);
   }
+  // A transposition is a certain repair, so it is tried before the shelf is asked by prefix: «كافلير» is
+  // «كالفير» with two letters the other way round, and a prefix match must not answer first.
+  if(PK && tok.length >= 4 && !(PK[pkFold(tok)] || []).length){
+    for(let i = 0; i < tok.length - 1; i++){
+      if(tok[i] === tok[i+1]) continue;
+      const sw = tok.slice(0, i) + tok[i+1] + tok[i] + tok.slice(i + 2);
+      const arr = PK[pkFold(sw)] || [];
+      if(arr.length) return new Set(arr);
+    }
+  }
   const u = unitOf(tok);
   const forms = tokForms(tok);
   const exact = new Set(), pref = new Set();
@@ -507,6 +529,16 @@ async function idsForToken(tok, fresh, mid, man){
       return new Set([...a].filter(x=>b.has(x)));
     }
   }
+  // Two letters the other way round is one slip, not two: «كافلير» is «كالفير». The phonetic key does not see a
+  // transposition, so the swap is tried on its own before the word is given up.
+  if(!set.size && tok.length >= 4 && PK){
+    for(let i = 0; i < tok.length - 1; i++){
+      if(tok[i] === tok[i+1]) continue;
+      const sw = tok.slice(0, i) + tok[i+1] + tok[i] + tok.slice(i + 2);
+      const arr = PK[pkFold(sw)] || [];
+      if(arr.length){ TRANS_USED = sw; for(const id of arr) set.add(id); break; }
+    }
+  }
   // Step 3: the word is not in the index as written - try its phonetic key
   for(const id of pkIds(tok)) set.add(id);
   // A number is never a spelling: «20» is not «200» with a letter missing. The phonetic repair is for words
@@ -528,6 +560,49 @@ async function searchIds(tokens, fresh, mid){
     if(!acc.size) break;
   }
   return acc ? [...acc] : [];
+}
+const isAttrWord = t => FORM_WORD.test(t) || QTY_WORD.test(t) || !!unitOf(t) || /^\d+([.,]\d+)?$/.test(t) || /^\d/.test(t);
+async function coverageIds(tokens, fresh, mid){
+  const man = await manifestP;
+  // Filler is dropped only when the shelf has never carried the word: a word the catalogue knows is a word the
+  // customer may have meant.
+  const toks = [];
+  for(const t of tokens){
+    if(t.length < 2 && tokens.some(x => x.length >= 2)) continue;
+    if(FILLER.has(t) && !(PK && (PK[pkFold(t)] || []).length)) continue;
+    toks.push(t);
+  }
+  if(!toks.length) return [];
+  // minimum_should_match «3<75%»: three words or fewer, all of them; more than three, three quarters of them.
+  const need = toks.length <= 3 ? toks.length : Math.ceil(toks.length * 0.75);
+  const matched = new Map(), scored = new Map();
+  for(const t of toks){
+    const set = await idsForToken(t, fresh, mid, man);
+    if(!set.size) continue;
+    const arr = (PK && (PK[pkFold(t)] || []).length) ? PK[pkFold(t)].length : 0;
+    const w = arr ? Math.min(Math.log(34685 / arr), 8) : 4;
+    for(const id of set){ matched.set(id, (matched.get(id) || 0) + 1); scored.set(id, (scored.get(id) || 0) + w); }
+  }
+  if(!scored.size) return [];
+  // A row has to carry at least one essential word - the brand, the product name, the ingredient. Attributes
+  // (form, strength, size, pack) filter and weigh, they never stand in for the product itself.
+  const ess = new Set();
+  for(const t of toks){
+    if(isAttrWord(t)) continue;
+    const set = await idsForToken(t, fresh, mid, man);
+    for(const id of set) ess.add(id);
+  }
+  if(ess.size) for(const id of [...matched.keys()]) if(!ess.has(id)) matched.delete(id);
+  if(!matched.size) return [];
+  let ids = [...matched.keys()].filter(id => matched.get(id) >= need);
+  if(!ids.length){
+    // relax only after the strict pass: the best coverage the shelf can offer, one word short at a time.
+    let maxM = 0;
+    for(const v of matched.values()) if(v > maxM) maxM = v;
+    ids = [...matched.keys()].filter(id => matched.get(id) === maxM);
+  }
+  // A row that carries more of the question never ranks below a row that carries less, whatever the weights say.
+  return ids.sort((a, b) => (matched.get(b) - matched.get(a)) || (scored.get(b) - scored.get(a)));
 }
 async function loadProds(ids, limit, fresh){
   const man = await manifestP; const NB = man.buckets;
@@ -874,6 +949,7 @@ async function searchOnce(q, fresh, mid){
   await pkReady();
   await aliasReady();
   const qTyped = q;                       // the words as they arrived, before any repair
+  TRANS_USED = null;
   const QTY = qtyStrip(q);
   // ONE tokenizer for the shelf and the question: the words are cut the way the index was cut, so a name
   // asked as a question finds its own row.
@@ -885,7 +961,39 @@ async function searchOnce(q, fresh, mid){
   if(digitsInQ.length && !tokens.some(t => /\d/.test(t))) NUM_DROPPED = digitsInQ[0];
   const stores = man.merchants.filter(m=>norm(m.name).includes(cq) || norm(m.sector_ar||'').includes(cq));
   if(!tokens.length) return {products:[],stores};
+  // Step 4: the words are not a gate. A row that carries the brand and the strength is the row, even when the
+  // sentence around them is «أنا عايز بعد إذنك» - the extra words add weight, they never block. Retrieval is by
+  // coverage: every row scores the sum of the IDF of the words it carries, and at least one essential word
+  // (brand, product name, ingredient) has to be carried. Attributes (form, strength, size, pack) add weight.
+  // The strict match is the spine: a row that carries every word keeps its place at the top. Coverage is what
+  // comes after it - the rows that carry most of the question, so a sentence with an extra word still lands.
   let ids = await searchIds(tokens, fresh, mid);
+  // The customer's word and the shelf's word are not always the same word: «رز» is «أرز» and «فراخ» is «دواجن».
+  // The shelf's word is added, never substituted - a question that already answered is left alone.
+  if(ids.length < 3){
+    try{
+      const SYN0 = await j('/data/synonyms.json').catch(() => null);
+      if(SYN0){
+        const mapped = tokens.map(t => SYN0[t] || SYN0[String(t).replace(/^ال/, '')] || t);
+        if(mapped.join(' ') !== tokens.join(' ')){
+          const alt0 = await searchIds(mapped, fresh, mid);
+          if(alt0.length > ids.length){
+            const have = new Set(ids.map(String));
+            for(const id of alt0) if(!have.has(String(id))){ ids.push(id); have.add(String(id)); }
+          }
+        }
+      }
+    }catch(_){}
+  }
+  // Coverage fills the page, it does not rewrite it: when the strict match already has rows, they keep their
+  // order and the partial rows come after them; when it has nothing, coverage is the answer.
+  if(!ids.length){
+    const cov = await coverageIds(tokens, fresh, mid);
+    if(cov.length){
+      const have = new Set(ids.map(String));
+      for(const id of cov) if(!have.has(String(id))){ ids.push(id); have.add(String(id)); }
+    }
+  }
   // The repair can join or split a word the index already carries as written ("بي دي اف" is three words,
   // not "بيدي"). When the repaired words find nothing, the words as typed are asked for once.
   if(!ids.length){
@@ -920,7 +1028,7 @@ async function searchOnce(q, fresh, mid){
   // The fifteen forms and the shelf index answer the same question together, not one after the other:
   // a row that carries every word in one of its forms is as good a match as a row that carries them in
   // its name, and both go into the same candidate list for the ranker to order.
-  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null;
+  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null, out_alt = null;
   // One word the shelf does not carry ends the search. The words it does carry answer instead, and the answer
   // is shown as «أقرب حاجة لـ...» - a near answer the customer can see, never a silent wrong one.
   if(!ids.length && tokens.length > 1){
@@ -1229,6 +1337,117 @@ async function searchOnce(q, fresh, mid){
   // The ladder opens only when the page cannot be filled, and it never loosens an identity field.
   const lad = await stageLadder(prods, {q: cq, tokens, qf: qFields, byId, fresh, mid, looseRows: null});
   prods = lad.products;
+  // The shape is an identity when the customer says it: «كافلير كريم» is not «كافليس شراب». A row of another shape is
+  // not an answer to a question that named the shape - it is dropped before anything is ranked.
+  if(qFields && qFields.form && prods.length >= 1){
+    // The shape is read from the name the customer will read, not from a derived field: «كريم» is a word in the
+    // name, and a row of another shape is not an answer to a question that named the shape.
+    const fw = String(qFields.form || '');
+    const stem = fw.length >= 3 ? fw.slice(0, 3) : fw;
+    const hasForm = p => {
+      const n = norm(String(p.name_ar || p.name || ''));
+      if(n.indexOf(fw) >= 0) return true;
+      if(stem && n.indexOf(stem) >= 0) return true;
+      return false;
+    };
+    const keep = prods.filter(hasForm);
+    if(keep.length) prods = keep;
+  }
+  // A number in a product question is a constraint, not a word: «بنادول 30» is the thirty-pack, and a row whose
+  // name does not carry the number is not the answer. The numbers come from the query after ITN.
+  if(prods.length > 1){
+    const nums = tokens.filter(t => /^\d+([.,]\d+)?$/.test(t)).slice(0, 3);
+    if(nums.length){
+      const keep = prods.filter(p => {
+        const n = norm(String(p.name_ar || p.name || '')).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+        return nums.every(x => n.indexOf(String(x).replace(/\.0+$/, '')) >= 0);
+      });
+      if(keep.length) prods = keep;
+    }
+  }
+  // The brand is the condition, the rest is description: a row whose brand the customer said outranks a row of
+  // another brand, before any score. The brand list is the catalogue's own cleaned brand per id.
+  if(prods.length > 1){
+    try{
+      const BR = await j('/data/brands.json').catch(() => null);
+      if(BR){
+        const qn0 = norm(String(q || ''));
+        const hit = [], rest = [];
+        for(const p of prods){
+          const b = BR[String(p.id)];
+          const bn = b ? norm(b) : '';
+          const ok = bn && bn.length >= 3 && qn0.indexOf(bn) >= 0;
+          (ok ? hit : rest).push(p);
+        }
+        if(hit.length && rest.length) prods = [...hit, ...rest];
+      }
+    }catch(_){}
+  }
+  // A shortlist, never a shelf: only when the question is a question («عايز · محتاج · رشحلي · إيه أحسن») and no row
+  // matched the words as a name. A product name or a plain word never reaches this gate.
+  {
+    const qr = norm(String(q || ''));
+    const recIntent = /عايز|عاوز|محتاج|رشح|اقترح|ايه احسن|أحسن|ايه ارخص|أرخص|عندكم ايه|ايه انواع/.test(qr);
+    const toks0 = tokens.filter(t => t.length >= 2);
+    const nameMatched = prods.some(p => {
+      const n = norm(String(p.name_ar || p.name || ''));
+      return toks0.length && toks0.every(t => n.indexOf(t) >= 0);
+    });
+    if(recIntent && (toks0.length <= 2 || !nameMatched) && prods.length > 5){
+      try{
+        const BR2 = await j('/data/brands.json').catch(() => null);
+        const brandOf = p => (BR2 && BR2[String(p.id)]) || norm(String(p.name_ar || p.name || '')).split(/\s+/)[0];
+        const sizeOf = p => { const f = idFields(p); return [...(f.size || [])].join(',') || String(p.name_ar || p.name || '').slice(-8); };
+        const picked = [], usedBrand = new Set(), usedSize = new Set();
+        for(const p of prods){
+          if(picked.length >= 5) break;
+          const b = brandOf(p), sz = sizeOf(p);
+          if(picked.length < 3 && usedBrand.has(b)) continue;
+          if(picked.length >= 3 && usedSize.has(sz)) continue;
+          picked.push(p); usedBrand.add(b); usedSize.add(sz);
+        }
+        if(picked.length >= 3) prods = picked;
+      }catch(_){}
+    }
+  }
+  // Alternatives: «حاجة زي X» / «بديل لـX» wants something else that does the same job, cheaper, from the same shelf.
+  if(/(^|\s)(زي|بديل|بدائل)(\s|$)/.test(norm(String(q || ''))) && prods.length){
+    try{
+      const META3 = await j('/data/meta.json').catch(() => null);
+      if(META3){
+        const base = prods[0];
+        const cat = String((META3[String(base.id)] || [])[1] || '');
+        const basePrice = base.price_cents || 0;
+        if(cat){
+          const idsCat = [];
+          for(const k in META3){ if(String(META3[k][1] || '') === cat && k !== String(base.id)) idsCat.push(k); }
+          if(idsCat.length){
+            const rows = (await loadProds(idsCat.slice(0, 600), 600, fresh)).filter(p => p.price_cents > 0 && (!basePrice || p.price_cents < basePrice));
+            rows.sort((a, b) => a.price_cents - b.price_cents);
+            if(rows.length >= 2) out_alt = rows.slice(0, 3).map(p => ({ id: p.id, name: String(p.name_ar || p.name || ''), price_cents: p.price_cents }));
+          }
+        }
+      }
+    }catch(_){}
+  }
+  // Exact-name guarantee: when the customer's own words contain a row's name as written, that row is the answer -
+  // before any score, any weight, any tier. Twins of that name come with it, together, at the top.
+  if(prods.length > 1){
+    const qn = norm(String(q || ''));
+    let bestLen = 0;
+    for(const p of prods){
+      const nm = norm(String(p.name_ar || p.name || ''));
+      if(nm.length >= 6 && qn.indexOf(nm) >= 0 && nm.length > bestLen) bestLen = nm.length;
+    }
+    if(bestLen){
+      const exact = [], rest = [];
+      for(const p of prods){
+        const nm = norm(String(p.name_ar || p.name || ''));
+        if(nm.length === bestLen && qn.indexOf(nm) >= 0) exact.push(p); else rest.push(p);
+      }
+      prods = [...exact, ...rest];
+    }
+  }
   const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores,
     found: ids.length, capped: ids.length > CAP, loose: wasLoose, cards};
   // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one
@@ -1246,6 +1465,8 @@ async function searchOnce(q, fresh, mid){
     const missing = tokens.filter(t => !QTY_WORD.test(t) && !QTY_WORD.test(String(t).replace(/ك/g, 'ق')) && nm0.indexOf(t) < 0);
     if(missing.length) nearDrop = missing.slice(0,3);
   }
+  // A word read through a transposition is a reading the customer can check: «قريب من» until they confirm.
+  if(!nearDrop && TRANS_USED && prods.length) nearDrop = [TRANS_USED];
   if(nearDrop && prods.length){
     // A count or a shape is never what the answer is «قريب من»: «شريطين بنادول» is six Panadols, not a near miss.
     nearDrop = nearDrop.filter(t => !QTY_WORD.test(t) && !QTY_WORD.test(String(t).replace(/ك/g, 'ق')) && !isShape(t));
@@ -1306,6 +1527,7 @@ async function searchOnce(q, fresh, mid){
       }
     }
   }
+  if(out_alt) out.alternatives = { label: 'بدائل أرخص من نفس النوع', items: out_alt };
   if(out_correction){
     out.correction = out_correction;
     // The repair is a guess the customer can see, so the rows are «قريب من» until they say yes.
@@ -1316,6 +1538,78 @@ async function searchOnce(q, fresh, mid){
   // A number the question carried and the shelf never wrote down is not an exact answer: the rows stay, and
   // they say «قريب من» so a «20 لبوس» never passes for a shelf that has it.
   if(!nearDrop && NUM_DROPPED && (out.products || []).length && tokens.length <= 3) nearDrop = [NUM_DROPPED];
+  // «إيه المقاسات اللي عندكم في الزيت» is not a shelf of 170 oils: it is the distinct sizes, with how many rows
+  // carry each. The answer is computed from the rows the question already matched.
+  if(prods.length){
+    const qn = norm(String(q || ''));
+    let field = null, label = null;
+    if(/مقاس|احجام|أحجام|حجم|قياس|قياسات/.test(qn)){ field = 'size'; label = 'الأحجام المتاحة'; }
+    else if(/مارك|براند|برند/.test(qn)){ field = 'brand'; label = 'الماركات المتاحة'; }
+    else if(/انواع|أنواع|نوع/.test(qn)){ field = 'form'; label = 'الأنواع المتاحة'; }
+    if(field){
+      const seen = new Map();
+      for(const p of prods){
+        const f = idFields(p);
+        let vals = [];
+        if(field === 'size') vals = [...(f.size || [])];
+        else if(field === 'form') vals = f.form ? [f.form] : [];
+        else vals = [String(p.brand || norm(String(p.name_ar || p.name || '')).split(/\s+/)[0] || '')].filter(Boolean);
+        for(const v of vals){
+          const key = String(v).trim();
+          if(!key) continue;
+          seen.set(key, (seen.get(key) || 0) + 1);
+        }
+      }
+      const values = [...seen.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([value, count]) => ({ value, count }));
+      if(values.length >= 2) out.agg = { field, label, values, total: prods.length };
+    }
+  }
+  // The shelf's own cleaned brand per row, when the site ships it: «ايه» and «شاي» are not brands.
+  if(out.agg && out.agg.field === 'brand'){
+    try{
+      const BR = await j('/data/brands.json').catch(() => null);
+      if(BR){
+        const seen2 = new Map();
+        for(const p of prods){
+          const b = BR[String(p.id)];
+          if(!b) continue;
+          seen2.set(b, (seen2.get(b) || 0) + 1);
+        }
+        const vals = [...seen2.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([value, count]) => ({ value, count }));
+        if(vals.length >= 2) out.agg.values = vals;
+      }
+    }catch(_){}
+  }
+  // «إيه أرخص حاجة عندكم في اللبن» is a question about a category, not a text match: the candidates come from the
+  // category itself (meta.json), then the cheapest three to five rows are the answer.
+  if(/ارخص|أرخص/.test(norm(String(q || '')))){
+    const qn2 = norm(String(q || ''));
+    const words = qn2.split(/\s+/).filter(w => w.length >= 3 && !FILLER.has(w) && !/ارخص|أرخص|حاجه|حاجة|عندكم|فى|في/.test(w));
+    const subj = words.length ? words[words.length - 1] : '';
+    let catName = null;
+    try{
+      const SYN = await j('/data/synonyms.json').catch(() => null);
+      if(SYN && subj){
+        const bare = subj.replace(/^ال/, '');
+        catName = SYN[subj] || SYN[bare] || null;
+      }
+      const META = catName ? await j('/data/meta.json').catch(() => null) : null;
+      if(META){
+        const idsCat = [];
+        for(const k in META){ if(String(META[k][1] || '') === catName) idsCat.push(k); }
+        if(idsCat.length){
+          const rows = (await loadProds(idsCat.slice(0, 800), 800, fresh)).filter(p => p.price_cents > 0);
+          rows.sort((a, b) => a.price_cents - b.price_cents);
+          if(rows.length){
+            const min = rows[0].price_cents;
+            const top = rows.filter(p => p.price_cents === min).slice(0, 5);
+            out.cheapest = { category: catName, price_cents: min, price: (min / 100).toFixed(2) + ' ج.م',
+              items: top.map(p => ({ id: p.id, name: String(p.name_ar || p.name || ''), price_cents: p.price_cents, merchant_id: p.merchant_id })) };
+          }
+        }
+      }
+    }catch(_){}
+  }
   if(pkOrder) out.fallback = 'pk_idf';
   if(QTY.qty) out.qty = QTY.qty;
   out.say = sayText(prods, qFields, lad);
