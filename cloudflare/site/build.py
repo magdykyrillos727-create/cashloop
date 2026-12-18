@@ -110,22 +110,36 @@ if os.path.exists(_mfg_path):
 
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','scripts'))
 from clean_units import clean as clean_unit, is_dirty as is_dirty_unit  # noqa: E402
+# The word cut lives in one file with one version, so the build and the bundle can be compared instead of
+# trusted. Its digest goes into manifest.json, and scripts/check_tokenizer.py stops the build when the two
+# disagree or when a name stops cutting to itself.
+from tokenizer import norm, digest as tokenizer_digest  # noqa: E402
 LATIN_ONLY = '\u0623\u0633\u0645\u0627\u0621 \u0644\u0627\u062a\u064a\u0646\u064a\u0629 \u0641\u0642\u0637'
 
 os.makedirs(site+'/data',exist_ok=True)
 
-def norm(s):
-    s=unicodedata.normalize('NFKC',str(s or '')).lower()
-    s=re.sub(r'[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]','',s)
-    s=s.replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ٱ','ا')
-    s=s.replace('ى','ي').replace('ة','ه').replace('ؤ','و').replace('ئ','ي')
-    s=re.sub(r'[^\w\u0621-\u064A0-9]+',' ',s)
-    return s.strip()
+# Every folder this build writes is emptied before it writes. It used to write into whatever was already there,
+# so a chunk from an older build stayed on the shelf next to the new ones: a product removed from the catalogue
+# was still served, an old price was still shown, and nothing on screen said so. The hypermarket carried 24,884
+# distinct ids in its chunks against 19,782 in the catalogue - 5,102 rows of an old demo catalogue, still live.
+# Clearing first is the general rule, not a fix for one store.
+import datetime as _dt
+_BUILT_DIRS = ['m', 'p', 'idx', 'detail', 'pp', 'forms']
+for _d in _BUILT_DIRS:
+    shutil.rmtree(os.path.join(site, 'data', _d), ignore_errors=True)
+_BUILD_STAMP = {'built_at': _dt.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'), 'dirs': _BUILT_DIRS}
+
+# norm() now comes from scripts/tokenizer.py - one definition, one version, shared with the check that
+# compares the two sides. It used to be a copy here and another copy in the bundle, and the two drifted.
 
 merchants=[]; allprod={}
 CH=40
 for mid,v in cat.items():
-    m=dict(v['meta']); prods=v['products']
+    m=dict(v['meta'])
+    # A hidden row is off the shelf: it was a confirmed duplicate, or a product the merchant retired. The export
+    # from D1 filters hidden, and the build never did - so a row hidden in the database stayed in the storefront,
+    # in the search index and in the shelf. One flag, honoured in the one place every file is written from.
+    prods=[p for p in v['products'] if not p.get('hidden')]
     # chunk shelf
     d=f'{site}/data/m/{mid}'; os.makedirs(d,exist_ok=True)
     KEEP=('id','name','name_ar','name_en','category','unit','price','image_url','emoji','description','in_stock','rx','subcategory','merchant_id','manufacturer','manufacturer_dataset','variants')
@@ -133,6 +147,11 @@ for mid,v in cat.items():
         rows=[]
         for p in prods[i:i+CH]:
             r={k:p[k] for k in KEEP if p.get(k) not in (None,'')}
+            # in_stock arrives from two importers: one writes 1/0, the other writes 'True'/'False'. A row
+            # carrying 'True' is truthy in JavaScript but never equal to '1', so every comparison written as
+            # === '1' read it as out of stock. Normalised once here so the shipped file has one shape only.
+            if 'in_stock' in r:
+                r['in_stock'] = 1 if str(r['in_stock']).strip().lower() in ('1','true','yes') else 0
             # A unit line is an Arabic unit and a count, never the shelf's own note: the supplier sheet
             # puts the whole listing, prices included, in that column. Cleaned here as well as in the
             # database, so a future import cannot put the shelf note back on the page.
@@ -201,10 +220,27 @@ for pid,p in allprod.items(): buck.setdefault(pid%NB,{})[str(pid)]=p
 os.makedirs(f'{site}/data/p',exist_ok=True)
 for b,mp in buck.items(): json.dump(mp,open(f'{site}/data/p/{b}.json','w'),ensure_ascii=False,separators=(',',':'))
 
-json.dump(_alias_rows,open(f'{site}/data/aliases.json','w'),ensure_ascii=False,separators=(',',':'))
+# An empty alias file is not written at all. The bundle asked for it on every page open and got three bytes
+# back: a request that costs a round trip and answers nothing. The manifest says whether it exists, and the
+# bundle can skip the fetch when it does not.
+if _alias_rows:
+    json.dump(_alias_rows,open(f'{site}/data/aliases.json','w'),ensure_ascii=False,separators=(',',':'))
+elif os.path.exists(f'{site}/data/aliases.json'):
+    os.remove(f'{site}/data/aliases.json')
 
 settings={"pack_price":3000,"pack_deliveries":15,"fallback_delivery_fee":2000,"instapay_handle":"","vodafone_cash_number":"","symptom_basket":"children"}
-json.dump({"merchants":merchants,"settings":settings,"total":len(allprod),"buckets":NB,"generated":"2026-12-06"},
+# The version the page asks its data with. A date is not enough: two builds on the same day would carry the same
+# version, the browser would keep yesterday's shards under today's bundle, and the answers would be wrong with
+# nothing on screen to say why. A digest of the catalogue changes whenever a single row does.
+import hashlib as _hl
+_h = _hl.sha256()
+for _k in sorted(allprod.keys()):
+    _p = allprod[_k]
+    _h.update((str(_k) + "|" + str(_p.get("name_ar") or "") + "|" + str(_p.get("price_cents") or "") + "|"
+               + str(_p.get("in_stock")) + ";").encode("utf-8"))
+_generated = _h.hexdigest()[:16]
+json.dump({"merchants":merchants,"settings":settings,"total":len(allprod),"buckets":NB,"generated":_generated,
+           "has_aliases":bool(_alias_rows),"tokenizer":tokenizer_digest()},
           open(f'{site}/data/manifest.json','w'),ensure_ascii=False,separators=(',',':'))
 
 print('products',len(allprod))
@@ -213,8 +249,12 @@ print('products',len(allprod))
 # data they price. They were a step somebody ran by hand, and the deploy shipped a shard from an older file:
 # the basket then priced a meal by the wrong unit and fell back to the single price.
 import importlib.util as _ilu
-_spec = _ilu.spec_from_file_location('build_price_shards', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build_price_shards.py'))
-_bps = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_bps); _bps.main(_cat, site)
+# STOPPED: these shards (data/pp, 5.2 MB) are built on every run and read by nobody. The invoice prices a
+# basket from D1 (quoteCart in src/index.js), not from a file. They are kept out of the build until something
+# reads them; the script stays in the repository so the step is one line away if that changes.
+# import importlib.util as _ilu
+# _spec = _ilu.spec_from_file_location('build_price_shards', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build_price_shards.py'))
+# _bps = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_bps); _bps.main(_cat, site)
 
 # Every data file ends with a newline. JSON parsers do not care, and Pages stores an asset by its content
 # hash: the shards uploaded in one bulk deploy ended up with entries that answer HTTP 500, and a shard that
@@ -225,3 +265,32 @@ for _f in _glob.glob(f'{site}/data/**/*.json', recursive=True):
     _b = open(_f, 'rb').read().rstrip()
     open(_f, 'wb').write(_b + b'\n')
 
+# --- The version covers every data file, not only the catalogue rows ------------------------------
+# The rows digest above says nothing about intent.json, purpose.json, synonyms, head, head_cat, families,
+# brands, aliases2, pk_v or meta. A fix in any of them shipped under an unchanged ?v=, and every browser that
+# had already loaded the old file kept it: the fix was deployed and nobody saw it. So the version is the rows
+# digest plus a digest of every data file's bytes, written last, after every file exists.
+import hashlib as _hl2, glob as _glob2, os as _os2
+_h2 = _hl2.sha256()
+_h2.update(_generated.encode("utf-8"))
+for _f in sorted(_glob2.glob(f"{site}/data/**/*.json", recursive=True)):
+    _rel = _os2.path.relpath(_f, f"{site}/data").replace(_os2.sep, "/")
+    if _rel == "manifest.json":
+        continue
+    _h2.update(_rel.encode("utf-8") + b"\x00" + _hl2.sha256(open(_f, "rb").read()).digest())
+_generated = _h2.hexdigest()[:16]
+json.dump({"merchants":merchants,"settings":settings,"total":len(allprod),"buckets":NB,"generated":_generated,
+           "has_aliases":bool(_alias_rows),"tokenizer":tokenizer_digest()},
+          open(f"{site}/data/manifest.json","w"),ensure_ascii=False,separators=(",",":"))
+print("generated", _generated, "(rows + every data file)")
+
+# Every built folder carries its own stamp, so a stale one is visible without counting rows against the catalogue.
+# A reader that finds no stamp, or a stamp older than the manifest, is looking at a folder this build did not write.
+_BUILD_STAMP['generated'] = _generated
+_BUILD_STAMP['products'] = len(allprod)
+for _d in _BUILT_DIRS:
+    _p = os.path.join(site, 'data', _d)
+    if os.path.isdir(_p):
+        json.dump(_BUILD_STAMP, open(os.path.join(_p, '_build.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
+json.dump(_BUILD_STAMP, open(os.path.join(site, 'data', 'BUILD.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
+print("build stamp", _BUILD_STAMP['built_at'], "in", ', '.join(_BUILT_DIRS))

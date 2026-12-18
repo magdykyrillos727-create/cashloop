@@ -7,30 +7,56 @@ size fields, the unit price) is only needed once a product page opens. Splitting
 """
 import json, os, sys
 
+# form and strength are search data: the bundle filters on qf.form, keeps only the rows of the form asked for,
+# scores a strength match +4 and reports a strength difference. They stay on every search shard.
 KEEP = {'id','merchant_id','name_ar','name_en','category','price_cents','price','in_stock','image_url','unit',
-        'brand_ar','no_brand','code_type','sold_by_weight'}
+        'brand_ar','no_brand','code_type','sold_by_weight','form','strength'}
+
+# The fields a product page draws and the search does not rank on. They go in their own thin file, one per
+# bucket, fetched when a product page opens.
+# form and strength are NOT here: the bundle filters and scores on both (qf.form, qf.strength - a form ask keeps
+# only the rows of that form and a strength match adds 4), and it reads nothing outside p/. Moving them out cost
+# 18 of 300 on top-1 before anyone noticed. A field is only page data when nothing in the search reads it.
+PAGE = ['manufacturer','active_ingredient','pack_count','subcategory']
+
+# Fields nothing reads: internal provenance and parser bookkeeping. They stay in the source catalogue and stop
+# being uploaded - 12.7 MB of the deploy carried no reader at all.
+INTERNAL = {'category_theirs','price_source','category_101','unit_form','unit_size','total_unit','ppu_unit',
+            'unit_count','subcategory_source','photo_generated','manufacturer_dataset','barcode_source',
+            'strength_source','match_key','price_egp','source_url','product_type','dish','meal','type','emoji',
+            'price_on_request','updated_at','brand_index','unit_kind','price_per_unit',
+            # The last eight, and none of them has a reader: the storefront draws the product page from p/ and df/,
+            # and the merchant and admin panels read D1. `rx` stays in the database for the panels; it is not a
+            # badge on the customer's page. detail/ is now empty and stops being written.
+            'sku','total','rx','barcode','brand','size','variants','colour'}
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), 'out')
 
 def main():
     pdir = os.path.join(OUT, 'data', 'p')
     ddir = os.path.join(OUT, 'data', 'detail')
+    fdir = os.path.join(OUT, 'data', 'df')
     os.makedirs(ddir, exist_ok=True)
+    os.makedirs(fdir, exist_ok=True)
     raw_before = raw_after = 0
     for name in sorted(os.listdir(pdir)):
-        if not name.endswith('.json'): continue
+        if not name.endswith('.json') or name.startswith('_'): continue
         path = os.path.join(pdir, name)
         rows = json.load(open(path))
         slim, detail = {}, {}
         for pid, row in rows.items():
             s = {k: v for k, v in row.items() if k in KEEP and v not in ('', None)}
             slim[pid] = s
-            extra = {k: v for k, v in row.items() if k not in KEEP and v not in ('', None)}
+            extra = {k: v for k, v in row.items() if k not in KEEP and k not in PAGE and k not in INTERNAL and v not in ('', None)}
             if extra: detail[pid] = extra
         raw_before += os.path.getsize(path)
         body = json.dumps(slim, ensure_ascii=False, separators=(',', ':')).encode()
         open(path, 'wb').write(body); raw_after += len(body)
         open(os.path.join(ddir, name), 'wb').write(
             json.dumps(detail, ensure_ascii=False, separators=(',', ':')).encode())
+        page = {pid: [row.get(k) or '' for k in PAGE] for pid, row in rows.items()
+                if any(row.get(k) for k in PAGE)}
+        open(os.path.join(fdir, name), 'wb').write(
+            json.dumps(page, ensure_ascii=False, separators=(',', ':')).encode())
     print(f"slim p: {raw_before} -> {raw_after} bytes ({raw_after / max(1, raw_before):.0%}), detail in {ddir}")
 
 if __name__ == '__main__':

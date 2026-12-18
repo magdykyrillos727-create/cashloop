@@ -2334,6 +2334,22 @@ async function handle(req, env, url) {
         const uid = who.userId || ('guest:' + who.deviceId);
         return json({ deliveries_left: await passLeft(env, uid), passes: await passesFor(env, uid) });
       }
+      // A product photo the shop uploaded. Served from here, not from the shelf row, so a price edit can
+      // never take the picture with it. The row's updated_at is the etag: a new upload changes it.
+      const imgm = path.match(/^\/img\/p\/(\d+)\.(webp|jpg|png)$/);
+      if (imgm && req.method === 'GET') {
+        const row = await env.DB.prepare('SELECT mime, bytes, updated_at FROM product_images WHERE product_id = ?')
+          .bind(Number(imgm[1])).first();
+        if (!row || !row.bytes) return json({ error: 'مفيش صورة' }, 404);
+        const body = row.bytes instanceof ArrayBuffer ? new Uint8Array(row.bytes) : row.bytes;
+        return new Response(body, {
+          headers: {
+            'content-type': row.mime || 'image/webp',
+            'cache-control': 'public, max-age=86400',
+            'etag': '"' + String(row.updated_at || '').replace(/[^0-9]/g, '') + '"',
+          },
+        });
+      }
       if (path.startsWith('/staff/') || path.startsWith('/admin/')) {
         return await staffRoute(req, env, url, path);
       }

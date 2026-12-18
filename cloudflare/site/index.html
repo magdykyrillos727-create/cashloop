@@ -10,7 +10,20 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:sp .7s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}.btn[disabled]{opacity:.75;cursor:progress}
 </style>
 </head><body>
-<style>body.staffmode header{display:none}</style><header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
+<style>body.staffmode header{display:none}
+.simlist{display:grid;gap:8px;margin-top:8px}
+/* A product with no photo gets a neutral tile, not an icon that reads as a button or a paperclip: a light
+   square with the outline of a pack, in the app's own muted line colour. */
+.simph{display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:#f6f2f0}
+.simph svg{width:22px;height:22px;stroke:#c9bdb6;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.simlist .simcard{margin:0;padding:6px 8px;display:flex;align-items:center;gap:8px;text-decoration:none;color:inherit;min-height:0;height:auto}
+.simcard .grow{display:flex;flex-direction:column;justify-content:center;gap:1px}
+.simthumb{flex:0 0 40px;width:40px;height:40px;border-radius:10px;overflow:hidden;background:#f4efec;display:flex;align-items:center;justify-content:center}
+.simthumb img{width:100%;height:100%;object-fit:contain}
+.simname{display:block;font-size:12.5px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.simen{display:block;unicode-bidi:isolate;text-align:right;font-size:10.5px;color:#8a817c;line-height:1.2;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.simp{display:block;margin-top:1px;font-size:12.5px}
+</style><header><div class="hlogo"><div class="logo">cash<i>loop</i></div><span class="p-mark">cl.</span></div><button id="langbtn" class="pill" onclick="toggleLang()"></button><button id="who" class="pill"></button></header>
 <main id="app"></main><div id="cartbar"></div><div id="drawer"></div>
 <nav class="tabs" id="nav"></nav>
 <script>window.__IMG_BASE="";</script><script src="/static-api.js?v=13"></script><script src="/common.js?v=20261210c"></script>
@@ -622,7 +635,25 @@ window.shelfPage = async p => {
 };
 window.shelfWatch = () => shelfStatus();
 // صفحة الصنف: كل حاجة نعرفها عن الصنف في مكان واحد، والقسم بيظهر بس لو فيه بيانات. مفيش عنوان فاضي.
-R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api('/p/'+mid+'/'+pid);const p=d.product,m=d.merchant;
+// A page in Arabic says «فيال», not «vial». The catalogue writes the form in English; the customer reads Arabic.
+const AR_FORM={'vial':'فيال','tablet':'أقراص','tabs':'أقراص','capsule':'كبسولة','caps':'كبسولة','syrup':'شراب',
+ 'suspension':'معلق','cream':'كريم','ointment':'مرهم','gel':'جل','drops':'قطرة','suppository':'لبوس','sachet':'كيس',
+ 'spray':'بخاخ','injection':'حقنة','solution':'محلول','shampoo':'شامبو','lotion':'لوشن','powder':'بودرة',
+ 'granules':'حبيبات','patch':'لاصقة','strip':'شريط','box':'علبة','bottle':'زجاجة','tube':'أنبوبة','pack':'علبة',
+ 'piece':'قطعة','pieces':'قطع','kg':'كجم','g':'جم','ml':'مل','l':'لتر','iu':'وحدة دولية','mg':'مجم','mcg':'ميكروجرام'};
+const arForm=v=>{const k=String(v||'').trim().toLowerCase();return AR_FORM[k]||v||''};
+// «4000iu» is «4000 وحدة دولية»: the number stays, the unit is spoken in Arabic.
+const arStrength=v=>{const s=String(v||'').trim();if(!s)return '';const m=s.match(/^([0-9.,/]+)\s*([a-zA-Z]+)$/);return m?(m[1]+' '+arForm(m[2])):s};
+R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api('/p/'+mid+'/'+pid);const m=d.merchant;
+ // The row the card carried is the shelf row, and it holds the six fields the page draws - form, maker,
+ // strength, active ingredient, the pack, the sub-category. The API answer wins wherever the two disagree
+ // (price and stock come from the database, never from a file), and the file fills only what it does not have.
+ let row=PC[pid]||null;
+ // Opened from a card the row is already in hand. Opened from a link it is not: the one shard the id lives in
+ // is fetched, so the page draws the same six fields either way instead of only when the customer came
+ // through search. One file, cached by the browser, and only on a direct open.
+ if(!row){ try{ const NB=(window.__MANIFEST&&window.__MANIFEST.buckets)||24; const sh=await fetch('/data/df/'+(Number(pid)%NB)+'.json').then(r=>r.json()); const a=sh[String(pid)]; if(a) row={form:a[0],manufacturer:a[1],strength:a[2],active_ingredient:a[3],pack_count:a[4],subcategory:a[5]}; }catch(e){} }
+ const p={...(row||{}),...(d.product||{})};
  // This page is drawing the row and its units, so the cart can price a line for it even with the API down.
  if(p&&p.id){PC[p.id]=p;PCV[p.id]=d.variants||[];}
  const allUnits=(d.variants||[]).filter(v=>v.kind&&v.kind!=='size');
@@ -643,11 +674,12 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
    .filter(v=>{const k=sizeInSet(v.size,pageYears)+'|'+(v.price||0);
      if(seenPage.has(k))return false; seenPage.add(k); return true;});
  const kv=[];const add=(k,v)=>{if(v&&String(v).trim())kv.push(`<div class="kv"><span>${k}</span><b>${esc(String(v))}</b></div>`)};
- add(t('الشكل','Form'),p.form);
- add(t('الشركة المصنعة','Manufacturer'),p.manufacturer);
- add(t('المادة الفعالة','Active ingredient'),p.ingredient_ar);
- add(t('العلبة','Pack'),p.pack_label||'');
- add(t('الوحدة','Unit'),p.unit);
+ add(t('الشكل','Form'),arForm(p.form));
+ add(t('الشركة المصنعة','Manufacturer'),p.manufacturer||p.brand_ar);
+ add(t('المادة الفعالة','Active ingredient'),p.ingredient_ar||p.active_ingredient);
+ add(t('التركيز','Strength'),arStrength(p.strength));
+ add(t('العلبة','Pack'),p.pack_label||p.pack_count||'');
+ add(t('الوحدة','Unit'),arForm(p.unit)||p.unit);
  const cheapest=units.length?units.slice().sort((a,b)=>a.price-b.price)[0]:null;
  const basePrice=cheapest?cheapest.price:p.price;
  const colourChips=pageCols.length>1?`<div class="chiprow"><span class="chiplabel">${t('اللون','Colour')}</span><div class="sizes">${pageCols.map(c=>'<button class="chip '+(c===pageCol?'on':'')+'" onclick="pickColour('+p.id+',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')}</div></div>`:'';
@@ -658,6 +690,31 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  const packUnitAr=(String(p.name_ar||p.name||'').split('|')[1]||'').trim();
  const packNote=/^شريط/.test(packUnitAr)?`<div class="sub packnote">${t('الصورة للعلبة الكاملة — البيع بال','Photo shows the full box — sold as ')}${esc(packUnitAr)}</div>`:'';
  const k=keyOf({merchant_id:m.id,id:p.id},chosen),q=qtyOf(m.id,k);
+ // «منتجات مشابهة»: his rule for a product page lists it after the price and the add button. It comes from the
+ // same search the customer would type - the sub-category when the shelf has one, else the category - and the
+ // row being read is left out of its own list.
+ let similar='';
+ try{
+   const sq=await api('/search?q='+encodeURIComponent(p.subcategory||p.category||''));
+   const list=(Array.isArray(sq)?sq:(sq.products||[])).filter(x=>String(x.id)!==String(p.id)).slice(0,6);
+   // A similar product is a door, not a shopping row: photo, name, price, and the whole card is the link.
+   // It used to be drawn with prodRow, which is the shelf row - quantity buttons and variant chips - so the
+   // quantity control took the width and the name broke into a narrow column.
+   // A name that ends in a slash is a name whose second half was empty: «هايموستوب /» is one name, not two.
+   // The Latin line is drawn only when there is one - an empty line is worse than no line, the same rule as
+   // the maker's line under the product name. And a photo that is the shelf's generic placeholder is drawn as
+   // the product placeholder every other card uses, never as the basket icon it happens to be.
+   const simName=x=>String(x.name_ar||x.name||'').replace(/[\/\-–—]+\s*$/,'').replace(/\s*\/\s*$/,'').trim();
+   // «(N/A YET)» is the catalogue telling itself it has no name yet, not a word of the name. It is stripped for
+   // display only; the source keeps it so the gap stays visible in the data.
+   const cleanLatin=v=>String(v||'').replace(/\(\s*N\s*\/\s*A[^)]*\)/gi,'').replace(/\s{2,}/g,' ').trim();
+   // A product with no photo of its own is drawn with the shop's fallback tile, the same tile the cart lines and
+   // the shelf rows use - not the bag icon, which reads as an add-to-cart button on a card that is a link.
+   const simPh='<span class="simph"><svg viewBox="0 0 24 24"><path d="M6 8.5h12l-1 11.2a1.4 1.4 0 0 1-1.4 1.3H8.4A1.4 1.4 0 0 1 7 19.7L6 8.5Z"/><path d="M9.2 8.5V6.6a2.8 2.8 0 0 1 5.6 0v1.9"/></svg></span>';
+   const simImg=x=>{const u=String(x.image_url||'');return (u&&!/placeholder\.svg(\?.*)?$/.test(u))?thumb(x):simPh;};
+   const simCard=x=>{const en=cleanLatin(x.name_en);return `<a class="card row simcard" href="#/p/${x.merchant_id||m.id}-${x.id}"><span class="simthumb">${simImg(x)}</span><span class="grow"><span class="simname">${esc(simName(x))}</span>${en?`<span class="simen" dir="ltr">${esc(en)}</span>`:''}<span class="simp"><b class="pu">${fmt(x.price_cents||x.price||0)}</b></span></span></a>`;};
+   if(list.length) similar=`<div class="card"><b>${t('منتجات مشابهة','Similar products')}</b><div class="simlist">${list.map(simCard).join('')}</div></div>`;
+ }catch(e){}
  return `<a class="card row" href="#/s/${m.id}"><span>›</span><div class="grow"><b>${esc(m.name)}</b><div class="sub">${esc(m.sector_ar||'')}</div></div></a>
   <div class="card" style="padding:0;overflow:hidden">
   <div class="dphoto">${thumb(p)}</div>
@@ -671,6 +728,7 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
   </div></div>
   ${kv.length?`<div class="card"><b>${t('التفاصيل','Details')}</b>${kv.join('')}</div>`:''}
   ${p.description?`<div class="card"><b>${t('الوصف','Description')}</b><div class="sub">${esc(p.description)}</div></div>`:''}
+  ${similar}
   ${p.rx?`<div class="card"><b>${t('دوا بروشتة','Prescription medicine')}</b><div class="sub">${t('الصيدلي بيراجع الروشتة قبل الصرف.','The pharmacist reviews the prescription before it is dispensed.')}</div></div>`:''}
   <div style="height:90px"></div>`;
 };

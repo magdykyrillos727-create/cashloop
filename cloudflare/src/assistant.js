@@ -10,6 +10,12 @@
 // speaks; it never pretends to be a model.
 
 import { siteIndexIds, wordInIndex } from './siteindex.js';
+// One stop list for the whole app, and this is the only copy of it. The bundle fetches the same file at
+// /data/stopwords.json; before this, the assistant kept its own list and the two drifted apart in both
+// directions - the bundle stripped 31 words the assistant kept (اللي, أحسن, ترشحلي, تنصحني, بيه), which is
+// exactly what made «إيه اللي عندكم فيه» answer with a chicken wrap. `filler` and `nextQ` are the bundle's own
+// lists word for word; `assistant_only` holds the words only this file used, so nothing it knew is lost.
+import STOPWORDS from '../data/stopwords.json' with { type: 'json' };
 import { lineCashbackCents } from './orders.js';
 import { TOOL_DECLS, createCart, runToolLoop } from './tools.js';
 
@@ -237,7 +243,10 @@ const norm = (s) => foldDigits(s)
   .toLowerCase()
   .trim();
 // Every stop word is stored the way tokens are normalised (ة->ه, ى->ي, hamza), or it never matches.
-const STOP = new Set(STOP_RAW.flatMap((w) => [w, norm(w)]));
+const STOP = new Set(
+  [...STOP_RAW, ...STOPWORDS.filler, ...STOPWORDS.nextQ, ...STOPWORDS.assistant_only]
+    .flatMap((w) => [w, norm(w)]),
+);
 
 // A conjunction is a prefix, so "وحاجة" is the same ask as "حاجة" and must be dropped like one, or it
 // survives as a product word and the shelf filter finds nothing.
@@ -1449,6 +1458,119 @@ function applyAskFloor(q, rows) {
   }
   return rows;
 }
+// ── The last resort: the one word in the sentence the shelf actually knows ──────────────────────────────
+// «وايتون كريم» came back empty while «وايتون» alone found the row, and «كيسين ويلي» while «ويلي» found three:
+// the candidate lookup ORs the words and caps the list at 500, so a common word («كريم», 3,805 names) fills the
+// cap and the name he said is not in it, and a word no name carries («كيسين») is ANDed back in further down and
+// empties the answer. The words of a sentence are not equally important: the rare one is the product, the common
+// one is what kind of thing it is, and the absent one is how he said it.
+//
+// So when every pass above found nothing, this asks the index about each word on its own and keeps the rarest
+// answer. A Latin word is asked as it is written - the trigram index holds the English name beside the Arabic
+// one (migration 0011), so «Juhayna Greek Yogurt» is a lookup, not a guess. It runs only after everything else
+// came back empty, so a search that answers today is never touched, and every row it returns is tagged _approx:
+// a suggestion, never a substitute for a named medicine that is not on the shelf.
+const LAST_RESORT_SKIP = new Set([...NAME_KEY_WORD, 'كريم', 'مرهم', 'شراب', 'قطره', 'قطرة', 'جل', 'سائل', 'لبوس',
+  'نقط', 'بخاخ', 'سبراي', 'فوار', 'اكياس', 'امبول', 'فيال', 'سرنجات', 'حقن']);
+async function lastResortByName(env, q, limit = 6) {
+  if (!(await triAvailable(env))) return null;
+  // A dose is the drug, not a pack. «فيزرت 100 مجم» must answer "the 100 mg is not here", never the 50 mg row
+  // that shares the name: a substitute for a strength he named is the one answer the owner forbids. The same
+  // guard the name-key fallback above carries, for the same reason.
+  if (/[0-9\u0660-\u0669]\s*(?:مجم|ملجم|مليجرام|ملىجرام|mg)/iu.test(String(q || ''))) return null;
+  // A sentence about a condition is a medicine ask: «بخاخة للكحة» is answered by a cough spray or by nothing,
+  // never by the nasal spray that shares the word بخاخ. The condition decides, so this pass stays out of it.
+  if (symptomFor(String(q || ''))) return null;
+  const all = splitWords(norm(String(q || '')));
+  const latin = all.filter((w) => /^[a-z][a-z0-9]{2,}$/i.test(w));
+  const arabic = all.filter((w) => !/[a-z]/i.test(w) && w.length >= 4
+    && !LAST_RESORT_SKIP.has(w) && !LAST_RESORT_SKIP.has(bare(w)) && !(w in NUM_WORDS) && !isNumberWord(w));
+  const probes = [...new Set([...latin.map((w) => w.toLowerCase()), ...arabic.map((w) => foldName(bare(w)))])]
+    .filter((w) => w.length >= 3).slice(0, 5);
+  if (!probes.length) return null;
+  // The rarest word is the product: a word with a few names is a name, a word with hundreds is a kind.
+  const seen = [];
+  for (const w of probes) {
+    const m = triMatchOf([w]);
+    if (!m) continue;
+    const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 200')
+      .bind(m).all().catch(() => null);
+    const ids = ((r && r.results) || []).map((x) => Number(x.rowid)).filter(Boolean);
+    if (ids.length) seen.push({ w, ids, n: ids.length });
+  }
+  // A word the transcriber spelled a letter or two away from the shelf's spelling has no postings at all, and a
+  // posting count cannot find it: «باتتولوك» is «باتولوك» on the shelf, «لنيزو» is «لينزو». The same distance rule
+  // the speller above uses, applied to the one word that came back with nothing rather than to the sentence.
+  const lev = (a, b) => {
+    if (a === b) return 0;
+    if (Math.abs(a.length - b.length) > 3) return 99;
+    let prev = []; for (let j = 0; j <= b.length; j++) prev[j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  };
+  // The consonant index first: «لنيزو» and the shelf's «لينزو» are both «لنز» once the long vowels are out, and
+  // that is a lookup in products_loose_tri, not a distance over the catalogue. It is the same folding the loose
+  // pass uses, applied to the one word that came back empty.
+  for (const w of probes.filter((x) => !seen.some((s2) => s2.w === x))) {
+    const lw = looseNorm(w).replace(/\s+/g, '');
+    if (lw.length < 3) continue;
+    const r0 = await env.DB.prepare('SELECT rowid FROM products_loose_tri WHERE products_loose_tri MATCH ? LIMIT 200')
+      .bind(`"${lw.replace(/"/g, '')}"`).all().catch(() => null);
+    const ids0 = ((r0 && r0.results) || []).map((x) => Number(x.rowid)).filter(Boolean);
+    if (ids0.length) seen.push({ w: lw, ids: ids0, n: ids0.length });
+  }
+  for (const w of probes.filter((x) => !seen.some((s2) => s2.w === x) && x.length >= 5)) {
+    // The letters he got right are not always the first three: «لنيزو» is «لينزو» on the shelf, and its first
+    // three letters are wrong. Four windows - the head, two shifts and the tail - find the name from whichever
+    // end the transcriber got right.
+    const wins = [...new Set([w.slice(0, 3), w.slice(1, 4), w.slice(2, 5), w.slice(-3)])].filter((x) => x.length === 3);
+    const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 200')
+      .bind(wins.map((x) => `"${x}"`).join(' OR ')).all().catch(() => null);
+    const ids = ((r && r.results) || []).map((x) => Number(x.rowid)).filter(Boolean);
+    if (!ids.length) continue;
+    const ph2 = ids.map(() => '?').join(',');
+    const near = await env.DB.prepare(`SELECT id, name_ar, name_en FROM products WHERE id IN (${ph2})`).bind(...ids).all().catch(() => null);
+    let pick = null, pickD = 99;
+    for (const row of (near && near.results) || []) {
+      const words2 = splitWords(looseNorm(String(row.name_ar || '') + ' ' + String(row.name_en || '')));
+      for (const cw of words2) {
+        if (cw.length < 4) continue;
+        const d = lev(w, foldName(bare(cw)));
+        if (d && d < pickD) { pickD = d; pick = { id: Number(row.id), w: foldName(bare(cw)) }; }
+      }
+    }
+    const allow = w.length >= 8 ? 3 : (w.length >= 6 ? 2 : 1);
+    if (pick && pickD <= allow) seen.push({ w: pick.w, ids: [pick.id], n: 1 });
+  }
+  if (!seen.length) return null;
+  seen.sort((a, b) => a.n - b.n || b.w.length - a.w.length);
+  const best = seen[0];
+  const list = best.ids.slice(0, 60);
+  const ph = list.map(() => '?').join(',');
+  const got = await env.DB.prepare(
+    `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji,
+            p.in_stock, p.rx, p.price_on_request, p.category, p.cashback_kind, p.cashback_value,
+            m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback,
+            m.emoji AS merchant_emoji
+       FROM products p JOIN merchants m ON m.id = p.merchant_id WHERE p.id IN (${ph})`).bind(...list).all();
+  const rows = (got && got.results) || [];
+  if (!rows.length) return null;
+  // Of the names that carry that word, the ones that also carry the other words of the sentence come first.
+  const want = [...latin.map((w) => w.toLowerCase()), ...arabic.map((w) => bare(w))];
+  const hits = (r) => {
+    const hay = (String(r.name_ar || '') + ' ' + String(r.name_en || '')).toLowerCase();
+    return want.filter((w) => hay.includes(w)).length;
+  };
+  rows.sort((a, b) => hits(b) - hits(a) || Number(b.in_stock || 0) - Number(a.in_stock || 0) || a.id - b.id);
+  return rows.slice(0, Math.max(limit, 3)).map((r) => ({
+    ...r, _approx: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', by: best.w },
+  }));
+}
+
 async function searchProducts(env, q, limit = 6, opts = {}) {
   if (opts.cheap) CHEAP_SEARCH = true;
   try {
@@ -1473,6 +1595,69 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
         const again = await searchProductsInner(env, bare, limit, { ...opts, __keyRetry: 1 });
         if (again && again.length) return again;
       }
+    }
+    // The last thing tried before «مفيش»: a name the transcriber spelled a letter or two wrong. «كلافتوسين فيال» is
+    // «كلافيوسين 600مجم فيال وريدي» on the shelf, and every pass above - exact, name key, loose letters, consonant
+    // index - came back empty, because none of them counts letters. The trigram table holds the candidates and the
+    // distance picks the row. It only runs when everything else found nothing, and only for a long word: a short one
+    // is too close to too many names for a distance to mean anything.
+    if (!(rows && rows.length) && !opts.__spellRetry && !opts.cheap) {
+      try {
+        const cand = splitWords(looseNorm(q)).filter((w) => w.length >= 6 && !isNumberWord(w)).slice(0, 2);
+        if (cand.length) {
+          const ids = new Set();
+          for (const w of cand) {
+            const m = w.slice(0, 3);
+            const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 400').bind(m).all().catch(() => null);
+            for (const x of (r && r.results) || []) ids.add(Number(x.rowid));
+          }
+          if (ids.size) {
+            const list = [...ids].slice(0, 400);
+            const ph = list.map(() => '?').join(',');
+            const got = await env.DB.prepare(`SELECT id, name_ar FROM products WHERE id IN (${ph})`).bind(...list).all();
+            const dist = (a, b) => {
+              if (a === b) return 0;
+              if (Math.abs(a.length - b.length) > 2) return 99;
+              let prev = []; for (let j = 0; j <= b.length; j++) prev[j] = j;
+              for (let i = 1; i <= a.length; i++) {
+                const cur = [i];
+                for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+                prev = cur;
+              }
+              return prev[b.length];
+            };
+            let best = null, bestD = 99;
+            for (const row of (got && got.results) || []) {
+              for (const w of splitWords(looseNorm(String(row.name_ar || '')))) {
+                if (w.length < 5) continue;
+                const d = dist(cand[0], w);
+                if (d < bestD) { bestD = d; best = row.id; }
+              }
+            }
+            const allow = cand[0].length >= 8 ? 3 : (cand[0].length >= 6 ? 2 : 1);
+            if (best && bestD <= allow) {
+              const again = await searchProductsInner(env, q, limit, { ...opts, __spellRetry: 1, __keyIds: [Number(best)] });
+              if (again && again.length) return again;
+              const one = await env.DB.prepare(
+                `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji,
+                        p.in_stock, p.rx, p.price_on_request, p.category, p.cashback_kind, p.cashback_value,
+                        m.name AS merchant_name, m.sector AS merchant_sector, m.cashback_bp, m.show_cashback,
+                        m.emoji AS merchant_emoji
+                   FROM products p JOIN merchants m ON m.id = p.merchant_id WHERE p.id = ?`).bind(Number(best)).all();
+              const l2 = (one && one.results) || [];
+              if (l2.length) return l2.map((r) => ({ ...r, _approx: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '' } }));
+            }
+          }
+        }
+      } catch (e) { /* the speller never breaks an answer */ }
+    }
+    // Everything above found nothing. The rarest word of the sentence is still worth one lookup: see
+    // lastResortByName. It never runs on a search that answered, so no row found today is touched.
+    if (!(rows && rows.length) && !opts.__lastResort) {
+      try {
+        const near = await lastResortByName(env, q, limit);
+        if (near && near.length) return near;
+      } catch (e) { /* the last resort never breaks an answer */ }
     }
     // One exit point, so no search path escapes the band: the exact pass, the loose letters and the consonant index
     // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot

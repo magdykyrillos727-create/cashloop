@@ -102,6 +102,11 @@ async function sha256hex(text) {
 // A shop or admin code is a password that never changes unless someone changes it, so it has an age too.
 // Seven days, and the admin code can issue a fresh one without me: an expiry with no way to rotate would
 // just lock him out of his own panel.
+// A product photo: the ceiling for one picture, and the budget for all of them together. The free database
+// has 500 MB for everything, so this is one number for the whole account - a single shop allowed to fill it
+// would take the catalogue down with it.
+const IMAGE_MAX_BYTES = 400 * 1024;
+const IMAGE_BUDGET_BYTES = 300 * 1024 * 1024;
 const STAFF_TOKEN_DAYS = 7;
 
 export async function staffWho(req, env) {
@@ -798,6 +803,59 @@ export async function staffRoute(req, env, url, path) {
     });
   }
 
+  // The shop's own numbers: how many orders, how much money, and how much cashback went back. Every figure
+  // is read from the same order rows the orders tab lists - one source, so a number on the header can never
+  // disagree with the rows underneath it. A basket that spans stores pays each store for its own lines, so
+  // sales are the shop's item lines, never the whole order total.
+  // Cancelled orders count nowhere: they are not orders the shop earned on.
+  if (path === '/staff/stats' && req.method === 'GET') {
+    const merchantId = merchantFor(who, url, null);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const row = await env.DB.prepare(
+      `WITH mine AS (
+         SELECT o.id, o.status, o.placed_at, o.cashback_cents
+           FROM orders o
+          WHERE o.status <> 'cancelled'
+            AND (o.merchant_id = ?
+                 OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.merchant_id = ?))
+       ),
+       lines AS (
+         SELECT i.order_id, i.qty, i.line_total_cents
+           FROM order_items i JOIN mine m ON m.id = i.order_id
+          WHERE i.merchant_id = ?
+       )
+       SELECT
+         (SELECT COUNT(*) FROM mine) AS orders_all,
+         (SELECT COUNT(*) FROM mine WHERE date(placed_at) = date('now')) AS orders_today,
+         (SELECT COUNT(*) FROM mine WHERE placed_at >= date('now','start of month')) AS orders_month,
+         (SELECT COUNT(*) FROM mine m WHERE m.status = 'delivered') AS orders_delivered,
+         (SELECT COALESCE(SUM(line_total_cents),0) FROM lines) AS sales_all_cents,
+         (SELECT COALESCE(SUM(i.line_total_cents),0) FROM order_items i
+            JOIN mine m ON m.id = i.order_id
+           WHERE i.merchant_id = ? AND m.status = 'delivered') AS sales_delivered_cents,
+         (SELECT COALESCE(SUM(qty),0) FROM lines) AS units,
+         (SELECT COALESCE(SUM(m.cashback_cents),0) FROM mine m WHERE m.status = 'delivered') AS cashback_cents`
+    ).bind(merchantId, merchantId, merchantId, merchantId).first();
+    // The photo budget is one number for the whole account, not per shop: the free database has 500 MB for
+    // everything, and one shop allowed to fill it would take the catalogue down with it.
+    const imgs = await env.DB.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS b FROM product_images').first();
+    const imgBytes = Number(imgs && imgs.b || 0);
+    return json({
+      merchant_id: merchantId,
+      images: { count: Number(imgs && imgs.n || 0), bytes: imgBytes, budget: IMAGE_BUDGET_BYTES, warn: imgBytes >= IMAGE_BUDGET_BYTES * 0.8 },
+      orders: {
+        all: Number(row.orders_all || 0),
+        today: Number(row.orders_today || 0),
+        month: Number(row.orders_month || 0),
+        delivered: Number(row.orders_delivered || 0),
+      },
+      sales_all_cents: Number(row.sales_all_cents || 0),
+      sales_delivered_cents: Number(row.sales_delivered_cents || 0),
+      units: Number(row.units || 0),
+      cashback_cents: Number(row.cashback_cents || 0),
+    });
+  }
+
   // Cashback set on a whole category, or on the whole shop. Precedence stays what it is: a product's own
   // setting first, then its category's, then the shop's rate. A category is a rate or a fixed amount; the
   // shop itself is a rate only, because a fixed amount on every line of every shelf is not a cashback.
@@ -857,6 +915,65 @@ export async function staffRoute(req, env, url, path) {
 
   // One product changed on the phone. Only the fields the screen actually sends are written, and every
   // field that really changed leaves a staff_edits row with the value before and after.
+  // ---- a product photo the shop took on its phone -------------------------------------------
+  // The phone shrinks the picture before it leaves (WebP, longest side 800, target under 80 KB), so what
+  // arrives is small. The server still refuses anything over the ceiling, and the budget is a hard number:
+  // the free database has 500 MB for everything, so photos cannot be allowed to fill it quietly.
+  if (path === '/staff/product/image' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return json({ error: 'بيانات مطلوبة' }, 400);
+    const merchantId = merchantFor(who, url, body);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const productId = Number(body.product_id) || 0;
+    if (!productId) return json({ error: 'محتاج product_id' }, 400);
+    const owns = await env.DB.prepare('SELECT id FROM products WHERE id = ? AND merchant_id = ?')
+      .bind(productId, merchantId).first();
+    if (!owns) return json({ error: 'المنتج مش في محلك' }, 404);
+    const raw = String(body.data || '');
+    const m = raw.match(/^data:(image\/[a-z+]+);base64,([A-Za-z0-9+/=]+)$/i);
+    if (!m) return json({ error: 'الصورة مش مقروءة' }, 400);
+    const mime = m[1].toLowerCase();
+    if (!['image/webp', 'image/jpeg', 'image/png'].includes(mime)) return json({ error: 'نوع الصورة مش مدعوم' }, 400);
+    const bin = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+    if (!bin.length) return json({ error: 'الصورة فاضية' }, 400);
+    if (bin.length > IMAGE_MAX_BYTES) {
+      return json({ error: 'الصورة كبيرة — ' + Math.round(bin.length / 1024) + ' كيلو، والحد ' + (IMAGE_MAX_BYTES / 1024), code: 'too_big' }, 413);
+    }
+    const used = await env.DB.prepare('SELECT COALESCE(SUM(size_bytes),0) AS n FROM product_images').first();
+    const already = await env.DB.prepare('SELECT size_bytes FROM product_images WHERE product_id = ?').bind(productId).first();
+    const total = Number(used && used.n || 0) - Number(already && already.size_bytes || 0) + bin.length;
+    if (total > IMAGE_BUDGET_BYTES) {
+      return json({ error: 'مساحة الصور خلصت — كلّم الإدارة', code: 'budget', used: Number(used && used.n || 0), budget: IMAGE_BUDGET_BYTES }, 507);
+    }
+    await env.DB.prepare(
+      "INSERT INTO product_images (product_id, merchant_id, mime, bytes, size_bytes, width, height, updated_at) VALUES (?,?,?,?,?,?,?,datetime('now')) ON CONFLICT(product_id) DO UPDATE SET mime = excluded.mime, bytes = excluded.bytes, size_bytes = excluded.size_bytes, width = excluded.width, height = excluded.height, updated_at = datetime('now')"
+    ).bind(productId, merchantId, mime, bin, bin.length, Number(body.width) || null, Number(body.height) || null).run();
+    const imageUrl = '/img/p/' + productId + '.webp';
+    await env.DB.prepare('UPDATE products SET image_url = ? WHERE id = ? AND merchant_id = ?')
+      .bind(imageUrl, productId, merchantId).run();
+    await env.DB.prepare(
+      'INSERT INTO staff_edits (merchant_id, product_id, action, field, old_value, new_value, actor, note) VALUES (?,?,?,?,?,?,?,?)'
+    ).bind(merchantId, productId, 'changed', 'image_url', null, Math.round(bin.length / 1024) + ' KB', who.label || who.role, 'صورة من التليفون').run();
+    return json({ ok: true, image_url: imageUrl, size_bytes: bin.length, used: total, budget: IMAGE_BUDGET_BYTES });
+  }
+
+  // Removing the shop's own photo puts the placeholder back. It never touches a row the shop does not own.
+  if (path === '/staff/product/image' && req.method === 'DELETE') {
+    const merchantId = merchantFor(who, url, null);
+    if (!merchantId) return json({ error: 'محتاج merchant' }, 400);
+    const productId = Number(url.searchParams.get('product_id') || 0) || 0;
+    if (!productId) return json({ error: 'محتاج product_id' }, 400);
+    const owns = await env.DB.prepare('SELECT id FROM products WHERE id = ? AND merchant_id = ?')
+      .bind(productId, merchantId).first();
+    if (!owns) return json({ error: 'المنتج مش في محلك' }, 404);
+    await env.DB.prepare('DELETE FROM product_images WHERE product_id = ? AND merchant_id = ?').bind(productId, merchantId).run();
+    await env.DB.prepare('UPDATE products SET image_url = NULL WHERE id = ? AND merchant_id = ?').bind(productId, merchantId).run();
+    await env.DB.prepare(
+      'INSERT INTO staff_edits (merchant_id, product_id, action, field, old_value, new_value, actor, note) VALUES (?,?,?,?,?,?,?,?)'
+    ).bind(merchantId, productId, 'changed', 'image_url', 'uploaded', null, who.label || who.role, 'شيل الصورة').run();
+    return json({ ok: true });
+  }
+
   if (path === '/staff/product' && req.method === 'POST') {
     const body = await req.json().catch(() => null);
     if (!body) return json({ error: 'بيانات مطلوبة' }, 400);

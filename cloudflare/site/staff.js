@@ -13,7 +13,7 @@
   const money = (c) => (c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2));
 
   const S = { shop: null, products: [], categories: [], rules: [], total: 0, q: '', offset: 0, limit: 30, loading: false, msg: null, adding: false, edits: [],
-    tab: 'menu', role: null, orders: [], shops: [], ofilter: 'all', oshop: 0, oid: null, odetail: null, obusy: false,
+    tab: 'menu', role: null, orders: [], shops: [], ofilter: 'all', oshop: 0, oid: null, odetail: null, obusy: false, stats: null, sheet: { csv: null, name: '', preview: null, done: null, busy: false, msg: null },
     sale: { lines: [], q: '', results: [], busy: false, done: null, msg: null } };
 
   async function sapi(path, opts) {
@@ -29,9 +29,26 @@
   }
 
   const css = `<style>
+    .srow .thumb{width:46px;height:46px;flex:0 0 46px;border:1px dashed #d9d2cd;border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:0;font-size:10px;color:#8a817c}
+    .srow .thumb img{width:100%;height:100%;object-fit:cover}
+    .stgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:8px;text-align:center}
+    .stgrid b{display:block;font-size:15px}
+    .stgrid i{font-style:normal;font-size:10px;color:#8a817c}
+    .stgrid .bad b{color:#b3261e}
+    .drow .why{color:#b3261e;font-weight:600;font-size:12px;text-align:left;max-width:55%}
+    .statcard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 4px}
+    .statcard .st{background:#fff;border:1px solid #eee3da;border-radius:12px;padding:8px 6px;text-align:center}
+    .statcard .st b{display:block;font-size:16px;color:#2b2b2b}
+    .statcard .st i{display:block;font-size:11px;color:#8a817c;font-style:normal;margin-top:2px}
+    .statcard .st.wide{grid-column:span 3;display:flex;justify-content:space-between;align-items:center;padding:8px 12px}
+    .statcard .st.wide b{font-size:15px}
   .staff{padding:12px 14px 90px}
   .staff h2{margin:6px 0 10px}
-  .staff .srow{display:flex;align-items:center;gap:8px;border:1px solid #e7e2df;border-radius:14px;padding:10px;margin-bottom:8px;background:#fff}
+  .staff .srow{display:grid;grid-template-columns:46px minmax(0,1fr) auto;grid-template-areas:"thumb nm tog" "pbox pbox pbox";align-items:center;gap:8px;border:1px solid #e7e2df;border-radius:14px;padding:10px;margin-bottom:8px;background:#fff}
+  .staff .srow .thumb{grid-area:thumb}
+  .staff .srow .nm{grid-area:nm;min-width:0;overflow-wrap:anywhere}
+  .staff .srow .pbox{grid-area:pbox}
+  .staff .srow .tog{grid-area:tog}
   .staff .srow .nm{flex:1;min-width:0}
   .staff .srow .nm b{display:block;font-size:14px;line-height:1.3}
   .staff .srow .nm i{font-style:normal;color:#8a817c;font-size:12px}
@@ -151,6 +168,9 @@
     if (!S.products.length) return `<div class="card sub">مفيش منتجات بالاسم ده.</div>`;
     return S.products.map((p) => `
       <div class="srow" data-id="${p.id}">
+        <button class="thumb" onclick="staffPickImage(${p.id})" title="صورة المنتج">
+          ${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : '<span>صورة</span>'}
+        </button>
         <div class="nm"><b>${esc(p.name_ar)}</b><i>${esc(p.sku || '')}${p.category ? ' · ' + esc(p.category) : ''}</i></div>
         <div class="pbox">
           <input class="p" id="pr-${p.id}" inputmode="decimal" value="${p.price_on_request ? '' : money(p.price_cents)}" placeholder="عند الطلب">
@@ -159,6 +179,28 @@
         </div>
         <button class="tog ${p.in_stock ? 'on' : 'off'}" id="st-${p.id}" onclick="staffStock(${p.id})">${p.in_stock ? 'متوفر' : 'خلص'}</button>
       </div>`).join('');
+  }
+
+
+  // The shop's own numbers, at the top of every tab. Every figure comes from the same order rows the orders
+  // tab lists (one source), so a number here can never disagree with the rows underneath it.
+  function statsHtml() {
+    const st = S.stats;
+    if (!st) return '';
+    const egp = (c) => String(Math.round((c || 0) / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' ج';
+    const im = st.images;
+    const warn = im && im.warn
+      ? '<div class="err" style="margin-top:6px">مساحة الصور قربت تخلص — مستخدم ' + Math.round(im.bytes / 1048576) + ' من ' + Math.round(im.budget / 1048576) + ' ميجا. كلّم الإدارة قبل ما الرفع يقف.</div>'
+      : '';
+    return `<div class="statcard">
+      <div class="st"><b>${st.orders.all}</b><i>طلب</i></div>
+      <div class="st"><b>${st.orders.today}</b><i>النهاردة</i></div>
+      <div class="st"><b>${st.orders.month}</b><i>الشهر ده</i></div>
+      <div class="st wide"><b>${egp(st.sales_all_cents)}</b><i>إجمالي المبيعات</i></div>
+      <div class="st wide"><b>${egp(st.sales_delivered_cents)}</b><i>اتسلّم واتحصّل</i></div>
+      <div class="st wide"><b>${egp(st.cashback_cents)}</b><i>كاش باك اتصرف</i></div>
+      ${warn}
+    </div>`;
   }
 
   function body() {
@@ -171,11 +213,13 @@
         <button class="${S.tab === 'menu' ? 'on' : ''}" onclick="staffTab('menu')">المنيو</button>
         <button class="${S.tab === 'sale' ? 'on' : ''}" onclick="staffTab('sale')">الكاشير</button>
         <button class="${S.tab === 'orders' ? 'on' : ''}" onclick="staffTab('orders')">الطلبات</button>
+        <button class="${S.tab === 'sheet' ? 'on' : ''}" onclick="staffTab('sheet')">الشيت</button>
       </div>`;
     return `${css}<div class="staff">
       <h2>${esc(m.name || (isAdmin ? 'لوحة الطلبات' : 'ورقة المحل'))}</h2>
+      ${isAdmin ? '' : statsHtml()}
       ${tabs}
-      ${S.tab === 'orders' ? ordersBody() : S.tab === 'sale' ? saleBody() : menuBody()}
+      ${S.tab === 'orders' ? ordersBody() : S.tab === 'sale' ? saleBody() : S.tab === 'sheet' ? sheetBody() : menuBody()}
     </div>`;
   }
 
@@ -423,6 +467,7 @@
     S.rules = j.rules || [];
     S.products = S.offset ? S.products.concat(j.products || []) : j.products || [];
     try { const e = await sapi('/staff/edits?limit=8'); S.edits = e.edits || []; } catch (_) { S.edits = []; }
+    try { S.stats = await sapi('/staff/stats'); } catch (_) { S.stats = null; }
   }
 
   window.staffEnter = async function () {
@@ -547,6 +592,167 @@
   };
 
   window.staffOut = function () { setTok(''); paint(gate(null)); };
+
+
+
+  // ---- the price sheet ------------------------------------------------------------------------
+  // The shop downloads its own sheet, edits prices in whatever it already uses, and uploads it back.
+  // Nothing is written before the shop confirms: the first upload is a dry run that only counts and
+  // explains, and every refused line carries its own reason next to its line number.
+  function sheetBody() {
+    const sh = S.sheet;
+    if (sh.done) {
+      const d = sh.done;
+      return '<div class="card"><b>خلص الشيت</b>' +
+        '<div class="drow"><span>اتغيّر</span><b>' + (d.changed || 0) + '</b></div>' +
+        '<div class="drow"><span>جديد</span><b>' + (d.added || 0) + '</b></div>' +
+        '<div class="drow"><span>اتشال</span><b>' + (d.retired || 0) + '</b></div>' +
+        '<div class="drow"><span>مرفوض</span><b>' + (d.failed || 0) + '</b></div>' +
+        '<button class="bigbtn" style="margin-top:10px" onclick="staffSheetReset()">شيت تاني</button></div>';
+    }
+    const p = sh.preview;
+    const counts = p ? '<div class="card" style="margin-top:18px"><b style="display:block;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid #efe7e1">معاينة — لسه مفيش حاجة اتكتبت</b>' +
+        '<div class="stgrid">' +
+          '<div><b>' + (p.rows_in || 0) + '</b><i>صفوف</i></div>' +
+          '<div><b>' + (p.changed || 0) + '</b><i>هيتغيّر</i></div>' +
+          '<div><b>' + (p.added || 0) + '</b><i>جديد</i></div>' +
+          '<div><b>' + (p.unchanged || 0) + '</b><i>زي ما هو</i></div>' +
+          '<div class="' + (p.failed ? 'bad' : '') + '"><b>' + (p.failed || 0) + '</b><i>مرفوض</i></div>' +
+        '</div>' +
+        (p.failed ? '<div class="muted" style="margin-top:8px">الصفوف المرفوضة — كل واحد وسببه:</div>' +
+          (p.failed_lines || []).map(function (f) {
+            return '<div class="drow"><span>سطر ' + f.line_no + (f.sku ? ' · ' + esc(f.sku) : '') + '</span><b class="why">' + esc(f.error) + '</b></div>';
+          }).join('') : '') +
+        '<button class="bigbtn" style="margin-top:10px" onclick="staffSheetApply()"' + (sh.busy ? ' disabled' : '') + '>أكّد واكتب في المحل</button>' +
+      '</div>' : '';
+    return '<div class="card"><b>شيت الأسعار</b>' +
+        '<div class="muted" style="margin:6px 0">نزّل شيت محلك، عدّل الأسعار براحتك، وارفعُه تاني. الباركود هو اللي بيربط الصف — الأسماء والصور اللي عندنا مش بتتلمس، وصورة المنتج مش بتتمسح لو خانتها فاضية.</div>' +
+        '<button class="ghost" onclick="staffSheetDownload()">نزّل شيت محلك (CSV)</button>' +
+        '<input id="sheetfile" type="file" accept=".csv,text/csv" style="display:none" onchange="staffSheetChosen(this)">' +
+        '<button class="ghost" style="margin-top:10px" onclick="staffSheetPick()">اختار ملف من تليفونك</button>' +
+        '<div class="muted" id="sheetname" style="margin-top:6px">' + (sh.name ? esc(sh.name) : 'مفيش ملف مختار') + '</div>' +
+        '<div class="muted" style="margin-top:6px">الملف لازم يكون CSV. لو ملفك إكسل: افتحه واختار Save as → CSV، وبعدها ارفعه.</div>' +
+        '<button class="bigbtn" style="margin-top:10px" onclick="staffSheetDry()">اعمل معاينة</button>' +
+        (sh.msg ? '<div class="err" style="margin-top:8px">' + esc(sh.msg) + '</div>' : '') +
+      '</div>' + counts;
+  }
+
+  window.staffSheetDownload = async function () {
+    try {
+      const r = await fetch(BASE + '/staff/sheet', { headers: { authorization: 'Bearer ' + getTok() } });
+      if (!r.ok) throw new Error('الشيت مش راضي ينزل');
+      const blob = await r.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'sheet.csv';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    } catch (e) { S.sheet.msg = e.message; paint(body()); }
+  };
+
+  window.staffSheetPick = function () {
+    const el = document.getElementById('sheetfile');
+    if (el) el.click();
+  };
+
+  // The browser's own file box is English in an Arabic app, and it is the first thing the shop touches.
+  // This is a button that says what it does, and the file's own name is shown after it is picked.
+  window.staffSheetChosen = function (inp) {
+    const f = inp && inp.files && inp.files[0];
+    const label = document.getElementById('sheetname');
+    if (label) label.textContent = f ? f.name : 'مفيش ملف مختار';
+    if (f && /\.(xlsx|xls)$/i.test(f.name)) {
+      S.sheet.msg = 'الملف إكسل — افتحه واختار Save as → CSV، وبعدها ارفع الـCSV';
+      paint(body());
+    }
+  };
+
+  window.staffSheetDry = async function () {
+    const el = document.getElementById('sheetfile');
+    const f = el && el.files && el.files[0];
+    if (!f) { S.sheet.msg = 'اختار ملف الشيت الأول'; paint(body()); return; }
+    S.sheet.busy = true; S.sheet.msg = null;
+    try {
+      const csv = await f.text();
+      S.sheet.csv = csv; S.sheet.name = f.name; S.sheet.done = null;
+      S.sheet.preview = await sapi('/staff/sheet/dry', { method: 'POST', body: { csv: csv } });
+    } catch (e) { S.sheet.msg = e.message; }
+    S.sheet.busy = false; paint(body());
+  };
+
+  window.staffSheetApply = async function () {
+    if (!S.sheet.csv) return;
+    S.sheet.busy = true;
+    try {
+      S.sheet.done = await sapi('/staff/sheet/apply', { method: 'POST', body: { csv: S.sheet.csv } });
+      S.sheet.preview = null;
+      await load();
+    } catch (e) { S.sheet.msg = e.message; }
+    S.sheet.busy = false; paint(body());
+  };
+
+  window.staffSheetReset = function () {
+    S.sheet = { csv: null, name: '', preview: null, done: null, busy: false, msg: null };
+    paint(body());
+  };
+
+  // ---- the product photo ---------------------------------------------------------------------
+  // The shop points the phone at the box, or picks a picture it already took. The picture is shrunk here,
+  // on the phone, before a single byte goes out: WebP, longest side 800, quality stepped down until it is
+  // under 80 KB. A phone photo is 3-5 MB; what leaves is a thumbnail, because the free database has 500 MB
+  // for everything and a catalogue is not a photo album.
+  window.staffPickImage = function (id) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.setAttribute('capture', 'environment');
+    inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0];
+      document.body.removeChild(inp);
+      if (!f) return;
+      try {
+        const shot = await shrink(f);
+        const j = await sapi('/staff/product/image', { method: 'POST', body: JSON.stringify({ product_id: id, data: shot.data, width: shot.w, height: shot.h }) });
+        S.msg = 'اترفعت ' + Math.round(j.size_bytes / 1024) + ' كيلو';
+        await load(); paint(body());
+      } catch (e) {
+        S.msg = e.message || 'الصورة ما اترفعتش';
+        paint(body());
+      }
+    };
+    inp.click();
+  };
+
+  window.staffDeleteImage = function (id) {
+    if (!confirm('تشيل صورة المنتج وترجع الافتراضية؟')) return;
+    sapi('/staff/product/image?product_id=' + id, { method: 'DELETE' })
+      .then(async () => { S.msg = 'رجعت الصورة الافتراضية'; await load(); paint(body()); })
+      .catch((e) => { S.msg = e.message; paint(body()); });
+  };
+
+  function shrink(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const max = 800;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        let q = 0.72, data = cv.toDataURL('image/webp', q);
+        while (data.length * 0.75 > 80 * 1024 && q > 0.3) { q -= 0.1; data = cv.toDataURL('image/webp', q); }
+        resolve({ data, w, h, bytes: Math.round(data.length * 0.75) });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('الصورة مش مقروءة')); };
+      img.src = url;
+    });
+  }
 
   window.staffScreen = async function () {
     if (!getTok()) return gate(null);

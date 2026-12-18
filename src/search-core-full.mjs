@@ -1,9 +1,17 @@
 // Cashloop search core - the whole engine, free of the browser. The host injects the data and a row loader.
+// Synced with static-api-v220.js (sha256 d0242eb4a600419e35ca3cc9237024fa66ceac7abf1025a5bc1af3c35441d512).
 const IMG_BASE = "";
 let LOAD = async () => { throw new Error("no loader injected"); };
 let DATA = {};
 let fetchJson = async () => null;
-const j = (u, fresh) => fetchJson(u, fresh);
+// Every data request carries the build's own version, so a new build can never be answered with an old shard. The
+// manifest itself is the only request without one - it is what tells us which version to use.
+let DATA_V = '';
+const j = (u, fresh) => {
+  let uu = u;
+  if(DATA_V && String(u).indexOf('/data/') === 0 && String(u).indexOf('v=') < 0) uu = u + (String(u).indexOf('?') >= 0 ? '&' : '?') + 'v=' + DATA_V;
+  return fetchJson(uu, fresh);
+};
 let manifestP = null;
 
 const QTY_WORDS = {'شريطين':2,'علبتين':2,'كيسين':2,'زجاجتين':2,'انبوبتين':2,'برطمانين':2,'كرتونتين':2};
@@ -40,11 +48,21 @@ let pkPMemo = null;
 const pkP = () => (pkPMemo || (pkPMemo = j('/data/pk.json').catch(() => null)));
 let BR_CACHE = null, HEAD = null, PURPOSE = null, HEAD_CAT = null, EXACT = null, PWORDS = null;
 let SYN = null, FAM = null;
+// families.json is 69 KB compressed and only a family card needs it: fetched when a search first has a family, not at boot.
+let FAM_P = null;
+const famReady = () => { if(!FAM_P) FAM_P = j('/data/families.json').then(m => { FAM = m || null; return FAM; }).catch(() => null); return FAM_P; };
+j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {});
 // purpose_words is optional and absent in every build today: it is not requested at all.
 PWORDS = null;
 let INTENT = null;
+j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {});
 // The shelf's own names, by their first word, arrive in the background: a question that contains a name as written
 // is a lookup, not a ranking problem.
+j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {});
+j('/data/head_cat.json').then(m => { HEAD_CAT = m || null; }).catch(() => {});
+j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {});
+j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {});
+j('/data/brands.json').then(m => { BR_CACHE = m; }).catch(() => {});
 let PK = null, PKL = null, TRANS_USED = null;
 const pkFold = w => String(w||'')
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
@@ -82,7 +100,7 @@ const pkBucket = w => { const f = pkFold(w); if(!f) return null; const c = f[0];
 const pkShardCache = new Map();
 async function pkLoadShard(w){
   const b = pkBucket(w); if(!b) return;
-  if(!pkShardCache.has(b)) pkShardCache.set(b, j('/data/pk_v/' + encodeURIComponent(b) + '.json').catch(() => null));
+  if(!pkShardCache.has(b)) pkShardCache.set(b, Promise.resolve(null));   // the split was measured and rejected: one packed file, no 404
   const m = await pkShardCache.get(b);
   if(m){ PK = PK || {}; for(const k in m) PK[k] = pkDecode(m[k]); PKL = Object.keys(PK); }
 }
@@ -546,10 +564,16 @@ async function idsForToken(tok, fresh, mid, man){
   const addCh = c => { if(c && chars.indexOf(c) < 0) chars.push(c); };
   for(const f of forms) addCh(f[0]);
   if(u) for(const k of UNIT_KEYS) if(UNIT_ALIAS[k] === u) addCh(k[0]);
+  // Every (merchant, letter) pair is one small file: they are asked for together, not one after another.
+  const pairs = [];
   for(const m of man.merchants){
     if(mid && Number(m.id)!==Number(mid)) continue;
-    for(const ch of chars){
-      const mp = await idxChar(m.id, ch, fresh);
+    for(const ch of chars) pairs.push([m.id, ch]);
+  }
+  const maps = await Promise.all(pairs.map(([id, ch]) => idxChar(id, ch, fresh).catch(() => null)));
+  for(let pi = 0; pi < pairs.length; pi++){
+    {
+      const mp = maps[pi];
       if(!mp) continue;
       for(const k in mp){
         const ku = unitOf(k);
@@ -1014,7 +1038,24 @@ function splitRequest(q){
   const allQty = parts.length >= 2 && parts.every(p => { const w = p.replace(/^(عايز|عاوز|محتاج|هاتلي|أديني|اديني|لو سمحت)\s+/, '').split(/\s+/)[0]; return /^[٠-٩0-9]/.test(w) || QTY_W[w]; });
   return ((parts.length >= 3 && wantsPurpose) || allQty) ? parts.slice(0, 4) : [t];
 }
-async function doSearch(q, mid){
+// A courtesy phrase is manners, not a shelf: «استأذنك في حاجة، محتاج سكانلوكس» asks about سكانلوكس, and the word
+// «حاجة» inside the manners must not send the question down the purpose path. The phrases are cut before anything
+// reads the question, so the plain search answers with the product the customer named.
+const COURTESY = [
+  /^\s*استأذنك\s+في\s+حاج(ه|ة)\s*[،,]?\s*/,
+  /^\s*معلش\s+تعبتك\s*[،,]?\s*/,
+  /\s*ومعايا\s+كام\s+حاج(ه|ة)(\s+كمان)?\s*$/,
+  /^\s*لو\s+تكرمت\s+يا\s+فندم\s*/,
+];
+function stripCourtesy(q){
+  let s = String(q || '');
+  for(const re of COURTESY) s = s.replace(re, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s || String(q || '');
+}
+
+async function doSearch(qRaw, mid){
+  const q = stripCourtesy(qRaw);
   const parts = splitRequest(q);
   if(parts.length > 1){
     // A sentence is only split when it does not answer as one request: a product question that already found its
@@ -1074,13 +1115,10 @@ async function prefetchRows(){
     for(let b = 0; b < NB; b++){ await j('/data/p/' + b + '.json').catch(() => null); }
   }catch(_){}
 }
-// These two carry the purpose answer out of the block that computes it. Without a declaration the assignment
-// throws in a module, the catch around the block swallows it, and the whole intent path is skipped in silence.
 let out_purpose = null, out_purpose_note = null;
-
 async function searchOnce(q, fresh, mid){
   const man = await manifestP;
-  setTimeout(() => { prefetchRows(); }, 0);
+  // No prefetch: loadProds asks only for the shards the answer lives in (id % buckets).
   await pkReady(tokenize(String(q || '')));
   await aliasReady();
   const qTyped = q;                       // the words as they arrived, before any repair
@@ -1089,6 +1127,10 @@ async function searchOnce(q, fresh, mid){
   // ONE tokenizer for the shelf and the question: the words are cut the way the index was cut, so a name
   // asked as a question finds its own row.
   let tokens = joinTokens(queryTokens(q));
+  // A purpose word is never repaired away. «تنيمني» reads like the brand «يمني» to any speller, and «حاجة تنيمني»
+  // then answers with coffee. If a word of the question is a purpose the data knows, it stays exactly as asked.
+  const _purposeKeep = (() => { if(!INTENT) return null; for(const w0 of String(qTyped||'').split(/[\s،,.!؟]+/)){ const k0 = pkFold(String(w0).replace(/^(لل|بال|ال|ل|ب)/,'')); if(k0 && INTENT[k0]) return { raw: w0, key: k0 }; } return null; })();
+  if(_purposeKeep && !tokens.some(t => pkFold(String(t).replace(/^(لل|بال|ال|ل|ب)/,'')) === _purposeKeep.key)) tokens = [...tokens, _purposeKeep.raw];
   let cq = tokens.join(' ');
   // A number the question carried that did not survive into the words («20 لبوس», «60 لبوس») was dropped on the
   // way in. The rows under it are a near answer and have to say so - they are never hidden.
@@ -1402,7 +1444,13 @@ async function searchOnce(q, fresh, mid){
   if(qStrength.size && prods.length){
     const okS = prods.filter(p => { const ps2 = strengths(`${p.name_ar||p.name||''} ${p.unit||''}`); return !ps2.size || [...qStrength].some(x => ps2.has(x)); });
     if(okS.length) prods = okS;
-    else out_strength_note = { asked: [...qStrength].join(' '), label: 'مفيش بالتركيز ده' };
+    else {
+      out_strength_note = { asked: [...qStrength].join(' '), label: 'مفيش بالتركيز ده' };
+      // Nothing carries the strength asked for: a row with no strength at all is a different product («بنادول جوينت»
+      // for «بنادول ٥٠٠»), so rows that do carry a strength come first and the rest wait below the note.
+      const anyS = prods.filter(p => strengths(`${p.name_ar||p.name||''} ${p.unit||''}`).size > 0);
+      if(anyS.length && anyS.length < prods.length) prods = [...anyS, ...prods.filter(p => !anyS.includes(p))];
+    }
   }
   if (qStrength.size && prods.length) {
     const keep = prods.filter(p => {
@@ -1677,7 +1725,7 @@ async function searchOnce(q, fresh, mid){
   // A stated purpose is answered from the words that actually appear on that shelf: «عايز حاجة تنيمني» has no sleep
   // shelf, but the shelf's own words (بابونج · ميلاتونين) are rows the customer can read. Only a question that says
   // «حاجة» and names a purpose reaches this - a plain product question never does.
-  if(PWORDS && _hagaThenPurpose){
+  if(PWORDS && !_normalAnswered && /(^|\s)(عايز|عاوز|محتاج|هاتلي|أديني|اديني)\s+حاج(ه|ة)(\s|$)/.test(String(q || ''))){
     try{
       const rawT4 = tokenize(String(q || ''));
       let pw = null;
@@ -1711,32 +1759,30 @@ async function searchOnce(q, fresh, mid){
   // «حاجة» only opens the purpose path when it IS the thing asked for. Inside a courtesy phrase - «استأذنك في
   // حاجة» · «معايا كام حاجة كمان» - it is not a purpose, and a question that already names a product the shelf
   // carries never goes down the purpose path at all.
+  // Count a product word from the question AS ASKED, never from the repaired words: «تنيمني» is repaired to the
+  // coffee brand «اليمني», and a repaired word must not be the reason the purpose path stays shut. A purpose word
+  // the data knows is never a product, whatever letters a product name happens to share with it.
   const _purposeWords = (() => { const set = new Set(); for(const src of [INTENT, PWORDS]) { if(!src) continue; for(const k of Object.keys(src)) set.add(pkFold(k)); } return set; })();
-  // A word the customer said only counts as a product when it is not one of the purposes the shelf answers:
-  // «تنيمني» is a purpose, and the tokenizer turns it into the coffee brand «اليمني» - so it must not be read as
-  // a product name, or the purpose path never opens.
-  const _rawWords = String(q || '').split(/[\s،,.!؟]+/).filter(Boolean)
-    .map(w => pkFold(String(w).replace(/^(لل|ل|ب|في)/, ''))).filter(Boolean);
-  const _hasProduct = _rawWords.some(t => t.length >= 3 && !FORM_WORD.test(t) && !QTY_WORD.test(t)
-    && !(_purposeWords && _purposeWords.has(t)) && PK && (PK[t] || []).length > 0);
-  // «حاجة» opens a purpose path only when the very next word IS the purpose: «حاجة للصداع» · «حاجة تنيمني».
-  // «استأذنك في حاجة، …» · «في حاجة كمان» · «معايا كام حاجة» are manners, not purposes.
-  const _hagaThenPurpose = (() => {
-    const w = String(q || '').split(/[\s،,.!؟]+/).filter(Boolean);
-    for(let i = 0; i < w.length - 1; i++){
-      if(/^حاج(ه|ة)$/.test(w[i])){
-        const nx = pkFold(w[i+1].replace(/^(لل|ل|ب|في)/, ''));
-        if(_purposeWords.has(nx) || _purposeWords.has(pkFold(w[i+1]))) return true;
-      }
-    }
-    return false;
-  })();
+  const _STOP = /^(عايز|عاوز|محتاج|هاتلي|اديني|أديني|عندك|من|في|علي|على|معايا|كام|كمان|تاني|تانية|حاجة|حاجه|لو|سمحت|ممكن|ياريت|كنت|بعد|إذنك|اذنك|تعبتك|معلش|استأذنك|النهاردة|بالليل|والفاتورة|باسمي|بسرعة|ينفع|تقدر|وأنا|هستلمه)$/;
+  const _hasProduct = String(qTyped || '').split(/[\s،,.!؟]+/).filter(Boolean).some(t => {
+    const f = pkFold(String(t).replace(/^(لل|بال|ال|ل|ب)/, ''));
+    // A purpose is checked first, before any length rule: «ارق» is three letters and a purpose, not a product.
+    if(_purposeWords && _purposeWords.has(f)) return false;
+    if(INTENT && INTENT[f]) return false;
+    if(t.length < 4 || FORM_WORD.test(t) || QTY_WORD.test(t) || _STOP.test(t)) return false;
+    return !!(PK && (PK[f] || []).length) && !!(EXACT && EXACT[f]);
+  });
   const _hagaIsObject = /(^|\s)(عايز|عاوز|محتاج|هاتلي|أديني|اديني)\s+(حاج(ه|ة))(\s|$)/.test(String(q || '')) || /(^|\s)حاج(ه|ة)\s+(ل|لل|تنيمني|ينيمني)/.test(String(q || ''));
-  if(process.env.SEARCH_DEBUG_INTENT){
-    try { console.error('[intent] q=' + q + ' INTENT=' + !!INTENT + ' exact=' + _exactHit + ' hasProduct=' + _hasProduct
-      + ' hagaThenPurpose=' + _hagaThenPurpose + ' tokens=' + JSON.stringify(tokens)); } catch(e) {}
-  }
-  if(INTENT && !_exactHit && !_hasProduct && _hagaThenPurpose){
+  // The normal search answers first. Only when it has nothing matching the customer's own words does the purpose path
+  // open: a drug question must never be stolen by the shelf path because one word is misspelt.
+  const _normalAnswered = (() => {
+    if(!prods.length) return false;
+    const raw = String(qTyped || q || '').split(/[\s،,.!؟]+/).map(t => pkFold(String(t).replace(/^(لل|بال|ال|ل|ب)/, ''))).filter(t => t.length >= 4);
+    if(!raw.length) return false;
+    const nm = pkFold(String((prods[0] || {}).name_ar || (prods[0] || {}).name || ''));
+    return raw.some(t => nm.indexOf(t) >= 0);
+  })();
+  if(INTENT && !_exactHit && !_normalAnswered && !_hasProduct && (/(^|\s)حاج(ه|ة)(\s|$)/.test(String(q || "")) || _symptom) && (_hagaIsObject || _symptom)){
     try{
       const rawT5 = tokenize(String(q || ''));
       let cat5 = null, gkey5 = null;
@@ -1750,7 +1796,6 @@ async function searchOnce(q, fresh, mid){
         if(META10){
           const ids10 = [];
           for(const k10 in META10){ if(String((META10[k10] || [])[1] || '') === cat5) ids10.push(k10); }
-          if(process.env.SEARCH_DEBUG_INTENT){ try { console.error('[intent] cat5=' + cat5 + ' ids10=' + ids10.length + ' META10=' + !!META10); } catch(e) {} }
           if(ids10.length){
             // The rows that carry the purpose word in their own name come first: «حاجة للبرد» is a cold remedy, not
             // an injection that happens to sit on the same shelf.
@@ -1759,8 +1804,31 @@ async function searchOnce(q, fresh, mid){
             const rel10 = ids10.filter(x => pwid.has(String(x)));
             const other10 = ids10.filter(x => !pwid.has(String(x)));
             const rows10 = await loadProds([...rel10, ...other10].slice(0, 500), 500, fresh);
-            if(process.env.SEARCH_DEBUG_INTENT){ try { console.error('[intent] rel10=' + rel10.length + ' rows10=' + rows10.length + ' sample=' + JSON.stringify(ids10.slice(0,3))); } catch(e) {} }
-            if(rows10.length){
+            // A shelf answer must share a word with the question: if the customer named a product the shelf does not
+            // hold, a row that shares nothing is a silent wrong answer, not a helpful suggestion. This filters the
+            // RESULT only - whether the path opens is decided above, exactly as before.
+            let rows10f = rows10;
+            try{
+              // The purpose word itself («تنيمني» · «ارق» · «معدتي») never appears in a product name, so it is left out
+              // of the sharing test: what has to share a word is the product the customer named, not the complaint.
+              // Read the customer's own words, folded, never through the speller: tokenize turns «تنيمني» into the coffee
+              // brand «اليمني» before the test runs. Filler words are dropped so «ومش مستعجل» cannot carry a shelf row.
+              const _pk5b = pkFold(String(gkey5 || ''));
+              const _FILL = /^(استاذنك|استأذنك|لوسمحت|ياباشا|معلش|تعبتك|لو|سمحت|من|فضلك|يا|باشا|ومش|مش|مستعجل|وياريت|تقدر|بسرعة|بعد|اذنك|إذنك|كنت|عايز|عاوز|محتاج|هاتلي|اديني|أديني|عندك|كام|كمان|تاني|تانية|معايا|النهاردة|بالليل|والفاتورة|باسمي|ينفع|حاجه|حاجة)$/;
+              const _qw = String(qTyped || q || '').split(/[\s،,.!؟]+/).filter(Boolean)
+                .map(t => pkFold(String(t).replace(/^(لل|بال|ال|ل|ب)/, '')).replace(/^و/, ''))
+                .filter(t => t.length >= 3 && t !== _pk5b && !_FILL.test(t) && !(_purposeWords && _purposeWords.has(t)));
+              if(_qw.length && rows10.length){
+                const _sh = rows10.filter(p => { const nm = pkFold(String(p.name_ar || p.name || '')); return _qw.some(t => nm.indexOf(t) >= 0); });
+                // A row from another shelf is never the answer to this one: a drug question answered with a restaurant
+                // meal is the worst kind of silent wrong. Only rows in the purpose's own category may carry it.
+                const _META9 = await j('/data/meta.json').catch(() => null);
+                const _sameCat = p => { if(!_META9) return true; const c = String((_META9[String(p.id)] || [])[1] || ''); return !c || !cat5 || c === cat5; };
+                const _sh2 = _sh.filter(_sameCat);
+                rows10f = _sh2.length ? _sh2 : [];
+              }
+            }catch(_){ rows10f = rows10; }
+            if(rows10f.length){
               // Inside the shelf, the row that names the purpose comes first: «للصداع» is the painkiller, not the
               // cheapest thing on the shelf. Then in stock, then cheaper.
               const pw = String(gkey5 || '');
@@ -1780,16 +1848,14 @@ async function searchOnce(q, fresh, mid){
                 const formRank = topical ? (3 - Math.min(fr, 3)) : fr;
                 return [audience, formRank, hasPw];
               };
-              if(process.env.SEARCH_DEBUG_INTENT){ try { console.error('[intent] entering sort, first=' + JSON.stringify(rows10[0]).slice(0,120)); const f0 = idFields(rows10[0]); console.error('[intent] idFields ok ' + JSON.stringify(f0)); } catch(e) { console.error('[intent] idFields THREW ' + e.message); } }
               const sup = p => (BR_CACHE && 0) || 0;
               rows10.sort((a, b) => {
                 const A = rel(a), B = rel(b);
                 for(let i = 0; i < 3; i++) if(A[i] !== B[i]) return A[i] - B[i];
                 return ((b.in_stock ? 1 : 0) - (a.in_stock ? 1 : 0)) || ((a.price_cents || 1e9) - (b.price_cents || 1e9));
               });
-              if(rel(rows10[0])[2] === 1) out_purpose_note = 'مفيش حاجة محددة لـ' + pw + '، دي أقرب حاجات';
-              prods = rows10.slice(0, 5);
-              if(process.env.SEARCH_DEBUG_INTENT){ try { console.error('[intent] assigned prods=' + prods.length + ' first=' + (prods[0]||{}).name_ar); } catch(e) {} }
+              if(rel(rows10f[0])[2] === 1) out_purpose_note = 'مفيش حاجة محددة لـ' + pw + '، دي أقرب حاجات';
+              prods = rows10f.slice(0, 5);
               out_purpose = { category: cat5, from_intent: true };
             }
           }
@@ -1820,6 +1886,7 @@ async function searchOnce(q, fresh, mid){
   }
   // Rows that differ only by size are one card: «سنيكرز 40 جم» and «سنيكرز 45 جم» are two sizes of one product, not two
   // products. The card opens on the size the question named, else the one in stock, else the cheapest.
+  if(prods.length > 1){ await famReady(); }
   if(FAM && prods.length > 1){
     try{
       const famOf = new Map();
@@ -1835,7 +1902,21 @@ async function searchOnce(q, fresh, mid){
       const cards = {};
       for(const [k, arr] of seenFam){
         arr.sort((a, b) => ((b.in_stock ? 1 : 0) - (a.in_stock ? 1 : 0)) || ((a.price_cents || 1e9) - (b.price_cents || 1e9)));
-        cards[k] = { count: arr.length, sizes: arr.map(x => String(x.name_ar || x.name || '')).slice(0, 6), from: arr[arr.length - 1].price_cents || 0, to: arr[0].price_cents || 0 };
+        // The choices inside a card are grouped by strength: 4 مجم on one line, 5 مجم on the next, 10 مجم after -
+        // the customer picks a dose first, then a pack.
+        const strengthOf = x => { const m = String(x.name_ar || x.name || '').match(/([0-9]+(?:[.,][0-9]+)?)\s*(مجم|ملجم|مج|جم|مل|%|وحدة)/); return m ? parseFloat(String(m[1]).replace(',', '.')) * (/جم|مل/.test(m[2]) && !/مجم|ملجم/.test(m[2]) ? 1000 : 1) : 1e12; };
+        const sorted = [...arr].sort((x, y) => strengthOf(x) - strengthOf(y));
+        cards[k] = { count: arr.length, sizes: sorted.map(x => String(x.name_ar || x.name || '')).slice(0, 8), from: arr[arr.length - 1].price_cents || 0, to: arr[0].price_cents || 0 };
+      }
+      // Every product gets a card, and the file only carries the ones with siblings: a row that is alone in its
+      // family still shows one choice, drawn from its own data. No extra bytes, full coverage.
+      for(const p of prods){
+        const k = famOf.get(String(p.id));
+        p.family = k || ('_p' + p.id);
+        if(k && cards[k]) continue;
+        const nm = String(p.name_ar || p.name || '');
+        const pr = p.price_cents || 0;
+        cards['_p' + p.id] = { count: 1, sizes: [nm], from: pr, to: pr, id: p.id };
       }
       // The card is a display, not a filter: the rows stay in the list exactly as ranked, and the card rides along.
       out_families = cards;
@@ -2052,8 +2133,22 @@ async function searchOnce(q, fresh, mid){
   out.choices = choicesOf(prods, 5);
   const cmp = compareTable(prods, 3);
   if(cmp) out.compare = cmp;
+  // When the answer already says «مفيش مطابق» («بنادول ٥٠٠»), a row that is not even the same brand is not the closest
+  // thing - it is another product. Those rows go below the ones that carry the brand the customer named.
+  if(prods.length > 1 && out_strength_note && qStrength.size){
+    const qBrand = tokenize(String(qTyped || '')).filter(t => t.length >= 3 && !/[0-9]/.test(t) && !FORM_WORD.test(t) && PK && (PK[pkFold(t)] || []).length > 0);
+    if(qBrand.length){
+      const sameBrand = p => { const nm = String(p.name_ar || p.name || ''); return qBrand.some(t => nm.indexOf(t) >= 0); };
+      const inBrand = prods.filter(sameBrand), other = prods.filter(p => !sameBrand(p));
+      if(inBrand.length && other.length) prods = [...inBrand, ...other];
+    }
+  }
   const clar = stageClarify(prods, qFields, byId);
-  if(clar) out.clarify = clar;
+  // Two choices that are one word after folding («اقراص» / «قرص») are not a choice: do not ask.
+  const CANON = {قرص:"قرص",كبسوله:"كبسوله",كيس:"كيس",شريط:"شريط",امبول:"امبول",لبوس:"لبوس",قطره:"قطره",اقراص:"قرص",اقراصه:"قرص",كبسولات:"كبسوله",اكياس:"كيس",شرايط:"شريط",امبولات:"امبول",اقراصا:"قرص",تحاميل:"لبوس",نقط:"قطره"};
+  const canon = w => { const raw = String(w||"").trim(); if(CANON[raw]) return CANON[raw]; const t = pkFold(raw).replace(/^ال/,""); return CANON[t] || t; };
+  if(clar && Array.isArray(clar.options) && new Set(clar.options.map(o => canon((o && o.label) || o))).size < 2) { /* one real choice */ }
+  else if(clar) out.clarify = clar;
   if(prods.length) out.order_line = orderLine(prods[0]);
   if(lad.tiers.length) out.ladder = lad.tiers;
   if(lad.unavailable) out.unavailable = lad.unavailable;
@@ -2340,6 +2435,7 @@ const orderOut = o => ({
 
 export function createSearchCore(opts){
   const o = opts || {};
+  manifestP = o.data && o.data.manifest ? Promise.resolve(o.data.manifest) : fetchJson("/data/manifest.json");
   if(o.loadProds) LOAD = o.loadProds;
   if(o.data) DATA = o.data;
   if(o.fetchJson) fetchJson = o.fetchJson;
@@ -2349,20 +2445,17 @@ export function createSearchCore(opts){
     if((m = s.match(/^p2\/(\d+)\.json$/))) return (DATA.p2 && DATA.p2[m[1]]) || null;
     if((m = s.match(/^forms\/(\d+)\.json$/))) return (DATA.forms && DATA.forms[m[1]]) || null;
     const k = s.replace(/\.json$/, "").split("/")[0]; return DATA[k] || null; };
-  manifestP = o.data && o.data.manifest ? Promise.resolve(o.data.manifest) : fetchJson("/data/manifest.json");
+  // The data files are read when the engine starts, not when the module is parsed: at parse time there is no
+  // fetchJson yet, so every one of them would stay null and the purpose path would never open.
+  manifestP.then(() => { try { j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {}); } catch (e) {} });
+  manifestP.then(() => { try { j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {}); } catch (e) {} });
+  manifestP.then(mf => { if(mf && mf.exact_first){ try { j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {}); } catch (e) {} } });
+  manifestP.then(() => { try { j('/data/head_cat.json').then(m => { HEAD_CAT = m || null; }).catch(() => {}); } catch (e) {} });
+  manifestP.then(() => { try { j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {}); } catch (e) {} });
+  manifestP.then(() => { try { j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {}); } catch (e) {} });
+  try { j('/data/brands.json').then(m => { BR_CACHE = m; }).catch(() => {}); } catch (e) {}
 
-  // These files are read when the engine starts, not when the module is parsed.
-  for (const load of [
-    () => { j('/data/families.json').then(m => { FAM = m || null; }).catch(() => {}); },
-    () => { j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {}); },
-    () => { j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {}); },
-    () => { j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {}); },
-    () => { j('/data/head_cat.json').then(m => { HEAD_CAT = m || null; }).catch(() => {}); },
-    () => { j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {}); },
-    () => { j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {}); },
-    () => { j('/data/brands.json').then(m => { BR_CACHE = m; }).catch(() => {}); }
-  ]) { try { load(); } catch (e) {} }
-
+  Promise.resolve(manifestP).then(m => { DATA_V = String((m && (m.build || m.generated || m.version)) || ''); }).catch(() => {});
   return { search: doSearch, searchOnce, tokenize, pkFold, strengths, idFields, readQty, splitRequest, queryTokens };
 }
 export default createSearchCore;

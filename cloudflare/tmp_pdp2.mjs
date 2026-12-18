@@ -1,0 +1,16 @@
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome', headless:'new', args:['--no-sandbox','--disable-dev-shm-usage']});
+const p = await b.newPage();
+await p.setViewport({width:390,height:900,deviceScaleFactor:2});
+const reqs=[]; const errs=[];
+p.on('request', r=>{ const u=r.url(); if(u.includes('/api/')||u.includes('/data/')) reqs.push(u.replace('https://cashloop.pages.dev','')); });
+p.on('pageerror', e=>errs.push('pageerror: '+String(e.message).slice(0,150)));
+p.on('response', async r=>{ if(r.url().includes('/api/p/')) errs.push('API '+r.status()+' '+r.url().slice(-40)); });
+await p.goto('https://cashloop.pages.dev/#/p/1-900024',{waitUntil:'networkidle2',timeout:60000});
+await new Promise(r=>setTimeout(r,3500));
+const txt = await p.evaluate(()=>document.body.innerText.replace(/\n{2,}/g,'\n').slice(0,900));
+console.log('--- نص الصفحة ---\n'+txt);
+console.log('--- طلبات ---', [...new Set(reqs)].slice(0,15));
+console.log('--- أخطاء ---', errs.slice(0,6));
+await p.screenshot({path:'/downloads/pdp-live-390.png'});
+await b.close();

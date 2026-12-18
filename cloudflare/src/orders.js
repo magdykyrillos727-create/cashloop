@@ -46,6 +46,10 @@ async function priceCart(env, cartId, frozen) {
     if (frozen && (!r.real_id || r.hidden)) return { error: 'المنتج مش موجود', code: 404, rule: 'gone' };
     if (frozen && (!r.in_stock || (r.variant_id && (!r.real_variant || Number(r.variant_stock) < r.qty)))) return { error: 'الكمية أو الوحدة المطلوبة مش متوفرة', code: 409, rule: 'stock' };
     if (frozen && r.price_cents !== r.shown) moved.push({ product_id: r.product_id, variant_id: r.variant_id, shown: r.shown, now: r.price_cents });
+    // A row that is not in the database at all is not the same as a row that is out of stock, and the message
+    // has to say which: a missing row left the name empty («المنتج  مش متوفر»), which reads as a bug to the
+    // customer. Both refuse the order; neither ever charges for a row the database does not hold.
+    if (!r.real_id) return { error: 'المنتج مش موجود', code: 404, rule: 'gone' };
     if (r.hidden || !r.in_stock) return { error: `المنتج ${r.name_ar} مش متوفر`, code: 409 };
     // A price on request is not a price. The pharmacist confirms it before the order, and an order
     // that quietly charged zero for a medicine would be worse than a refusal.

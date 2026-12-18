@@ -1,0 +1,70 @@
+--- src/search-core-v220-baseline.mjs	2026-12-18 17:09:21.522108085 +0200
++++ src/search-core-full.mjs	2026-12-18 17:11:20.909019247 +0200
+@@ -1025,7 +1025,8 @@
+   const allQty = parts.length >= 2 && parts.every(p => { const w = p.replace(/^(عايز|عاوز|محتاج|هاتلي|أديني|اديني|لو سمحت)\s+/, '').split(/\s+/)[0]; return /^[٠-٩0-9]/.test(w) || QTY_W[w]; });
+   return ((parts.length >= 3 && wantsPurpose) || allQty) ? parts.slice(0, 4) : [t];
+ }
+-async function doSearch(q, mid){
++async function doSearch(qRaw, mid){
++  const q = stripCourtesy(qRaw);
+   const parts = splitRequest(q);
+   if(parts.length > 1){
+     // A sentence is only split when it does not answer as one request: a product question that already found its
+@@ -1086,7 +1087,24 @@
+   }catch(_){}
+ }
+ let out_purpose = null, out_purpose_note = null;
+-async function searchOnce(q, fresh, mid){
++// A courtesy phrase is manners, not a shelf: «استأذنك في حاجة، محتاج سكانلوكس» asks about سكانلوكس, and the word
++// «حاجة» inside the manners must not send the question down the purpose path. The phrases are cut before anything
++// reads the question, so the plain search answers with the product the customer named.
++const COURTESY = [
++  /^\s*استأذنك\s+في\s+حاج(ه|ة)\s*[،,]?\s*/,
++  /^\s*معلش\s+تعبتك\s*[،,]?\s*/,
++  /\s*ومعايا\s+كام\s+حاج(ه|ة)(\s+كمان)?\s*$/,
++  /^\s*لو\s+تكرمت\s+يا\s+فندم\s*/,
++];
++function stripCourtesy(q){
++  let s = String(q || '');
++  for(const re of COURTESY) s = s.replace(re, ' ');
++  s = s.replace(/\s+/g, ' ').trim();
++  return s || String(q || '');
++}
++
++async function searchOnce(qRaw, fresh, mid){
++  const q = stripCourtesy(qRaw);
+   const man = await manifestP;
+   setTimeout(() => { prefetchRows(); }, 0);
+   await pkReady(tokenize(String(q || '')));
+@@ -1752,6 +1770,7 @@
+     const nm = pkFold(String((prods[0] || {}).name_ar || (prods[0] || {}).name || ''));
+     return raw.some(t => nm.indexOf(t) >= 0);
+   })();
++    +' haga='+/(^|\s)حاج(ه|ة)(\s|$)/.test(String(q||''))+' sym='+_symptom+' isObj='+_hagaIsObject+' first='+String((prods[0]||{}).name_ar||'')); }
+   if(INTENT && !_exactHit && !_normalAnswered && !_hasProduct && (/(^|\s)حاج(ه|ة)(\s|$)/.test(String(q || "")) || _symptom) && (_hagaIsObject || _symptom)){
+     try{
+       const rawT5 = tokenize(String(q || ''));
+@@ -2404,6 +2423,7 @@
+ 
+ 
+ export function createSearchCore(opts){
++
+   const o = opts || {};
+   if(o.loadProds) LOAD = o.loadProds;
+   if(o.data) DATA = o.data;
+@@ -2414,6 +2434,15 @@
+     if((m = s.match(/^p2\/(\d+)\.json$/))) return (DATA.p2 && DATA.p2[m[1]]) || null;
+     if((m = s.match(/^forms\/(\d+)\.json$/))) return (DATA.forms && DATA.forms[m[1]]) || null;
+     const k = s.replace(/\.json$/, "").split("/")[0]; return DATA[k] || null; };
++  // The data files are read when the engine starts, not when the module is parsed: at parse time there is no
++  // fetchJson yet, so every one of them would stay null and the purpose path would never open.
++  try { j('/data/synonyms.json').then(m => { SYN = m || null; }).catch(() => {}); } catch (e) {}
++  try { j('/data/intent.json').then(m => { INTENT = m || null; }).catch(() => {}); } catch (e) {}
++  try { j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {}); } catch (e) {}
++  try { j('/data/head_cat.json').then(m => { HEAD_CAT = m || null; }).catch(() => {}); } catch (e) {}
++  try { j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {}); } catch (e) {}
++  try { j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {}); } catch (e) {}
++  try { j('/data/brands.json').then(m => { BR_CACHE = m; }).catch(() => {}); } catch (e) {}
+   manifestP = o.data && o.data.manifest ? Promise.resolve(o.data.manifest) : fetchJson("/data/manifest.json");
+   return { search: doSearch, searchOnce, tokenize, pkFold, strengths, idFields, readQty, splitRequest, queryTokens };
+ }

@@ -4,6 +4,12 @@
 # deploy has one directory to publish and nothing is left to remember by hand.
 set -euo pipefail
 cd "$(dirname "$0")"
+# The bundle this build ships has to be the one that was measured. It used to be whatever sat in
+# site/static-api.js, and that file was four versions behind the work: the deploy shipped v224 and
+# every fix since was invisible. This stops the build instead of shipping the wrong file.
+python3 ../scripts/check_bundle.py || { echo "الباندل مش مطابق للمقاس — البناء وقف"; exit 1; }
+# A global a search writes and never clears answers the next question with the last one's state.
+python3 ../scripts/check_state.py --strict || { echo "فيه متغير بيسرّب بين الاستعلامات — البناء وقف"; exit 1; }
 OUT=out
 rm -rf "$OUT"; mkdir -p "$OUT"
 cp index.html static-api.js "$OUT"/
@@ -21,6 +27,9 @@ cp data/*.json "$OUT"/data/ 2>/dev/null || true
 # A search result reads fourteen fields from p/; the rest of the record only matters when a product page opens.
 # slim_p.py splits them so the buckets a query downloads stay small, and writes the remainder to data/detail/.
 python3 slim_p.py "$OUT"
+# The words the build cut and the words the page cuts have to be the same cut, and the manifest has to name it.
+# Runs here because it reads the built shards, not the source.
+python3 ../scripts/check_tokenizer.py "$OUT" || { echo "التوكنزر في المانيفست مش مطابق — البناء وقف"; exit 1; }
 # The bundle asks for /data/p2/<bucket>.json first and falls back to /data/p/. Serving both keeps that
 # fallback from costing a 404 on every product load; one copy is the same bytes under two names.
 cp -r "$OUT"/data/p "$OUT"/data/p2 2>/dev/null || true
@@ -38,10 +47,26 @@ python3 ../scripts/copy_referenced_images.py "$OUT"
 # What every card will draw, and the one thing that must stop a publish: a card naming a photo the deploy
 # does not carry. The counts are printed on every build so a store losing its photos is visible, not
 # discovered by a customer.
-python3 ../scripts/check_images.py "$OUT" "$@"
+python3 ../scripts/check_images.py "$OUT" ${ARGS[@]+"${ARGS[@]}"}
 # Nothing falls out between builds: a store losing rows, a product losing its photo, or a photo file leaving
 # the repository stops the build. Adding something new must never take something old away.
 python3 ../scripts/check_no_loss.py "$OUT"
+# One number, one source. The cards are drawn from data/p and the cart is quoted by the Worker from D1; a build
+# made from a saved catalogue, or a price edited after the export, ships a shelf that shows one price and charges
+# another. This reads the live D1 and compares it row by row, and stops the build on any difference.
+# `--skip-price-gate` builds anyway and says so: only for a local build against a catalogue that is not in D1 yet.
+SKIP_GATE=0; ARGS=()
+for a in "$@"; do
+  if [ "$a" = "--skip-price-gate" ]; then SKIP_GATE=1; else ARGS+=("$a"); fi
+done
+if [ "$SKIP_GATE" = "1" ]; then
+  echo "⚠️  بوابة السعر متخطية (--skip-price-gate): البناء ده مش مطابق لقاعدة D1، ومش للعرض."
+else
+  # A stopped build leaves a half-written out/, and a half-written out/ can still be published. It is deleted
+  # so the only thing a failed build can produce is no build at all.
+  python3 ../scripts/check_prices.py "$OUT" --prod --strict || {
+    rm -rf "$OUT"; echo "السعر اللي في الملفات مش سعر القاعدة — البناء وقف، والـout اتشال"; exit 1; }
+fi
 # The Arabic and Latin faces the stylesheet names. Without them /fonts/* answers with the app shell as HTML and
 # the page quietly falls back to a system font.
 if [ -d ../public/fonts ]; then cp -r ../public/fonts "$OUT"/fonts; fi

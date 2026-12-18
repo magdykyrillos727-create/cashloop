@@ -314,7 +314,8 @@ function joinTokens(words, full){
       // of words the catalogue knows, and it must find itself. Only a word the catalogue does not carry is read
       // as a piece of the word beside it.
       const unknown = !PK[pkFold(nxt)];
-      if(unknown && !hasNum(nxt) && t.length <= 4 && PK[pkFold(t+nxt)]){ out.push(t+nxt); i++; continue; }
+      // The shelf writes «بروبوس» and the customer says «برو بوس»: the joined form wins when the shelf carries it.
+      if(!hasNum(nxt) && t.length <= 4 && PK[pkFold(t+nxt)]){ out.push(t+nxt); i++; continue; }
       // «ترنسي 30» typed as «تر نسي30»: the word is joined and its number kept beside it
       const m = (full && unknown) ? /^(.*[^0-9.])([0-9]+)$/.exec(nxt) : null;
       if(m && t.length <= 6 && PK[pkFold(t+m[1])]){ out.push(t+m[1], m[2]); i++; continue; }
@@ -386,6 +387,8 @@ function isUnitWord(w){ return TOK_UNIT_SET.has(String(w==null?'':w)); }
 // Everything that is not a letter, a digit, a point, a percent sign or a slash is a separator.
 var TOK_SEP = /[^\p{L}\p{N}.%\/]+/gu;
 function tokenize(text){
+  // Arabic-Indic digits are the same digits: ٢٠ and 20 are one number, in the name and in the question alike.
+  text = String(text == null ? '' : text).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
   var raw = tokFold(text).replace(TOK_SEP, ' ').split(' ').filter(Boolean);
   var chunks = [];
   for(var i=0;i<raw.length;i++){
@@ -672,7 +675,11 @@ async function loadProds(ids, limit, fresh){
   const buckets = [...new Set(take.map(i=>i%NB))];
   const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`, fresh).catch(() => j(`/data/p2/${b}.json`, fresh))));
   const all = Object.assign({}, ...maps);
-  return take.map(i=>all[String(i)]).filter(Boolean);
+  return take.map(i=>all[String(i)]).filter(Boolean).map(p => {
+    const n = String(p.name_ar || p.name || '');
+    if(/[٠-٩]/.test(n)){ const fixed = n.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); return Object.assign({}, p, { name_ar: fixed, name: p.name_ar ? p.name : fixed }); }
+    return p;
+  });
 }
 // A whole word equal to the query ranks first, then a word starting with it, then a
 // match inside a word. Within a tier, the earlier the word the better, then the shorter name.
@@ -1170,7 +1177,7 @@ async function searchOnce(q, fresh, mid){
   // The fifteen forms and the shelf index answer the same question together, not one after the other:
   // a row that carries every word in one of its forms is as good a match as a row that carries them in
   // its name, and both go into the same candidate list for the ranker to order.
-  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null, out_alt = null, out_question = null, out_twin = null, out_families = null;
+  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null, out_alt = null, out_question = null, out_twin = null, out_families = null, out_strength_note = null;
   // One word the shelf does not carry ends the search. The words it does carry answer instead, and the answer
   // is shown as «أقرب حاجة لـ...» - a near answer the customer can see, never a silent wrong one.
   if(!ids.length && tokens.length > 1){
@@ -1406,6 +1413,11 @@ async function searchOnce(q, fresh, mid){
   // answer into nothing, and it reads both sides with the unit table above - «ملغ» in the question and «مجم»
   // on the shelf are the same strength, «مل» is not.
   const qStrength = strengths(cq);
+  if(qStrength.size && prods.length){
+    const okS = prods.filter(p => { const ps2 = strengths(`${p.name_ar||p.name||''} ${p.unit||''}`); return !ps2.size || [...qStrength].some(x => ps2.has(x)); });
+    if(okS.length) prods = okS;
+    else out_strength_note = { asked: [...qStrength].join(' '), label: 'مفيش بالتركيز ده' };
+  }
   if (qStrength.size && prods.length) {
     const keep = prods.filter(p => {
       const ps = strengths(`${p.name_ar||p.name||''} ${p.unit||''}`);
@@ -1679,7 +1691,7 @@ async function searchOnce(q, fresh, mid){
   // A stated purpose is answered from the words that actually appear on that shelf: «عايز حاجة تنيمني» has no sleep
   // shelf, but the shelf's own words (بابونج · ميلاتونين) are rows the customer can read. Only a question that says
   // «حاجة» and names a purpose reaches this - a plain product question never does.
-  if(PWORDS && /حاج/.test(String(cq || ''))){
+  if(PWORDS && _hagaThenPurpose){
     try{
       const rawT4 = tokenize(String(q || ''));
       let pw = null;
@@ -1710,7 +1722,25 @@ async function searchOnce(q, fresh, mid){
   // shelf. Only a question that asks for «حاجة» (or says «عايز/محتاج» with a purpose word) reaches this.
   const _exactHit = (() => { if(!EXACT) return false; const qn = norm(String(cq || "")); for(const t of tokens){ const L = EXACT[t]; if(!L) continue; for(const [k] of L){ if(k.length >= 6 && k.indexOf(' ') > 0 && qn.indexOf(k) >= 0) return true; } } return false; })();
   const _symptom = /عندي|حاسس|بقالي|بتوجعني|بيوجعني|وجع|بكح|بعطس|حراره|حرارة/.test(String(q || ''));
-  if(INTENT && !_exactHit && (/(^|\s)حاج(ه|ة)(\s|$)/.test(String(q || "")) || _symptom)){
+  // «حاجة» only opens the purpose path when it IS the thing asked for. Inside a courtesy phrase - «استأذنك في
+  // حاجة» · «معايا كام حاجة كمان» - it is not a purpose, and a question that already names a product the shelf
+  // carries never goes down the purpose path at all.
+  const _hasProduct = tokens.some(t => t.length >= 3 && !FORM_WORD.test(t) && !QTY_WORD.test(t) && PK && (PK[pkFold(t)] || []).length > 0);
+  // «حاجة» opens a purpose path only when the very next word IS the purpose: «حاجة للصداع» · «حاجة تنيمني».
+  // «استأذنك في حاجة، …» · «في حاجة كمان» · «معايا كام حاجة» are manners, not purposes.
+  const _purposeWords = (() => { const set = new Set(); for(const src of [INTENT, PWORDS]) { if(!src) continue; for(const k of Object.keys(src)) set.add(pkFold(k)); } return set; })();
+  const _hagaThenPurpose = (() => {
+    const w = String(q || '').split(/[\s،,.!؟]+/).filter(Boolean);
+    for(let i = 0; i < w.length - 1; i++){
+      if(/^حاج(ه|ة)$/.test(w[i])){
+        const nx = pkFold(w[i+1].replace(/^(لل|ل|ب|في)/, ''));
+        if(_purposeWords.has(nx) || _purposeWords.has(pkFold(w[i+1]))) return true;
+      }
+    }
+    return false;
+  })();
+  const _hagaIsObject = /(^|\s)(عايز|عاوز|محتاج|هاتلي|أديني|اديني)\s+(حاج(ه|ة))(\s|$)/.test(String(q || '')) || /(^|\s)حاج(ه|ة)\s+(ل|لل|تنيمني|ينيمني)/.test(String(q || ''));
+  if(INTENT && !_exactHit && !_hasProduct && _hagaThenPurpose){
     try{
       const rawT5 = tokenize(String(q || ''));
       let cat5 = null, gkey5 = null;
@@ -1810,6 +1840,27 @@ async function searchOnce(q, fresh, mid){
       // The card is a display, not a filter: the rows stay in the list exactly as ranked, and the card rides along.
       out_families = cards;
     }catch(_){}
+  }
+  // A question made only of a size («٣٠ كبسولة» · «٥٠ مل») names no product: the answer is a question with three
+  // named choices, never an arbitrary row that happens to carry that size.
+  if(prods.length > 1){
+    // Only a question with no product word at all: «٣٠ كبسولة» asks which product, while a long sentence that happens
+    // to carry a number and a unit already says what it wants.
+    const letters = tokens.filter(t => /\p{L}/u.test(t) && t.length >= 3 && !FORM_WORD.test(t) && !QTY_WORD.test(t) && PK && (PK[pkFold(t)] || []).length > 0);
+    if(!letters.length){
+      const seen3 = new Set(), opts3 = [];
+      for(const p of prods){
+        const nm = norm(String(p.name_ar || p.name || ''));
+        const head3 = nm.split(/\s+/)[0];
+        if(seen3.has(head3)) continue;
+        seen3.add(head3); opts3.push({ id: p.id, name: nm });
+        if(opts3.length >= 3) break;
+      }
+      if(opts3.length >= 2){
+        out_question = { ask: tokens.join(' ') + ' من أنهي حاجة؟', options: opts3 };
+        nearDrop = nearDrop || ['سؤال'];
+      }
+    }
   }
   // Exact-name guarantee: when the customer's own words contain a row's name as written, that row is the answer -
   // before any score, any weight, any tier. Twins of that name come with it, together, at the top.
@@ -1912,6 +1963,7 @@ async function searchOnce(q, fresh, mid){
   if(out_question) out.question = out_question;
   if(out_twin) out.twin_note = out_twin;
   if(out_families) out.families = out_families;
+  if(out_strength_note) out.strength_note = out_strength_note;
   if(out_correction){
     out.correction = out_correction;
     // The repair is a guess the customer can see, so the rows are «قريب من» until they say yes.
