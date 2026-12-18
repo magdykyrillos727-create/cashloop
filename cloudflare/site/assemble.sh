@@ -83,4 +83,14 @@ done
 # Every script and stylesheet link carries its own content hash. A fixed ?v= means a phone that cached
 # yesterday's script keeps it: the fix is live and the customer never sees it.
 python3 stamp_assets.py "$OUT"
+# A path that is not there must say so. Pages answers an unknown path with the app shell - 146 KB of HTML and a
+# 200 - so a missing data file looked like an answer and code could read HTML as JSON. A real 404 makes a wrong
+# path visible on the first request instead of costing every visitor a page.
+cat > "$OUT/_redirects" <<'RED'
+/data/*  /404.html  404
+RED
+cat > "$OUT/404.html" <<'HTML'
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>مش موجود</title>
+<body style="font:16px system-ui;padding:2rem">الصفحة أو الملف ده مش موجود.</body></html>
+HTML
 echo "site/out: $(find "$OUT" -type f | wc -l) files, $(du -sh "$OUT" | cut -f1)"

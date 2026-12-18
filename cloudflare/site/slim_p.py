@@ -27,6 +27,15 @@ KEEP = {'id','merchant_id','name_ar','name_en','category','price_cents','price',
 # and the section as the ingredient. Six, in this order, is the only list that matches.
 PAGE = ['form','manufacturer','strength','active_ingredient','pack_count','subcategory']
 
+# The fields the ranking reads and nothing else: what a candidate needs to be scored and shown in a list. A search
+# that loads every product shard to rank pays for the images, the unit and the merchant of 48,700 rows it will not
+# return. /data/r/ is the same rows with only these six fields - about a quarter of the bytes - and the full row is
+# fetched for the page of results, not for the ranking.
+# Only the two fields the ranking actually reads, as one string per row: «name_ar\u001f in_stock». Six fields came
+# to 1.92 MB on the wire for a wide question; two come to 0.85. The id is the key, so it is not repeated inside.
+RANK_SEP = '\u0001'
+RANK = ['name_ar', 'in_stock']
+
 # Fields nothing reads: internal provenance and parser bookkeeping. They stay in the source catalogue and stop
 # being uploaded - 12.7 MB of the deploy carried no reader at all.
 INTERNAL = {'category_theirs','price_source','category_101','unit_form','unit_size','total_unit','ppu_unit',
@@ -43,9 +52,13 @@ def main():
     pdir = os.path.join(OUT, 'data', 'p')
     ddir = os.path.join(OUT, 'data', 'detail')
     fdir = os.path.join(OUT, 'data', 'df')
+    rdir = os.path.join(OUT, 'data', 'r')
     os.makedirs(ddir, exist_ok=True)
+    os.makedirs(rdir, exist_ok=True)
+    rank_before = rank_after = 0
     os.makedirs(fdir, exist_ok=True)
     raw_before = raw_after = 0
+    raw_before_delta = 0
     for name in sorted(os.listdir(pdir)):
         if not name.endswith('.json') or name.startswith('_'): continue
         path = os.path.join(pdir, name)
@@ -56,7 +69,9 @@ def main():
             slim[pid] = s
             extra = {k: v for k, v in row.items() if k not in KEEP and k not in PAGE and k not in INTERNAL and v not in ('', None)}
             if extra: detail[pid] = extra
-        raw_before += os.path.getsize(path)
+        _before = os.path.getsize(path)
+        raw_before += _before
+        raw_before_delta = _before
         body = json.dumps(slim, ensure_ascii=False, separators=(',', ':')).encode()
         open(path, 'wb').write(body); raw_after += len(body)
         open(os.path.join(ddir, name), 'wb').write(
@@ -65,7 +80,14 @@ def main():
                 if any(row.get(k) for k in PAGE)}
         open(os.path.join(fdir, name), 'wb').write(
             json.dumps(page, ensure_ascii=False, separators=(',', ':')).encode())
+        rank = {pid: RANK_SEP.join('' if row.get(k) is None else str(row.get(k)) for k in RANK)
+                for pid, row in rows.items()}
+        open(os.path.join(rdir, name), 'wb').write(
+            json.dumps(rank, ensure_ascii=False, separators=(',', ':')).encode())
+        rank_before += raw_before_delta
+        rank_after += os.path.getsize(os.path.join(rdir, name))
     print(f"slim p: {raw_before} -> {raw_after} bytes ({raw_after / max(1, raw_before):.0%}), detail in {ddir}")
+    print(f"rank projection: {rank_after} bytes in {rdir} ({rank_after / max(1, raw_before):.0%} of the full rows)")
 
 if __name__ == '__main__':
     main()
