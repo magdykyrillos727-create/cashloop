@@ -4107,8 +4107,17 @@ async function respondCore(env, q, pending, caller, appCart) {
   // Every ask that loses its item is reported: an answer that quietly drops half a sentence is the customer
   // finding out at the door.
   const covered = new Set(basket ? basket.items.map((i) => i.ask) : []);
-  const missing = parts.map((pt, i) => ({ i, pt })).filter(({ i }) => !covered.has(i))
-    .map(({ pt }) => ({ ask: itemWords(pt).join(' ') || pt, found_at: null, item: null }));
+  // «مفيش» is a claim about the shelf, so it is made from the rows, not from an index: the ask used to be looked up
+  // by its position in the sentence, and one mismatch marked every part missing while five rows sat in the answer.
+  const missing = parts.map((pt, i) => ({ i, pt })).filter(({ i, pt }) => {
+    if (covered.has(i) || covered.has(String(i))) return false;
+    const ws = itemWords(pt).map(norm).filter(Boolean);
+    if (!ws.length) return false;
+    return !(hits || []).some((h) => {
+      const n = norm(String(h.name_ar || ''));
+      return ws.some((w) => n.includes(w));
+    });
+  }).map(({ pt }) => ({ ask: itemWords(pt).join(' ') || pt, found_at: null, item: null }));
   // A sentence that asks for several things is answered here, in code, and never by the model's mood: «عايز سكر
   // وشاي وبنادول» used to come back as sugar alone, with the other two dropped silently, and the same sentence
   // gave a different basket on the next run. Every part is looked up on its own, all of them are named, and

@@ -29,7 +29,6 @@ cp data/*.json "$OUT"/data/ 2>/dev/null || true
 python3 slim_p.py "$OUT"
 # The words the build cut and the words the page cuts have to be the same cut, and the manifest has to name it.
 # Runs here because it reads the built shards, not the source.
-python3 ../scripts/fill_idx_empty.py "$OUT/data"
 python3 ../scripts/check_tokenizer.py "$OUT" || { echo "التوكنزر في المانيفست مش مطابق — البناء وقف"; exit 1; }
 # The bundle asks for /data/p2/<bucket>.json first and falls back to /data/p/. Serving both keeps that
 # fallback from costing a 404 on every product load; one copy is the same bytes under two names.
@@ -55,6 +54,9 @@ python3 ../scripts/merge_boot.py "$OUT"
 # and this project's copy had drifted apart, so a photo that lived only in the repository's copy was named
 # by the data and missing from the deploy, and its card fell back to a grey placeholder. Copying what the
 # data names keeps that from happening without shipping the thousands of photos nothing points at.
+# An empty bucket for every letter the page can ask about: a missing one is a 404 in the console on a phone.
+# It runs after every data file is in place, because a bucket written before the index lands is overwritten.
+python3 ../scripts/fill_idx_empty.py "$OUT/data"
 python3 ../scripts/copy_referenced_images.py "$OUT"
 # What every card will draw, and the one thing that must stop a publish: a card naming a photo the deploy
 # does not carry. The counts are printed on every build so a store losing its photos is visible, not

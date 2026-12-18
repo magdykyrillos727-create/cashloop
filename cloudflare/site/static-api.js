@@ -1257,7 +1257,34 @@ async function prefetchRows(){
   }catch(_){}
 }
 let out_purpose = null, out_purpose_note = null;
+// One gate for the whole session. Every table the search reads - the key index, the seven boot tables, the row
+// file, the aliases - is behind this promise, and every search waits on it before it reads anything. Without it a
+// search that starts while the tables are still landing answers from what has arrived so far: «شاي بدون سكر»
+// came back with three rows instead of twenty-six on a fresh phone, and looked like a small catalogue rather than
+// a slow one. The promise is kept for the session, so only the first search waits.
+let READY_P = null;
+function readyAll(){
+  if(!READY_P) READY_P = (async () => {
+    try{
+      await manifestP;
+      await bootReady();
+      await Promise.all([
+        aliasReady().catch(() => {}),
+        rRowsReady().catch(() => {}),
+        pkReady(null).catch(() => {})
+      ]);
+      // pkReady hands back whatever is loaded and starts the packed index in the background; the gate has to wait
+      // for that file itself, or the first search of a session runs with no key index at all.
+      if(PK_BOOT) await PK_BOOT.catch(() => {});
+      // The shelf's own names arrive in their own file: a lookup of a name as written must not run before it, or
+      // the first question of a session is answered by ranking instead of by the name the customer typed.
+      try{ const mf = await manifestP; if(mf && mf.exact_first) await j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {}); }catch(_){}
+    }catch(_){}
+  })();
+  return READY_P;
+}
 async function searchOnce(q, fresh, mid){
+  await readyAll();
   const man = await manifestP;
   // No prefetch: loadProds already asks only for the shards the answer lives in (id % buckets), so fetching all 24
   // up front was 2.8 MB before the first word of an answer.
@@ -2204,7 +2231,7 @@ async function searchOnce(q, fresh, mid){
     }
   }
   const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores,
-    found: ids.length, capped: ids.length > CAP, loose: wasLoose, cards};
+    found: Math.max(ids.length, prods.length), capped: ids.length > CAP, loose: wasLoose, cards};
   if(negNote) out.excluded = {word: negNote, note: 'مفيش بدون ' + negNote + '، دي أقرب حاجة'};
 
   // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one

@@ -34,7 +34,19 @@ def main(data_dir):
             with open(os.path.join(d, name + '.json'), 'w', encoding='utf-8') as f:
                 f.write('{}')
             made += 1
-    print('idx: %d empty buckets written' % made)
+    # The form shards are read the same way: a word that starts with a letter no form uses («ء») asked for a file
+    # that was never written and got a 404 for every keystroke.
+    forms = os.path.join(data_dir, 'forms')
+    if os.path.isdir(forms):
+        have = set(os.listdir(forms))
+        for ch in CHARS:
+            name = format(ord(ch), 'x')
+            if name + '.json' in have:
+                continue
+            with open(os.path.join(forms, name + '.json'), 'w', encoding='utf-8') as f:
+                f.write('{}')
+            made += 1
+    print('idx+forms: %d empty buckets written' % made)
 
 
 if __name__ == '__main__':

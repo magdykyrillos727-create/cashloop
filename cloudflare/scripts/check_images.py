@@ -59,7 +59,10 @@ for mid in sorted(os.listdir(data), key=lambda x: int(x) if x.isdigit() else 0):
                 if len(remote_list) < 10:
                     remote_list.append('%s %s' % (r.get('id'), url))
                 continue
-            if url.startswith('/img/fb-'):
+            # The sector placeholder is a file that exists, so this check used to count it as a photo and pass:
+            # the hyper reported «photo 19,782, placeholder 0» while every one of those cards was a white tile.
+            # A placeholder is not a photo, and a report that says otherwise is worse than no report.
+            if url.startswith('/img/fb-') or 'placeholder' in url:
                 ph += 1
                 continue
             if not os.path.exists(os.path.join(out, url.lstrip('/'))):
