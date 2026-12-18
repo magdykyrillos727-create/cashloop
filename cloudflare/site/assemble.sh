@@ -46,6 +46,10 @@ rm -f "$OUT"/img/char/cl-silver.png "$OUT"/img/char/cl-cut.png
 # words split by their first letter let the page fetch the two or three letters a question needs. pk_v.json stays
 # in place: the bundle still loads it until it reads the shards.
 python3 ../scripts/split_pk.py "$OUT"
+# Three files that turn many small requests into one each: the ranking projection in one file, the seven boot lists
+# in one, and the letter index merged across merchants. A Worker may make 50 subrequests and the assistant's first
+# search came to 51 - one over the limit - so the count is what this is for, not the bytes.
+python3 ../scripts/merge_boot.py "$OUT"
 # Every photo the built catalogue actually names, from whichever tree has it. The repository's public/img
 # and this project's copy had drifted apart, so a photo that lived only in the repository's copy was named
 # by the data and missing from the deploy, and its card fell back to a grey placeholder. Copying what the
