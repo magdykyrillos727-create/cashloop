@@ -3296,6 +3296,15 @@ function strengthIsTheName(row, n) {
   return re.test(name);
 }
 
+// The sentence's "and" arrives glued to the word after it: «سكر وشاي» reads back as «وشاي». The letter is cut
+// only when what is left is a word this row actually carries, so «ورق عنب» keeps its و.
+function spokenClean(w, rowName) {
+  const s = String(w || '').trim();
+  const cut = s.replace(/^و(?=[\p{L}])/u, '').trim();
+  if (cut === s || cut.length < 2) return s;
+  return norm(String(rowName || '')).includes(norm(cut)) ? cut : s;
+}
+
 function invoiceFromOrder(rows, order, ctx) {
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const picked = [];
@@ -3348,7 +3357,7 @@ function invoiceFromOrder(rows, order, ctx) {
       if (!sp.confident) {
         held.push({
           product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
-          suggestedAlternative: null, reason: sp.reason, spoken_name: sp.spokenName,
+          suggestedAlternative: null, reason: sp.reason, spoken_name: spokenClean(sp.spokenName, row.name_ar),
           spoken_qty: sp.spokenQty, closest: { name: row.name_ar, score: sp.nameScore },
         });
         continue;
@@ -3589,10 +3598,14 @@ async function extractVoice(env, audio, caller) {
   const r = await voiceJson(env, EXTRACT_PROMPT + hints.join('، '), audio, { temperature: 0.1, maxOutputTokens: 300 }, caller);
   if (!r) return null;
   const j = r.json || {};
-  const items = (Array.isArray(j.items) ? j.items : []).slice(0, 12).map((it) => ({
-    spoken_name: String((it && it.spoken_name) || '').trim(),
-    qty: it && it.qty != null && it.qty !== '' ? it.qty : null,
-  })).filter((it) => it.spoken_name);
+  const items = (Array.isArray(j.items) ? j.items : []).slice(0, 12).map((it, idx) => {
+    // The sentence's "and" comes back glued to the item that follows it: «عايز سكر وشاي وبنادول» is extracted as
+    // «سكر» / «وشاي» / «وبنادول», and the held list then shows names the customer never said. Only the first item
+    // can start with a real و («ورق عنب»), so the letter is cut from the ones after it.
+    let name = String((it && it.spoken_name) || '').trim();
+    if (idx > 0) name = name.replace(/^و(?=[\p{L}])/u, '').trim();
+    return { spoken_name: name, qty: it && it.qty != null && it.qty !== '' ? it.qty : null };
+  }).filter((it) => it.spoken_name);
   const hint = ['pharmacy', 'hyper', 'unknown'].includes(String(j.store_hint)) ? String(j.store_hint) : 'unknown';
   return { transcript: String(j.transcript || '').trim(), store_hint: hint, items, usage: r.usage };
 }
@@ -4144,10 +4157,16 @@ async function respondCore(env, q, pending, caller, appCart) {
     const guard = { items: lines, total: inv.goods };
     if (said && !pricesAreReal(said, guard)) said = said.replace(/\d+(?:[.,]\d+)?\s*(?:جنيه|ج(?:\s|$|[.)،]))/g, '').replace(/\s{2,}/g, ' ').trim();
     const heldQty = (inv.held || []);
+    const heldNames = heldQty.map((h) => h.name).join('، ');
+    const addedLine = lines.map((i) => `${i.name} ${i.qty}`).join('، ');
     const askQty = heldQty.length
-      ? `محتاج أتأكد من الكمية: ${heldQty.map((h) => h.name).join('، ')}. قولي كل واحد كام وأنا أضيفه.`
+      ? `محتاج أتأكد من الكمية: ${heldNames}. قولي كل واحد كام وأنا أضيفه.`
       : '';
-    const head = said || (lines.length ? lines.map((i) => `${i.name} ${i.qty}`).join('، ') : (askQty || 'مفيش الحاجة دي عندنا.'));
+    // A sentence that says «تم إضافة» over a line that was held is a lie he sees the moment the cart opens: the
+    // basket is empty and the total is zero. So when anything was held, the sentence is written here from the
+    // invoice - what actually went in, and what is still waiting on him - never taken from the model.
+    let head = said || (lines.length ? addedLine : (askQty || 'مفيش الحاجة دي عندنا.'));
+    if (heldQty.length) head = lines.length ? `ضفتلك ${addedLine}.` : `لقيت ${heldNames}، ${heldQty.length === 1 ? 'تحب أضيفه؟' : 'تحب أضيفهم؟'}`;
     // What he pays, in the order the button charges it: the goods, the delivery, and the number that leaves
     // his hand. When the wallet covers part of it, the number he pays is the one that is said last.
     const basketTotal = inv.goods + inv.delivery;
@@ -4166,7 +4185,7 @@ async function respondCore(env, q, pending, caller, appCart) {
       intent: 'search',
       // The cashback is said before the prices, so the sentence ends on the number he pays: a listener who
       // stops at the last figure stops on the amount leaving his hand, not on money coming back later.
-      answer: lines.length ? `${head}.${cbLine} ${payLine} ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head,
+      answer: lines.length ? `${String(head).replace(/[.،]\s*$/, '')}.${cbLine} ${payLine} ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head,
       confirm_line: lines.length ? CONFIRM_LINE : null,
       needs_confirm: !!lines.length,
       merchant: inv.merchant,
