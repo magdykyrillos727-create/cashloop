@@ -3139,7 +3139,7 @@ const FORM_GROUPS = [
   ['قرص', 'اقراص', 'أقراص', 'حبوب'],
   ['كبسول', 'كبسولات', 'كبسوله', 'كبسولة'],
   ['شراب', 'سائل', 'شرب'],
-  ['كريم'], ['مرهم'], ['جل'], ['سبراي'], ['نقط', 'قطرة', 'قطره'], ['فوار'],
+  ['كريم'], ['مرهم'], ['جل'], ['سبراي', 'بخاخ', 'بخاخات', 'سبري'], ['نقط', 'قطرة', 'قطره'], ['فوار'],
   ['لبوس', 'تحاميل', 'تحميله'], ['امبول', 'أمبول', 'حقن'], ['فيال'],
 ];
 function formIn(text) {
@@ -3304,6 +3304,7 @@ function spokenClean(w, rowName) {
   if (cut === s || cut.length < 2) return s;
   return norm(String(rowName || '')).includes(norm(cut)) ? cut : s;
 }
+
 
 function invoiceFromOrder(rows, order, ctx) {
   const byId = new Map(rows.map((r) => [String(r.id), r]));
@@ -4051,6 +4052,27 @@ async function respondCore(env, q, pending, caller, appCart) {
     }
   }
   const parts = askParts;
+  // A form word on its own is a kind of thing, not a product: «بخاخ» is an ice spray, a nose spray and a hair
+  // spray at once, and the answer used to pick one of them and put it in the cart. The kinds the shelf actually
+  // holds are said back, and he picks.
+  const qWords = itemWords(query).map(norm).filter(Boolean);
+  const formOnly = qWords.length > 0 && qWords.every((w) => FORM_GROUPS.some((g) => g.some((x) => norm(x) === w)));
+  if (formOnly && (hits || []).length >= 2) {
+    const KINDS = [['أنف', /انف|أنف|nasal/], ['شعر', /شعر|hair/], ['جسم', /جسم|body|عضل/], ['فم', /فم|oral|حلق/],
+      ['عين', /عين|eye/], ['جلد', /جلد|skin|فطر/]];
+    const kinds = [];
+    for (const h of hits) {
+      const hay = norm(`${h.name_ar || ''} ${h.name_en || ''}`);
+      for (const [label, re] of KINDS) if (re.test(hay) && !kinds.includes(label)) kinds.push(label);
+    }
+    if (kinds.length >= 2) {
+      const word = itemWords(query).join(' ');
+      return questionOf(`${word} لإيه: ${kinds.slice(0, 3).join(' ولا ')}؟`, {
+        need: 'product', options: kinds.slice(0, 3),
+        pending: { need: 'product', ask: `${word} ${kinds[0]}` },
+      });
+    }
+  }
   let basket = basketOf(hits);
   // One dish, more than one size, and the customer named none: the sizes and their prices are offered as
   // taps, and nothing is priced until he picks one. Picking for him is how a سنجل turns into a دابل.
@@ -4087,6 +4109,47 @@ async function respondCore(env, q, pending, caller, appCart) {
   const covered = new Set(basket ? basket.items.map((i) => i.ask) : []);
   const missing = parts.map((pt, i) => ({ i, pt })).filter(({ i }) => !covered.has(i))
     .map(({ pt }) => ({ ask: itemWords(pt).join(' ') || pt, found_at: null, item: null }));
+  // A sentence that asks for several things is answered here, in code, and never by the model's mood: «عايز سكر
+  // وشاي وبنادول» used to come back as sugar alone, with the other two dropped silently, and the same sentence
+  // gave a different basket on the next run. Every part is looked up on its own, all of them are named, and
+  // nothing goes into the cart until he says yes.
+  const multiParts = parts.filter((pt) => itemWords(pt).length);
+  if (multiParts.length >= 2) {
+    const found = [];
+    const gone = [];
+    for (const pt of multiParts) {
+      const ws = itemWords(pt).map(norm).filter(Boolean);
+      let row = (hits || []).find((h) => {
+        const n = norm(String(h.name_ar || ''));
+        return ws.length > 0 && ws.some((w) => n.includes(w));
+      });
+      if (!row) {
+        try {
+          const rs = await searchProducts(env, pt, 3, { cheap: true });
+          row = (rs || [])[0];
+        } catch (e) { row = null; }
+      }
+      if (row && !found.some((f) => String(f.product_id) === String(row.id))) {
+        found.push({ product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true, reason: 'multi_item' });
+      } else if (!row) {
+        gone.push(itemWords(pt).join(' ') || pt);
+      }
+    }
+    if (found.length) {
+      const names = found.map((f) => f.name).join('، ');
+      const tail = gone.length ? ` وملقتش ${gone.join(' و')}.` : '.';
+      return {
+        mode: 'question', intent: 'search',
+        answer: `لقيت ${names}${tail} تحب أضيفهم؟`,
+        confirm_line: null, needs_confirm: false,
+        merchant: null, merchants: [], items: [], total: 0, cashback: 0, show_cashback: 1,
+        held: found, missing: gone.map((g) => ({ ask: g, found_at: null, item: null })),
+        results: found.map((f) => ({ product_id: f.product_id, name: f.name, merchant_id: f.merchant_id })),
+        cart: null, options: found.map((f) => f.name),
+        pending: { need: 'confirm', ask: found.map((f) => f.product_id).join(',') },
+      };
+    }
+  }
   const ctx = await orderContext(env, caller);
   // The customer's own words travel with the invoice so a quantity can be traced back to something said.
   ctx.text = query;

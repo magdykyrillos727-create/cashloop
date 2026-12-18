@@ -29,6 +29,7 @@ cp data/*.json "$OUT"/data/ 2>/dev/null || true
 python3 slim_p.py "$OUT"
 # The words the build cut and the words the page cuts have to be the same cut, and the manifest has to name it.
 # Runs here because it reads the built shards, not the source.
+python3 ../scripts/fill_idx_empty.py "$OUT/data"
 python3 ../scripts/check_tokenizer.py "$OUT" || { echo "التوكنزر في المانيفست مش مطابق — البناء وقف"; exit 1; }
 # The bundle asks for /data/p2/<bucket>.json first and falls back to /data/p/. Serving both keeps that
 # fallback from costing a 404 on every product load; one copy is the same bytes under two names.

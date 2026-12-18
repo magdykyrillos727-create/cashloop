@@ -651,7 +651,12 @@ const AR_FORM={'vial':'فيال','tablet':'أقراص','tabs':'أقراص','tab'
  'kg':'كجم','g':'جم','ml':'مل','l':'لتر','iu':'وحدة دولية','mg':'مجم','mcg':'ميكروجرام'};
 // A weight is written in the catalogue in English - «1 kg», «200 g» - and the hyper aisle read it out as it stands.
 // The number stays and only the unit is spoken in Arabic.
-const arUnit=v=>String(v==null?'':v).replace(/(\d)\s*(kg|gm|g|ml|l|mg|mcg)\b/gi,(m,d,u)=>d+' '+arForm(u));
+const arUnit=v=>String(v==null?'':v).replace(/(\d)\s*(kg|gm|g|ml|l|mg|mcg|piece|pieces|pcs|pc|pack|packs|box|bottle|tube|strip|sachet|bag|jar|can|tin|carton|dozen|set|pair|roll)\b/gi,(m,d,u)=>{
+ const k=u.toLowerCase();
+ const ar={kg:'كجم',gm:'جم',g:'جم',ml:'مل',l:'لتر',mg:'مجم',mcg:'ميكروجرام',
+  piece:'قطعة',pieces:'قطعة',pcs:'قطعة',pc:'قطعة',pack:'علبة',packs:'علبة',box:'علبة',bottle:'زجاجة',tube:'أنبوبة',
+  strip:'شريط',sachet:'كيس',bag:'كيس',jar:'برطمان',can:'علبة',tin:'علبة',carton:'كرتونة',dozen:'دستة',set:'طقم',pair:'زوج',roll:'رول'}[k];
+ return ar?d+' '+ar:m;});
 const arForm=v=>{const k=String(v||'').trim().toLowerCase();return AR_FORM[k]||v||''};
 // «4000iu» is «4000 وحدة دولية»: the number stays, the unit is spoken in Arabic.
 const arStrength=v=>{const s=String(v||'').trim();if(!s)return '';const m=s.match(/^([0-9.,/]+)\s*([a-zA-Z]+)$/);return m?(m[1]+' '+arForm(m[2])):s};

@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Write an empty bucket for every letter the page can ask the index about.
+
+A search asks /data/idx/<merchant>/<hex>.json for the first letter of each word. A letter no product starts with
+has no file, so the page made a request that came back 404 - noise in every console, and a wasted round trip on a
+phone. A bucket that does not exist means "no word starts with this letter", and an empty object says exactly that
+without the error. Every letter is covered: Arabic, digits, Latin, and the article letters the index keeps.
+"""
+import json
+import os
+import sys
+
+MERCHANTS = ['1', '3', '4', '7', '8', '9']
+CHARS = ([chr(c) for c in range(0x0621, 0x064B)]      # Arabic letters
+         + [chr(c) for c in range(0x0660, 0x066A)]      # Arabic-Indic digits
+         + [chr(c) for c in range(0x30, 0x3A)]          # Latin digits
+         + [chr(c) for c in range(0x61, 0x7B)]          # Latin lower case
+         + [chr(c) for c in range(0x41, 0x5B)])         # Latin upper case
+
+
+def main(data_dir):
+    made = 0
+    for mid in MERCHANTS:
+        d = os.path.join(data_dir, 'idx', mid)
+        if not os.path.isdir(d):
+            continue
+        have = set(os.listdir(d))
+        # '0' is not a letter any query can start with, but a stale build asked for it once and the answer was a
+        # 404 in the console. An empty bucket costs two bytes and ends the question.
+        for ch in CHARS + ['\x00']:
+            name = format(ord(ch), 'x')
+            if name + '.json' in have:
+                continue
+            with open(os.path.join(d, name + '.json'), 'w', encoding='utf-8') as f:
+                f.write('{}')
+            made += 1
+    print('idx: %d empty buckets written' % made)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1] if len(sys.argv) > 1 else 'out/data')
