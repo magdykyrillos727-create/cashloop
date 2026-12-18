@@ -1984,6 +1984,35 @@ async function handle(req, env, url) {
       if (!r.ok) return json({ error: `http ${r.status}`, body: t.slice(0, 300) });
       return json({ model, ...JSON.parse(t) });
     }
+    // A diagnostic for the engine the assistant uses: what the flag says, whether the storefront's engine
+    // started, what it answered for one question, and the error if it did not. It is how a silent fallback to the
+    // old engine becomes visible instead of looking like an answer.
+    if (path === '/assistant/core-check') {
+      const out = { flag: String((env && env.SEARCH_CORE) || ''), origin: String((env && env.SITE_ORIGIN) || ''), ok: false };
+      try {
+        const m = await import('./search-core-worker.mjs');
+        const core = await m.getCore(env);
+        out.core = !!core;
+        if (core) {
+          const r = await core.search('حاجة تنيمني');
+          out.rows = ((r && r.products) || []).length;
+          out.first = ((r && r.products) || [])[0] ? String(((r && r.products) || [])[0].name_ar || '') : '';
+          out.ok = true;
+        }
+        out.cache = m.cacheState();
+        // The same question through the function the assistant actually calls: if this returns rows while the
+        // engine above returns none, the wiring is not on the path the voice takes.
+        try {
+          const viaSearch = await searchProducts(env, 'بخاخ', 6, {});
+          out.viaSearch = (viaSearch || []).length;
+          out.viaSearchFirst = (viaSearch || [])[0] ? String((viaSearch || [])[0].name_ar || '') : '';
+        } catch (e) { out.viaSearchError = String((e && e.message) || e); }
+      } catch (e) {
+        out.error = String((e && e.message) || e);
+        out.stack = String((e && e.stack) || '').split('\n').slice(0, 3).join(' | ');
+      }
+      return json(out, 200);
+    }
     if (path === '/assistant/voice' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);

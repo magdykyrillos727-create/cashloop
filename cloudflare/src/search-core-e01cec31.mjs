@@ -12,9 +12,16 @@ const window = { fetch: async () => ({ ok: false, status: 503, json: async () =>
 const localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 let PWORDS = null;
 const IMG_BASE = '';
-let LOAD = __CFG.loadProds || (async () => ({}));
+// The host's loader is read when it is used, not when this file is evaluated: a Worker imports this module once,
+// before any request has said where the data lives, and a loader captured at import time would stay empty forever.
+let LOAD = (...a) => (globalThis.__CORE_CFG && globalThis.__CORE_CFG.loadProds
+  ? globalThis.__CORE_CFG.loadProds(...a) : {});
 let DATA = __CFG.data || {};
-let fetchJson = __CFG.fetchJson || (async () => null);
+// Always a promise, even with no host yet: the engine calls `.then` on this at module load, and a null there threw
+// at import time inside the Worker - the module never loaded, the catch below swallowed it, and the assistant
+// answered with the old engine as if nothing were wrong.
+let fetchJson = async (...a) => (globalThis.__CORE_CFG && globalThis.__CORE_CFG.fetchJson
+  ? globalThis.__CORE_CFG.fetchJson(...a) : null);
 let DATA_V = '';
 const j = (u, fresh) => {
   let uu = u;

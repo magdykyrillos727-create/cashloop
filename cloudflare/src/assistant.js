@@ -539,9 +539,12 @@ const SYMPTOMS = [
 // The line a condition gets: it names no drug, sends him to the pharmacist, and offers the one thing the app
 // may still do - look up a medicine he names himself.
 const MEDICINE_SAFE = 'الحالة دي محتاجة الصيدلي يشوفها. مش هينفع أرشحلك دوا، بس لو تعرف اسم الدوا اللي بتاخده قوللي وأنا أدور عليه عندنا.';
+// What the assistant says about a condition. It used to say «مفيش أدوية منومة» - a claim about the catalogue that
+// was simply false (the shelf holds بروماسيد and ميلاتونين), and the kind of sentence a customer checks and finds
+// wrong. It recommends nothing and it denies nothing: it says the rule, and asks for a name.
 const medicineTail = (w) => {
   const art = /^ال/.test(w) ? '' : 'ال';
-  return `أما ${art}${w} فمحتاج الصيدلي يشوفه، ومش هينفع أرشحلك دوا.`;
+  return `أما ${art}${w} فمش بنرشّح دوا لحالة من غير اسم. لو تعرف اسم الدوا قوللي، أو اسأل الصيدلي.`;
 };
 const CONDITION_PREFIXES = ['ل', 'ال', 'ب', 'و', 'لل', 'بال', 'وال', 'ولل'];
 // A complaint is a whole word, with at most a prefix ("للصداع", "بالمعده"): "المنعش" holds the letters
@@ -789,6 +792,8 @@ async function ftsIds(env, q, cap = 300) {
 const SCAN = { misses: new Map(), stamps: [] };
 const SCAN_MISS_TTL_MS = 5 * 60 * 1000;
 const SCAN_HOUR_MS = 60 * 60 * 1000;
+import { getCore } from './search-core-worker.mjs';
+
 export function __resetScanState() { SCAN.misses.clear(); SCAN.stamps.length = 0; }
 function scanKnownMiss(env, key) {
   const ttl = env && env.SCAN_MISS_TTL_MS !== undefined ? Number(env.SCAN_MISS_TTL_MS) : SCAN_MISS_TTL_MS;
@@ -1581,7 +1586,6 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
   // answers exactly as it did before. Nothing here can take the assistant down.
   if (env && env.SEARCH_CORE === '1' && !opts.__fromCore) {
     try {
-      const { getCore } = await import('./search-core-worker.mjs');
       const core = await getCore(env);
       if (core) {
         const res = await core.search(q);
@@ -2029,7 +2033,10 @@ function oneQuestion(text) {
 }
 
 function answerFor(basket, hits, q, missing, alt, pay) {
-  const lost = (missing || []).filter((m) => m && m.ask);
+  // A result and «وملقتش» in one answer is the worst sentence the app can say: the customer reads that we did not
+  // find the thing while the thing is on the screen. A miss is only worth saying when nothing was found, or when
+  // the item was found at another store and cannot join this basket.
+  const lost = (missing || []).filter((m) => m && m.ask && (!hits.length || m.found_at));
   const lostText = lost.length
     ? ' ' + lost.map((m) => (m.found_at
         ? `${m.ask} موجود عند ${m.found_at} بس الطلب من محل واحد، فمش في السلة`
