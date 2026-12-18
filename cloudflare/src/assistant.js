@@ -535,10 +535,14 @@ const SYMPTOMS = [
   { words: ['حساسيه', 'حكه', 'هرش'] },
   { words: ['اسهال'] },
   { words: ['الم', 'وجع', 'مغص'] },
+  // Sleep was the one complaint the guard did not know, so «حاجة تنيمني» went to the model with the shelf in front
+  // of it and the model answered «مفيش أدوية منومة» and named بروماسيد - a false claim and a drug recommendation in
+  // one sentence. The words are here so the guard answers it the way it answers every other complaint.
+  { words: ['نوم', 'منوم', 'تنيمني', 'ينيمني', 'انام', 'ارق', 'سهر', 'مهدي'] },
 ];
 // The line a condition gets: it names no drug, sends him to the pharmacist, and offers the one thing the app
 // may still do - look up a medicine he names himself.
-const MEDICINE_SAFE = 'الحالة دي محتاجة الصيدلي يشوفها. مش هينفع أرشحلك دوا، بس لو تعرف اسم الدوا اللي بتاخده قوللي وأنا أدور عليه عندنا.';
+const MEDICINE_SAFE = 'مش بنرشّح دوا لحالة من غير اسم. لو تعرف اسم الدوا قوللي وأنا أدور عليه عندنا، أو اسأل الصيدلي.';
 // What the assistant says about a condition. It used to say «مفيش أدوية منومة» - a claim about the catalogue that
 // was simply false (the shelf holds بروماسيد and ميلاتونين), and the kind of sentence a customer checks and finds
 // wrong. It recommends nothing and it denies nothing: it says the rule, and asks for a name.

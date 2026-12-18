@@ -5,37 +5,60 @@
 // page's own engine - src/search-core-<bundle sha>.mjs, generated from site/static-api.js by
 // scripts/make_search_core.py, with the ranking untouched.
 //
-// The engine reads the same /data files the page reads, so the Worker fetches them from the site itself and keeps
-// them for the life of the isolate. The cache is keyed by the manifest's fingerprint: a new build changes it, and
-// every file of the old build is dropped rather than served against new data.
-//
-// The loader is installed by search-core-config.mjs, which is imported first: the engine starts asking for files
-// when its module is evaluated, which is before anything in this file runs.
-import { CACHE, fetchJson } from './search-core-config.mjs';
-import * as ENGINE from './search-core-e01cec31.mjs';
+// The engine is created once per isolate by `init(loader)`, which reads every file through the loader below: the
+// same /data files the page reads, fetched from the site and kept for the life of the isolate. The cache is keyed
+// by the manifest's fingerprint - a new build changes it, and the old build's files are dropped rather than served
+// against new data. Nothing is installed in a global and nothing depends on when a module was imported.
+import { init } from './search-core-e01cec31.mjs';
+
+const CACHE = { origin: '', fp: '', files: new Map() };
+let CORE = null;      // the promise of the engine, so many requests wait on one creation
+let CORE_FP = '';
+
+async function read(path) {
+  const rel = String(path).replace(/^\/data\//, '').split('?')[0];
+  if (CACHE.files.has(rel)) return CACHE.files.get(rel);
+  if (!CACHE.origin) return null;
+  const res = await fetch(CACHE.origin + '/data/' + rel);
+  if (!res || !res.ok) return null;
+  let v = null;
+  try {
+    v = await res.json();
+  } catch (e) {
+    v = null;
+  }
+  CACHE.files.set(rel, v);
+  return v;
+}
 
 export async function getCore(env) {
   const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
   if (CACHE.origin !== origin) {
     CACHE.origin = origin;
     CACHE.files.clear();
-    CACHE.core = null;
+    CORE = null;
+    CORE_FP = '';
   }
-  const manifest = await fetchJson('/data/manifest.json');
+  const manifest = await read('/data/manifest.json');
   const fp = String((manifest && (manifest.generated || manifest.build || manifest.version)) || '');
   if (!manifest || !fp) return null;
-  if (CACHE.core && CACHE.coreFp === fp) return CACHE.core;
-  // A new build: the old files are not this build's files, and serving them is how a week was lost before. Only a
-  // build that actually changed clears the cache - the engine loaded its first files while this module was being
-  // imported, and clearing them on the first request threw away the only copy it had.
-  if (CACHE.fp && CACHE.fp !== fp) CACHE.files.clear();
-  CACHE.fp = fp;
-  CACHE.coreFp = fp;
-  await fetchJson('/data/manifest.json');
-  CACHE.core = ENGINE;
-  return CACHE.core;
+  if (CORE && CORE_FP === fp) return CORE;
+  if (CORE_FP && CORE_FP !== fp) CACHE.files.clear();
+  CORE_FP = fp;
+  const loader = async (path) => read(path);
+  loader.loadProds = (ids) => {
+    const nb = Number((manifest && manifest.buckets) || 24);
+    const out = {};
+    for (const b of new Set((ids || []).map((i) => Number(i) % nb))) {
+      const rows = CACHE.files.get('p/' + b + '.json') || null;
+      if (rows) Object.assign(out, rows);
+    }
+    return out;
+  };
+  CORE = init(loader);
+  return CORE;
 }
 
 export function cacheState() {
-  return { origin: CACHE.origin, fp: CACHE.fp, files: CACHE.files.size, warm: !!CACHE.core };
+  return { origin: CACHE.origin, fp: CORE_FP, files: CACHE.files.size, warm: !!CORE };
 }

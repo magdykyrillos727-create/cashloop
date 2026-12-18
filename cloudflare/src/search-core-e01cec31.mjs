@@ -1,28 +1,23 @@
 // The storefront's engine as a module, generated from site/static-api.js by scripts/make_search_core.py.
 //
-// The body below is the bundle's own text, unchanged: a hand edit of 2,700 lines is exactly what would let a
-// ranking difference in. Only the three things a search never uses are replaced - window, localStorage and the
-// data fetch - and the host injects the data loader before this module is imported:
+// Nothing here reads the network and nothing lives in a global. The engine is created by `init(loader)`, which
+// hands it one function: `loader(path)` returns the JSON for a /data path. The whole body below - including its
+// first manifest read - runs inside that call, so there is no load order to get wrong and no shared state between
+// two hosts that create it differently.
 //
-//     globalThis.__CORE_CFG = { fetchJson, loadProds };
-//     const { search } = await import('./search-core-v276.mjs');
-const __CFG = globalThis.__CORE_CFG || {};
+//     const search = await init(async (p) => readJson(p));
+//     const rows = await search('بنادول');
 const window = { fetch: async () => ({ ok: false, status: 503, json: async () => ({}), text: async () => '' }),
   __IMG_BASE: '', __API_BASE: '', __DEVICE: null };
 const localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 let PWORDS = null;
 const IMG_BASE = '';
-// The host's loader is read when it is used, not when this file is evaluated: a Worker imports this module once,
-// before any request has said where the data lives, and a loader captured at import time would stay empty forever.
-let LOAD = (...a) => (globalThis.__CORE_CFG && globalThis.__CORE_CFG.loadProds
-  ? globalThis.__CORE_CFG.loadProds(...a) : {});
-let DATA = __CFG.data || {};
-// Always a promise, even with no host yet: the engine calls `.then` on this at module load, and a null there threw
-// at import time inside the Worker - the module never loaded, the catch below swallowed it, and the assistant
-// answered with the old engine as if nothing were wrong.
-let fetchJson = async (...a) => (globalThis.__CORE_CFG && globalThis.__CORE_CFG.fetchJson
-  ? globalThis.__CORE_CFG.fetchJson(...a) : null);
-let DATA_V = '';
+
+export async function init(loader) {
+  const fetchJson = (u, fresh) => loader(String(u), fresh);
+  const LOAD = (ids) => (loader.loadProds ? loader.loadProds(ids) : {});
+  const DATA = {};
+  let DATA_V = '';
 const j = (u, fresh) => {
   let uu = u;
   if(DATA_V && String(u).indexOf('/data/') === 0 && String(u).indexOf('v=') < 0) uu = u + (String(u).indexOf('?') >= 0 ? '&' : '?') + 'v=' + DATA_V;
@@ -2829,5 +2824,6 @@ window.fetch = async function(u, o){
   }
 };
 
-export const search = doSearch;
-export default { search: doSearch };
+  return { search: doSearch, tokenize, pkFold, strengths, idFields, readQty, splitRequest, queryTokens };
+}
+export default init;

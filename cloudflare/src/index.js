@@ -1993,17 +1993,30 @@ async function handle(req, env, url) {
         const m = await import('./search-core-worker.mjs');
         const core = await m.getCore(env);
         out.core = !!core;
+        const q = new URL(req.url).searchParams.get('q') || 'حاجة تنيمني';
         if (core) {
-          const r = await core.search('حاجة تنيمني');
+          const r = await core.search(q);
+          out.q = q;
           out.rows = ((r && r.products) || []).length;
           out.first = ((r && r.products) || [])[0] ? String(((r && r.products) || [])[0].name_ar || '') : '';
           out.ok = true;
+          if (new URL(req.url).searchParams.get('batch') === '1') {
+            const QS = ['حاجة تنيمني', 'بخاخ', 'بنادول 500', 'لنيزو جل', 'عايز سكر', 'شاي ليبتون', 'بروماسيد',
+              'لبن جهينة', 'مياه معدنية', 'حفاضات اطفال'];
+            out.batch = [];
+            for (const one of QS) {
+              const rr = await core.search(one);
+              out.batch.push({ q: one, rows: ((rr && rr.products) || []).length,
+                first: ((rr && rr.products) || [])[0] ? String(((rr && rr.products) || [])[0].name_ar || '') : '' });
+            }
+            out.batchFiles = m.cacheState().files;
+          }
         }
         out.cache = m.cacheState();
         // The same question through the function the assistant actually calls: if this returns rows while the
         // engine above returns none, the wiring is not on the path the voice takes.
         try {
-          const viaSearch = await searchProducts(env, 'بخاخ', 6, {});
+          const viaSearch = await searchProducts(env, q, 6, {});
           out.viaSearch = (viaSearch || []).length;
           out.viaSearchFirst = (viaSearch || [])[0] ? String((viaSearch || [])[0].name_ar || '') : '';
         } catch (e) { out.viaSearchError = String((e && e.message) || e); }
