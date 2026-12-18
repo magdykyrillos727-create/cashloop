@@ -18,6 +18,9 @@ cp -r /tmp/site/data "$OUT"/data
 # and the spelling aliases. They live in the repository under site/data and have to reach the deploy, or the
 # page fetches a 404 and falls back to the older path without saying so.
 cp data/*.json "$OUT"/data/ 2>/dev/null || true
+# A search result reads fourteen fields from p/; the rest of the record only matters when a product page opens.
+# slim_p.py splits them so the buckets a query downloads stay small, and writes the remainder to data/detail/.
+python3 slim_p.py "$OUT"
 # The form shards the search bundle reads: one file per form word, so a query that names a form does not
 # have to walk the catalogue. They are data, not build output, and Pages serves a missing path as the app
 # shell - so a shard that never reached the deploy comes back as HTML and the page reads it as nothing.
