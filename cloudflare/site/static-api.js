@@ -46,7 +46,12 @@ async function formsIds(tokens, fresh){
   return acc || new Set();
 }
 // ---- Step 3 + 4: phonetic keys and glued-token repair (client-side, no server call) ----
-const pkP = j('/data/pk.json').catch(() => null);
+let pkPMemo = null;
+const pkP = () => (pkPMemo || (pkPMemo = j('/data/pk.json').catch(() => null)));
+let BR_CACHE = null, HEAD = null, PURPOSE = null;
+j('/data/head.json').then(a => { HEAD = new Set((a||[]).map(x => pkFold(x))); }).catch(() => {});
+j('/data/purpose.json').then(m => { PURPOSE = m || null; }).catch(() => {});
+j('/data/brands.json').then(m => { BR_CACHE = m; }).catch(() => {});
 let PK = null, PKL = null, TRANS_USED = null;
 const pkFold = w => String(w||'')
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
@@ -63,9 +68,28 @@ function pkEd1(a,b){
   }
   return true;
 }
+// The key index ships as deltas in base64 - one to two bytes per row id instead of a JSON number with a comma -
+// so the same keys cost half the bytes, and nothing is dropped.
+function pkDecode(s){
+  const out = []; let prev = 0, d = 0, shift = 0;
+  const b = atob(String(s || ''));
+  for(let i = 0; i < b.length; i++){
+    const c = b.charCodeAt(i);
+    d |= (c & 127) << shift;
+    if(c < 128){ prev += d; out.push(prev); d = 0; shift = 0; } else shift += 7;
+  }
+  return out;
+}
 async function pkReady(){
   if(PK) return PK;
-  const m = await pkP;
+  const packed = await j('/data/pk_v.json').catch(() => null);
+  if(packed){
+    PK = {};
+    for(const k in packed) PK[k] = pkDecode(packed[k]);
+    PKL = Object.keys(PK);
+    return PK;
+  }
+  const m = await pkP();
   PK = m || {}; PKL = Object.keys(PK);
   return PK;
 }
@@ -608,7 +632,7 @@ async function loadProds(ids, limit, fresh){
   const man = await manifestP; const NB = man.buckets;
   const take = ids.slice(0, limit);
   const buckets = [...new Set(take.map(i=>i%NB))];
-  const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`, fresh)));
+  const maps = await Promise.all(buckets.map(b=>j(`/data/p2/${b}.json`, fresh).catch(()=>j(`/data/p/${b}.json`, fresh))));
   const all = Object.assign({}, ...maps);
   return take.map(i=>all[String(i)]).filter(Boolean);
 }
@@ -1028,7 +1052,7 @@ async function searchOnce(q, fresh, mid){
   // The fifteen forms and the shelf index answer the same question together, not one after the other:
   // a row that carries every word in one of its forms is as good a match as a row that carries them in
   // its name, and both go into the same candidate list for the ranker to order.
-  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null, out_alt = null;
+  let fromForms = false, nearDrop = null, out_no_brand = null, out_shape = '', out_correction = null, out_alt = null, out_question = null, out_twin = null;
   // One word the shelf does not carry ends the search. The words it does carry answer instead, and the answer
   // is shown as «أقرب حاجة لـ...» - a near answer the customer can see, never a silent wrong one.
   if(!ids.length && tokens.length > 1){
@@ -1234,11 +1258,29 @@ async function searchOnce(q, fresh, mid){
   }
   // The results page shows a hundred and twenty at most. When the index holds more than that, say so
   // rather than printing a total we never counted: the number under the list must be a number we have.
-  const CAP = 400;
+  const CAP = 120;
   const byId = Object.fromEntries(man.merchants.map(m=>[m.id,m]));
   // The gate that demanded every question word in the row's name is gone: a spoken sentence is never a
   // product name, and demanding the whole sentence is what emptied the list. The label below says when a
   // row does not carry every word, so the screen can still say «قريب من».
+  // The four hundred that get loaded are the four hundred that carry the rarest words of the question, not the
+  // first four hundred the index happened to list. Without this the right row may never be loaded at all.
+  if(ids.length > CAP && PK){
+    try{
+      const qc = tokens.filter(t => t.length >= 3 && !FORM_WORD.test(t));
+      if(qc.length){
+        const sc = new Map();
+        for(const t of qc){
+          const lst = PK[t] || [];
+          const idf = Math.log(34685 / Math.max(1, lst.length));
+          for(const id of lst){ sc.set(String(id), (sc.get(String(id)) || 0) + idf); }
+        }
+        if(sc.size){
+          ids = [...ids].sort((a, b) => (sc.get(String(b)) || 0) - (sc.get(String(a)) || 0));
+        }
+      }
+    }catch(_){}
+  }
   let prods = await loadProds(ids, CAP, fresh);
   // A strength the question states narrows the candidates to that strength: «اوست 60 مجم» must not come back
   // with the 30 mg box on top. It only ever narrows a list that already has rows, so it can never turn an
@@ -1280,7 +1322,11 @@ async function searchOnce(q, fresh, mid){
       const contrad = (qStr.size && ps.size && ![...qStr].some(x=>ps.has(x))) ? 1 : 0;
       const stock = p.in_stock ? 0 : 1;
       const len = (p.name_ar||'').length;
-      keys.set(p, [literalAll, contig, contrad, stock, len, Number(p.price||0)]);
+      // A word nobody else carries is the word that decides: «كافلير» is rare and «كريم» is everywhere, so the row
+      // that carries the rare word wins the tie instead of the shortest, cheapest name.
+      let idf = 0;
+      for(const t of qContent){ if(words.indexOf(t) >= 0){ const df = (PK && (PK[t]||[]).length) || 1; idf += Math.log(34685 / df) * (HEAD && HEAD.has(t) ? 1.8 : 1); } }
+      keys.set(p, [literalAll, Math.round(-idf * 100), contig, contrad, stock, len]);
     }
     if(pkOrder){
       const ord = new Map(pkOrder.map((id, i) => [String(id), i]));
@@ -1352,6 +1398,7 @@ async function searchOnce(q, fresh, mid){
     };
     const keep = prods.filter(hasForm);
     if(keep.length) prods = keep;
+    else nearDrop = nearDrop || ['شكل: ' + fw];
   }
   // A number in a product question is a constraint, not a word: «بنادول 30» is the thirty-pack, and a row whose
   // name does not carry the number is not the answer. The numbers come from the query after ITN.
@@ -1363,6 +1410,7 @@ async function searchOnce(q, fresh, mid){
         return nums.every(x => n.indexOf(String(x).replace(/\.0+$/, '')) >= 0);
       });
       if(keep.length) prods = keep;
+      else nearDrop = nearDrop || ['رقم: ' + nums.join(' ')];
     }
   }
   // The brand is the condition, the rest is description: a row whose brand the customer said outranks a row of
@@ -1395,7 +1443,7 @@ async function searchOnce(q, fresh, mid){
     });
     if(recIntent && (toks0.length <= 2 || !nameMatched) && prods.length > 5){
       try{
-        const BR2 = await j('/data/brands.json').catch(() => null);
+        const BR2 = BR_CACHE || null;
         const brandOf = p => (BR2 && BR2[String(p.id)]) || norm(String(p.name_ar || p.name || '')).split(/\s+/)[0];
         const sizeOf = p => { const f = idFields(p); return [...(f.size || [])].join(',') || String(p.name_ar || p.name || '').slice(-8); };
         const picked = [], usedBrand = new Set(), usedSize = new Set();
@@ -1426,6 +1474,65 @@ async function searchOnce(q, fresh, mid){
             rows.sort((a, b) => a.price_cents - b.price_cents);
             if(rows.length >= 2) out_alt = rows.slice(0, 3).map(p => ({ id: p.id, name: String(p.name_ar || p.name || ''), price_cents: p.price_cents }));
           }
+        }
+      }
+    }catch(_){}
+  }
+  // A question that names nothing distinctive cannot be answered by picking one row: «هاتلي 10 اكياس» could be any
+  // sachet on the shelf. When every word the customer said is a common word, the answer is a question with three
+  // named choices, not one silent guess.
+  if(prods.length > 1 && PK){
+    try{
+      const qc2 = tokens.filter(t => t.length >= 3 && !FORM_WORD.test(t) && /\p{L}/u.test(t));
+      const distinctive = qc2.filter(t => ((PK[t] || []).length || 99999) <= 49);
+      if(qc2.length && !distinctive.length){
+        const seen = new Set(), opts = [];
+        for(const p of prods){
+          const nm = norm(String(p.name_ar || p.name || ''));
+          const first = nm.split(/\s+/)[0];
+          if(seen.has(first)) continue;
+          seen.add(first); opts.push({ id: p.id, name: nm });
+          if(opts.length >= 3) break;
+        }
+        if(opts.length >= 2){
+          out_question = { ask: 'تقصد أنهي واحد؟', options: opts };
+          nearDrop = nearDrop || ['سؤال'];
+        }
+      }
+    }catch(_){}
+  }
+  // Twins with nothing to tell them apart are one row and one sentence: «وفيه نسخة تانية بنفس الاسم». Asking which
+  // one when the name, the form and the price are the same is a question with no answer.
+  if(prods.length > 1){
+    try{
+      const seen = new Map();
+      for(const p of prods){ const k = norm(String(p.name_ar || p.name || '')); seen.set(k, (seen.get(k) || 0) + 1); }
+      const dup = [...seen.entries()].filter(([, c]) => c > 1);
+      if(dup.length){
+        const out2 = [], done = new Set();
+        for(const p of prods){
+          const k = norm(String(p.name_ar || p.name || ''));
+          if((seen.get(k) || 0) > 1){ if(done.has(k)) continue; done.add(k); }
+          out2.push(p);
+        }
+        out_twin = { note: 'وفيه نسخة تانية بنفس الاسم', groups: dup.length };
+        prods = out2;
+      }
+    }catch(_){}
+  }
+  // A stated purpose is a category, not a word: «عايز حاجة للصداع» is the painkiller shelf. When the question names a
+  // purpose and no row carries the words as a name, the rows come from that category.
+  if(prods.length && PURPOSE){
+    try{
+      const pkey = t => PURPOSE[t] ? t : (PURPOSE[String(t).replace(/^لل/, "")] ? String(t).replace(/^لل/, "") : (PURPOSE[String(t).replace(/^ال/, "")] ? String(t).replace(/^ال/, "") : null));
+      const qp = tokens.map(pkey).filter(Boolean);
+      const nameHit = tokens.length && prods.some(p => { const n = norm(String(p.name_ar || p.name || '')); return tokens.every(t => n.indexOf(t) >= 0); });
+      if(qp.length && !nameHit){
+        const want = PURPOSE[qp[0]];
+        const META6 = await j('/data/meta.json').catch(() => null);
+        if(META6 && want){
+          const inCat = prods.filter(p => String((META6[String(p.id)] || [])[1] || '') === want);
+          if(inCat.length) prods = inCat;
         }
       }
     }catch(_){}
@@ -1528,6 +1635,8 @@ async function searchOnce(q, fresh, mid){
     }
   }
   if(out_alt) out.alternatives = { label: 'بدائل أرخص من نفس النوع', items: out_alt };
+  if(out_question) out.question = out_question;
+  if(out_twin) out.twin_note = out_twin;
   if(out_correction){
     out.correction = out_correction;
     // The repair is a guess the customer can see, so the rows are «قريب من» until they say yes.
