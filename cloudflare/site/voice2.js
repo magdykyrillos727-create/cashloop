@@ -302,8 +302,13 @@ async function ai2Say(text, pick, typed, audio) {
       setTimeout(() => { try { const q = document.getElementById('a2q'); if (q) { q.scrollIntoView({ block: 'center' }); q.focus(); } } catch (err) {} }, 60);
       return;
     }
+    // A server that answered with a 5xx is not a network problem: he reads what happened at our end, in the
+    // Worker's own words («الخدمة مشغولة دلوقتي، جرّب تاني بعد شوية» when the D1 allowance is spent), and is
+    // never told to check a connection that is fine.
     const msg = e && e.status === 401 ? 'سجّل دخول عشان نكمل، أو اكتب طلبك في الخانة تحت.'
-      : (e && e.timeout ? 'الشبكة بطيئة يا فندم، قولي تاني كمان شوية.' : 'حصلت مشكلة في الشبكة، قولي تاني.');
+      : (e && e.down ? (e.message || 'الخدمة مشغولة دلوقتي، جرّب بعد شوية.')
+      : (e && e.status ? (e.message || 'حصلت مشكلة عندنا، جرّب بعد شوية.')
+      : (e && e.timeout ? 'الشبكة بطيئة يا فندم، قولي تاني كمان شوية.' : 'حصلت مشكلة في الشبكة، قولي تاني.')));
     AI2.log = AI2.log.slice(0, thinkingAt);
     AI2.log.push({ me: true, t: clean }, { me: false, t: msg }); ai2Render(); ai2Speak(msg);
   } finally {

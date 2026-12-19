@@ -26,7 +26,10 @@ async function apiCall(p,o={},hdr={}){
  const j=await r.json().catch(()=>({}));
  // A 5xx is not the customer's mistake and not a bad password: the database or the Worker is down, and
  // the screen has to say that in words he can act on instead of a bare "خطأ" or a spinner that never stops.
- if(r.status>=500)throw Object.assign(new Error(t('الخدمة مش متاحة دلوقتي، جرب تاني بعد شوية','The service is unavailable right now, try again shortly')),{status:r.status,code:j.code,down:true});
+ // A 5xx is ours, not his: the Worker already writes what happened in Arabic («الخدمة مشغولة دلوقتي» when the
+ // D1 daily allowance is spent), so those words are the ones he reads. A bare status with no body still gets a
+ // sentence a person can act on, never «حصلت مشكلة في الشبكة» for a server that answered.
+ if(r.status>=500)throw Object.assign(new Error((j&&j.error)||t('الخدمة مش متاحة دلوقتي، جرب تاني بعد شوية','The service is unavailable right now, try again shortly')),{status:r.status,code:j&&j.code,down:true});
  // The reason travels with the error: a confirm that stopped because the price moved has to say that on the
 // screen, not a bare "خطأ" the customer cannot act on.
 if(!r.ok)throw Object.assign(new Error(j.error||'خطأ'),{status:r.status,code:j.code,rule:j.rule,lines:j.lines});return j}

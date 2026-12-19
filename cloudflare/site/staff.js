@@ -24,7 +24,7 @@
       body: o.body ? JSON.stringify(o.body) : undefined,
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(j.error || 'مش قادر أوصل للسيرفر'), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error((j && j.error) || (r.status >= 500 ? 'الخدمة مشغولة دلوقتي، جرّب بعد شوية' : 'مش قادر أوصل للسيرفر')), { status: r.status, code: j && j.code, down: r.status >= 500 });
     return j;
   }
 
