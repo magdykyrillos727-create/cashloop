@@ -14,7 +14,7 @@ import json, os, sys
 # strength 23, merchant_id 8, brand_ar 1. no_brand, code_type and sold_by_weight have no reader anywhere - not a
 # dot, not a bracket - so they stop travelling with every search shard.
 KEEP = {'id','merchant_id','name_ar','name_en','category','price_cents','price','in_stock','image_url','unit',
-        'brand_ar','form','strength'}
+        'brand_ar','form','strength','variants'}
 
 # The fields a product page draws and the search does not rank on. They go in their own thin file, one per
 # bucket, fetched when a product page opens.
@@ -46,10 +46,10 @@ INTERNAL = {'category_theirs','price_source','category_101','unit_form','unit_si
             # and the merchant and admin panels read D1. `rx` stays in the database for the panels; it is not a
             # badge on the customer's page. detail/ is now empty and stops being written.
             'sku','total','rx','barcode','brand','size','colour'}
-# `variants` is NOT internal: index.html reads d.variants to draw the size chips of a meal and the colours of a
-# shirt (index.html:695). It was listed here as a field with no reader, so every meal was published with one
-# size and one price - «بيتزا تشيكن رانش» وسط ١٦٠ and its كبير ١٩٠ were both in D1 and neither reached the page.
-# It travels in the detail file, where the product page already looks for it.
+# `variants` is NOT internal. It is in KEEP above because the shard itself is what answers /api/p/<merchant>/<id>
+# (static-api.js:2923) and the product page draws its size chips from that answer (index.html:695). It was listed
+# as a field with no reader, so every meal was published with one size and one price - «بيتزا تشيكن رانش» وسط ١٦٠
+# and its كبير ١٩٠ were both in D1 and neither reached the page.
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), 'out')
 
 def main():
