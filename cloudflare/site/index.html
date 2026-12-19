@@ -415,18 +415,27 @@ function renderSearch(v,res){const el=$('#results');if(!el)return;
    if(near){ near.typed = v; near.scope = 'store'; }
    NEAR = near; NEARI = 0;
    const sug=(!Array.isArray(res)&&res&&res.suggest&&!near)?res.suggest:null;
+   // The spelling list found the brand he said in another spelling («كليرار» → «كلير اير»). The rows the search
+   // chose keep their places; the question stands above them, and the tap searches the brand by its real name.
+   // It is an offer, not a swap: nothing moves until he taps.
+   const dym=(!Array.isArray(res)&&res&&res.did_you_mean&&res.did_you_mean.brand)?res.did_you_mean:null;
+   const dymCard=dym?`<div class="card" id="dymask"><b>${t('هل تقصد','Did you mean')} ${esc(dym.brand)}؟</b><div class="sub">${AR(dym.count)} ${t('صفوف','rows')}</div><button class="btn sm" type="button" id="dymbtn" style="margin-top:8px">${t('دوّر على','Search for')} ${esc(dym.brand)}</button></div>`:'';
    const sugCard=sug?`<div class="card"><b>${t('هل تقصد','Did you mean')} «${esc(sug.q)}»؟</b>${sug.name?`<div class="sub">${esc(sug.name)}</div>`:''}<button class="btn sm" style="margin-top:8px" onclick="doSearch('${esc(sug.q).replace(/'/g,'')}')">${t('دوّر على','Search for')} «${esc(sug.q)}»</button></div>`:'';
    SR = r; SRP = 1;
    // When the index holds more matches than the page can show, the count says "the closest 120" instead
    // of pretending that is everything the shop has.
    SRCAP = (!Array.isArray(res) && res && res.capped) ? r.length : 0;
-   const empty = (shops.length||sug||near) ? '' : `<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`;
+   const empty = (shops.length||sug||near||dym) ? '' : `<div class="card">${t('مفيش نتائج لـ','No results for')} "${esc(v)}"</div>`;
    // With nothing found the card is the answer, so it sits directly under the search box instead of a
    // «نتائج البحث» heading over an empty list.
-   const head = (r.length || shops.length || sug) ? `<h2>${t('نتائج البحث','Results')}</h2>` : '';
-   el.innerHTML=head+shopCards+sugCard+(near?`<div id="nearbox">${nearHtml()}</div>`:'')
+   const head = (r.length || shops.length || sug || dym) ? `<h2>${t('نتائج البحث','Results')}</h2>` : '';
+   el.innerHTML=head+dymCard+shopCards+sugCard+(near?`<div id="nearbox">${nearHtml()}</div>`:'')
      +`<div id="searchlist">${r.slice(0,SEARCH_STEP).map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||empty}</div>`
      +`<div id="searchmore"></div>`;
+   // The tap fills the box with the brand's real name before it searches: the search drops an answer whose word
+   // no longer matches the box, so the box and the question have to be the same word.
+   {const _db=document.getElementById('dymbtn');
+    if(_db) _db.onclick=()=>{ const b=dym.brand; const inp=document.getElementById('q'); if(inp) inp.value=b; SEARCH_CACHE.delete(b); doSearch(b); };}
    searchStatus();
    {const _s=$('#stores'); if(_s) _s.style.display='none';}
 };

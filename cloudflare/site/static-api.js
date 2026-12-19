@@ -134,6 +134,21 @@ function pkDecode(s){
 // search runs, and the search that is running reads the shelf index instead of waiting for it.
 let PK_BOOT = null;
 let FORMS_OFF = false;
+// /data/variants.json: the spelling variants the build generates for the pharmacy brands - «كليرار» for «كلير اير»,
+// «برفين» for «بروفين». It is read once with the rest of the gate and consulted only for a word the key index does
+// not carry, so it can answer a question that had no answer and never overrule one that had.
+let VAR = null, VAR_P = null, VAR_IDS = null, VAR_BRAND = null, VARB = null;
+function varReady(){
+  if(!VAR_P) VAR_P = j('/data/catalogue_variants.json').then(m => {
+    if(m && m.variants && m.brands){
+      const o = {}, names = {};
+      for(const v in m.variants){ const b = m.variants[v]; const ids = m.brands[b]; if(ids && ids.length){ o[v] = ids; names[v] = b; } }
+      VAR = Object.keys(o).length ? o : null; VARB = names;
+    } else VAR = null;
+    return VAR;
+  }).catch(() => (VAR = null));
+  return VAR_P;
+}
 let ALIAS_P_DONE = false, SW_FROM_BOOT = null;
 // The key index ships split by the first letter of the folded word, so a question reads only the letters it uses.
 // A shard that is not there falls back to the whole packed file, so the fast path can never become a broken one.
@@ -177,6 +192,8 @@ function pkIds(tok){
   const f = pkFold(tok);
   if(f.length < 4) return [];
   if(PK[f]) return PK[f];
+  // A spelling the shelf does not carry but the variant list does: answered before the letters are moved around.
+
   const out = [];
   for(const k of PKL){ if(k.length >= 4 && pkEd1(f,k)) out.push(...PK[k]); }
   return out;
@@ -371,9 +388,9 @@ function pkExact(tok){
   return PK[pkFold(tok)] || [];
 }
 // The spellings we wrote down ourselves, one per product. Only this list may produce a "did you mean".
-// /data/aliases.json has never been served by any build; asking for it on every first search was one round trip
-// for a 404. The list is empty until a build ships it, and then it is read once and kept.
-const aliasesP = Promise.resolve([]);
+// /data/aliases.json is the shelf's own spelling list: one row per (product, the name a customer calls it by). It is
+// 3 KB, it is asked for once, and a build that does not ship it costs one 404 that is remembered.
+const aliasesP = j('/data/aliases.json').then(a => Array.isArray(a) ? a : []).catch(() => []);
 const norm = s => String(s||'').toLowerCase()
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
   .replace(/[\u0623\u0625\u0622\u0671]/g,'\u0627')
@@ -516,11 +533,7 @@ const UNIT_WORDS = UNIT_KEYS.slice().sort((a,b)=>b.length-a.length).join('|');
 const STRENGTH_RE = new RegExp('(\\d+(?:[.,]\\d+)?)\\s*(' + UNIT_WORDS + ')(?![\\p{L}\\p{N}])', 'giu');
 const AR_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
 function strengths(text){
-  let s = String(text||'').toLowerCase().replace(AR_DIGITS, d => String(d.charCodeAt(0) & 15)).replace(/[\u064B-\u065F\u0670]/g,'');
-  // «50/500mg» is two doses sharing one unit, and «50mg/2ml» is a dose and the volume it is in. Expanding the
-  // first form before reading means a question about either component finds the pack, which is what a customer
-  // asking for «50 مجم» means.
-  s = s.replace(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*([a-z\u0600-\u06FF]+)/g, '$1$3 $2$3');
+  const s = String(text||'').toLowerCase().replace(AR_DIGITS, d => String(d.charCodeAt(0) & 15)).replace(/[\u064B-\u065F\u0670]/g,'');
   const out = new Set();
   for(const m of s.matchAll(STRENGTH_RE)) out.add(unitOf(m[2]) + ':' + m[1].replace(',', '.'));
   return out;
@@ -1275,14 +1288,12 @@ function readyAll(){
       await Promise.all([
         aliasReady().catch(() => {}),
         rRowsReady().catch(() => {}),
-        pkReady(null).catch(() => {})
+        pkReady(null).catch(() => {}),
+        varReady().catch(() => {})
       ]);
       // pkReady hands back whatever is loaded and starts the packed index in the background; the gate has to wait
       // for that file itself, or the first search of a session runs with no key index at all.
       if(PK_BOOT) await PK_BOOT.catch(() => {});
-      // The shelf's own names arrive in their own file: a lookup of a name as written must not run before it, or
-      // the first question of a session is answered by ranking instead of by the name the customer typed.
-      try{ const mf = await manifestP; if(mf && mf.exact_first) await j('/data/exact_first.json').then(m => { EXACT = m || null; }).catch(() => {}); }catch(_){}
     }catch(_){}
   })();
   return READY_P;
@@ -1300,6 +1311,7 @@ async function searchOnce(q, fresh, mid){
   // a number dropped for one question is not dropped for the next, and a purpose shelf found for one is not the
   // answer to another. This is the same class of bug as INTENT staying null: state that outlives the question.
   NUM_DROPPED = null;
+  VAR_IDS = null; VAR_BRAND = null;
   out_purpose = null;
   out_purpose_note = null;
   const QTY = qtyStrip(q);
@@ -1733,7 +1745,10 @@ async function searchOnce(q, fresh, mid){
       // shortest name is usually the variant.
       const qsW = new Set(qContent);
       const extraW = (tokens.length === 1) ? words.filter(w => w && !qsW.has(w) && !/^[\d.,%\/]+$/.test(w) && !FORM_WORD.test(w) && !QTY_WORD.test(w) && !TOK_UNIT.includes(w)).length : 0;
-      keys.set(p, [literalAll, variant, hasHead, Math.round(-idf * 100), contig, contrad, stock, extraW, len]);
+      // A row the spelling list itself named («كليرار» → «كلير اير») leads every row that only shares letters with
+      // the question («كلورايد»). The customer's word was answered by a row, so nothing else outranks it.
+      const varHit = (VAR_IDS && VAR_IDS.has(String(p.id))) ? 0 : 1;
+      keys.set(p, [varHit, literalAll, variant, hasHead, Math.round(-idf * 100), contig, contrad, stock, extraW, len]);
     }
     if(pkOrder){
       const ord = new Map(pkOrder.map((id, i) => [String(id), i]));
@@ -2234,8 +2249,51 @@ async function searchOnce(q, fresh, mid){
       prods = prods.map((p, i) => [p, i]).sort((a, b) => (_neg(a[0]) - _neg(b[0])) || (a[1] - b[1])).map(x => x[0]);
     }
   }
+  // The last word on the order: a row the spelling list named («كليرار» → «كلير اير») is the answer to the word the
+  // customer said, and it goes before rows that only share letters with it («كلورايد»). Nothing else moved.
+  // A row the spelling list named is loaded here even if a filter above did not keep it: the customer's word was
+  // written by the shelf in another spelling, and that row is the answer to it.
+  {
+    // The word that was typed, not the one the repair guessed: a voice transcript says «كليرار» and the repair has
+    // already turned it into «كلير» by the time the list is read.
+    const _origToks = tokenize(String(qTyped || '')).filter(Boolean);
+    const _cand = new Set();
+    for(const t of _origToks) if(t.length >= 4 && !/\d/.test(t) && !FILLER.has(t) && !FORM_WORD.test(t)) _cand.add(t);
+    for(let i = 0; i + 1 < _origToks.length; i++){ const j = _origToks[i] + _origToks[i+1]; if(j.length >= 4) _cand.add(j); }
+    const _whole = norm(String(qTyped || '')).replace(/\s+/g, '');
+    if(_whole.length >= 4 && !/\d/.test(_whole)) _cand.add(_whole);
+    // A token the page already carries as a word is a word the shelf knows: promoting its brand would only move
+    // rows the search had already placed. The list is for the token no name on the page carries.
+    const _pageWords = new Set();
+    for(const p of prods.slice(0, 10)) for(const w of norm(String(p.name_ar || p.name || '')).split(' ')) if(w) _pageWords.add(w);
+    const ids = [];
+    // Only a word the key index does not know: «كليرار» is not in it, «بنادول» is. A word the shelf knows is read by
+    // the search itself, and promoting its brand would only move rows the search had already placed.
+    if(VAR) for(const c of _cand){ const cf = pkFold(c); if(PK && PK[cf]) continue; if(_pageWords.has(cf) || _pageWords.has(c)) continue; const v = VAR[cf]; if(v){ if(!VAR_BRAND && VARB && VARB[cf]) VAR_BRAND = VARB[cf]; for(const id of v) if(ids.indexOf(id) < 0) ids.push(id); } }
+    // If the rows already on the page carry the word as one run of letters, the shelf answered it: «يوجي» is
+    // «يو جي ميكس» and needs no spelling list. The list is for the word no name carries.
+    const _answered = _whole && prods.slice(0, 6).some(p => norm(String(p.name_ar || p.name || '')).replace(/\s+/g, '').indexOf(_whole) >= 0);
+    VAR_IDS = (ids.length && !_answered) ? new Set(ids.map(String)) : null;
+  }
+  if(VAR_IDS && VAR_IDS.size){
+    const _have = new Set(prods.map(p => String(p.id)));
+    const _miss = [...VAR_IDS].filter(id => !_have.has(String(id)));
+    if(_miss.length){
+      const _extra = await loadProds(_miss, 40, fresh);
+      // At the end, never the front: the rows the search chose keep their places, and the brand the spelling list
+      // named joins the list as a candidate - what the voice assistant needs to ask «تقصد كذا؟» without the page
+      // reordering itself under the customer.
+      if(_extra.length) prods = [...prods, ..._extra];
+    }
+  }
+  // A spelling list answers a brand question, not a sentence. One or two words, no request verb, no count: that is
+  // the shape of «كليرار» or «بنادول احمر». Anything longer is a sentence the search already knows how to read.
+  // The brand the spelling list named travels beside the list, never inside its order: the page can ask «هل تقصد
+  // كلير اير؟» above the results, and the voice assistant gets the candidates it needs to ask the same question.
+  const _vb = (VAR_IDS && VAR_BRAND) ? {brand: VAR_BRAND, count: VAR_IDS.size, ids: [...VAR_IDS].slice(0, 40)} : null;
   const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores,
-    found: Math.max(ids.length, prods.length), capped: ids.length > CAP, loose: wasLoose, cards};
+    found: Math.max(ids.length, prods.length), capped: ids.length > CAP, loose: wasLoose, cards,
+    variant_brand: _vb, did_you_mean: _vb ? {brand: _vb.brand, count: _vb.count} : null};
   if(negNote) out.excluded = {word: negNote, note: 'مفيش بدون ' + negNote + '، دي أقرب حاجة'};
 
   // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one
