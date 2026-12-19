@@ -842,6 +842,55 @@ function adoptModuleIndex() {
 // The page already fetches it (69 KB) the first time a search has a family; the voice page cannot fetch it per word,
 // so the Worker keeps it and puts the cards on the search answer itself. Nothing new is stored and nothing is guessed:
 // a row whose id is not in the file simply has no card.
+// الشكل الدوائي والعبوة من ملفات البناء المنشورة (`/data/df/<id%24>.json`) — نفس الملف اللي صفحة المنتج
+// بتقراه: [form, manufacturer, strength, active_ingredient, pack_count, subcategory, strength_alt].
+// الموديل بيقرر «تقصد أنهي نوع» بالشكل والعبوة، وكانوا مش واصلين له أصلًا.
+const DF_BUCKETS = 24;
+const DF_CACHE = new Map();
+async function dfRow(env, id) {
+  const n = Number(id) % DF_BUCKETS;
+  if (!DF_CACHE.has(n)) {
+    DF_CACHE.set(n, (async () => {
+      try {
+        const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+        const r = await fetch(origin + '/data/df/' + n + '.json', { cf: { cacheTtl: 3600, cacheEverything: true } });
+        return r && r.ok ? await r.json() : {};
+      } catch (_) { return {}; }
+    })());
+  }
+  const m = await DF_CACHE.get(n);
+  return (m && m[String(id)]) || null;
+}
+// الحقول اللي الموديل محتاجها في السؤال: التصنيف والتصنيف الفرعي والمادة الفعالة من D1، والشكل والعبوة من
+// الملف المنشور. صف واحد في السؤال ده، مرة واحدة لكل رد (٦ صفوف كحد أقصى)، والفشل بيسيب الحقول غايبة مش بيوقف البحث.
+async function enrichItems(env, items) {
+  if (!items || !items.length) return items;
+  const ids = items.map((i) => Number(i.product_id)).filter(Boolean);
+  if (!ids.length) return items;
+  let meta = new Map();
+  try {
+    const ph = ids.map(() => '?').join(',');
+    const r = await env.DB.prepare(`SELECT id, category, subcategory, active_ingredient FROM products WHERE id IN (${ph})`).bind(...ids).all();
+    meta = new Map(((r && r.results) || []).map((x) => [String(x.id), x]));
+  } catch (_) { meta = new Map(); }
+  for (const it of items) {
+    const m = meta.get(String(it.product_id));
+    if (m) {
+      it.category = m.category || null;
+      it.subcategory = m.subcategory || null;
+      it.active_ingredient = m.active_ingredient || null;
+    }
+    const df = await dfRow(env, it.product_id);
+    if (df) {
+      it.form = df[0] || null;
+      it.strength = df[2] || null;
+      it.pack = df[4] != null ? df[4] : null;
+      if (!it.subcategory && df[5]) it.subcategory = df[5];
+      if (!it.active_ingredient && df[3]) it.active_ingredient = df[3];
+    }
+  }
+  return items;
+}
 let FAM_FILE = null;
 let FAM_AT = 0;
 let FAM_LOADING = null;
@@ -1872,6 +1921,7 @@ async function handle(req, env, url) {
       // The family cards ride on this answer instead of a second request: the voice page cannot spend a round trip per
       // spoken word, and the card has to be there when the rows are. Same field name and same shape as the page's own
       // search, so both surfaces draw it the same way.
+      await enrichItems(env, outItems);
       const famCards = outItems.length > 1 ? familyCardsFor(await loadFamilies(env), outItems) : null;
       return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}) });
     }
@@ -2731,3 +2781,6 @@ async function countLive(env, model) {
 setSuggester(skeletonSuggest);
 export { LIVE_SYSTEM, skeletonSuggest, skeletonKeys, skelOf, liveWords, livePharmacyMatch, asksOf, fuzzyNameHits, loadSkelIndex };
 export const __names = () => SKEL_NAMES;
+
+// للفحوص: نفس الدالة اللي مسار /live/search بينده عليها قبل ما يرد.
+export { enrichItems, dfRow };
