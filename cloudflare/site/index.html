@@ -512,6 +512,10 @@ function unitsOf(vs,colour){
  for(const v of rows){const k=String(v.unit_label||v.size||v.kind||'')+'|'+v.price;if(seen.has(k))continue;seen.add(k);out.push(v);}
  return out;
 }
+// A strip and a box are units; وسط and كبير are sizes. One word for the row, chosen by the chips it holds, so a
+// pharmacy card does not say «الحجم» over «شريط» and a pizza card does not say «الوحدة» over «كبير».
+const PACK_WORD=/^(شريط|علبة|علبه|كبسولة|كبسوله|كبسولات|امبول|أمبول|امبولات|فيال|كيس|اكياس|أكياس|زجاجة|زجاجه|برطمان|ساشيه|عبوة|عبوه)$/;
+const wordForUnits=(labels)=>labels.length&&labels.every(l=>PACK_WORD.test(String(l).trim()))?t('الوحدة','Unit'):t('الحجم','Size');
 function prodRow(p,sub){
  const cbTag=p.cashback_bp?`<span class="cb">${pc(p.cashback_bp)}</span>`:'';
  const vs=p.variants||[];
@@ -523,11 +527,7 @@ function prodRow(p,sub){
  // one colour's sizes instead of all seventy-two chips.
  // A garment can also come in one colour: nine rows labelled S..6X-Large are sizes, not sellable units, and
  // a shirt card that says "الوحدة" over a size is the same mistake as printing the sizes eight times.
- // A strip and a box are units; وسط and كبير are sizes. One word for the row, chosen by the chips it holds, so a
-// pharmacy card does not say «الحجم» over «شريط» and a pizza card does not say «الوحدة» over «كبير».
-const PACK_WORD=/^(شريط|علبة|علبه|كبسولة|كبسوله|كبسولات|امبول|أمبول|امبولات|فيال|كيس|اكياس|أكياس|زجاجة|زجاجه|برطمان|ساشيه|عبوة|عبوه)$/;
-const wordForUnits=(labels)=>labels.length&&labels.every(l=>PACK_WORD.test(String(l).trim()))?t('الوحدة','Unit'):t('الحجم','Size');
-const sizeLike={test:x=>isSizeLabel(x)};
+ const sizeLike={test:x=>isSizeLabel(x)};
  const labels=uvs.map(v=>normSize(String(v.unit_label||v.size||'').trim()));
  const sizeRows=labels.filter(x=>sizeLike.test(x)).length;
  // One size is still a size: a shirt that only comes in L was called a "unit" and the card said الوحدة.

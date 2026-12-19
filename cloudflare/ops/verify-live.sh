@@ -75,6 +75,15 @@ else bad "the link serves '${got:-nothing}' but this checkout is '${want:-unknow
 sizes=$(curl -s "$SITE/data/p/$((11790 % 24)).json" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(len((d.get("11790") or {}).get("variants") or []))' 2>/dev/null)
 [ "${sizes:-0}" -ge 2 ] && ok "the published shard carries both sizes of 11790 ($sizes)" || bad "the published shard carries ${sizes:-0} sizes of 11790 - the build dropped them (scripts/check_variants.py)"
 
+# 6. The page's own code has to run: a helper used by two renderers must be defined where both can see it.
+#    88323d90 shipped wordForUnits inside prodRow while the product page called it from outside - a ReferenceError
+#    that emptied every product page with sizes, and no test noticed because nothing ran the page.
+page=$(curl -s "$SITE/")
+def=$(printf '%s' "$page" | grep -n 'const wordForUnits=' | head -1 | cut -d: -f1)
+use=$(printf '%s' "$page" | grep -n 'wordForUnits(units' | head -1 | cut -d: -f1)
+if [ -n "$def" ] && [ -n "$use" ] && [ "$def" -lt "$use" ]; then ok "the page defines wordForUnits before the renderer that uses it"
+else bad "wordForUnits is not defined ahead of its use in the shipped page - product pages will be blank (see 88323d90)"; fi
+
 if [ "${1:-}" = "--assistant" ]; then
   echo "6. the assistant"
   answer=$(curl -s -X POST "$API/api/assistant" -H 'content-type: application/json' -H "x-device-id: $DEV" \
