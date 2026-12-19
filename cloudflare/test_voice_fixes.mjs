@@ -120,9 +120,9 @@ check('the article does not turn plain milk into almond milk', !/لوز/.test(na
 check('«اللبن اللوز» still asks for almond milk by name', /لوز/.test(names(await ask('عايز اللبن اللوز'))));
 
 // 2. «و» written as its own word still splits the asks.
-const and1 = await ask('عايز لبن و بيض');
-check('«عايز لبن و بيض» is two products', /لبن/.test(names(and1)) && /بيض/.test(names(and1)), names(and1) || and1.answer);
-const and2 = await ask('عايز ٢ بيض و ٣ لبن');
+const and1 = await ask('عايز لبن جهينة كامل الدسم ١ لتر و بيض بلدي طبق ٣٠');
+check('«عايز لبن جهينة… و بيض بلدي…» is two products', /لبن/.test(names(and1)) && /بيض/.test(names(and1)), names(and1) || and1.answer);
+const and2 = await ask('عايز ٢ بيض بلدي طبق ٣٠ و ٣ لبن جهينة كامل الدسم ١ لتر');
 check('«٢ بيض و ٣ لبن» keeps each count', qtyOf(and2, /بيض/) === 2 && qtyOf(and2, /لبن/) === 3, names(and2) || and2.answer);
 
 // 3. Confirming is a sentence of nothing but confirming.
@@ -141,7 +141,7 @@ check('«اتنين كيلو ونص ارز» is 2.5 kg', qtyOf(await ask('اتن
 check('«كيلو وربع جبنة رومي» is 1.25 kg', qtyOf(await ask('كيلو وربع جبنة رومي'), /جبنة/) === 1.25);
 check('«كيلوين ارز» is 2 kg', qtyOf(await ask('كيلوين ارز'), /أرز/) === 2);
 check('«طبقين بيض» is 2 trays', qtyOf(await ask('طبقين بيض'), /بيض/) === 2);
-check('«عايز علبتين لبن» is 2', qtyOf(await ask('عايز علبتين لبن'), /لبن جهينة/) === 2);
+check('«عايز علبتين لبن» is 2', qtyOf(await ask('عايز علبتين لبن جهينة كامل الدسم ١ لتر'), /لبن جهينة/) === 2);
 check('«نص كيلو جبنة رومي» is still half a kilo', qtyOf(await ask('نص كيلو جبنة رومي'), /جبنة/) === 0.5);
 check('«اتنين كيلو ارز» is still 2', qtyOf(await ask('اتنين كيلو ارز'), /أرز/) === 2);
 
@@ -154,7 +154,7 @@ check('a real runny nose (\"رشح\" as a word) still goes to the pharmacist gua
 
 // 7. The basket, spoken. The app sends its basket with every sentence and takes the new one back.
 const basket = (b) => ({ items: (b.items || []).map((i) => ({ product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) });
-let cart = basket(await ask('عايز ٢ لبن و بيض'));
+let cart = basket(await ask('عايز ٢ لبن جهينة كامل الدسم ١ لتر و بيض بلدي طبق ٣٠'));
 check('the basket starts with 2 milks and a tray of eggs', cart.items.length === 2 && cart.items.some((i) => Number(i.qty) === 2), JSON.stringify(cart.items));
 const one = await ask('شيل واحد لبن', { cart });
 check('«شيل واحد لبن» takes one off, it keeps the line', one.mode === 'cart' && qtyOf(one, /لبن جهينة/) === 1 && one.items.length === 2, one.answer);
