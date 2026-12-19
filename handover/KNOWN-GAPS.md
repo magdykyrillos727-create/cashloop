@@ -49,3 +49,15 @@ Added the same day: `bash ops/verify-live.sh` runs the read-only checks (build s
 ## The bundle file count is a remembered number (2026-12-19, CLOSED)
 
 `EXPECTED_SITE_FILES=19689` is now checked by `ops/deploy.sh` (`check_site_files`) before anything is published.
+
+## `products` has no price provenance column (2026-12-19, open)
+
+The owner's standard is that every row carries its source. `products` has no `price_source`/`source_url` column at
+all (columns checked on the live database: id, merchant_id, sku, name_ar, name_en, category, subcategory, unit,
+price_cents, image_url, emoji, in_stock, rx, price_on_request, updated_at, barcode, name_search, hidden,
+cashback_*, photo_generated, active_ingredient), so "where did this price come from" has no answer for any row.
+
+Plan, not done yet (no new migration in the middle of a test cycle):
+1. Migration adding `price_source TEXT` and `price_source_at TEXT` to `products`.
+2. The import path writes them (file name, URL or "entered by staff" + who).
+3. The merchant dashboard shows the source next to the price it edits.

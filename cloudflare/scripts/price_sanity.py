@@ -24,8 +24,22 @@ DRINK_WORDS = ('مياه', 'ميه', 'مياة', 'عصير', 'مشروب', 'كو
 STAPLE_WORDS = ('ارز', 'أرز', 'سكر', 'ملح', 'دقيق', 'مكرونه', 'مكرونة', 'زيت', 'سمن', 'عسل')
 # A word that says the thing is not something you drink: a scented oil that mentions white tea is not a drink,
 # and neither is a shampoo that mentions milk. Comparing it with a bottle of water would flag a real price.
-NOT_DRINK = ('معطر', 'عطر', 'زيت', 'شامبو', 'صابون', 'مناديل', 'غسول', 'منظف', 'كريم', 'برفان', 'برفيوم', 'بلسم', 'سيرم')
+NOT_DRINK = ('معطر', 'عطر', 'زيت', 'شامبو', 'صابون', 'مناديل', 'غسول', 'منظف', 'كريم', 'برفان', 'برفيوم', 'بلسم',
+             'سيرم', 'ماسك', 'كولاجين', 'للشعر', 'شعر', 'فروة', 'حمام كريم', 'ملمع', 'مرطب', 'مزيل', 'فوم', 'تفتيح')
 SIZE_RE = re.compile(r'(\d+(?:[.,]\d+)?)\s*(كجم|كيلو|كيلوجرام|جم|جرام|لتر|مل|ملي)\b')
+# A machine is not a drink and not a staple, however many millilitres its name mentions. On 19 Dec the classifier
+# compared «اوكا ارزوم ماكينة قهوة تركي 950 مل» with bottles of water and called a real 15,000 EGP coffee maker a
+# 272x error - nineteen false alarms in one build, which is the same as no alarm at all.
+DURABLE_WORDS = ('جهاز', 'ماكينه', 'ماكينة', 'مكنه', 'مكنة', 'خلاط', 'بلندر', 'محضر', 'مكواه', 'مكواة', 'مروحه',
+                 'مروحة', 'تلفزيون', 'تليفزيون', 'سخان', 'غلايه', 'غلاية', 'ميكروويف', 'فرن', 'بوتاجاز', 'ثلاجه',
+                 'ثلاجة', 'ديب فريزر', 'مكنسه', 'مكنسة', 'كاتيل', 'توستر', 'مفرمه', 'مفرمة', 'عصاره', 'عصارة',
+                 'مضرب', 'صانعه', 'صانعة', 'محمصه', 'محمصة', 'ميزان', 'سماعه', 'سماعة', 'شاحن', 'لمبه', 'لمبة',
+                 'بطاريه', 'بطارية', 'قلايه', 'قلاية', 'ايرفراير', 'كيتشن ماشين', 'غسالة', 'مكيف', 'تكييف')
+# A premium line inside an ordinary family: manuka honey is honey, and 9,544 EGP for 500 g of it is the real price
+# of the thing, not a misprint. It is compared with other premium jars, not with a jar of ordinary honey.
+PREMIUM_WORDS = ('مانوكا', 'سدر', 'كشميري', 'يمني', 'نيوزيلندي', 'يوزيلندي', 'امتنان', 'عضوي', 'جبل')
+# A pack of 24 bottles is one price for twenty-four things: comparing it with one bottle is arithmetic, not a check.
+MULTIPACK_RE = re.compile(r'(عبوه|عبوة|باكو|باكيت)\s*(من)?\s*(\d+)|(\d+)\s*(قطعه|قطعة|قزازه|قزازة)|pack\s*of\s*(\d+)', re.I)
 
 
 def size_of(row):
@@ -54,6 +68,17 @@ def family_of(row):
     if not size:
         return None
     kind, amount = size
+    # A device is compared with devices, a premium jar with premium jars, and a pack of twenty-four with packs.
+    # Each of those families is small, so it has no median to be judged against - which is the honest answer:
+    # this check cannot say anything useful about a coffee machine.
+    for w in DURABLE_WORDS:
+        if w in name:
+            return 'device: ' + w
+    for w in PREMIUM_WORDS:
+        if w in name:
+            return 'premium: ' + w
+    if MULTIPACK_RE.search(name):
+        return 'multipack'
     if any(w in name for w in DRINK_WORDS) and not any(w in name for w in NOT_DRINK) and kind == 'l' and amount <= 1.5:
         return 'single-serve drink'
     if any(w in name for w in STAPLE_WORDS) and kind == 'kg' and amount <= 5:

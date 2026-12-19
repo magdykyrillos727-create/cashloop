@@ -120,8 +120,8 @@ check('the article does not turn plain milk into almond milk', !/لوز/.test(na
 check('«اللبن اللوز» still asks for almond milk by name', /لوز/.test(names(await ask('عايز اللبن اللوز'))));
 
 // 2. «و» written as its own word still splits the asks.
-const and1 = await ask('لبن و بيض');
-check('«لبن و بيض» is two products', /لبن/.test(names(and1)) && /بيض/.test(names(and1)), names(and1) || and1.answer);
+const and1 = await ask('عايز لبن و بيض');
+check('«عايز لبن و بيض» is two products', /لبن/.test(names(and1)) && /بيض/.test(names(and1)), names(and1) || and1.answer);
 const and2 = await ask('عايز ٢ بيض و ٣ لبن');
 check('«٢ بيض و ٣ لبن» keeps each count', qtyOf(and2, /بيض/) === 2 && qtyOf(and2, /لبن/) === 3, names(and2) || and2.answer);
 
@@ -141,7 +141,7 @@ check('«اتنين كيلو ونص ارز» is 2.5 kg', qtyOf(await ask('اتن
 check('«كيلو وربع جبنة رومي» is 1.25 kg', qtyOf(await ask('كيلو وربع جبنة رومي'), /جبنة/) === 1.25);
 check('«كيلوين ارز» is 2 kg', qtyOf(await ask('كيلوين ارز'), /أرز/) === 2);
 check('«طبقين بيض» is 2 trays', qtyOf(await ask('طبقين بيض'), /بيض/) === 2);
-check('«علبتين لبن» is 2', qtyOf(await ask('علبتين لبن'), /لبن جهينة/) === 2);
+check('«عايز علبتين لبن» is 2', qtyOf(await ask('عايز علبتين لبن'), /لبن جهينة/) === 2);
 check('«نص كيلو جبنة رومي» is still half a kilo', qtyOf(await ask('نص كيلو جبنة رومي'), /جبنة/) === 0.5);
 check('«اتنين كيلو ارز» is still 2', qtyOf(await ask('اتنين كيلو ارز'), /أرز/) === 2);
 

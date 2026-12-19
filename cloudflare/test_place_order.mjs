@@ -95,7 +95,9 @@ const confirm = async (id, device = 'phone-1', replace = {}) => {
   const items = saved ? JSON.parse(saved.items_json).items : [];
   const res = await worker.fetch(new Request('https://cashloop.test/api/orders/confirm', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-device-id': device },
-    body: JSON.stringify({ intent_id: id, items, ...replace }),
+    // The address is required since 19 Dec (placeOrder refuses a delivery with nowhere to go), so the tap
+    // carries it exactly as the app does.
+    body: JSON.stringify({ intent_id: id, items, address: 'شارع الجمهورية، بني مزار', ...replace }),
   }), env);
   return { status: res.status, body: await res.json() };
 };
