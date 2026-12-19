@@ -257,13 +257,25 @@ curl -s https://cashloop-api.cashloop.workers.dev/health
 - `cloudflare/seed.sql` فيه البيانات الأساسية (متاجر، إعدادات، منتجات بداية).
 - الجداول الأساسية: `merchants`، `products`، `product_variants`، `product_aliases`، `store_sections`، `carts`، `cart_items`، `orders`، `order_items`، `order_events`، `users`، `addresses`، `wallet_entries`، `delivery_passes`، `cashback_rules`، `settings`، `model_usage`، `staff_tokens`، `staff_edits`، `login_attempts`، `import_runs`، `import_rows`، `import_skus`، وكمان جداول البحث `products_fts`.
 
-```bash
-# نسخة احتياطية (SQL كامل)
-cd cloudflare
-npx -y wrangler@3.114.0 d1 export cashloop --remote --output backup/cashloop-$(date +%F).sql
-# استرجاع
-npx -y wrangler@3.114.0 d1 execute cashloop --remote --file=backup/cashloop-YYYY-MM-DD.sql
+**النسخة الاحتياطية — `wrangler d1 export` مش بيشتغل على الداتابيز دي.** فيه جدول FTS5 (`products_fts`)،
+والأمر بيرفض من أصله:
+
 ```
+D1 Export error: cannot export databases with virtual tables (like FTS5)
+```
+
+الطريق اللي بيشتغل هو سكربت الريبو، اللي بيعمل dump للبيانات جدول جدول ويسيب جداول FTS (بتتبني من `products`):
+
+```bash
+cd cloudflare
+python3 ops/dump_data.py --remote --out backup/cashloop-$(date +%F).data.sql   # ~38 ميجا، دقيقة تقريبًا
+# استرجاع (على قاعدة الـschema بتاعها متطبَّق من migrations/):
+npx -y wrangler@3.114.0 d1 execute cashloop --remote --file=backup/cashloop-YYYY-MM-DD.data.sql
+```
+
+- الملف **بيانات بس، من غير schema**: الـschema هو `migrations/`، وفهرس FTS بيتبني تاني.
+- سطر `DELETE FROM` قبل كل جدول، فالسكربت بيرجّع الحالة اللي في الملف بالظبط.
+- كل نسخة بتتحفظ في الريبو (`cloudflare/backup/`)، قديمة أو جديدة.
 
 تفاصيل النسخ والاسترجاع والتحقق: `cloudflare/ops/backup-and-restore.md`، ولحظة الانتقال: `cloudflare/ops/cutover-reconciliation.md`.
 
