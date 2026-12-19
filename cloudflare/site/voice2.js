@@ -251,18 +251,9 @@ async function ai2Say(text, pick, typed, audio) {
         note: r.suggested ? 'ده أقرب حاجة على الرف. لو مش هو، امسحه من السلة أو قوللي الاسم الصح.' : 'راجع السلة وأكد عشان تطلب',
       };
     }
-    // The Worker keeps no cart of its own, so the lines it just answered with go into the app's cart,
-    // added to what is already there: the basket bar and checkout then carry exactly what she said.
-    if (!r.cart && wItems.length && r.merchant && r.merchant.id) {
-      if (!cart || !cart.i) cart = { m: r.merchant.id, i: {} };
-      cart.m = r.merchant.id;
-      for (const it of wItems) {
-        // the size is part of the line: the cart keys a line as merchant:product[:variant]
-        const k = `${r.merchant.id}:${it.product_id}${it.variant_id ? ':' + it.variant_id : ''}`;
-        cart.i[k] = Math.max(0.05, Math.min(99, Math.round(((cart.i[k] || 0) + (Number(it.qty) || 1)) * 1000) / 1000));   // half a kilo stays 0.5, not 1
-      }
-      saveCart(); if (typeof cartBar === 'function') cartBar();
-    }
+    // Nothing the assistant answers with goes into the basket on its own. The lines it names are offered on the
+    // screen (r.items / r.proposed); the cart is written only by the customer's own tap, so a sentence he said to
+    // ask about something can never leave a line in the basket he then confirms without noticing.
     AI2.name = r.assistant_name || AI2.name;
     // An emptied basket comes back as mode "cart" with no cart in it (the last line removed, or "فضي السلة").
     // ai2SetCart ignores a null cart on purpose - an answer with no cart is not a change - so the empty basket is
@@ -741,7 +732,8 @@ window.ai2ConfirmIntent = async (btn) => {
   const label = btn && btn.textContent;
   if (btn) { btn.disabled = true; btn.textContent = t('بأكد…','Confirming…'); }
   try {
-    const r = await api('/orders/confirm', { method: 'POST', body: { intent_id: it.id, items: ai2CartPayload().items } });
+    const r = await api('/orders/confirm', { method: 'POST', body: { intent_id: it.id, items: ai2CartPayload().items,
+      address: (typeof addr === 'string' && addr.trim()) ? addr.trim() : undefined } });
     const order = r && r.order;
     const number = order && typeof order.public_id === 'string' ? order.public_id.trim() : '';
     if (!r || r.error || r.ok === false || !order || !Number.isSafeInteger(order.id) || order.id < 1 || !number ||

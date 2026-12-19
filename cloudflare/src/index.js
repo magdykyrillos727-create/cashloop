@@ -1945,7 +1945,8 @@ async function handle(req, env, url) {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
       const caller2 = await identity(req, env);
-      const r = await answerCashback(env, caller2, b, await assistantRespond(env, b.q || b.text, b.pending, { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId }, b.cart));
+      const r = await answerCashback(env, caller2, b, await assistantRespond(env, b.q || b.text, b.pending,
+        { userId: caller2 && caller2.userId, deviceId: caller2 && caller2.deviceId, address: b.address || null, phone: b.phone || null }, b.cart));
       if (r && !r.error) env.__console = { tools: toolsFrom(r), userId: caller2 && caller2.userId,
         text: isOwner(env, caller2) ? String(b.q || b.text || '') : null };
       return r.error ? bad(r.error, r.code || 400) : json(r);
@@ -2065,7 +2066,8 @@ async function handle(req, env, url) {
       // The wallet balance and the delivery pass belong to whoever is asking, so the caller is resolved here
       // and handed to the assistant: the invoice lines and the model's context use the same numbers.
       const caller = await identity(req, env);
-      const who2 = { userId: caller && caller.userId, deviceId: caller && caller.deviceId };
+      const who2 = { userId: caller && caller.userId, deviceId: caller && caller.deviceId,
+        address: b.address || null, phone: b.phone || null };
       // A recording goes through the voice flow: hear it once, decide every spoken item in code. Text keeps the
       // text path. A failed hearing is an error the app can show, never a guessed order.
       let r;

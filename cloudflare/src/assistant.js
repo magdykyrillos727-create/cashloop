@@ -2322,7 +2322,23 @@ async function orderContext(env, caller) {
   } catch (e) {
     // A guest has no wallet and no pass: the invoice is the goods plus delivery, and that is not an error.
   }
-  return { wallet_cents, pass, delivery_fee, cashback_bp,
+  // The address and the number travel with the invoice: /orders/confirm hands placeOrder the intent's own values,
+  // and an intent written without them could never be turned into an order (the address rule refuses it).
+  let address = String((caller && caller.address) || '').trim() || null;
+  let phone = String((caller && caller.phone) || '').trim() || null;
+  if ((!address || !phone) && caller && caller.userId) {
+    try {
+      if (!address) {
+        const a = await env.DB.prepare('SELECT line1, area FROM addresses WHERE user_id=? ORDER BY is_default DESC, id DESC LIMIT 1').bind(caller.userId).first();
+        if (a && a.line1) address = String(a.line1) + (a.area ? ' - ' + String(a.area) : '');
+      }
+      if (!phone) {
+        const u = await env.DB.prepare('SELECT phone FROM users WHERE id=?').bind(caller.userId).first();
+        if (u && u.phone) phone = String(u.phone);
+      }
+    } catch (e) { /* an account with no saved address is answered with «اكتب عنوانك», not an error */ }
+  }
+  return { wallet_cents, pass, delivery_fee, cashback_bp, address, phone,
     // Who is asking. The place_order tool needs it to write a prepared intent that only this customer can
     // confirm; the same guest-or-account identity the order path uses, and nothing more.
     user_id: (caller && caller.userId) || null, device_id: (caller && caller.deviceId) || null };
@@ -2851,7 +2867,8 @@ function toolDispatcher(env, seedRows, ctx) {
         await env.DB.prepare(
           `INSERT INTO order_intents (id, user_id, items_json, subtotal_cents, delivery_cents, total_cents, expires_at)
            VALUES (?,?,?,?,?,?, datetime('now', '+15 minutes'))`
-        ).bind(token, uid, JSON.stringify({ payment, items: snap }), Math.round(inv.goods), Math.round(inv.delivery), Math.round(inv.cashToPay)).run();
+        ).bind(token, uid, JSON.stringify({ payment, address: (ctx && ctx.address) || null, phone: (ctx && ctx.phone) || null, items: snap }),
+          Math.round(inv.goods), Math.round(inv.delivery), Math.round(inv.cashToPay)).run();
       } catch (e) {
         return { ok: false, error: 'مش هقدر أجهز الطلب دلوقتي، جرّب تاني' };
       }
@@ -4253,7 +4270,9 @@ async function respondCore(env, q, pending, caller, appCart) {
         if (!id) continue;
         const same = items.find((x) => x.product_id === id);
         // Said again in a new sentence means one more, the same way the cart adds a line it already holds.
-        if (same) same.qty = Math.min(20, same.qty + Math.max(0.05, Number(it.qty) || 1));
+        // The same line said again without a new number is the same line: the basket keeps the larger of the
+        // two quantities instead of doubling what he already had.
+        if (same) same.qty = Math.max(same.qty, Math.min(20, Number(it.qty) || 1));
         else items.push({ product_id: id, qty: it.qty });
       }
       order = { ...order, items };
@@ -4268,11 +4287,8 @@ async function respondCore(env, q, pending, caller, appCart) {
     // The basket the invoice just priced is the basket the next sentence and the cart screen work on. Only
     // the lines that survived the invoice are written back, so a line held for review never becomes a
     // silent line in the cart that a later turn invoices without asking.
-    if (!toolRun && lines.length) {
-      const firstRow = invoiceRows.find((r) => String(r.id) === String(lines[0].product_id)) || invoiceRows[0];
-      await saveCart(env, caller, lines.map((i) => ({ product_id: i.product_id, qty: i.qty })),
-        (firstRow && firstRow.merchant_id) || saved.merchantId);
-    }
+    // Nothing is written to the cart here. A search turn offers its lines (`proposed`) and the basket stays the
+    // customer's own until he says yes: the saved cart is read for context and never written by an answer.
     let said = String(order.reply || '').trim();
     // Second net: the model was told not to name a price, and if it names one that is not on the invoice the
     // sentence is not read out. The numbers the customer sees are the invoice's.
@@ -4422,6 +4438,8 @@ async function respondCore(env, q, pending, caller, appCart) {
     show_cashback: basket ? basket.show_cashback : 1,
     missing,
     results: basket ? basket.items : [],
+    // The lines this answer offers. Offered, not added: the cart is written only by the customer's own tap.
+    proposed: basket ? basket.items : [],
     // The brand the spelling list named, so the reply carries it as a result and not as a question.
     did_you_mean: brand,
     // What the search handed over, so a live proof can see the rows the rules worked on and not only the one
