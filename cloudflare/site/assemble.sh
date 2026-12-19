@@ -69,6 +69,11 @@ python3 ../scripts/merge_boot.py "$OUT"
 # الشرائح اللي وكيل البحث سلّمها (v328) بتتنسخ زي ما هي: المولّد بتاعه محتاج مجلد بيانات مش موجود في الريبو،
 # والشرائح نفسها محفوظة في promo-prebuild مع بصمة كل واحدة في MANIFEST.json.
 # شرائح البحث الدلالي (v330): نفس الطريقة — منسوخة زي ما سلّمها وكيل البحث، وبصمة كل واحدة في MANIFEST.json.
+# الحاجز الطبي: جدول ثابت بيتنسخ زي شرائح sem.
+if [ -f escalate-prebuild/escalate.json ]; then
+  cp escalate-prebuild/escalate.json "$OUT/data/escalate.json"
+  echo "escalate: copied"
+fi
 if [ -d sem-prebuild ] && [ -f sem-prebuild/MANIFEST.json ]; then
   rm -rf "$OUT/data/sem"; mkdir -p "$OUT/data/sem"
   cp sem-prebuild/*.json "$OUT/data/sem/"

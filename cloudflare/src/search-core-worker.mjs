@@ -86,6 +86,44 @@ export async function getCore(env) {
 const IDX = new Map();
 let CLS = null;
 let CLS_FP = '';
+
+// الحاجز الطبي: صياغة عَرَض خطرة فيها علامة شخص (عندي/حاسس/بقالي…) بترد «استشير دكتور» بصفر صفوف.
+// المطابقة بالحرف أو بالـskel بعد شيل كلمات الشخص — مفيش مطابقة تقريبية، وكلمة عرض لوحدها من غير علامة
+// شخص بتروح بحث عادي. الجدول ملف ثابت منشور (/data/escalate.json) متولّد من bank-ar-v1.
+let ESC = null;
+let ESC_AT = 0;
+async function escalateTable(env) {
+  if (ESC && Date.now() - ESC_AT < 60000) return ESC;
+  try {
+    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+    const r = await fetch(origin + '/data/escalate.json');
+    ESC = r && r.ok ? await r.json() : null;
+    ESC_AT = Date.now();
+  } catch (e) { ESC = null; }
+  return ESC;
+}
+const escFold = (s) => String(s || '')
+  .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
+  .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+  .replace(/\s+/g, ' ').trim();
+export async function escalationFor(env, q) {
+  const t = await escalateTable(env);
+  if (!t || !t.enforced) return null;
+  const folded = escFold(q);
+  const markers = (t.markers || []).map(escFold);
+  // لازم علامة شخص بكلمة كاملة، وإلا ده بحث عادي («اسهال» لوحدها مش حالة).
+  const hasMarker = markers.some((m) => new RegExp('(?:^|\\s)' + m + '(?:\\s|$)').test(folded));
+  if (!hasMarker) return null;
+  // نفس اللي بيتشال وقت بناء الجدول: علامات الشخص + حروف الجر اللي بتدخل في الصياغة («التهاب في العين»
+  // و«التهاب العين» نفس الحاجة). القائمة واحدة في الاتنين، وإلا المفتاح مش هيتطابق.
+  const filler = markers.concat(['من', 'في', 'علي', 'على', 'عن', 'مع', 'منذ']);
+  const k = folded.split(' ').filter((w) => w && !filler.includes(w)).join(' ');
+  const hit = t.enforced[k];
+  if (!hit) return null;
+  return { sid: hit.sid, symptom: hit.symptom, red_flag: hit.red_flag, targets: hit.targets || [], q: hit.q };
+}
+
 export async function classifyQuery(env, q) {
   const core = await getCore(env);
   if (!core) return { route: 'search', score: 0, why: 'no core' };

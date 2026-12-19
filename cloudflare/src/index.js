@@ -7,7 +7,7 @@ import { setSuggester, respond as assistantRespond, transcribeAudio, extractVoic
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 // المصنّف بيلفّ على نفس محرك المتجر، فبيتقري من نفس الملف اللي المحرك بيتولّد فيه.
-import { classifyQuery, getCore } from './search-core-worker.mjs';
+import { classifyQuery, getCore, escalationFor } from './search-core-worker.mjs';
 import { flush as cacheFlush } from './cache.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -1668,6 +1668,14 @@ async function handle(req, env, url) {
       // والرف نفسه هو اللي بيقول «مش موجود» لما الاسم مش عنده — مش المصنّف.
       // المصنّف بيقرا الكلمة بعد التصحيح الإملائي («فيلكس» → «فليكس»)، والكلمة اللاتينية بتروح للبحث على
       // طول: «flix» مش كلمة عربية مجهولة، دي اسم مكتوب بحروف إنجليزي والمحرك بيعرف يرد عليه.
+      // الحاجز الطبي قبل أي بحث: صياغة عَرَض خطرة فيها علامة شخص بترد «استشير دكتور» بصفر صفوف.
+      // كلمة عرض لوحدها من غير علامة شخص بتروح بحث عادي، والمطابقة بالحرف/الـskel مش تقريبية.
+      const esc = await escalationFor(env, q).catch(() => null);
+      if (esc) {
+        return json({ q, route: 'need', escalate: true, escalate_sid: esc.sid, escalate_red_flag: esc.red_flag || null,
+          count: 0, items: [], on_request: false, qty_question: null, approximate: false,
+          say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.', ask: 'الحالة دي محتاجة دكتور — متاخدش دوا لوحدك. تحب أوريك حاجة تانية؟' });
+      }
       const clsQ = (promo && promo.to) ? promo.to : q;
       // كلمة لقيتها قائمة التصحيح هي كلمة الرف عارفها: مفيش سؤال ولا محادثة، البحث العادي.
       const cls = (promo && promo.to) ? { route: 'search', score: 1, why: 'spelling list' }

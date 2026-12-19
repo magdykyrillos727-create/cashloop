@@ -807,7 +807,7 @@ async function ftsIds(env, q, cap = 300) {
 const SCAN = { misses: new Map(), stamps: [] };
 const SCAN_MISS_TTL_MS = 5 * 60 * 1000;
 const SCAN_HOUR_MS = 60 * 60 * 1000;
-import { getCore } from './search-core-worker.mjs';
+import { getCore, escalationFor } from './search-core-worker.mjs';
 
 export function __resetScanState() { SCAN.misses.clear(); SCAN.stamps.length = 0; }
 function scanKnownMiss(env, key) {
@@ -4233,6 +4233,18 @@ async function respondCore(env, q, pending, caller, appCart) {
   // from those rows and the settings table. When no model can answer (the free tier gives 20 requests a day
   // per model), nothing is guessed: a row that only came from a corrected word is dropped, because a word the
   // catalogue does not have must get nothing rather than the nearest neighbour.
+  // الحاجز الطبي قبل أي بحث وقبل أي موديل: صياغة عَرَض خطرة فيها علامة شخص بترد «استشير دكتور» بصفر صفوف.
+  // كلمة عرض لوحدها من غير علامة شخص بتروح بحث عادي، والمطابقة بالحرف/الـskel مش تقريبية.
+  const escHit = await escalationFor(env, query).catch(() => null);
+  if (escHit) {
+    return {
+      mode: 'search', intent: 'search', escalate: true, escalate_sid: escHit.sid,
+      answer: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.',
+      results: [], items: [], proposed: [], total: 0, cart: null, missing: [],
+      semantic_ids: null, semantic_section: null, debug_hits: [],
+      need: 'doctor', options: ['تمام', 'أوريني حاجة تانية'], pending: { need: 'doctor', ask: query },
+    };
+  }
   const brandOut = {};
   const semOut = {};
   let hits = await searchProducts(env, query, 12, { brandOut, semOut });

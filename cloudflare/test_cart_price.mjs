@@ -40,9 +40,12 @@ function harness(serverAnswer) {
     location: { set hash(v) { seen.hash = v; }, get hash() { return seen.hash; } },
     window: { basketQuote:{key:()=> 'test-key',peek:()=>QT}, __API_BASE: 'https://api.test', __DEVICE: 'dev1', __placing: false },
     fetch: async (url, opts) => { seen.requests.push({ url, body: JSON.parse(opts.body) }); return serverAnswer(); },
+    // qbankLog بيسجّل سؤال العميل في سجل البحث بعد نجاح الطلب — دالة موجودة في الصفحة الحقيقية، والهارنس
+    // بيكمّلها فاضية عشان يعدّي على نفس المسار بدل ما يقع على ReferenceError ويبلع الطلب.
+    qbankLog: () => {},
   };
   const run = new AsyncFunction('S', 'from', `
-    const {VOICE,cartCount,CART_POR,LAB_NEEDED,PICKUP,addr,useWallet,tel,QT,parseKey,api,openCart,toast,t,AR,labSlot,saveCart,closeCart,document,localStorage,location,window,fetch}=S;
+    const {VOICE,cartCount,CART_POR,LAB_NEEDED,PICKUP,addr,useWallet,tel,QT,parseKey,api,openCart,toast,t,AR,labSlot,saveCart,closeCart,document,localStorage,location,window,fetch,qbankLog}=S;
     const shownQuoteKey='test-key', drawerItems=()=>[];
     let cart=S.cart, rxPhotos=S.rxPhotos;   // the page reassigns both when the order lands
     ${helpers}
