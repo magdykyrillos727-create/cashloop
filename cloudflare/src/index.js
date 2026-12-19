@@ -2419,7 +2419,8 @@ async function handle(req, env, url) {
         if (!staff) return bad('غير مصرح', 401);
         const gate = await deliverGuard(env, Number(od[1]), staff);
         if (gate.error) return bad(gate.error, gate.code || 400);
-        const r = await markDelivered(env, { orderId: Number(od[1]), actor: staff.label || staff.role });
+        const r = await markDelivered(env, { orderId: Number(od[1]), actor: staff.label || staff.role,
+          merchantId: staff.role === 'admin' ? null : staff.merchant_id });
         return r.error ? json({ error: r.error, status: r.status, credited: r.credited }, r.code || 400) : json(r);
       }
       if (path === '/wallet' && req.method === 'GET') {

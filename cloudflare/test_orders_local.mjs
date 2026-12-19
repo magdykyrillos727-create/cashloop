@@ -441,5 +441,28 @@ await t('after the number is linked the cashback lands on the account', async ()
   ok(earn && earn.u === 'u8' && earn.a === after.cashback_cents, 'the entry is on the account, not a device: ' + JSON.stringify(earn));
 });
 
+await t('a basket that spans stores is delivered store by store, and each store credits its own share', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  cart(env, 'cm', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }, { merchant: 2, product: 201, qty: 2, price: 1500 }]);
+  const r = await placeOrder(env, { userId: 'u1', cartId: 'cm', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k31' });
+  ok(!r.error, 'the order is placed: ' + JSON.stringify(r));
+  eq(r.merchant_count, 2, 'two stores in one order');
+  const whole = Number(db.prepare('SELECT cashback_cents c FROM orders WHERE id=?').get(r.order.id).c);
+  const first = await markDelivered(env, { orderId: r.order.id, actor: 'shop1', merchantId: 1 });
+  ok(first.partial === true, 'one store is not the whole order');
+  eq(db.prepare('SELECT status s FROM orders WHERE id=?').get(r.order.id).s, 'placed', 'the order is still on its way');
+  const e1 = db.prepare("SELECT amount_cents a, idem_key k FROM wallet_entries WHERE order_id=? AND type='EARN'").all(r.order.id);
+  eq(e1.length, 1, 'one store credited one share');
+  ok(e1[0].a < whole && e1[0].a > 0, 'its share is part of the order, not all of it: ' + e1[0].a + ' of ' + whole);
+  const second = await markDelivered(env, { orderId: r.order.id, actor: 'shop2', merchantId: 2 });
+  eq(second.credited, true, 'the second store credits its share');
+  eq(db.prepare('SELECT status s FROM orders WHERE id=?').get(r.order.id).s, 'delivered', 'now the order is delivered');
+  const sum = db.prepare("SELECT COALESCE(SUM(amount_cents),0) a FROM wallet_entries WHERE order_id=? AND type='EARN'").get(r.order.id).a;
+  eq(sum, whole, 'the shares add up to the order cashback exactly');
+  const again = await markDelivered(env, { orderId: r.order.id, actor: 'shop1', merchantId: 1 });
+  eq(again.credited, false, 'a second tap credits nothing');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

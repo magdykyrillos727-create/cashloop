@@ -395,22 +395,63 @@ export async function deliverGuard(env, orderId, staff) {
 }
 
 // Delivered: this is the only place cashback is created for an order.
-export async function markDelivered(env, { orderId, actor }) {
+//
+// A basket can span stores, and each store hands over its own goods. So delivery is recorded per store
+// (order_deliveries), the cashback is credited per store in that store's own share of what was sold, and the
+// order as a whole becomes 'delivered' only when every store in it has delivered. Before this, the first store
+// to tap «تم التسليم» marked the whole order delivered and credited cashback for another store's goods.
+export async function markDelivered(env, { orderId, actor, merchantId = null }) {
   const order = await env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(orderId).first();
   if (!order) return { error: 'الطلب مش موجود', code: 404 };
-  // Delivered once, and only from a state that can still be delivered. A second tap used to answer
-  // success: nothing was credited twice - the ledger key held - but the shop was told a tap worked when
-  // it did nothing, and a screen that retries is exactly where that happens.
   if (order.status === 'delivered') {
     return { error: 'الطلب متسلّم خلاص', code: 409, status: order.status, credited: false };
   }
   if (!['placed', 'confirmed', 'packed', 'out_for_delivery'].includes(order.status)) {
     return { error: 'الطلب ملغي أو مرتجع، مش بيتسلّم', code: 409, status: order.status, credited: false };
   }
-  // The status, the event and the cashback are one write: a crash between them used to be able to deliver an
-  // order and never credit it, which is money the customer earned and cannot see. Every statement is guarded by
-  // the delivered status, so the batch is all of it or none of it.
-  const batch = await env.DB.batch([
+  const rows = await env.DB.prepare(
+    'SELECT merchant_id, SUM(line_total_cents) AS gross FROM order_items WHERE order_id=? GROUP BY merchant_id'
+  ).bind(orderId).all();
+  let shares = (rows.results || []).map((r) => ({ mid: Number(r.merchant_id) || 0, gross: Number(r.gross) || 0 }));
+  if (!shares.length) shares = [{ mid: Number(order.merchant_id) || 0, gross: Number(order.subtotal_cents) || 0 }];
+  const wanted = merchantId == null ? shares : shares.filter((s) => s.mid === Number(merchantId));
+  if (!wanted.length) return { error: 'الطلب مش تابع للمحل ده', code: 403 };
+  // The order's cashback is split by what each store sold; the last store takes the remainder, so the parts add
+  // up to the order's number exactly and no cent is invented or lost.
+  const whole = Number(order.cashback_cents) || 0;
+  const grossAll = shares.reduce((a, s) => a + s.gross, 0) || 1;
+  let given = 0;
+  const shareOf = new Map();
+  shares.forEach((s, i) => {
+    const v = i === shares.length - 1 ? whole - given : Math.floor((whole * s.gross) / grossAll);
+    given += v;
+    shareOf.set(s.mid, Math.max(0, v));
+  });
+  const single = shares.length === 1;
+  const stmts = wanted.map((s) => env.DB.prepare(
+    'INSERT INTO order_deliveries (order_id, merchant_id, actor) VALUES (?,?,?) ON CONFLICT(order_id, merchant_id) DO NOTHING'
+  ).bind(orderId, s.mid, actor || 'system'));
+  const earnAt = [];
+  for (const s of wanted) {
+    const cb = shareOf.get(s.mid) || 0;
+    if (cb <= 0) continue;
+    earnAt.push(stmts.length);
+    stmts.push(env.DB.prepare(
+      `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
+       SELECT ?,?, 'EARN', ?, ?, 'كاش باك'
+        WHERE EXISTS (SELECT 1 FROM order_deliveries WHERE order_id=? AND merchant_id=?)
+       ON CONFLICT(idem_key) DO NOTHING`
+    ).bind(order.user_id, orderId, cb, single ? keyFor.cashback(orderId) : `cb:${orderId}:${s.mid}`, orderId, s.mid));
+  }
+  const batch = await env.DB.batch(stmts);
+  const credited = earnAt.some((i) => Number(batch[i] && batch[i].meta && batch[i].meta.changes) > 0);
+  const done = await env.DB.prepare('SELECT COUNT(*) AS n FROM order_deliveries WHERE order_id=?').bind(orderId).first();
+  const all = Number(done && done.n) || 0;
+  if (all < shares.length) {
+    // One store handed over its part. The order is still on its way, and it is not marked delivered.
+    return { order: { ...order }, partial: true, delivered_stores: all, stores: shares.length, credited: false };
+  }
+  const fin = await env.DB.batch([
     env.DB.prepare(
       `UPDATE orders SET status='delivered', updated_at=datetime('now')
         WHERE id=? AND status IN ('placed','confirmed','packed','out_for_delivery')`
@@ -419,19 +460,12 @@ export async function markDelivered(env, { orderId, actor }) {
       `INSERT INTO order_events (order_id,from_status,to_status,actor,note)
        SELECT ?,?, 'delivered', ?, 'تم التسليم' WHERE EXISTS (SELECT 1 FROM orders WHERE id=? AND status='delivered')`
     ).bind(orderId, order.status, actor || 'system', orderId),
-    env.DB.prepare(
-      `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
-       SELECT user_id, id, 'EARN', cashback_cents, ?, 'كاش باك' FROM orders
-        WHERE id=? AND status='delivered' AND COALESCE(cashback_cents,0)>0
-       ON CONFLICT(idem_key) DO NOTHING`
-    ).bind(keyFor.cashback(orderId), orderId),
   ]);
-  const moved = Number(batch[0] && batch[0].meta && batch[0].meta.changes) || 0;
+  const moved = Number(fin[0] && fin[0].meta && fin[0].meta.changes) || 0;
   if (!moved) {
     const now = await env.DB.prepare('SELECT status FROM orders WHERE id=?').bind(orderId).first();
-    return { error: 'الطلب اتغيّر قبل كده', code: 409, status: now && now.status, credited: false };
+    return { error: 'الطلب اتغيّر قبل كده', code: 409, status: now && now.status, credited };
   }
-  const credited = Number(batch[2] && batch[2].meta && batch[2].meta.changes) > 0;
   return { order: { ...order, status: 'delivered' }, credited };
 }
 
