@@ -151,18 +151,21 @@ function promoFor(w){
   }).catch(() => null));
   return promoShards.get(h);
 }
-// Reads the shards for the words on the question and keeps the list for the rest of the session.
+// Reads the shards for the words on the question and keeps them for the rest of the session. A later question with
+// other letters reads its own shard: the list is per letter, so holding the first one would answer the second
+// question with the first question's letters and nothing else.
+const promoLoaded = new Set();
 async function promoReady(tokens){
-  if(VAR) return VAR;
-  const seen = new Set(), ids = {}, names = {};
+  const ids = VAR || (VAR = {}), names = VARB || (VARB = {});
+  const seen = new Set();
   for(const t of tokens || []){
-    const h = promoBucket(t); if(!h || seen.has(h)) continue; seen.add(h);
+    const h = promoBucket(t); if(!h || seen.has(h) || promoLoaded.has(h)) continue; seen.add(h);
     const sh = await promoFor(t);
+    promoLoaded.add(h);
     if(!sh) continue;
     for(const v in sh.v){ const b = sh.v[v]; const list = (sh.b && sh.b[b]) || []; if(!list.length || ids[v]) continue; ids[v] = list; names[v] = b; }
   }
-  if(Object.keys(ids).length){ VAR = ids; VARB = names; }
-  return VAR;
+  return Object.keys(ids).length ? VAR : null;
 }
 let ALIAS_P_DONE = false, SW_FROM_BOOT = null;
 // The key index ships split by the first letter of the folded word, so a question reads only the letters it uses.
