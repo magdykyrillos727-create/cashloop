@@ -144,7 +144,7 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   // «السلة اتقفلت» about the order it just placed.
   if (idemKey) {
     const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
-    if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
+    if (already) return { order: already, duplicate: true, already: true, subtotal_cents: already.subtotal_cents,
       delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
       merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
   }
@@ -349,7 +349,7 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
       // the only expected failure here is the idem_key unique index: someone else's tap won
       if (idemKey) {
         const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
-        if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
+        if (already) return { order: already, duplicate: true, already: true, subtotal_cents: already.subtotal_cents,
           delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
           merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
       }

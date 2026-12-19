@@ -22,13 +22,17 @@ export async function logRequest(env, row) {
   try {
     const ts = new Date().toISOString();
     await env.DB.prepare(
-      `INSERT INTO assistant_console (ts, day, kind, path, text, tools, rows_read, ms, heavy, user_id)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`
+      `INSERT INTO assistant_console (ts, day, kind, path, text, tools, rows_read, rows_written, statements, ms, heavy, user_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
     ).bind(
       ts, ts.slice(0, 10), row.kind || 'api', String(row.path || '').slice(0, 80),
       row.text == null ? null : String(row.text).slice(0, 300),
       String(row.tools || '').slice(0, 200),
-      Math.max(0, Number(row.rows) || 0), Math.max(0, Math.round(Number(row.ms) || 0)),
+      Math.max(0, Number(row.rows) || 0),
+      // The two budgets are separate on D1, so both numbers are kept: reads decide the daily allowance, writes
+      // decide the one that runs out first.
+      Math.max(0, Number(row.writes) || 0), Math.max(0, Number(row.statements) || 0),
+      Math.max(0, Math.round(Number(row.ms) || 0)),
       (Number(row.rows) || 0) > 20000 ? 1 : 0, row.userId || null
     ).run();
   } catch (e) {

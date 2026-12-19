@@ -228,7 +228,7 @@ function countingDb(env, c) {
     bind: (...a) => wrap(s.bind(...a), sql),
     first: (...a) => { c.st++; return s.first(...a).then((r) => { if (r) { c.rows += 1; rec(sql, 1); } else rec(sql, 0); return r; }); },
     all: (...a) => { c.st++; return s.all(...a).then((r) => note(r, sql)); },
-    run: (...a) => { c.st++; return s.run(...a).then((r) => note(r, sql)); },
+    run: (...a) => { c.st++; c.wr = (c.wr || 0) + 1; return s.run(...a).then((r) => note(r, sql)); },
     raw: (...a) => { c.st++; rec(sql, 0); return s.raw(...a); },
     // The statement underneath, so batch() can hand D1 the real prepared statements it expects.
     stmt: s,
@@ -334,6 +334,8 @@ export default {
         : url.pathname === '/api/assistant/voice' ? 'voice' : 'api';
       const c = (dbEnv && dbEnv.__console) || {};
       const entry = { kind, path: url.pathname.replace(/^\/api/, ''), rows: cost.rows, ms: Date.now() - started,
+        // Rows read alone say what a request cost to answer; the writes say what it cost the day's other budget.
+        writes: cost.wr || 0, statements: cost.st || 0,
         tools: c.tools || '', text: c.text == null ? null : c.text, userId: c.userId || null };
       // Every request is logged, not only the assistant's: the owner asked to see what a search, a browse and a
       // cart action each cost, and that answer needs one row per action. It is one row written and no read, so

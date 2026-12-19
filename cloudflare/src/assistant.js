@@ -825,10 +825,15 @@ export function fullScanAllowed(env, key) {
 // (the allowance is spent, the table is missing, the write fails), the answer is "no scan" - fail closed. A
 // missing scan costs a customer "not available" for a name that is not on the shelf; a runaway scan costs
 // everybody the day.
-export const SCAN_ROWS_PER_STATEMENT = 18000;
+// One full scan reads the whole shelf, so this is the catalogue's size, not a per-statement guess: the daily
+// arithmetic is cap x this, and a number that lags the catalogue makes the budget read cheaper than it is.
+// 48,700 rows was the shelf on 19 Dec 2026; `SELECT COUNT(*) FROM products` is the number to check it against.
+export const SCAN_ROWS_PER_STATEMENT = 48700;
 export function dailyScanCap(env) {
-  const v = env && env.FULL_SCAN_CAP_PER_DAY !== undefined ? Number(env.FULL_SCAN_CAP_PER_DAY) : 60;
-  return Number.isFinite(v) && v >= 0 ? v : 60;
+  // 20 scans x 48,700 = 974,000 rows a day, about a fifth of D1's 5,000,000 free daily reads. At 60 the same
+  // arithmetic was 2,922,000 - 58% of the whole day's allowance spent on sixty questions.
+  const v = env && env.FULL_SCAN_CAP_PER_DAY !== undefined ? Number(env.FULL_SCAN_CAP_PER_DAY) : 20;
+  return Number.isFinite(v) && v >= 0 ? v : 20;
 }
 // Set while the voice route is searching: a whole-catalogue read costs seconds, and the voice has the consonant
 // index to answer a miss instead. One request is one call stack, so a flag is enough to keep the read out of it.
