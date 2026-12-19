@@ -45,7 +45,11 @@ INTERNAL = {'category_theirs','price_source','category_101','unit_form','unit_si
             # The last eight, and none of them has a reader: the storefront draws the product page from p/ and df/,
             # and the merchant and admin panels read D1. `rx` stays in the database for the panels; it is not a
             # badge on the customer's page. detail/ is now empty and stops being written.
-            'sku','total','rx','barcode','brand','size','variants','colour'}
+            'sku','total','rx','barcode','brand','size','colour'}
+# `variants` is NOT internal: index.html reads d.variants to draw the size chips of a meal and the colours of a
+# shirt (index.html:695). It was listed here as a field with no reader, so every meal was published with one
+# size and one price - «بيتزا تشيكن رانش» وسط ١٦٠ and its كبير ١٩٠ were both in D1 and neither reached the page.
+# It travels in the detail file, where the product page already looks for it.
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), 'out')
 
 def main():
