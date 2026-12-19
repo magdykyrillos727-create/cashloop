@@ -5,6 +5,6 @@ cloudflare/.wrangler/
 __pycache__/
 *.pyc
 
-# The name index is a build artifact (12 MB), rebuilt at deploy from the live catalogue; the repo keeps only
-# the checksum of the build it measured, so a deploy cannot ship an index nobody measured.
-cloudflare/src/skel_data.generated.js
+# The name index IS tracked (12 MB), because a clone that has to build it from the live database cannot run the
+# suite at all: the assistant tests answered from an empty index on every fresh clone and CI went red. It is
+# rebuilt at deploy from the live catalogue, and skel_data.sha256 records the build that was measured.
