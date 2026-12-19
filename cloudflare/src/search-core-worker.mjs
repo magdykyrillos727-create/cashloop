@@ -9,7 +9,7 @@
 // same /data files the page reads, fetched from the site and kept for the life of the isolate. The cache is keyed
 // by the manifest's fingerprint - a new build changes it, and the old build's files are dropped rather than served
 // against new data. Nothing is installed in a global and nothing depends on when a module was imported.
-import { init } from './search-core-7e08d9c1.mjs';
+import { init } from './search-core-fcf240e8.mjs';
 import { makeClassifier, NEED } from './classify.mjs';
 
 const CACHE = { origin: '', fp: '', files: new Map() };

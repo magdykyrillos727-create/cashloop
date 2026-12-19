@@ -1451,10 +1451,9 @@ async function searchOnce(q, fresh, mid){
     const alt = await searchIds(parts, fresh, mid);
     if(alt.length){ ids = alt; tokens = parts; cq = tokens.join(' '); }
   }
-  if(!ids.length){
-    NEAR2_ON = true;
-    try { ids = await searchIds(tokens, fresh, mid); } finally { NEAR2_ON = false; }
-  }
+  // المطابقة التقريبية (مسافة حرفين) اتشالت من مسار الصفوف: «قمبص» مش «قميص»، و«عوب» مش «عوف».
+  // كلمة مش موجودة بترجع صفر صفوف، والاقتراح «تقصد؟» بيفضل شغال من قائمة التصحيح — اقتراح بيتقري،
+  // مش صف بيتعرض. NEAR2_ON/PKNear2 اتسابوا للاقتراح بس.
   // The fifteen forms and the shelf index answer the same question together, not one after the other:
   // a row that carries every word in one of its forms is as good a match as a row that carries them in
   // its name, and both go into the same candidate list for the ranker to order.

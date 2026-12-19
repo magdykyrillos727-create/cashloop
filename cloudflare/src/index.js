@@ -8,6 +8,7 @@ import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 // المصنّف بيلفّ على نفس محرك المتجر، فبيتقري من نفس الملف اللي المحرك بيتولّد فيه.
 import { classifyQuery, getCore, escalationFor } from './search-core-worker.mjs';
+import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -1684,7 +1685,9 @@ async function handle(req, env, url) {
         : await classifyQuery(env, clsQ).catch(() => ({ route: 'search', score: 0, why: 'classifier failed' }));
       // المصنّف بيسأل قبل ما يبحث لما الكلمة مش في فهرسه. لكن الرف هو الحكم: لو المحرك نفسه لاقى صفوف،
       // السؤال الغلط أسوأ من البحث — فبينزل لـsearch_weak. الرف بيفضل هو اللي يقول «مش موجود».
-      if (cls && (cls.route === 'need' || (cls.route === 'talk' && cls.why === 'no shelf word'))) {
+      // الكلام مابينزلش بحث أبداً: كان فيه شرط «talk + الرف لقى صف» بينزّله search_weak، ولقى «حد معايا»
+      // = صفوف. اتشال. اللي بينزل بحث هو «need» بس (جملة مش مفهومة والرف عنده صف بيسمّي كلمة منها).
+      if (cls && cls.route === 'need') {
         // الرف هو الحكم: لو أول صف فيه كلمة من كلامه، السؤال الغلط أسوأ من البحث. أما الكلام (talk) فمش
         // بياخد رأي الرف خالص: المحرك بيلاقي «ازيك» = «مس كاستيلاني»، وده بالظبط البحث الأعمى اللي بنمنعه.
         try {
@@ -1700,6 +1703,15 @@ async function handle(req, env, url) {
           const hit = cls.why === 'no shelf word' ? true : stems.some((w) => name.includes(w));
           if (probe && (probe.products || []).length && hit) { cls.route = 'search_weak'; cls.why = (cls.why || '') + ' + shelf row names it'; }
         } catch (e) { /* الرف مش جواب: نكمّل بالمسار اللي المصنّف قاله */ }
+      }
+      // سؤال عن المحل (التوصيل/المحفظة/الطلب/الفاتورة/الفرع/الخصم): بيترد من بياناته الحقيقية، مش بكلام
+      // عام ومش بحث أعمى في الرف. سؤال المحل بياخد أولوية على كلمة الرف اللي ممكن تكون في نفس الجملة.
+      if (cls && cls.route === 'talk' && (cls.why === 'service only' || cls.why === 'service question')) {
+        const svc = await serviceAnswer(env, caller, clsQ).catch(() => null);
+        if (svc) {
+          return json({ q, route: 'talk', route_why: 'service:' + (svc.topic || 'general'), count: 0, items: [], on_request: false, qty_question: null, approximate: false,
+            say: svc.say, ask: null, service_topic: svc.topic || null });
+        }
       }
       if (cls && cls.route === 'talk') {
         return json({ q, route: 'talk', route_why: cls.why || null, count: 0, items: [], on_request: false, qty_question: null, approximate: false,
