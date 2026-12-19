@@ -49,7 +49,7 @@ def tokens(s):
     """Tokens of the normalised name. A digit run and the letters after it are two tokens: «30قرص» -> 30, قرص.
     A slash is a token of its own, because «156مجم/5مل» is one concentration and the slash is what says so."""
     out = []
-    for chunk in re.split(r'[^0-9A-Za-z\u0600-\u06FF%/]+', norm(s)):
+    for chunk in re.split(r'[^0-9A-Za-z\u0600-\u06FF%/.]+', norm(s)):
         if not chunk:
             continue
         for part in re.split(r'(/)', chunk):

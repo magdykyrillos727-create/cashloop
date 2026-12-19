@@ -115,16 +115,20 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   }
   const addrText = String(address == null ? '' : address).trim();
   if (addrText.length < 5) return { error: 'اكتب عنوان التوصيل بالتفصيل (الشارع وعلامة مميزة)', code: 400, rule: 'address_required' };
-  // The daily cap counts three keys, not one: a device id comes from a header and a header is free to change,
-  // so the number and the network address are counted too. All three together are what make the cap real.
+  // The daily cap has two keys that belong to the customer: the account/device and the number. Either one
+  // passing the limit refuses the order. The network address is counted and reported, never enforced: a home,
+  // a cafe or a shop shares one address, and a cap on it would stop a whole building after twenty orders.
   const cap = Number(env && env.ORDER_DAILY_CAP) > 0 ? Number(env.ORDER_DAILY_CAP) : ORDER_DAILY_CAP;
   const since = "placed_at >= datetime('now','-1 day') AND status<>'cancelled'";
   const byUser = await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE user_id=? AND ${since}`).bind(userId).first();
   const byPhone = tel ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE phone=? AND ${since}`).bind(tel).first() : null;
   const byIp = ip ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE client_ip=? AND ${since}`).bind(String(ip)).first() : null;
-  const used = Math.max(Number(byUser && byUser.n) || 0, Number(byPhone && byPhone.n) || 0, Number(byIp && byIp.n) || 0);
-  if (used >= cap) {
-    return { error: 'وصلت لحد الطلبات المسموح بيه في اليوم. جرّب بكرة أو كلّم المحل.', code: 429, rule: 'order_cap', cap };
+  const userCount = Number(byUser && byUser.n) || 0;
+  const phoneCount = Number(byPhone && byPhone.n) || 0;
+  const ipCount = Number(byIp && byIp.n) || 0;
+  const blockedBy = userCount >= cap ? 'customer' : (phoneCount >= cap ? 'phone' : null);
+  if (blockedBy) {
+    return { error: 'وصلت لحد الطلبات المسموح بيه في اليوم. جرّب بكرة أو كلّم المحل.', code: 429, rule: 'order_cap', cap, blocked_by: blockedBy, ip_orders_24h: ipCount };
   }
   if (!frozen) {
     const cart = await env.DB.prepare('SELECT * FROM carts WHERE id=?').bind(cartId).first();

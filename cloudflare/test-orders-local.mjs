@@ -74,6 +74,15 @@ const t = async (name, fn) => {
 const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || '') + ' expected ' + JSON.stringify(b) + ' got ' + JSON.stringify(a)); };
 const ok = (v, m) => { if (!v) throw new Error(m || 'expected truthy'); };
 
+console.log('the schema the code writes against');
+await t('every column the order INSERT names exists in the migrations', async () => {
+  const env = makeEnv();
+  const cols = new Set(env.DB._db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name));
+  for (const c of ['phone', 'client_ip', 'idem_key', 'address_text', 'merchant_count']) {
+    ok(cols.has(c), 'orders is missing ' + c + ' after the migrations ran');
+  }
+});
+
 console.log('phone normalization');
 await t('accepts the four shapes the customer types', () => {
   eq(normalizePhone('01012345678'), '01012345678');
@@ -320,16 +329,37 @@ await t('a new device id on the same number does not get past the cap', async ()
   const r = await placeOrder(env, { userId: 'guest:fresh-device', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k13b' });
   eq(r.rule, 'order_cap', 'the number is what ran out, not the device');
 });
-await t('a new device id on the same network address does not get past it either', async () => {
+await t('a shared network address is a signal, not a cap: three devices under it all order', async () => {
   const env = makeEnv(); seed(env);
   const db = env.DB._db;
   for (let i = 0; i < 20; i++) {
     db.prepare("INSERT INTO orders (public_id,user_id,address_text,phone,client_ip,subtotal_cents,total_cents,status,placed_at) VALUES (?,?,?,?,?,?,?, 'placed', datetime('now'))")
-      .run('CL-CAPI' + i, 'guest:x' + i, 'x', '0109999' + String(1000 + i), '41.33.1.9', 1000, 1000);
+      .run('CL-SHARED' + i, 'guest:x' + i, 'x', '0109999' + String(1000 + i), '41.33.1.9', 1000, 1000);
   }
-  cart(env, 'c1', 'guest:another', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
-  const r = await placeOrder(env, { userId: 'guest:another', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01112345678', ip: '41.33.1.9', payment: 'cash', idemKey: 'k13c' });
-  eq(r.rule, 'order_cap', 'the address is counted too');
+  let n = 0;
+  for (const d of ['dev-a', 'dev-b', 'dev-c']) {
+    n++;
+    cart(env, 'c-' + d, 'guest:' + d, [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+    const r = await placeOrder(env, { userId: 'guest:' + d, cartId: 'c-' + d, address: 'شارع الجمهورية 5', phone: '0111234567' + n, ip: '41.33.1.9', payment: 'cash', idemKey: 'ks-' + d });
+    ok(!r.error, d + ' was refused on a shared address: ' + JSON.stringify(r));
+  }
+  eq(db.prepare('SELECT COUNT(*) n FROM orders').get().n, 23, 'the three orders went through');
+});
+await t('a device over the cap is refused, and the address alone does not refuse anyone else', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  for (let i = 0; i < 20; i++) {
+    db.prepare("INSERT INTO orders (public_id,user_id,address_text,phone,client_ip,subtotal_cents,total_cents,status,placed_at) VALUES (?,?,?,?,?,?,?, 'placed', datetime('now'))")
+      .run('CL-ONE' + i, 'guest:heavy', 'x', '0105555' + String(1000 + i), '41.33.1.9', 1000, 1000);
+  }
+  cart(env, 'c1', 'guest:heavy', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const heavy = await placeOrder(env, { userId: 'guest:heavy', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01177777777', ip: '41.33.1.9', payment: 'cash', idemKey: 'kh1' });
+  eq(heavy.rule, 'order_cap');
+  eq(heavy.blocked_by, 'customer', 'the device is what ran out');
+  eq(heavy.ip_orders_24h, 20, 'the address is reported, not enforced');
+  cart(env, 'c2', 'guest:light', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const light = await placeOrder(env, { userId: 'guest:light', cartId: 'c2', address: 'شارع الجمهورية 5', phone: '01188888888', ip: '41.33.1.9', payment: 'cash', idemKey: 'kl1' });
+  ok(!light.error, 'the neighbour on the same address still orders: ' + JSON.stringify(light));
 });
 await t('the 21st order in a day is refused', async () => {
   const env = makeEnv(); seed(env);
