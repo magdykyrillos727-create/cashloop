@@ -1,0 +1,1046 @@
+{
+ "version": "bank-ar-v1",
+ "note": "خريطة mid → أقسام الكتالوج. اللي مابيتترجمش mapped:false وبيتشال من meaning_hit بس.",
+ "mids": {
+  "M001": {
+   "category_code": "med_pain",
+   "categories": [
+    "مسكنات وخوافض حرارة"
+   ],
+   "mapped": true
+  },
+  "M002": {
+   "category_code": "med_pain",
+   "categories": [
+    "مسكنات وخوافض حرارة"
+   ],
+   "mapped": true
+  },
+  "M003": {
+   "category_code": "med_pain",
+   "categories": [
+    "مسكنات وخوافض حرارة"
+   ],
+   "mapped": true
+  },
+  "M004": {
+   "category_code": "med_pain",
+   "categories": [
+    "مسكنات وخوافض حرارة"
+   ],
+   "mapped": true
+  },
+  "M005": {
+   "category_code": "med_pain",
+   "categories": [
+    "مسكنات وخوافض حرارة"
+   ],
+   "mapped": true
+  },
+  "M006": {
+   "category_code": "med_cold",
+   "categories": [
+    "كحة وبرد",
+    "حساسية وأنف",
+    "تنفس وبخاخات"
+   ],
+   "mapped": true
+  },
+  "M007": {
+   "category_code": "med_cold",
+   "categories": [
+    "كحة وبرد",
+    "حساسية وأنف",
+    "تنفس وبخاخات"
+   ],
+   "mapped": true
+  },
+  "M008": {
+   "category_code": "med_cold",
+   "categories": [
+    "كحة وبرد",
+    "حساسية وأنف",
+    "تنفس وبخاخات"
+   ],
+   "mapped": true
+  },
+  "M009": {
+   "category_code": "med_cold",
+   "categories": [
+    "كحة وبرد",
+    "حساسية وأنف",
+    "تنفس وبخاخات"
+   ],
+   "mapped": true
+  },
+  "M010": {
+   "category_code": "med_cold",
+   "categories": [
+    "كحة وبرد",
+    "حساسية وأنف",
+    "تنفس وبخاخات"
+   ],
+   "mapped": true
+  },
+  "M011": {
+   "category_code": "med_cold",
+   "categories": [
+    "كحة وبرد",
+    "حساسية وأنف",
+    "تنفس وبخاخات"
+   ],
+   "mapped": true
+  },
+  "M012": {
+   "category_code": "med_gi",
+   "categories": [
+    "أدوية معدة وحموضة",
+    "كبد ومرارة",
+    "مسالك بولية"
+   ],
+   "mapped": true
+  },
+  "M013": {
+   "category_code": "med_gi",
+   "categories": [
+    "أدوية معدة وحموضة",
+    "كبد ومرارة",
+    "مسالك بولية"
+   ],
+   "mapped": true
+  },
+  "M014": {
+   "category_code": "med_gi",
+   "categories": [
+    "أدوية معدة وحموضة",
+    "كبد ومرارة",
+    "مسالك بولية"
+   ],
+   "mapped": true
+  },
+  "M015": {
+   "category_code": "med_gi",
+   "categories": [
+    "أدوية معدة وحموضة",
+    "كبد ومرارة",
+    "مسالك بولية"
+   ],
+   "mapped": true
+  },
+  "M016": {
+   "category_code": "med_gi",
+   "categories": [
+    "أدوية معدة وحموضة",
+    "كبد ومرارة",
+    "مسالك بولية"
+   ],
+   "mapped": true
+  },
+  "M017": {
+   "category_code": "med_gi",
+   "categories": [
+    "أدوية معدة وحموضة",
+    "كبد ومرارة",
+    "مسالك بولية"
+   ],
+   "mapped": true
+  },
+  "M018": {
+   "category_code": "med_vit",
+   "categories": [
+    "فيتامينات ومكملات",
+    "أعشاب ومكملات طبيعية",
+    "مناعة وأمصال"
+   ],
+   "mapped": true
+  },
+  "M019": {
+   "category_code": "med_vit",
+   "categories": [
+    "فيتامينات ومكملات",
+    "أعشاب ومكملات طبيعية",
+    "مناعة وأمصال"
+   ],
+   "mapped": true
+  },
+  "M020": {
+   "category_code": "med_vit",
+   "categories": [
+    "فيتامينات ومكملات",
+    "أعشاب ومكملات طبيعية",
+    "مناعة وأمصال"
+   ],
+   "mapped": true
+  },
+  "M021": {
+   "category_code": "med_vit",
+   "categories": [
+    "فيتامينات ومكملات",
+    "أعشاب ومكملات طبيعية",
+    "مناعة وأمصال"
+   ],
+   "mapped": true
+  },
+  "M022": {
+   "category_code": "med_vit",
+   "categories": [
+    "فيتامينات ومكملات",
+    "أعشاب ومكملات طبيعية",
+    "مناعة وأمصال"
+   ],
+   "mapped": true
+  },
+  "M023": {
+   "category_code": "med_vit",
+   "categories": [
+    "فيتامينات ومكملات",
+    "أعشاب ومكملات طبيعية",
+    "مناعة وأمصال"
+   ],
+   "mapped": true
+  },
+  "M024": {
+   "category_code": "med_skin",
+   "categories": [
+    "أدوية جلدية",
+    "كريمات",
+    "مضادات فطريات",
+    "كورتيزون وهرمونات"
+   ],
+   "mapped": true
+  },
+  "M025": {
+   "category_code": "med_skin",
+   "categories": [
+    "أدوية جلدية",
+    "كريمات",
+    "مضادات فطريات",
+    "كورتيزون وهرمونات"
+   ],
+   "mapped": true
+  },
+  "M026": {
+   "category_code": "med_skin",
+   "categories": [
+    "أدوية جلدية",
+    "كريمات",
+    "مضادات فطريات",
+    "كورتيزون وهرمونات"
+   ],
+   "mapped": true
+  },
+  "M027": {
+   "category_code": "med_skin",
+   "categories": [
+    "أدوية جلدية",
+    "كريمات",
+    "مضادات فطريات",
+    "كورتيزون وهرمونات"
+   ],
+   "mapped": true
+  },
+  "M028": {
+   "category_code": "med_skin",
+   "categories": [
+    "أدوية جلدية",
+    "كريمات",
+    "مضادات فطريات",
+    "كورتيزون وهرمونات"
+   ],
+   "mapped": true
+  },
+  "M029": {
+   "category_code": "med_skin",
+   "categories": [
+    "أدوية جلدية",
+    "كريمات",
+    "مضادات فطريات",
+    "كورتيزون وهرمونات"
+   ],
+   "mapped": true
+  },
+  "M030": {
+   "category_code": "med_skin",
+   "categories": [
+    "أدوية جلدية",
+    "كريمات",
+    "مضادات فطريات",
+    "كورتيزون وهرمونات"
+   ],
+   "mapped": true
+  },
+  "M031": {
+   "category_code": "med_eye",
+   "categories": [
+    "نقط عين",
+    "نقط أذن"
+   ],
+   "mapped": true
+  },
+  "M032": {
+   "category_code": "med_eye",
+   "categories": [
+    "نقط عين",
+    "نقط أذن"
+   ],
+   "mapped": true
+  },
+  "M033": {
+   "category_code": "med_baby",
+   "categories": [
+    "حفاضات",
+    "حليب أطفال",
+    "أغذية أطفال"
+   ],
+   "mapped": true
+  },
+  "M034": {
+   "category_code": "med_baby",
+   "categories": [
+    "حفاضات",
+    "حليب أطفال",
+    "أغذية أطفال"
+   ],
+   "mapped": true
+  },
+  "M035": {
+   "category_code": "med_baby",
+   "categories": [
+    "حفاضات",
+    "حليب أطفال",
+    "أغذية أطفال"
+   ],
+   "mapped": true
+  },
+  "M036": {
+   "category_code": "med_baby",
+   "categories": [
+    "حفاضات",
+    "حليب أطفال",
+    "أغذية أطفال"
+   ],
+   "mapped": true
+  },
+  "M037": {
+   "category_code": "med_chronic",
+   "categories": [
+    "أدوية ضغط",
+    "أدوية القلب والضغط",
+    "أدوية سكري",
+    "كوليسترول ودهون",
+    "غدة درقية",
+    "أدوية القلب وشرايين"
+   ],
+   "mapped": true
+  },
+  "M038": {
+   "category_code": "med_chronic",
+   "categories": [
+    "أدوية ضغط",
+    "أدوية القلب والضغط",
+    "أدوية سكري",
+    "كوليسترول ودهون",
+    "غدة درقية",
+    "أدوية القلب وشرايين"
+   ],
+   "mapped": true
+  },
+  "M039": {
+   "category_code": "med_chronic",
+   "categories": [
+    "أدوية ضغط",
+    "أدوية القلب والضغط",
+    "أدوية سكري",
+    "كوليسترول ودهون",
+    "غدة درقية",
+    "أدوية القلب وشرايين"
+   ],
+   "mapped": true
+  },
+  "M040": {
+   "category_code": "ph_otc",
+   "categories": [
+    "أدوية",
+    "أدوية أخرى",
+    "مطهرات ومستلزمات طبية"
+   ],
+   "mapped": true
+  },
+  "M041": {
+   "category_code": "ph_otc",
+   "categories": [
+    "أدوية",
+    "أدوية أخرى",
+    "مطهرات ومستلزمات طبية"
+   ],
+   "mapped": true
+  },
+  "M042": {
+   "category_code": "ph_otc",
+   "categories": [
+    "أدوية",
+    "أدوية أخرى",
+    "مطهرات ومستلزمات طبية"
+   ],
+   "mapped": true
+  },
+  "M101": {
+   "category_code": "gro_dairy",
+   "categories": [
+    "لبن",
+    "كريمة وقشطة",
+    "جبن"
+   ],
+   "mapped": true
+  },
+  "M102": {
+   "category_code": "gro_dairy",
+   "categories": [
+    "لبن",
+    "كريمة وقشطة",
+    "جبن"
+   ],
+   "mapped": true
+  },
+  "M103": {
+   "category_code": "gro_dairy",
+   "categories": [
+    "لبن",
+    "كريمة وقشطة",
+    "جبن"
+   ],
+   "mapped": true
+  },
+  "M104": {
+   "category_code": "gro_dairy",
+   "categories": [
+    "لبن",
+    "كريمة وقشطة",
+    "جبن"
+   ],
+   "mapped": true
+  },
+  "M105": {
+   "category_code": "gro_cheese",
+   "categories": [
+    "جبن"
+   ],
+   "mapped": true
+  },
+  "M106": {
+   "category_code": "gro_cheese",
+   "categories": [
+    "جبن"
+   ],
+   "mapped": true
+  },
+  "M107": {
+   "category_code": "gro_cheese",
+   "categories": [
+    "جبن"
+   ],
+   "mapped": true
+  },
+  "M108": {
+   "category_code": "gro_cheese",
+   "categories": [
+    "جبن"
+   ],
+   "mapped": true
+  },
+  "M109": {
+   "category_code": "gro_bakery",
+   "categories": [
+    "خبز",
+    "كيك وتورت"
+   ],
+   "mapped": true
+  },
+  "M110": {
+   "category_code": "gro_bakery",
+   "categories": [
+    "خبز",
+    "كيك وتورت"
+   ],
+   "mapped": true
+  },
+  "M111": {
+   "category_code": "gro_dry",
+   "categories": [
+    "بقالة",
+    "أرز",
+    "بقوليات وحبوب ودقيق",
+    "مكرونة وشعرية",
+    "سكر وملح",
+    "شاي",
+    "قهوة",
+    "عسل ومربى وطحينة"
+   ],
+   "mapped": true
+  },
+  "M112": {
+   "category_code": "gro_dry",
+   "categories": [
+    "بقالة",
+    "أرز",
+    "بقوليات وحبوب ودقيق",
+    "مكرونة وشعرية",
+    "سكر وملح",
+    "شاي",
+    "قهوة",
+    "عسل ومربى وطحينة"
+   ],
+   "mapped": true
+  },
+  "M113": {
+   "category_code": "gro_dry",
+   "categories": [
+    "بقالة",
+    "أرز",
+    "بقوليات وحبوب ودقيق",
+    "مكرونة وشعرية",
+    "سكر وملح",
+    "شاي",
+    "قهوة",
+    "عسل ومربى وطحينة"
+   ],
+   "mapped": true
+  },
+  "M114": {
+   "category_code": "gro_dry",
+   "categories": [
+    "بقالة",
+    "أرز",
+    "بقوليات وحبوب ودقيق",
+    "مكرونة وشعرية",
+    "سكر وملح",
+    "شاي",
+    "قهوة",
+    "عسل ومربى وطحينة"
+   ],
+   "mapped": true
+  },
+  "M115": {
+   "category_code": "gro_dry",
+   "categories": [
+    "بقالة",
+    "أرز",
+    "بقوليات وحبوب ودقيق",
+    "مكرونة وشعرية",
+    "سكر وملح",
+    "شاي",
+    "قهوة",
+    "عسل ومربى وطحينة"
+   ],
+   "mapped": true
+  },
+  "M116": {
+   "category_code": "gro_dry",
+   "categories": [
+    "بقالة",
+    "أرز",
+    "بقوليات وحبوب ودقيق",
+    "مكرونة وشعرية",
+    "سكر وملح",
+    "شاي",
+    "قهوة",
+    "عسل ومربى وطحينة"
+   ],
+   "mapped": true
+  },
+  "M117": {
+   "category_code": "gro_oil",
+   "categories": [
+    "زيوت وسمن"
+   ],
+   "mapped": true
+  },
+  "M118": {
+   "category_code": "gro_oil",
+   "categories": [
+    "زيوت وسمن"
+   ],
+   "mapped": true
+  },
+  "M119": {
+   "category_code": "gro_drink",
+   "categories": [
+    "مشروبات غازية",
+    "عصائر",
+    "مياه"
+   ],
+   "mapped": true
+  },
+  "M120": {
+   "category_code": "gro_drink",
+   "categories": [
+    "مشروبات غازية",
+    "عصائر",
+    "مياه"
+   ],
+   "mapped": true
+  },
+  "M121": {
+   "category_code": "gro_drink",
+   "categories": [
+    "مشروبات غازية",
+    "عصائر",
+    "مياه"
+   ],
+   "mapped": true
+  },
+  "M122": {
+   "category_code": "gro_drink",
+   "categories": [
+    "مشروبات غازية",
+    "عصائر",
+    "مياه"
+   ],
+   "mapped": true
+  },
+  "M123": {
+   "category_code": "gro_snack",
+   "categories": [
+    "بسكويت",
+    "شيبسي ومقرمشات",
+    "شوكولاتة وحلويات",
+    "مكسرات"
+   ],
+   "mapped": true
+  },
+  "M124": {
+   "category_code": "gro_snack",
+   "categories": [
+    "بسكويت",
+    "شيبسي ومقرمشات",
+    "شوكولاتة وحلويات",
+    "مكسرات"
+   ],
+   "mapped": true
+  },
+  "M125": {
+   "category_code": "gro_veg",
+   "categories": [
+    "خضار وفاكهة طازجة"
+   ],
+   "mapped": true
+  },
+  "M126": {
+   "category_code": "gro_veg",
+   "categories": [
+    "خضار وفاكهة طازجة"
+   ],
+   "mapped": true
+  },
+  "M127": {
+   "category_code": "gro_veg",
+   "categories": [
+    "خضار وفاكهة طازجة"
+   ],
+   "mapped": true
+  },
+  "M128": {
+   "category_code": "gro_meat",
+   "categories": [
+    "لحوم",
+    "دواجن",
+    "أسماك",
+    "مصنعات لحوم",
+    "لحوم وأسماك مجمدة"
+   ],
+   "mapped": true
+  },
+  "M129": {
+   "category_code": "gro_meat",
+   "categories": [
+    "لحوم",
+    "دواجن",
+    "أسماك",
+    "مصنعات لحوم",
+    "لحوم وأسماك مجمدة"
+   ],
+   "mapped": true
+  },
+  "M130": {
+   "category_code": "gro_meat",
+   "categories": [
+    "لحوم",
+    "دواجن",
+    "أسماك",
+    "مصنعات لحوم",
+    "لحوم وأسماك مجمدة"
+   ],
+   "mapped": true
+  },
+  "M131": {
+   "category_code": "gro_clean",
+   "categories": [
+    "منظفات أرضيات ومطهرات",
+    "مسحوق غسيل",
+    "معطرات جو",
+    "مستلزمات منزلية"
+   ],
+   "mapped": true
+  },
+  "M132": {
+   "category_code": "gro_clean",
+   "categories": [
+    "منظفات أرضيات ومطهرات",
+    "مسحوق غسيل",
+    "معطرات جو",
+    "مستلزمات منزلية"
+   ],
+   "mapped": true
+  },
+  "M133": {
+   "category_code": "gro_clean",
+   "categories": [
+    "منظفات أرضيات ومطهرات",
+    "مسحوق غسيل",
+    "معطرات جو",
+    "مستلزمات منزلية"
+   ],
+   "mapped": true
+  },
+  "M134": {
+   "category_code": "gro_clean",
+   "categories": [
+    "منظفات أرضيات ومطهرات",
+    "مسحوق غسيل",
+    "معطرات جو",
+    "مستلزمات منزلية"
+   ],
+   "mapped": true
+  },
+  "M135": {
+   "category_code": "gro_clean",
+   "categories": [
+    "منظفات أرضيات ومطهرات",
+    "مسحوق غسيل",
+    "معطرات جو",
+    "مستلزمات منزلية"
+   ],
+   "mapped": true
+  },
+  "M136": {
+   "category_code": "gro_personal",
+   "categories": [
+    "صابون واستحمام",
+    "شامبو وعناية بالشعر",
+    "عناية بالأسنان",
+    "مزيل عرق",
+    "عناية بالبشرة",
+    "مكياج",
+    "مناديل"
+   ],
+   "mapped": true
+  },
+  "M137": {
+   "category_code": "gro_personal",
+   "categories": [
+    "صابون واستحمام",
+    "شامبو وعناية بالشعر",
+    "عناية بالأسنان",
+    "مزيل عرق",
+    "عناية بالبشرة",
+    "مكياج",
+    "مناديل"
+   ],
+   "mapped": true
+  },
+  "M138": {
+   "category_code": "gro_personal",
+   "categories": [
+    "صابون واستحمام",
+    "شامبو وعناية بالشعر",
+    "عناية بالأسنان",
+    "مزيل عرق",
+    "عناية بالبشرة",
+    "مكياج",
+    "مناديل"
+   ],
+   "mapped": true
+  },
+  "M139": {
+   "category_code": "gro_personal",
+   "categories": [
+    "صابون واستحمام",
+    "شامبو وعناية بالشعر",
+    "عناية بالأسنان",
+    "مزيل عرق",
+    "عناية بالبشرة",
+    "مكياج",
+    "مناديل"
+   ],
+   "mapped": true
+  },
+  "M140": {
+   "category_code": "gro_baby",
+   "categories": [
+    "حليب أطفال",
+    "أغذية أطفال",
+    "حفاضات"
+   ],
+   "mapped": true
+  },
+  "M141": {
+   "category_code": "gro_cans",
+   "categories": [
+    "صلصات ومعلبات",
+    "مقبلات وإضافات"
+   ],
+   "mapped": true
+  },
+  "M142": {
+   "category_code": "gro_spice",
+   "categories": [
+    "توابل وبهارات"
+   ],
+   "mapped": true
+  },
+  "M201": {
+   "category_code": "rest_sandwich",
+   "categories": [
+    "سندوتشات",
+    "كرييب",
+    "بيتزا",
+    "باستا"
+   ],
+   "mapped": true
+  },
+  "M202": {
+   "category_code": "rest_sandwich",
+   "categories": [
+    "سندوتشات",
+    "كرييب",
+    "بيتزا",
+    "باستا"
+   ],
+   "mapped": true
+  },
+  "M203": {
+   "category_code": "rest_sandwich",
+   "categories": [
+    "سندوتشات",
+    "كرييب",
+    "بيتزا",
+    "باستا"
+   ],
+   "mapped": true
+  },
+  "M204": {
+   "category_code": "rest_burger",
+   "categories": [
+    "برجر",
+    "وجبات"
+   ],
+   "mapped": true
+  },
+  "M205": {
+   "category_code": "rest_burger",
+   "categories": [
+    "برجر",
+    "وجبات"
+   ],
+   "mapped": true
+  },
+  "M206": {
+   "category_code": "rest_grill",
+   "categories": [
+    "مشويات",
+    "دواجن",
+    "لحوم"
+   ],
+   "mapped": true
+  },
+  "M207": {
+   "category_code": "rest_grill",
+   "categories": [
+    "مشويات",
+    "دواجن",
+    "لحوم"
+   ],
+   "mapped": true
+  },
+  "M208": {
+   "category_code": "rest_drink",
+   "categories": [
+    "مشروبات غازية",
+    "عصائر"
+   ],
+   "mapped": true
+  },
+  "M209": {
+   "category_code": "cloth_top",
+   "categories": [
+    "تيشيرتات",
+    "قمصان",
+    "تونيك وبلوزات",
+    "هودي وسويتشيرت",
+    "عبايات",
+    "فساتين",
+    "أطقم رياضية",
+    "رجالي"
+   ],
+   "mapped": true
+  },
+  "M210": {
+   "category_code": "cloth_top",
+   "categories": [
+    "تيشيرتات",
+    "قمصان",
+    "تونيك وبلوزات",
+    "هودي وسويتشيرت",
+    "عبايات",
+    "فساتين",
+    "أطقم رياضية",
+    "رجالي"
+   ],
+   "mapped": true
+  },
+  "M211": {
+   "category_code": "cloth_top",
+   "categories": [
+    "تيشيرتات",
+    "قمصان",
+    "تونيك وبلوزات",
+    "هودي وسويتشيرت",
+    "عبايات",
+    "فساتين",
+    "أطقم رياضية",
+    "رجالي"
+   ],
+   "mapped": true
+  },
+  "M212": {
+   "category_code": "cloth_bottom",
+   "categories": [
+    "بنطلونات وشورتات"
+   ],
+   "mapped": true
+  },
+  "M213": {
+   "category_code": "cloth_bottom",
+   "categories": [
+    "بنطلونات وشورتات"
+   ],
+   "mapped": true
+  },
+  "M214": {
+   "category_code": "cloth_shoes",
+   "categories": [
+    "أحذية"
+   ],
+   "mapped": true
+  },
+  "M215": {
+   "category_code": "cloth_acc",
+   "categories": [],
+   "mapped": false
+  },
+  "M216": {
+   "category_code": "cloth_acc",
+   "categories": [],
+   "mapped": false
+  },
+  "M301": {
+   "category_code": "svc_delivery",
+   "categories": [],
+   "mapped": false
+  },
+  "M302": {
+   "category_code": "svc_delivery",
+   "categories": [],
+   "mapped": false
+  },
+  "M303": {
+   "category_code": "svc_delivery",
+   "categories": [],
+   "mapped": false
+  },
+  "M304": {
+   "category_code": "svc_pass",
+   "categories": [],
+   "mapped": false
+  },
+  "M305": {
+   "category_code": "svc_order",
+   "categories": [],
+   "mapped": false
+  },
+  "M306": {
+   "category_code": "svc_order",
+   "categories": [],
+   "mapped": false
+  },
+  "M307": {
+   "category_code": "svc_order",
+   "categories": [],
+   "mapped": false
+  },
+  "M308": {
+   "category_code": "svc_order",
+   "categories": [],
+   "mapped": false
+  },
+  "M309": {
+   "category_code": "svc_wallet",
+   "categories": [],
+   "mapped": false
+  },
+  "M310": {
+   "category_code": "svc_wallet",
+   "categories": [],
+   "mapped": false
+  },
+  "M311": {
+   "category_code": "svc_hours",
+   "categories": [],
+   "mapped": false
+  },
+  "M312": {
+   "category_code": "svc_branch",
+   "categories": [],
+   "mapped": false
+  },
+  "M401": {
+   "category_code": "talk",
+   "categories": [],
+   "mapped": false
+  },
+  "M501": {
+   "category_code": "med_cold",
+   "categories": [
+    "كحة وبرد",
+    "حساسية وأنف",
+    "تنفس وبخاخات"
+   ],
+   "mapped": true
+  },
+  "M502": {
+   "category_code": "med_vit",
+   "categories": [
+    "فيتامينات ومكملات",
+    "أعشاب ومكملات طبيعية",
+    "مناعة وأمصال"
+   ],
+   "mapped": true
+  },
+  "M503": {
+   "category_code": "med_pain",
+   "categories": [
+    "مسكنات وخوافض حرارة"
+   ],
+   "mapped": true
+  },
+  "M504": {
+   "category_code": "gro_dairy",
+   "categories": [
+    "لبن",
+    "كريمة وقشطة",
+    "جبن"
+   ],
+   "mapped": true
+  }
+ }
+}
