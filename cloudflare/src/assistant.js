@@ -807,7 +807,7 @@ async function ftsIds(env, q, cap = 300) {
 const SCAN = { misses: new Map(), stamps: [] };
 const SCAN_MISS_TTL_MS = 5 * 60 * 1000;
 const SCAN_HOUR_MS = 60 * 60 * 1000;
-import { getCore, escalationFor } from './search-core-worker.mjs';
+import { getCore, escalationFor, medGateFor } from './search-core-worker.mjs';
 
 export function __resetScanState() { SCAN.misses.clear(); SCAN.stamps.length = 0; }
 function scanKnownMiss(env, key) {
@@ -4235,6 +4235,24 @@ async function respondCore(env, q, pending, caller, appCart) {
   // catalogue does not have must get nothing rather than the nearest neighbour.
   // الحاجز الطبي قبل أي بحث وقبل أي موديل: صياغة عَرَض خطرة فيها علامة شخص بترد «استشير دكتور» بصفر صفوف.
   // كلمة عرض لوحدها من غير علامة شخص بتروح بحث عادي، والمطابقة بالحرف/الـskel مش تقريبية.
+  // الحاجز الطبي v2 (١٠٠ عَرَض) على نفس المسار، بنفس فلاج MED_GATE: hard = دكتور · rx = روشتة ومفيش شراء.
+  if (env.MED_GATE === '1') {
+    const med = await medGateFor(env, query).catch(() => null);
+    if (med && med.kind === 'hard') {
+      return { mode: 'search', intent: 'search', escalate: true, escalate_sid: med.sid,
+        answer: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.',
+        results: [], items: [], proposed: [], total: 0, cart: null, missing: [],
+        semantic_ids: null, semantic_section: null, debug_hits: [],
+        need: 'doctor', options: ['تمام', 'أوريني حاجة تانية'], pending: { need: 'doctor', ask: query } };
+    }
+    if (med && med.kind === 'rx') {
+      return { mode: 'search', intent: 'search', escalate: false, rx_sid: med.sid, rx_class: med.rx_class || [], buyable: false,
+        answer: 'الحالة دي ليها دوا بروشتة — الصيدلي يراجعه قبل الصرف.',
+        results: [], items: [], proposed: [], total: 0, cart: null, missing: [],
+        semantic_ids: null, semantic_section: null, debug_hits: [],
+        need: 'rx', options: ['تمام', 'أوريني حاجة تانية'], pending: { need: 'rx', ask: query } };
+    }
+  }
   const escHit = await escalationFor(env, query).catch(() => null);
   if (escHit) {
     return {

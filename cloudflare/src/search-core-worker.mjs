@@ -107,6 +107,36 @@ const escFold = (s) => String(s || '')
   .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
   .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
   .replace(/\s+/g, ' ').trim();
+// الحاجز الطبي v2 (جدول ١٠٠ عَرَض): hard = صفر صفوف · rx = روشتة · otc = بحث عادي بسطر refer.
+// الملف منشور دايمًا (out/data/escalate-v2.json) بس مش بيتقرا غير لما MED_GATE=1 — لأن كل صفوفه
+// reviewed:false ولسه مستنية توقيع الصيدلي. القلب = متغير بيئة واحد.
+const MED = { table: null, at: 0 };
+async function medTable(env) {
+  if (MED.table && Date.now() - MED.at < 60000) return MED.table;
+  try {
+    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+    const r = await fetch(origin + '/data/escalate-v2.json');
+    MED.table = r && r.ok ? await r.json() : null;
+    MED.at = Date.now();
+  } catch (e) { MED.table = null; }
+  return MED.table;
+}
+export async function medGateFor(env, q) {
+  const t = await medTable(env);
+  if (!t) return null;
+  const folded = escFold(q);
+  const markers = (t.markers || []).map(escFold);
+  const hasMarker = markers.some((m) => new RegExp('(?:^|\\s)' + m + '(?:\\s|$)').test(folded));
+  if (!hasMarker) return null;
+  const filler = markers.concat(['من', 'في', 'علي', 'على', 'عن', 'مع', 'منذ']);
+  const k = folded.split(' ').filter((w) => w && !filler.includes(w)).join(' ');
+  // الترتيب بالأمان: hard (مفيش دوا) → otc (فيه دوا بدون روشتة، وسطر refer) → rx (روشتة بس).
+  // الصف اللي عنده الاتنين بيتعامل OTC: منع دوا متاح بدون روشتة أسوأ من إننا نقول إن فيه بديل بروشتة.
+  if (t.hard && t.hard[k]) return { kind: 'hard', ...t.hard[k] };
+  if (t.otc && t.otc[k]) return { kind: 'otc', ...t.otc[k] };
+  if (t.rx && t.rx[k]) return { kind: 'rx', ...t.rx[k] };
+  return null;
+}
 export async function escalationFor(env, q) {
   const t = await escalateTable(env);
   if (!t || !t.enforced) return null;

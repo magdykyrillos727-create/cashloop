@@ -70,6 +70,10 @@ python3 ../scripts/merge_boot.py "$OUT"
 # والشرائح نفسها محفوظة في promo-prebuild مع بصمة كل واحدة في MANIFEST.json.
 # شرائح البحث الدلالي (v330): نفس الطريقة — منسوخة زي ما سلّمها وكيل البحث، وبصمة كل واحدة في MANIFEST.json.
 # الحاجز الطبي: جدول ثابت بيتنسخ زي شرائح sem.
+if [ -f escalate-prebuild/escalate-v2.json ]; then
+  cp escalate-prebuild/escalate-v2.json "$OUT/data/escalate-v2.json"
+  echo "escalate v2 (ظل): copied"
+fi
 if [ -f escalate-prebuild/escalate.json ]; then
   cp escalate-prebuild/escalate.json "$OUT/data/escalate.json"
   echo "escalate: copied"

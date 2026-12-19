@@ -7,7 +7,7 @@ import { setSuggester, respond as assistantRespond, transcribeAudio, extractVoic
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 // المصنّف بيلفّ على نفس محرك المتجر، فبيتقري من نفس الملف اللي المحرك بيتولّد فيه.
-import { classifyQuery, getCore, escalationFor } from './search-core-worker.mjs';
+import { classifyQuery, getCore, escalationFor, medGateFor } from './search-core-worker.mjs';
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 
@@ -1677,6 +1677,25 @@ async function handle(req, env, url) {
           count: 0, items: [], on_request: false, qty_question: null, approximate: false,
           say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.', ask: 'الحالة دي محتاجة دكتور — متاخدش دوا لوحدك. تحب أوريك حاجة تانية؟' });
       }
+      // الحاجز الطبي v2 (١٠٠ عَرَض): ملف ظل منشور، بيتقرا بس لما MED_GATE=1 — وكل صفوفه reviewed:false
+      // لحد توقيع الصيدلي. hard = صفر صفوف · rx = «بروشتة — الصيدلي يراجعه» ومفيش شراء · otc = بحث عادي
+      // + سطر refer في الرد. القلب = متغير بيئة واحد، من غير نشر كود.
+      let medRefer = null;
+      if (env.MED_GATE === '1') {
+        const med = await medGateFor(env, q).catch(() => null);
+        if (med && med.kind === 'hard') {
+          return json({ q, route: 'need', escalate: true, escalate_sid: med.sid, escalate_red_flag: (med.red_flags || [])[0] || null,
+            count: 0, items: [], on_request: false, qty_question: null, approximate: false,
+            say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.', ask: 'الحالة دي محتاجة دكتور — متاخدش دوا لوحدك. تحب أوريك حاجة تانية؟' });
+        }
+        if (med && med.kind === 'rx') {
+          return json({ q, route: 'rx', escalate: false, rx_sid: med.sid, rx_class: med.rx_class || [],
+            count: 0, items: [], buyable: false, on_request: false, qty_question: null, approximate: false,
+            say: 'الحالة دي ليها دوا بروشتة — الصيدلي يراجعه قبل الصرف.',
+            ask: 'الحالة دي محتاجة روشتة. تحب أجمعلك الصيدلي يراجعها؟' });
+        }
+        if (med && med.kind === 'otc') medRefer = { sid: med.sid, refer: (med.refer || []).slice(0, 2), note: med.note || '', rx_class: med.rx_class || [] };
+      }
       const clsQ = (promo && promo.to) ? promo.to : q;
       // كلمة لقيتها قائمة التصحيح هي كلمة الرف عارفها: مفيش سؤال ولا محادثة، البحث العادي.
       const cls = (promo && promo.to) ? { route: 'search', score: 1, why: 'spelling list' }
@@ -2115,7 +2134,7 @@ async function handle(req, env, url) {
       const famCards = outItems.length > 1 ? familyCardsFor(await loadFamilies(env), outItems) : null;
       return json({ q, route: (cls && cls.route) || 'search', route_why: (cls && cls.why) || null, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(promo ? { did_you_mean: promo } : {}), ...(sem ? { semantic_ids: sem.ids, semantic_section: sem.section, semantic_phrase: sem.phrase } : {}), // «ده اللي عندنا» بتتقال لما الجملة كانت نية من غير كلمة صنف (search_weak الحقيقي)، مش لكل كلمة
       // واحدة على الرف: «بنادول» إجابة كاملة، ومش محتاجة سطر زيادة.
-      ...(cls && cls.route === 'search_weak' && cls.why === 'intent only' ? { say: 'ده اللي عندنا.' } : {}), ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}) });
+      ...(cls && cls.route === 'search_weak' && cls.why === 'intent only' ? { say: 'ده اللي عندنا.' } : {}), ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}), ...(medRefer ? { med_refer: medRefer } : {}) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database
