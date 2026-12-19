@@ -535,7 +535,7 @@ function prodRow(p,sub){
   // a restaurant product did nothing. The photo and the name open the page; the chips and counter stay buttons.
   return `<div class="card prodvar"><div class="row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</a>
  <div class="sub">${esc([sub,arUnit(p.unit)].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub">${out?`<span class="bad">خلص</span>`:`<b>${priceTxt(p,u)}</b>`}</div></div></div>
- <div class="chiprow"><span class="chiplabel">${t('الوحدة','Unit')}</span><div class="sizes">${uvs.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickUnit(${p.id},${x.id})">${esc(x.unit_label||'')}${x.price>0?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>
+ <div class="chiprow"><span class="chiplabel">${t('الحجم','Size')}</span><div class="sizes">${uvs.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickUnit(${p.id},${x.id})">${esc(x.unit_label||'')}${x.price>0?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>
  <div class="row">${out?'':qtyCtl(p,k,q)}</div></div>`}
  if(p.service){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);
   const cbAmt=p.cashback_bp?Math.floor(p.price*p.cashback_bp/10000):0;
@@ -718,12 +718,17 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  // «1» is not a pack: it is what a default looks like, and it reads as a size next to «20 قرص».
  const packVal=String(p.pack_label||p.pack_count||'').trim();
  if(packVal && packVal!=='1' && packVal!=='١') add(t('العلبة','Pack'),packVal);
- add(t('الوحدة','Unit'),arUnit(p.unit)||arForm(p.unit)||p.unit);
  const cheapest=units.length?units.slice().sort((a,b)=>a.price-b.price)[0]:null;
- const basePrice=cheapest?cheapest.price:p.price;
+ // The size he has picked is the row this page is about: its price is the price at the top, and its label is what
+ // the details line says. Before this the top of the page showed the cheapest size while the basket took the
+ // chosen one - a customer could read 160 and pay 190.
+ const chosenNow=(units.find(x=>x.id===SU[p.id])||null)||(sizes.find(x=>x.id===SV[p.id])||null);
+ const chosenLabel=chosenNow?String(chosenNow.unit_label||chosenNow.size||''):'';
+ add(t('الحجم','Size'),chosenLabel||arUnit(p.unit)||arForm(p.unit)||p.unit);
+ const basePrice=(chosenNow&&chosenNow.price>0)?chosenNow.price:(cheapest?cheapest.price:p.price);
  const colourChips=pageCols.length>1?`<div class="chiprow"><span class="chiplabel">${t('اللون','Colour')}</span><div class="sizes">${pageCols.map(c=>'<button class="chip '+(c===pageCol?'on':'')+'" onclick="pickColour('+p.id+',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')}</div></div>`:'';
- const unitChips=units.length?`<div class="chiprow"><span class="chiplabel">${t('الوحدة','Unit')}</span><div class="sizes">${units.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''}" onclick="pickUnit(${p.id},${x.id});route(true)">${esc(x.unit_label||x.kind)} · ${fmt(x.price)}</button>`).join('')}</div></div>`:'';
- const sizeChips=sizes.length>1?`<div class="chiprow"><span class="chiplabel">${t('المقاس','Size')}</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id});route(true)">${esc(sizeInSet(x.size,pageYears)||'')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:'';
+ const unitChips=units.length?`<div class="chiprow"><span class="chiplabel">${t('الحجم','Size')}</span><div class="sizes">${units.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''}" onclick="pickUnit(${p.id},${x.id});route(true)">${esc(x.unit_label||x.kind)} · ${fmt(x.price)}</button>`).join('')}</div></div>`:'';
+ const sizeChips=sizes.length>1?`<div class="chiprow"><span class="chiplabel">${t('الحجم','Size')}</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id});route(true)">${esc(sizeInSet(x.size,pageYears)||'')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:'';
  const chosen=(units.find(x=>x.id===SU[p.id])||null)||(sizes.find(x=>x.id===SV[p.id])||null);
  // السطر تحت الصورة: الصورة بتبان علبة كاملة والبيع بشريط، فبنقولها على صفحة الصنف بس — مش على الكروت
  const packUnitAr=(String(p.name_ar||p.name||'').split('|')[1]||'').trim();
@@ -920,13 +925,16 @@ function localLine(k,qty){const p=parseKey(k);const m=MS.find(x=>x.id==(p.mercha
  const name=(pr&&(pr.name_ar||pr.name))||(rem&&rem.n)||t('صنف','Item');
  const unit=(pr&&pr.unit)||(rem&&rem.u)||'';
  const ok=(!p.variant_id||uv);
- return {...p,qty:Number(qty)||1,known:!!pr||!!rem,price_on_request:!!pr?.price_on_request,name,price:ok?price:null,line:ok&&price!=null?Math.round(price*(Number(qty)||1)):null,unit};}
+ // The size the line was added at travels with it: «وسط» and «كبير» of one pizza are two different things to
+ // buy, and a drawer that shows «بيتزا تشيكن رانش × 1» twice for them is lying to the customer.
+ const vlabel=uv?String(uv.unit_label||uv.size||''):'';
+ return {...p,qty:Number(qty)||1,known:!!pr||!!rem,price_on_request:!!pr?.price_on_request,name,price:ok?price:null,line:ok&&price!=null?Math.round(price*(Number(qty)||1)):null,unit,vlabel};}
 function localLines(){return Object.entries(cart.i).map(([k,q])=>localLine(k,q));}
 // Show the lines the page knows, never a provisional invoice total.
 function drawerLocal(msg, missing=[]){
  const L=localLines();
  $('#drawer').innerHTML=`<div class="drawer-bg" onclick="closeCart()"></div><div class="drawer"><div class="grab"></div><h2>${t('فاتورتك','Your invoice')}</h2>
- <div class="card">${L.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} × ${AR(l.qty)}</span>${missing.some(m=>m.product_id===l.product_id)?` <button class="btn sm ghost" onclick="cartDel(${l.merchant_id},${l.product_id},${l.variant_id||0})">${t('شيل الصنف','Remove item')}</button>`:''}</div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):l.price==null?'…':fmt(l.line)}</span></div>`).join('')}
+ <div class="card">${L.map(l=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)}${l.vlabel?` — ${esc(l.vlabel)}`:''} × ${AR(l.qty)}</span>${missing.some(m=>m.product_id===l.product_id)?` <button class="btn sm ghost" onclick="cartDel(${l.merchant_id},${l.product_id},${l.variant_id||0})">${t('شيل الصنف','Remove item')}</button>`:''}</div><span class="iprice">${l.price_on_request?t('السعر عند الطلب','Price on request'):l.price==null?'…':fmt(l.line)}</span></div>`).join('')}
  <div class="sub" role="status">${msg||t('بنجيب إجمالي الفاتورة…','Loading the invoice total…')}</div>
  ${msg&&!missing.length?`<button class="btn sm alt" onclick="cartRetry()">${t('جرّب تاني','Try again')}</button>`:''}</div>
  <div style="padding:0 12px"><button class="btn off" disabled>${t('تأكيد الطلب','Confirm order')}</button><button class="btn ghost" style="margin-top:8px" onclick="closeCart()">${t('كمّل تسوق','Keep shopping')}</button></div></div>`;
@@ -978,7 +986,7 @@ window.openCart=async(force=false)=>{if(!cartCount())return;
  // cashback and the total are never a guess made in the browser, and the bar count follows the same cart.
  // سطر الفاتورة بيقول الوحدة جنب السعر، زي الكارت بالظبط: "شريط 43" مش "43" لوحده.
  const lineUnit=l=>{const u=arUnit(String((l&&l.unit)||'').split('·')[0].trim());return u?`<span class="perk unit">${esc(u)}</span>`:''};
- const lineRow=(l,mid)=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)} ${isW(l.unit)?`<span class="wline"><bdi>${num(l.qty)}</bdi> ${t('كجم','kg')} × ${fmt(l.price)}</span>`:`× ${AR(l.qty)}`}</span>
+ const lineRow=(l,mid)=>`<div class="itrow"><div class="grow"><span class="iname">${esc(splitName(l.name).ar||l.name)}${(l.variant_label||l.vlabel)?` — ${esc(l.variant_label||l.vlabel)}`:''} ${isW(l.unit)?`<span class="wline"><bdi>${num(l.qty)}</bdi> ${t('كجم','kg')} × ${fmt(l.price)}</span>`:`× ${AR(l.qty)}`}</span>
  <span class="iline-ctl">
   <button class="icb" onclick="cartQty(${mid},${l.product_id},-1,${isW(l.unit)?1:0},${l.variant_id||0})" aria-label="${t('أقل','Less')}">−</button>
   <b>${isW(l.unit)?num(l.qty):AR(l.qty)}</b>
