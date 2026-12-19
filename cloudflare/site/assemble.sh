@@ -66,9 +66,18 @@ python3 ../scripts/merge_boot.py "$OUT"
 # question instead of the 9 MB table. It is built here, not shipped as a table, and it reads the built r.json and
 # pk_v.json so a shard only carries spellings the key index does not already know. A missing table stops the build:
 # the bundle would fetch a 404 and fall back in silence, which is a feature that looks shipped and is not.
+# الشرائح اللي وكيل البحث سلّمها (v328) بتتنسخ زي ما هي: المولّد بتاعه محتاج مجلد بيانات مش موجود في الريبو،
+# والشرائح نفسها محفوظة في promo-prebuild مع بصمة كل واحدة في MANIFEST.json.
+if [ -d promo-prebuild ] && [ -f promo-prebuild/MANIFEST.json ]; then
+  rm -rf "$OUT/data/promo"; mkdir -p "$OUT/data/promo"
+  cp promo-prebuild/*.json "$OUT/data/promo/"
+  rm -f "$OUT/data/promo/MANIFEST.json"
+  echo "promo: $(ls "$OUT/data/promo" | wc -l) شريحة من promo-prebuild"
+else
 [ -f ../../data/catalogue_variants.json ] || { echo "ملف الصيغ data/catalogue_variants.json مش موجود — البناء وقف"; exit 1; }
 node ../scripts/build_promo.mjs --variants ../../data/catalogue_variants.json --data "$OUT/data" --out "$OUT/data/promo" || {
   rm -rf "$OUT"; echo "تقسيم الصيغ فشل — البناء وقف"; exit 1; }
+fi
 # Every photo the built catalogue actually names, from whichever tree has it. The repository's public/img
 # and this project's copy had drifted apart, so a photo that lived only in the repository's copy was named
 # by the data and missing from the deploy, and its card fell back to a grey placeholder. Copying what the

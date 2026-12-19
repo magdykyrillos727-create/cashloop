@@ -137,7 +137,7 @@ let FORMS_OFF = false;
 // /data/variants.json: the spelling variants the build generates for the pharmacy brands - «كليرار» for «كلير اير»,
 // «برفين» for «بروفين». It is read once with the rest of the gate and consulted only for a word the key index does
 // not carry, so it can answer a question that had no answer and never overrule one that had.
-let VAR = null, VAR_IDS = null, VAR_BRAND = null, VARB = null;
+let VAR = null, VAR_IDS = null, VAR_BRAND = null, VARB = null, XC = null;
 // The spelling list ships split by the first letter of the word, the way the shelf index is split: a question reads
 // the one or two letters it actually uses instead of the whole list. A letter with no file is an empty list, never
 // an error shown to the customer.
@@ -164,6 +164,7 @@ async function promoReady(tokens){
     promoLoaded.add(h);
     if(!sh) continue;
     for(const v in sh.v){ const b = sh.v[v]; const list = (sh.b && sh.b[b]) || []; if(!list.length || ids[v]) continue; ids[v] = list; names[v] = b; }
+    if(sh.x) for(const v in sh.x){ if(!XC) XC = {}; if(!XC[v]) XC[v] = sh.x[v]; }
   }
   return Object.keys(ids).length ? VAR : null;
 }
@@ -2290,14 +2291,26 @@ async function searchOnce(q, fresh, mid){
     const _pageWords = new Set();
     for(const p of prods.slice(0, 10)) for(const w of norm(String(p.name_ar || p.name || '')).split(' ')) if(w) _pageWords.add(w);
     const ids = [];
+    let _blocked = false;
     // The spelling shards for the words on the question: a letter with no file answers with nothing.
     await promoReady([..._cand]).catch(() => {});
     // Only a word the key index does not know: «كليرار» is not in it, «بنادول» is. A word the shelf knows is read by
     // the search itself, and promoting its brand would only move rows the search had already placed.
-    if(VAR) for(const c of _cand){ const cf = pkFold(c); if(PK && PK[cf]) continue; if(_pageWords.has(cf) || _pageWords.has(c)) continue; const v = VAR[cf]; if(v){ if(!VAR_BRAND && VARB && VARB[cf]) VAR_BRAND = VARB[cf]; for(const id of v) if(ids.indexOf(id) < 0) ids.push(id); } }
+    if(VAR) for(const c of _cand){ const cf = pkFold(c);
+      const x = XC && XC[cf];
+      if(x){
+        // A word the shelf already carries on another shelf: «سيفن» is a cream's word and the customer wants the soft
+        // drink. Offered only when the page has almost nothing and none of it is from the brand's own section. The
+        // rows join after the cut and nothing is reordered.
+        const _cats = new Set(prods.map(p => String(p.category || '')));
+        const v = VAR[cf];
+        if(v && prods.length <= 2 && !_cats.has(x[1])){ _blocked = true; if(!VAR_BRAND) VAR_BRAND = x[0]; for(const id of v) if(ids.indexOf(id) < 0) ids.push(id); }
+        continue;
+      }
+      if(PK && PK[cf]) continue; if(_pageWords.has(cf) || _pageWords.has(c)) continue; const v = VAR[cf]; if(v){ if(!VAR_BRAND && VARB && VARB[cf]) VAR_BRAND = VARB[cf]; for(const id of v) if(ids.indexOf(id) < 0) ids.push(id); } }
     // If the rows already on the page carry the word as one run of letters, the shelf answered it: «يوجي» is
     // «يو جي ميكس» and needs no spelling list. The list is for the word no name carries.
-    const _answered = _whole && prods.slice(0, 6).some(p => norm(String(p.name_ar || p.name || '')).replace(/\s+/g, '').indexOf(_whole) >= 0);
+    const _answered = !_blocked && _whole && prods.slice(0, 6).some(p => norm(String(p.name_ar || p.name || '')).replace(/\s+/g, '').indexOf(_whole) >= 0);
     VAR_IDS = (ids.length && !_answered) ? new Set(ids.map(String)) : null;
   }
   if(VAR_IDS && VAR_IDS.size){

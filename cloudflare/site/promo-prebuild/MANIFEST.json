@@ -1,0 +1,95 @@
+{
+ "note": "شرائح التصحيح الإملائي كما سلّمها وكيل البحث (v328). البيلد بينسخها زي ما هي بدل ما يولّدها، لأن المولّد محتاج مجلد بيانات الوكيل.",
+ "source_tar_sha256": "0205b40a4d847ea5c7d5da4011555580a1e8731d102b1cee62a3f0ae4c56ed11",
+ "bundle_sha256": "495c6f2678f5d4291a4f67ecbced9a69c3b39562de59b51040e8b3587a2f9e45",
+ "shards": {
+  "627.json": {
+   "sha256": "84ad7199ab8487e98310e2c3ded1cd22288a2c1ea7ced19dcd7241f3d8425ee8",
+   "bytes": 1940027
+  },
+  "628.json": {
+   "sha256": "ce486055da8e7c870fe3e1e9c2b5983f5e2f4f2213d51b095df82bdd66b49937",
+   "bytes": 550015
+  },
+  "62a.json": {
+   "sha256": "33632a2a02cef3e011acf02ceb019b1a73c73366a7cab6b59fcaf9a48e06c2d7",
+   "bytes": 254666
+  },
+  "62c.json": {
+   "sha256": "bbea2912d4fe7838be4fbaa310e357f3f200c4b87aad544b02597f03a22716f1",
+   "bytes": 242592
+  },
+  "62d.json": {
+   "sha256": "cec826a92d640e780273a6397a76b7f804f2a6c109fd76270bc64858e07f9f03",
+   "bytes": 21102
+  },
+  "62e.json": {
+   "sha256": "509307ac7bb6baad0f98b202947db0ebe97825443064feedeafd0696b36dc7a7",
+   "bytes": 2472
+  },
+  "62f.json": {
+   "sha256": "c554167a81bb0cbe1d5786501fbdbcfe836bb1755b838d16b4c2f1b1eea2dcdd",
+   "bytes": 254870
+  },
+  "631.json": {
+   "sha256": "0aaa7b696dadcb948b13b5ab31100dbb54bcc9d1efa4e59a18f6937a1295bddc",
+   "bytes": 217328
+  },
+  "632.json": {
+   "sha256": "a584d544f467e22669661659f4ddd739334ed0fee58de35ffbf41ab5c80e96a9",
+   "bytes": 65601
+  },
+  "633.json": {
+   "sha256": "0cfc847d57f0b12021f1b707372ae0f41a19c804d1712c0d1bfff0b13cf905bd",
+   "bytes": 540393
+  },
+  "634.json": {
+   "sha256": "3b5d30baf0200094e773d6f876f450420203cb2cd41426d0f8f8081173b4d8d6",
+   "bytes": 44415
+  },
+  "635.json": {
+   "sha256": "46fdc1ba3534b1ade57bc7de4077542da6815cdaea3077dc2a1076d2c364a547",
+   "bytes": 23874
+  },
+  "639.json": {
+   "sha256": "af6bbfd6df2afecd0e86150e00d437c4a0ea4fd3b4b88845d00e7a1a4236301b",
+   "bytes": 5768
+  },
+  "63a.json": {
+   "sha256": "867834a42e3cda9261c3d8c94349cf91a26248bd78ff8f7ff681f21f22e8d280",
+   "bytes": 4897
+  },
+  "641.json": {
+   "sha256": "0809aec68cce6ebcb8bf6e84eafd081fb6f326d5a4e39fd8cce5afb097a62578",
+   "bytes": 415375
+  },
+  "643.json": {
+   "sha256": "117a7ffc41f8e628cfd0558407252e0c872e2d21a1233b131be9273df5950996",
+   "bytes": 421128
+  },
+  "644.json": {
+   "sha256": "8759d584c0cd05298e695d76a0a46cc3a957a153b87e042f3d02c2707c1c1742",
+   "bytes": 218373
+  },
+  "645.json": {
+   "sha256": "d32e5aeed7069be86bd8a0809318aed4385ce8e7961096bd918299bb49e271fd",
+   "bytes": 378417
+  },
+  "646.json": {
+   "sha256": "957d70b1c4039818c2a0c83646eb298738b4667dfbd68367436d20fc2938d1e8",
+   "bytes": 201388
+  },
+  "647.json": {
+   "sha256": "386028ceb5acda49d932db7079e7359bfb929be805e863d059b2328a84cbe12d",
+   "bytes": 148484
+  },
+  "648.json": {
+   "sha256": "49eb30632b00ff47b71cd9eeb2aae62e48d46a2c902dcee728876760a8494cb3",
+   "bytes": 46800
+  },
+  "64a.json": {
+   "sha256": "f7423dc662a6916f08d1eeaaa65289881b0d7550f20a9f93f06400ae9eded9e5",
+   "bytes": 58788
+  }
+ }
+}
