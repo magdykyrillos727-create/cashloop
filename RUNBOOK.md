@@ -30,7 +30,7 @@
 
 ## 2. المتطلبات
 
-- Node.js 20+ و`npm`
+- Node.js 22 و`npm` (ده الإصدار اللي بيشغّله CI في `.github/workflows/tests.yml`؛ مفيش `engines` في أي `package.json`، فمتغيّروش واحد من غير التاني)
 - Python 3.10+ (سكربتات الكتالوج والصور)
 - `npx wrangler@3.114.0` — الإصدار مثبَّت في `cloudflare/ops/deploy.sh`، ومستخدم في كل السكربتات. متغيّروش من غير ما تجربوا.
 - توكن Cloudflare بصلاحيات: Workers Scripts (Edit)، D1 (Edit)، Pages (Edit)، Account settings (Read). `deploy.sh` بيتحقق من الصلاحيات بنفسه قبل أي نشر (`check_scopes`).
@@ -47,9 +47,14 @@
 | `TTS_ENABLED` | `1` | لو مش `1` مسار `/tts` بيرجع 404 |
 | `GEMINI_MODEL` | `gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite` | ترتيب الموديلات، الأول هو الأساسي |
 | `AI_SEARCH_INDEX` | `1` | البحث بالمؤشر الجاهز بدل الفحص الكامل |
-| `TTS_DAILY_CAP` | `60` | أقصى عدد نداءات TTS في اليوم |
+| `SEARCH_CORE` | `1` | المساعد بيسأل محرّك الواجهة (`src/search-core-<hash>.mjs`) الأول |
+| `LIVE_TEST` | `1` | `/live/models` و`/live/token` (صفحة `/live-test`) — من غيرها 404 |
+| `LIVE_OWNER_IDS` | (UUID) | مين يقدر يستخدم الكونسول و`/live/models`؛ معرّف مستخدم داخلي مش رقم موبايل |
+| `ORDER_DAILY_CAP` | `20` | سقف الطلبات اليومي لكل حساب ولكل رقم |
+| `PHONE_REQUIRED` | `0` | `1` = طلب من غير رقم بيترفض (شوف §11.2 بند 4) |
+| `TTS_DAILY_CAP` | `60` | أقصى عدد نداءات TTS في اليوم — **قيمة افتراضية في الكود، مش في `wrangler.toml`** |
 | `BUILD_COMMIT` | (اختياري) | بيتعرض في `/health` للتأكد من الكوميت اللي شغال |
-| `VOICE_MOCK_JSON` | (اختياري) | رد صوتي ثابت للاختبارات، مش للإنتاج |
+| `VOICE_MOCK_JSON` | (اختياري) | رد صوتي ثابت للاختبارات، مش للإنتاج — **في الكود بس** |
 
 ### 3.2 أسرار (مش في الريبو — تتحط بأمر واحد لكل واحد)
 
@@ -79,7 +84,7 @@ npm install                # better-sqlite3 وqrcode-reader للاختبارات
 node run_tests.mjs         # كل الاختبارات المحلية
 ```
 
-- `run_tests.mjs` بيلقط كل `test_*.mjs` — **16 ملف** — وبيمشّيهم كلهم في عملية واحدة، والأمر بيرجع فشل لو
+- `run_tests.mjs` بيلقط كل `test_*.mjs` — **68 ملف** وقت كتابة السطر ده (`ls cloudflare/test_*.mjs | wc -l` بيطلع العدد الحالي) — وبيمشّيهم كلهم في عملية واحدة، والأمر بيرجع فشل لو
   واحد فيهم فشل. مفيش ملف بيتخطى، ومفيش واحد فيهم محتاج مفتاح ولا نت ولا حساب Cloudflare: كلهم بيبنوا
   داتابيز SQLite مؤقتة من `migrations/` وبيشغّلوا `worker.fetch` الحقيقي على `better-sqlite3`.
 - `test_photos.mjs` فيه فحص بيقرا الكتالوج المبني في `site/out`. لو مش عامل بناء (زي الحزمة اللي بتتسلّم،
@@ -116,17 +121,27 @@ node run_tests.mjs         # كل الاختبارات المحلية
 
 ```bash
 cd cloudflare
-CLOUDFLARE_TOKEN_FILE=/path/to/token bash ops/deploy.sh <target>
+bash ops/deploy.sh <target>
+```
+
+**التوكن من مكان واحد بس:** `~/.cloudflare-token` (ملف فيه التوكن لوحده، `chmod 600`)، أو أي مسار تحطه في
+`CLOUDFLARE_TOKEN_FILE`. مفيش مكان تاني: لا ملف توكن جوه الريبو ولا أي مسار تاني غير اللي فوق. أول مرة:
+
+```bash
+printf '%s' '<التوكن>' > ~/.cloudflare-token && chmod 600 ~/.cloudflare-token
 ```
 
 | الـtarget | بيعمل إيه |
 |---|---|
-| `migrate` | بيشغّل `migrate.py --remote` (كل الـmigrations الجديدة على D1) |
+| `migrate` | بيشغّل `migrate.py --remote` (كل الـmigrations الجديدة على D1) — المسار الوحيد، شوف §6 |
 | `seed` | بينفّذ `seed.sql` على D1 (بيانات أساسية) |
-| `worker` | اختبارات → نشر الـWorker → `parity.sh` |
-| `pages` | اختبارات → نشر الـWorker → `build.py` (كتالوج جديد) → `assemble.sh` → نشر Pages → `parity.sh` |
+| `index` | بيبني `src/skel_data.generated.js` من صفوف D1 الحية |
+| `skeletons` | بيشغّل `migrate.py --remote` وبيبني `skeleton-pack` من صفوف D1 |
+| `worker` | اختبارات → يتأكد إن الباندل اللي على الحي من نفس الكوميت → skeletons → index → نشر الـWorker → `parity.sh` |
+| `pages` | اختبارات → skeletons → index → `build.py` (كتالوج جديد) → `assemble.sh` → `check_site_files` → **نشر Pages** → **نشر الـWorker** → `parity.sh` |
 | `pages-shell` | نفس `pages` بس من غير إعادة بناء الكتالوج (بيستخدم `site/out/data` الموجود) — للتعديلات في الواجهة بس |
-| `verify` | فحوصات بدون نشر |
+| `verify` | **قراءة بس** على الحي: بينادي `ops/verify-live.sh` ومبيكتبش أي حاجة |
+| `verify-session` | بيسجّل حساب تجريبي على الحي وينشر الـWorker تاني — **بيكتب على الحي**، ومحتاج `CONFIRM_WRITE=1` ورقم وباسورد صريحين |
 
 شروط مسبقة: الشغل مدفوع على `main` (السكربت بيرفض غير كده)، والاختبارات خضراء، والتوكن موجود.
 
@@ -233,7 +248,10 @@ curl -s https://cashloop-api.cashloop.workers.dev/health
 
 ## 6. الداتابيز
 
-- الـschema بالكامل في `cloudflare/migrations/0001..0020` (20 ملف) — دي المصدر، مش أي ملف تاني.
+- الـschema بالكامل في `cloudflare/migrations/` — دي المصدر، مش أي ملف تاني. العدد بيتغير كل ما حد يضيف ملف
+  (`ls cloudflare/migrations/*.sql | wc -l`)، فمتبنِش على رقم مكتوب في دوك.
+  **شكل الترقيم مش نضيف عن قصد:** مفيش `0020`، وفيه أكتر من ملف برقم واحد (تلات ملفات `0011_*`)، والترتيب
+  بينهم أبجديًا مش بالرقم — عشان كده `migrate.py` هو اللي يقرر، مش `sort` في دماغك.
 - `cloudflare/seed.sql` فيه البيانات الأساسية (متاجر، إعدادات، منتجات بداية).
 - الجداول الأساسية: `merchants`، `products`، `product_variants`، `product_aliases`، `store_sections`، `carts`، `cart_items`، `orders`، `order_items`، `order_events`، `users`، `addresses`، `wallet_entries`، `delivery_passes`، `cashback_rules`، `settings`، `model_usage`، `staff_tokens`، `staff_edits`، `login_attempts`، `import_runs`، `import_rows`، `import_skus`، وكمان جداول البحث `products_fts`.
 
@@ -266,20 +284,18 @@ npx -y wrangler@3.114.0 d1 execute cashloop --remote --file=backup/cashloop-YYYY
    ```
    وطابق أسماء الجداول/الفهارس اللي في ملفك مع القائمة. ملف فيه `ALTER TABLE ... ADD COLUMN` على عمود موجود
    هيفشل.
-2. **شغّل الملف لوحده** (مش بـ`apply`، عشان تتحكم في اللي بيتنفّذ):
+2. **شغّل الملف بالسكربت الوحيد** (`migrate.py` بيطبّق الملفات اللي لسه، ويسجّلها في `schema_migrations`
+   و`d1_migrations` مع بعض، ويرفض أي ملف اتغيّر بعد ما اتطبّق):
    ```bash
-   npx wrangler@3.114.0 d1 execute cashloop --remote --file migrations/00XX_name.sql
+   cd cloudflare && python3 migrate.py --remote --dry-run   # بيقول هيطبّق إيه، ومبيكتبش
+   cd cloudflare && python3 migrate.py --remote             # بيطبّق الجديد بس
    ```
+   لو السكربت رفض وقال إن التراكرين مش متفقين، شغّل `python3 migrate.py --reconcile --remote` **مرة واحدة**
+   (بيكتب سطور تسجيل بس، مش SQL schema) وبعدين كرّر. ممنوع `wrangler d1 migrations apply` على الحي وممنوع
+   `d1 execute` بإيدك لتسجيل ملف — الاتنين هما سبب المشكلة اللي في `record_late_migrations.sql`.
 3. **تحقق من الأثر** (قراءة): الجدول/العمود موجود، وعدد الصفوف زي المتوقع.
-4. **سجّله** بنفس شكل wrangler:
-   ```sql
-   INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES ('00XX_name.sql', datetime('now'));
-   ```
-5. **اتأكد إن القايمة نضيفة:** `npx wrangler@3.114.0 d1 migrations list cashloop --remote` →
-   `No migrations to apply!`
-6. **اختبار قاعدة فاضية (محلية، مش الحقيقية):**
-   `npx wrangler@3.114.0 d1 migrations apply cashloop --local --persist-to /tmp/d1test` — لازم يمشي من 0001
-   لآخر ملف من غير خطأ.
+4. **اختبار قاعدة فاضية (محلية، مش الحقيقية):**
+   `cd cloudflare && python3 migrate.py --local --dir migrations` — لازم يمشي من 0001 لآخر ملف من غير خطأ.
 
 **درس مدفوع:** `0021_model_usage_kind.sql` فشل على الحي بـ`UNIQUE constraint failed` لأن `model_usage` بقى فيه
 عمود `kind`، والملف بينسخ بـ`'all'` ثابت. الحل: النسخة اللي في `record_late_migrations.sql` بتنسخ `kind` نفسه.
@@ -421,7 +437,7 @@ D1 على الخطة المجانية عنده **100 ألف صف كتابة في
 ## 11.2 قواعد مسار الطلب (19 ديسمبر) — تغييرات سلوك لازم تُعرف
 
 كل دي اتحادت في `src/orders.js` و`src/wallet.js` و`src/index.js`، ومتحقَّق منها محليًا بأمر واحد:
-`node cloudflare/test-orders-local.mjs` (13 اختبار، من غير شبكة ومن غير لمس اللايف).
+`node test_orders_local.mjs` من جوه `cloudflare/` (38 اختبار، من غير شبكة ومن غير لمس اللايف).
 
 1. **الدفع من المحفظة بقى جوه نفس معاملة الطلب.** شرط الرصيد و`SPEND` بقوا في نفس `batch` مع صف الطلب، فمستحيل
    يبقى فيه طلب `placed` مدفوعش، أو فلوس اتخصمت من غير طلب.
@@ -457,7 +473,7 @@ D1 على الخطة المجانية عنده **100 ألف صف كتابة في
 2. الباندل (`site/`) والـWorker **مع بعض في نفس الدورة** — باندل قديم مع Worker جديد = 400 لكل طلب من `/orders`
    (اللي مابيبعتش `idem_key`)، والرقم بيبقى اختياري في النشر ده.
 3. بعد ما يتأكد إن الباندل الجديد منتشر (الرقم بيتبعت)، `PHONE_REQUIRED="1"` في `wrangler.toml` ونشر تاني.
-التحقق المحلي قبل أي نشر: `node cloudflare/test-orders-local.mjs` (23 اختبار، من غير شبكة).
+التحقق المحلي قبل أي نشر: `cd cloudflare && node test_orders_local.mjs` (38 اختبار، من غير شبكة).
 
 ### 11.2.1 اللي اتغير بعد 11.2 (19 ديسمبر 2026) — السلوك الحالي
 

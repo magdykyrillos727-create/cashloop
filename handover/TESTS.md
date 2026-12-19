@@ -1,7 +1,7 @@
 # الاختبارات — إيه اللي مغطّى وإيه اللي لأ
 
 ```bash
-cd cloudflare && npm install && node run_tests.mjs     # 16 ملف، كلهم بيتشغلوا مع بعض
+cd cloudflare && npm ci --omit=optional && node run_tests.mjs   # 68 ملف، كلهم بيتشغلوا مع بعض
 ```
 
 مفيش ملف بيتخطى، ومفيش واحد فيهم محتاج مفتاح ولا نت ولا حساب Cloudflare: كلهم بيبنوا داتابيز SQLite مؤقتة

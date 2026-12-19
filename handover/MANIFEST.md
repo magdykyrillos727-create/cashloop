@@ -24,7 +24,7 @@
 
 | المسار | إيه ده |
 |---|---|
-| `cloudflare/migrations/0001..0033_*.sql` | الـschema — المصدر الوحيد. التسجيل في `d1_migrations` وطريقة إضافة ملف جديد: `RUNBOOK.md` §6 و`migrations/README.md` |
+| `cloudflare/migrations/*.sql` | الـschema — المصدر الوحيد (الترقيم فيه فجوات وأرقام متكررة؛ الترتيب بيقرره `migrate.py`). طريقة إضافة ملف جديد: `RUNBOOK.md` §6 |
 | `cloudflare/scripts/seed_d1_migrations.sql` | سجل الـmigrations اللي اتطبقت على الحي قبل ما wrangler يتتبّع |
 | `cloudflare/scripts/record_late_migrations.sql` | الملفين اللي اتطبقوا بالإيد في 19 ديسمبر (`0011`, `0021`) والسبب |
 | `cloudflare/seed.sql` | بيانات أساسية (متاجر، إعدادات، بداية منتجات) |
@@ -39,7 +39,7 @@
 |---|---|
 | `cloudflare/ops/deploy.sh` | بوابة النشر الوحيدة |
 | `cloudflare/ops/parity.sh` | مقارنة الحي بالريبو |
-| `cloudflare/ops/deploy-cloudflare.md` | تفاصيل النشر |
+| `cloudflare/ops/deploy-cloudflare.md` | **مهجور** — لافتة بتحوّلك على `RUNBOOK.md` §5. مش دليل نشر |
 | `cloudflare/ops/backup-and-restore.md` | النسخ والاسترجاع |
 | `cloudflare/ops/cutover-reconciliation.md` | مطابقة لحظة الانتقال |
 | `cloudflare/site/build.py` | الكتالوج → `site/data` |
@@ -48,4 +48,4 @@
 
 ## الاختبارات
 
-`cloudflare/run_tests.mjs` + `cloudflare/test_*.mjs` (16 ملف) — التفاصيل في `handover/TESTS.md`.
+`cloudflare/run_tests.mjs` + `cloudflare/test_*.mjs` (68 ملف) — التفاصيل في `handover/TESTS.md`.

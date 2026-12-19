@@ -61,3 +61,22 @@ Plan, not done yet (no new migration in the middle of a test cycle):
 1. Migration adding `price_source TEXT` and `price_source_at TEXT` to `products`.
 2. The import path writes them (file name, URL or "entered by staff" + who).
 3. The merchant dashboard shows the source next to the price it edits.
+
+## Four deploy paths, three token paths, no way to run it locally (2026-12-19, CLOSED)
+
+Closed the same day, after a clean-slate read of the repo as a new programmer:
+
+- **Migrations:** `migrate.py` is the only path. `RUNBOOK.md` §6 no longer walks you through `d1 execute` +
+  a hand-written `INSERT` into `d1_migrations`, `ops/deploy-cloudflare.md` is an obsolete pointer, and
+  `migrate.py` now **refuses** to run when `schema_migrations` and `d1_migrations` disagree instead of
+  re-applying 0031-0033 on live.
+- **Token:** one place, `~/.cloudflare-token` (or `CLOUDFLARE_TOKEN_FILE`). `deploy.sh` no longer defaults to
+  the `~/.vault/...` path that only one machine ever had.
+- **`ops/deploy.sh verify`:** read-only again (it runs `ops/verify-live.sh`). The check that registers a live
+  account and redeploys the Worker moved to `verify-session` behind `CONFIRM_WRITE=1`.
+- **Running it:** `wrangler dev` could not start at all (the Worker exports named constants beside its default
+  handler). `wrangler.dev.toml` + `src/dev-entry.js` fix it; `curl 127.0.0.1:8787/health` answers `{"ok":true}`.
+- **Entry point:** `README.md` at the root, Arabic then English, from clone to a working deploy.
+- **The package checks itself:** `bash handover/handoff_check.sh` fails when any of the above drifts back.
+
+Still open: `schema_migrations` on live is stale until one owner-approved `migrate.py --reconcile --remote`.

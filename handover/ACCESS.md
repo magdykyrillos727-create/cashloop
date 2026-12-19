@@ -28,25 +28,43 @@
 
 ---
 
-## 2. اللي المبرمج الجديد محتاجه بالترتيب
+## 2. اللي المبرمج الجديد محتاجه — لستة بالحرف
 
-1. **الريبو:** صاحب المشروع يدخل GitHub → Settings → Collaborators → Add people، ويضيف حساب المبرمج
-   بصلاحية Write على `magdykyrillos727-create/cashloop`.
-2. **Cloudflare:** صاحب المشروع يدخل Cloudflare dashboard → Manage Account → Members → Invite، ويضيف
-   إيميل المبرمج. لو عايز يحدّ الصلاحية: دور `Workers Admin` + `D1` + `Pages` كفاية للنشر.
-3. **توكن Cloudflare للنشر (يعمله المبرمج):** My Profile → API Tokens → Create Token، بالصلاحيات:
-   Workers Scripts (Edit)، D1 (Edit)، Pages (Edit)، Account settings (Read). بعدها:
-   `CLOUDFLARE_TOKEN_FILE=/path/to/token bash ops/deploy.sh pages`
-   (`deploy.sh` بيفحص الصلاحيات بنفسه وبيقف لو واحدة ناقصة.)
-4. **مفتاح Gemini (يعمله المبرمج):** Google AI Studio → API key، وبعدها
-   `npx -y wrangler@3.114.0 secret put GEMINI_API_KEY` من داخل `cloudflare/`.
-5. **`PROBE_KEY`:** أي نص عشوائي طويل، `wrangler secret put PROBE_KEY`.
-6. **`GITHUB_DISPATCH_TOKEN` (يعمله المبرمج):** GitHub fine-grained token على نفس الريبو بصلاحية
-   `Actions: write`، وبيتحط بـ`wrangler secret put GITHUB_DISPATCH_TOKEN`.
-7. **secrets الـActions:** في الريبو → Settings → Secrets and variables → Actions، يتضاف
-   `CLOUDFLARE_API_TOKEN` و`CLOUDFLARE_ACCOUNT_ID` (قيمة الحساب: `219423902723dc3f9f042ebc8a9d6516`).
+### 2.1 إيه اللي لازم يتعمل من حساب صاحب المشروع (كيرلس) — مرة واحدة لكل مبرمج
 
----
+| # | الحاجة | من فين بالظبط | بأي صلاحية | لو ما اتعملتش |
+|---|---|---|---|---|
+| ١ | عضوية الريبو | GitHub → الريبو → **Settings → Collaborators → Add people** → اسم حساب المبرمج | **Write** (مش Admin) | مش هيقدر يدفع كوميت — `git push` بيترفض |
+| ٢ | عضوية حساب Cloudflare | Cloudflare dashboard → **Manage Account → Members → Invite** → إيميل المبرمج | Role: **Workers Admin** + **D1** + **Pages** (أو Super Administrator لو مش عايز يحدد) | مش هيقدر ينشر ولا يقرا الداتابيز |
+| ٣ | أسرار الـActions في الريبو | GitHub → Settings → **Secrets and variables → Actions** → New repository secret | `CLOUDFLARE_API_TOKEN` و`CLOUDFLARE_ACCOUNT_ID` (`219423902723dc3f9f042ebc8a9d6516`) | `publish.yml` بيفشل |
+| ٤ | مفتاح Gemini (اختياري للمبرمج) | Google AI Studio بتاع صاحب المشروع → Get API key | مفتاح جديد، يتسجّل سر في الـWorker | المساعد بيرد من البحث بس، من غير موديل |
+| ٥ | توكن GitHub للوحة الموظفين (اختياري) | GitHub → Settings → Developer settings → **Fine-grained tokens** → نفس الريبو بس | **Actions: write** | زرار النشر في لوحة الموظفين مش هيشتغل (النشر بـ`deploy.sh` شغال) |
+
+**قاعدة:** كل اللي فوق بيتعمل من حساب صاحب المشروع، ومفيش ولا قيمة سر بتتبعت في شات ولا في إيميل.
+لو صاحب المشروع مش موجود، الحزمة بتقف عند النشر — مفيش بديل مكتوب، وده قيد معروف (`KNOWN-GAPS.md`).
+
+### 2.2 إيه اللي المبرمج بيعمله بنفسه (بعد ما يبقى عنده وصول)
+
+1. **`git clone`** للريبو (بقى collaborator) — التفاصيل في `README.md` في الجذر.
+2. **توكن Cloudflare للنشر** — My Profile → **API Tokens → Create Token** → Custom token بالصلاحيات دي بالظبط:
+   - `Account · Workers Scripts · Edit`
+   - `Account · D1 · Edit`
+   - `Account · Cloudflare Pages · Edit`
+   - `Account · Account Settings · Read`
+   وبعدين: `printf '%s' '<token>' > ~/.cloudflare-token && chmod 600 ~/.cloudflare-token`
+   (`deploy.sh` بيفحص الصلاحيات بنفسه في `check_scopes` وبيقف لو واحدة ناقصة.)
+   **ممنوع** أي صلاحية زيادة: مفيش Zone/DNS، ولا Workers KV، ولا R2، ولا Billing.
+3. **`PROBE_KEY`** — أي نص عشوائي طويل: `npx -y wrangler@3.114.0 secret put PROBE_KEY` من جوه `cloudflare/`.
+4. **`GEMINI_API_KEY`** — من AI Studio بتاعه (أو بتاع صاحب المشروع لو أداه)، نفس الأمر:
+   `npx -y wrangler@3.114.0 secret put GEMINI_API_KEY`.
+5. **`GITHUB_DISPATCH_TOKEN`** (لو محتاج زرار لوحة الموظفين) — fine-grained token على نفس الريبو بـ`Actions: write`.
+6. **التأكد:** `bash handover/handoff_check.sh` لازم يطلع PASS، وبعدين `cd cloudflare && node run_tests.mjs`.
+
+### 2.3 التحقق إن كل حاجة شغالة (بعد الإعداد)
+
+```bash
+cd cloudflare && bash ops/deploy.sh verify     # قراءة بس: بيأكد إن اللي على الحي شغال ومتطابق
+```
 
 ## 3. الـworkflows اللي في الريبو
 
@@ -111,9 +129,13 @@ curl -s -X POST -H "Authorization: token $TOKEN" \
 
 ---
 
-## 6. حساب الدفع على الريبو (19 ديسمبر 2026)
+## 6. توكن الرفع على الريبو (git push)
 
-الشغل بيترفع بـ`git push` على `main` بتوكن GitHub محفوظ في الـvault بتاع صاحب المشروع (fine-grained، صلاحية
-`Contents: write` على الريبو ده بس). مفيش توكن في الريبو ولا في أي ملف دوك.
-**لو التوكن ده انتهى أو اتشال:** الرفع بيقف عند `git push`، ومفيش حاجة تانية بتتأثر — البناء والنشر شغالين
-بمفاتيح Cloudflare لوحدها.
+الشغل بيترفع بـ`git push` على `main` بتوكن GitHub (fine-grained، `Contents: write` على الريبو ده بس) محفوظ
+**على جهاز اللي بينشر** — مش في الريبو ولا في أي ملف دوك. المبرمج الجديد بيستخدم حسابه هو بعد ما يبقى
+collaborator (بند ٢.١ #١)؛ مفيش داعي يتنقل توكن حد.
+
+**لو التوكن بتاع صاحب المشروع انتهى أو اتشال:** الرفع بيقف عند `git push`، ومفيش حاجة تانية بتتأثر — البناء
+والنشر شغالين بمفاتيح Cloudflare لوحدها.
+
+**قبل أي Release:** `bash handover/handoff_check.sh` لازم يطلع PASS. الوسم والـRelease من `§3.2`.

@@ -1,48 +1,39 @@
-# Cashloop on Cloudflare
+# Cashloop على Cloudflare
 
-The Cloudflare half of Cashloop: static storefront on Pages, and a backend on Workers + D1 for
-cart, orders and the wallet. The old Node app on cashloop.apexweaveapp.com keeps running until the
-three paths here are verified.
+النصف السحابي من كاشلوب: واجهة ثابتة على Pages، وAPI على Workers + D1 للسلة والطلبات والمحفظة.
 
-## What is where
+**اقرا من الجذر، مش من هنا:** `README.md` في جذر الريبو (من clone لحد نشر شغال)، وبعده `RUNBOOK.md`.
+الملف ده بس خريطة سريعة لللي في المجلد.
 
-- `src/index.js` - Worker routes: `/api/cart*`, `/api/orders*`, `/api/wallet`, `/api/health`, CORS
-  for `cashloop.pages.dev` and its previews.
-- `src/orders.js` - the order path. Prices are re-read from `products` at placement, never taken
-  from the cart snapshot. Order + items + events + any wallet spend go in one D1 batch.
-- `src/wallet.js` - the only code that writes `wallet_entries`. There is no balance column
-  anywhere: the balance is `SUM(amount_cents)`, exposed as the `wallet_balances` view.
-- `schema.sql` - 11 tables, no balance column, `wallet_balances` view.
-- `seed.sql` + `make_seed.py` - the catalogue seed generated from the live API snapshot.
-- `test_cart.sh`, `test_wallet.sh` - the suite that must pass before any change is trusted.
+## اللي فين
 
-## Money rules (do not break these)
+- `src/index.js` — راوتس الـWorker: `/api/cart*`، `/api/orders*`، `/api/wallet`، `/health`، `/_probe`، `/tts`، وCORS لأصل `SITE_ORIGIN` بس.
+- `src/orders.js` — مسار الطلب. الأسعار بتتقرا من `products` وقت الطلب، مش من السلة. الطلب + سطوره + أحداثه + أي خصم محفظة في `batch` واحد.
+- `src/wallet.js` — الكود الوحيد اللي بيكتب `wallet_entries`. مفيش عمود رصيد: الرصيد `SUM(amount_cents)` وظاهر في `wallet_balances`.
+- `src/assistant.js` + `src/tools.js` — المساعد وأدواته.
+- `migrations/` — الـschema (34 ملف). المصدر الوحيد. طريقة الإضافة في `RUNBOOK.md` §6.
+- `seed.sql` — البيانات الأساسية (متاجر، إعدادات، بداية منتجات).
+- `run_tests.mjs` — السويت كله: `node run_tests.mjs` (68 ملف، أوفلاين بالكامل، من غير مفاتيح ولا نت).
+- `ops/deploy.sh` — بوابة النشر الوحيدة. `ops/verify-live.sh` — فحص الحي بالقراءة بس.
+- `site/` — الواجهة: `build.py` (كتالوج → `site/data`) و`assemble.sh` (تجميع `site/out`).
 
-1. Nothing edits a number directly. Every balance change is a `wallet_entries` row written by
-   `src/wallet.js`.
-2. Every write takes an idempotency key, so a retried request cannot double-charge.
-3. A spend is a conditional insert: it lands only if the derived balance still covers it. Two
-   concurrent spends can never take the balance below zero (tested).
-4. Cashback is credited on delivery, not on placement. A second delivery of the same order credits
-   nothing.
-5. A return is a REFUND entry plus a negative CLAWBACK of the cashback that came with it.
+## قواعد الفلوس (ممنوع تتكسر)
 
-## Operations
+1. مفيش حد بيعدّل رقم مباشرة. أي تغيير في الرصيد هو سطر في `wallet_entries` بيكتبه `src/wallet.js`.
+2. أي كتابة ليها idempotency key، فإعادة الطلب ما بتخصمش مرتين.
+3. الخصم إدخال شرطي: بينزل بس لو الرصيد المشتق لسه مغطّي. خصمين متزامنين مستحيل ينزلوا بالرصيد تحت الصفر (متغطي بتست).
+4. الكاش باك بيتسجل عند التسليم، مش عند الطلب. تسليم تاني لنفس الطلب ما بيكسبش حاجة.
+5. الإرجاع = `REFUND` + `CLAWBACK` سالب للكاش باك اللي جيه معاه.
 
-- `ops/backup-and-restore.md` - how a backup is taken, verified and restored, and the rule that
-  raw data never enters this repository.
-- `ops/cutover-reconciliation.md` - the snapshot point, who may write each record type before
-  and after a switch, and the reconciliation that has to come out to zero before any cutover.
+## النشر
 
-## Deploy
+مش من الملف ده: `cd cloudflare && bash ops/deploy.sh <target>`. التفاصيل والترتيب الإلزامي في `RUNBOOK.md` §5.
 
-    wrangler d1 execute cashloop --file=schema.sql --remote
-    wrangler d1 execute cashloop --file=seed.sql --remote
-    wrangler deploy
+- D1 database `cashloop` — id: `afba0d2c-0e03-4a5e-ac9c-9e137ff162ca` (في `wrangler.toml`).
+- Worker `cashloop-api` — https://cashloop-api.cashloop.workers.dev
+- Pages `cashloop` — https://cashloop.pages.dev
 
-D1 database `cashloop` id: `afba0d2c-0e03-4a5e-ac9c-9e137ff162ca`. Worker `cashloop-api`.
+## الاختبارات
 
-## Tests
-
-    ./test_cart.sh      # needs a local wrangler dev on :8787 against the remote D1
-    ./test_wallet.sh
+`node run_tests.mjs` من المجلد ده. كل الاختبارات أوفلاين: بتبني SQLite مؤقتة من `migrations/` وبتشغّل `worker.fetch` الحقيقي.
+`test_cart.sh` و`test_multi_store.sh` و`test_cancel.sh` و`test_double_tap.sh` سكربتات شل قديمة بتفترض `wrangler dev` على `:8787` — مش جزء من السويت.

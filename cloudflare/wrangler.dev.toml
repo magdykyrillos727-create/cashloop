@@ -1,0 +1,39 @@
+name = "cashloop-api"
+main = "src/dev-entry.js"
+compatibility_date = "2026-12-01"
+
+# D1: one database per environment. Nothing here needs a card.
+[[d1_databases]]
+binding = "DB"
+database_name = "cashloop"
+database_id = "afba0d2c-0e03-4a5e-ac9c-9e137ff162ca"
+
+[observability]
+enabled = true
+
+# The AI's candidate ids come from the static search index the storefront ships, not from D1's FTS table,
+# when this is "1". The index is rebuilt by the repo's build on every deploy, so the AI sees a change after
+# the next build, not instantly. SITE_ORIGIN is where that index is served from.
+[vars]
+# The assistant asks the storefront's own engine first (src/search-core-<bundle sha>.mjs). Off means the engine
+# it had before answers, and that fallback is kept either way.
+SEARCH_CORE = "1"
+AI_SEARCH_INDEX = "1"
+SITE_ORIGIN = "https://cashloop.pages.dev"
+# The TTS route is off unless this is "1": a deploy should never switch on a route that spends quota.
+# It is turned on for a proof run and back off in the same run, so the public Worker never carries an open
+# route that spends the Gemini quota.
+TTS_ENABLED = "1"
+# /live/models and /live/token exist for the /live-test page and answer 404 unless this is "1".
+# The token route mints one short-lived token per session, with no daily ceiling of ours: Google's own free-tier
+# quota is the limit, and a spent quota is reported to the customer in plain words.
+LIVE_TEST = "1"
+# Who may use the owner-only surfaces: the console and /live/models. It is no longer a gate on the live voice
+# itself - the token route and the search tool behind it accept any signed-in customer, and only an anonymous
+# request is refused. An opaque user id, not a phone number.
+LIVE_OWNER_IDS = "62723170-c347-47ad-85c0-260e686ced7d"
+# Production answers on Flash, not on the free tier's 20-a-day ceiling: this is the model the app asks
+# for first, and the rest of the chain in src/assistant.js is only the safety net behind it.
+GEMINI_MODEL = "gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite"
+ORDER_DAILY_CAP = "20"
+PHONE_REQUIRED = "0"   # 1 = an order without a number is refused; flip after the new bundle is everywhere

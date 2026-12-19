@@ -56,6 +56,18 @@ def main():
     applied = {r['version']: r['checksum'] for r in query('SELECT version, checksum FROM schema_migrations;', local)}
     in_wrangler = {r['name'] for r in query('SELECT name FROM d1_migrations;', local)}
 
+    # One path, and it refuses to guess. If a file is recorded in wrangler's table but not in this script's
+    # table, the two trackers disagree (a database built by hand, or a half-finished migration). Applying
+    # anyway would re-run those files and die on the first duplicate column - the failure this script exists
+    # to prevent - so say what to run instead of trying.
+    if '--reconcile' not in args:
+        drift = sorted(f for f in in_wrangler if f not in applied)
+        if drift:
+            print('REFUSED: the two migration trackers disagree on %d file(s): %s' % (len(drift), ', '.join(drift)), file=sys.stderr)
+            print('Run this once, then repeat the same command:', file=sys.stderr)
+            print('    python3 migrate.py --reconcile%s' % (' --local' if local else ' --remote'), file=sys.stderr)
+            return 1
+
     # --reconcile: the two trackers must name the same files. Anything this script applied but wrangler does
     # not know about is recorded here, so `wrangler d1 migrations apply` only ever runs what is really new.
     if '--reconcile' in args:

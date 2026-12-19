@@ -6,13 +6,15 @@
 #   ops/deploy.sh worker     publish the Worker (refuses unless the same commit's bundle is already live)
 #   ops/deploy.sh pages      build the storefront, publish it, then publish the Worker
 #   ops/deploy.sh pages-shell  publish the storefront shell over the catalogue already built
-#   ops/deploy.sh verify <phone> <password>   prove a session survives a restart
+#   ops/deploy.sh verify     read-only live checks (ops/verify-live.sh); writes nothing
+#   CONFIRM_WRITE=1 ops/deploy.sh verify-session <phone> <password>   a live test account + redeploy
 #
-# The token is never an argument and never printed: it is read from the file the vault wrote,
-# CLOUDFLARE_TOKEN_FILE (default ~/.vault/cloudflare-token/password), and exported for wrangler.
+# The token is never an argument and never printed: it is read from a file and exported for wrangler.
+# One place only: ~/.cloudflare-token, or whatever CLOUDFLARE_TOKEN_FILE points at. To set it up:
+#   printf '%s' '<token>' > ~/.cloudflare-token && chmod 600 ~/.cloudflare-token
 set -euo pipefail
 
-TOKEN_FILE="${CLOUDFLARE_TOKEN_FILE:-$HOME/.vault/cloudflare-token/password}"
+TOKEN_FILE="${CLOUDFLARE_TOKEN_FILE:-$HOME/.cloudflare-token}"
 ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-219423902723dc3f9f042ebc8a9d6516}"
 DB=cashloop
 API=https://cashloop-api.cashloop.workers.dev
@@ -23,7 +25,7 @@ EXPECTED_SITE_FILES=19689
 
 die() { echo "STOP: $*" >&2; exit 1; }
 need_token() {
-  [ -r "$TOKEN_FILE" ] || die "no token file at $TOKEN_FILE - the vault has to write it first"
+  [ -r "$TOKEN_FILE" ] || die "no token file at $TOKEN_FILE - put the Cloudflare API token in it: printf '%s' '<token>' > $TOKEN_FILE && chmod 600 $TOKEN_FILE (see RUNBOOK.md §5)"
   CLOUDFLARE_API_TOKEN="$(cat "$TOKEN_FILE")"; export CLOUDFLARE_API_TOKEN
   CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID"; export CLOUDFLARE_ACCOUNT_ID
 }
@@ -81,7 +83,7 @@ check_site_files() {
 # phone of the person ordering. `npm test` is the same command: node run_tests.mjs.
 run_tests() { node run_tests.mjs || die "the test suite failed - nothing was deployed"; }
 case "${1:-}" in
-  migrate) need_token; check_scopes; python3 migrate.py --remote ;;
+  migrate) require_pushed; need_token; check_scopes; python3 migrate.py --remote ;;
   # The consonant index: one row per word (and per run of words) of every name, written by the same folding the
   # Worker uses for the query. Read the rows from the live database, write the INSERTs back, in two statements.
   # One packed row, not 270,494: the free plan allows 100,000 rows written a day and an index counts again on
@@ -103,7 +105,7 @@ case "${1:-}" in
     node scripts/build_skeleton.mjs --from-json /tmp/skeleton-rows.json --pack /tmp/skeleton-pack.sql
     npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=/tmp/skeleton-pack.sql
     ;;
-  seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
+  seed)    require_pushed; need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
   # The Worker never goes live ahead of the bundle that talks to it: require_bundle_live compares the build
   # stamp on the live page with this commit and refuses when they differ.
   worker)  require_pushed; run_tests; need_token; require_bundle_live; bash "$0" skeletons; bash "$0" index; deploy_worker; ./ops/parity.sh ;;
@@ -115,11 +117,16 @@ case "${1:-}" in
   # catalogue that is live, and it is republished untouched. The push check, the suite and the commit stamp
   # still stand between the change and production; only the catalogue build is skipped, and the run says so.
   pages-shell) require_pushed; run_tests; need_token; [ -d site/out/data ] || die "no built catalogue in site/out to publish over"; echo "pages-shell: publishing the shell over the catalogue already in site/out (catalogue not rebuilt)"; mkdir -p /tmp/site; rm -rf /tmp/site/data; cp -r site/out/data /tmp/site/data; ./site/assemble.sh --allow-external-refs; check_site_files; deploy_pages; deploy_worker; ./ops/parity.sh ;;
-  verify)
+  # Read-only. Nothing here writes: it runs ops/verify-live.sh, which only GETs and prints.
+  verify)  bash ./ops/verify-live.sh ;;
+  # The one check that needs a live write: a real test account and a Worker redeploy. Kept behind an explicit
+  # flag and out of the default path, because a check that silently creates a customer is not a check.
+  verify-session)
+    [ "${CONFIRM_WRITE:-}" = "1" ] || die "verify-session writes to live (registers a test account and redeploys the Worker). Re-run with CONFIRM_WRITE=1 if that is what you mean. For a read-only check use: ops/deploy.sh verify"
     # A session must survive a restart. The Worker is redeployed between the two calls, which is the
     # closest thing to a restart this platform offers, and the same token has to keep working.
     phone="${2:-}"; pass="${3:-}"
-    [ -n "$phone" ] || die "usage: ops/deploy.sh verify <phone> <password>"
+    [ -n "$phone" ] || die "usage: CONFIRM_WRITE=1 ops/deploy.sh verify-session <phone> <password>"
     tok=$(curl -s -X POST "$API/api/auth/register" -H 'content-type: application/json' \
       -d "{\"phone\":\"$phone\",\"name\":\"TEST - delete me\",\"password\":\"$pass\"}" | python3 -c 'import sys,json;print((json.load(sys.stdin) or {}).get("token",""))')
     [ -n "$tok" ] || die "register returned no token"
