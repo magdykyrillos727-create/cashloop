@@ -1,6 +1,6 @@
 # خريطة الحزمة — إيه اللي فين
 
-اقرأ بالترتيب ده: `RUNBOOK.md` (التشغيل) ← `handover/ACCESS.md` (الحسابات والصلاحيات) ← `handover/SCHEMA.md` (الداتابيز) ← `handover/ASSISTANT.md` (المساعد) ← `handover/TESTS.md` (الاختبارات وتغطيتها).
+اقرأ بالترتيب ده: `RUNBOOK.md` (التشغيل) ← `handover/MEMORY-ONLY.md` (**اللي لسه بيعتمد على ذاكرة شخص — اقرأه قبل أي حاجة**) ← `handover/ACCESS.md` (الحسابات والصلاحيات) ← `handover/SCHEMA.md` (الداتابيز) ← `handover/ASSISTANT.md` (المساعد) ← `handover/TESTS.md` (الاختبارات وتغطيتها) ← `handover/KNOWN-GAPS.md` (اللي لسه مفتوح).
 
 ## الكود
 
@@ -24,7 +24,9 @@
 
 | المسار | إيه ده |
 |---|---|
-| `cloudflare/migrations/0001..0020_*.sql` | الـschema — المصدر الوحيد |
+| `cloudflare/migrations/0001..0033_*.sql` | الـschema — المصدر الوحيد. التسجيل في `d1_migrations` وطريقة إضافة ملف جديد: `RUNBOOK.md` §6 و`migrations/README.md` |
+| `cloudflare/scripts/seed_d1_migrations.sql` | سجل الـmigrations اللي اتطبقت على الحي قبل ما wrangler يتتبّع |
+| `cloudflare/scripts/record_late_migrations.sql` | الملفين اللي اتطبقوا بالإيد في 19 ديسمبر (`0011`, `0021`) والسبب |
 | `cloudflare/seed.sql` | بيانات أساسية (متاجر، إعدادات، بداية منتجات) |
 | `cloudflare/data/*.sql` | تغييرات مسمّاة على الداتا (زي أقسام مطعم) |
 | `cloudflare/site/data/` | shards الكتالوج اللي الواجهة بتقراها (مجلد لكل متجر) |

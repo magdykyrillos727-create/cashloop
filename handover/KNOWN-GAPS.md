@@ -22,3 +22,31 @@ proving it needs a live session, which needs the owner's session lookup, which n
 
 `test_live_cart.mjs` drives the tools against a page stub, not against Gemini. The tool-call path, the audio
 priming inside the tap and the barge-in are covered by reading and by unit tests; the session itself is not.
+
+## `ops/deploy.sh pages` publishes the Worker before Pages (2026-12-19, open)
+
+The approved order is the bundle first, then the Worker: the new bundle is what sends `idem_key` and
+`shown_total`, so a Worker deployed first refuses every order from a page still on the old bundle with a 400.
+The script's `pages` target does it the other way round. Until the script is changed, deploys are done as two
+explicit commands in the order written in `RUNBOOK.md` §5.
+
+## `schema_migrations` is a second, unread tracker (2026-12-19, open)
+
+The live database carries `schema_migrations` with 30 rows (0001-0030, 0011 twice, no 0020) from an older
+runner. Nothing reads it, and it disagrees with reality. Either drop it or name it as dead in the runbook;
+leaving it as a third source of truth invites a wrong decision.
+
+## `PHONE_REQUIRED` is still 0 (2026-12-19, open)
+
+The new bundle sends the phone. The flag flips to 1 only after that bundle is everywhere, or orders arrive with
+no number to call the customer on.
+
+## No `ops/verify-live.sh` (2026-12-19, open)
+
+Live verification is a list of curl commands written in the runbook and remembered by whoever runs them. A
+script would make "read-only, never an order" a rule the machine enforces instead of a promise.
+
+## The bundle file count is a remembered number (2026-12-19, open)
+
+19,689 files in `site/out` is the expected count; a change of even one means a file appeared or vanished by
+accident. It is written in the runbook but not checked by the deploy script.
