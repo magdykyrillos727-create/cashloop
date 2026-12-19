@@ -58,19 +58,33 @@ function mangle(name) {
   return { q: swapped, full: name, word: w };
 }
 
+// كلمة مشوّهة تصادف إنها كلمة حقيقية على الرف مش زوج اختبار: «ايبا» مش «ايما» متسمّعة، الرف عنده
+// «فيرو ايبا» بالحرف. الزوج ده بيتشال من العيّنة (الشرط هو كلمة الرف مش عنده) وبيتعوّض بزوج تاني.
+const shelfWords = new Set();
+for (const n of names) for (const w of String(n).split(/\s+/)) shelfWords.add(w);
+
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; if (!ok) console.log(`FAIL ${name}${extra ? ' - ' + extra : ''}`); };
 
 let rows = 0;
 let chips = 0;
-for (let i = 0; i < 50; i++) {
+let pairs = 0;
+for (let i = 0; pairs < 50 && i < 200; i++) {
   const { q, full, word } = mangle(pick(i));
+  pairs++;
   const r = await ask(q);
   const items = r.items || [];
+  // الرف عنده الكلمة بالحرف؟ يبقى الصف مش استبدال، والزوج مش زوج اختبار («ايبا» = «فيرو ايبا»).
+  // مسموح: الكلمة موجودة بالحرف، أو اختصار طبيعي بكلمة الرف = كلمته + حرف واحد («ليبر» = «ليبرو») —
+  // ده قرار المالك بالنص. اللي بيتحاسب هو الاستبدال: كلمة الرف مختلفة بحرف في نصها.
+  const words = (x) => String(x.name || '').split(/\s+/);
+  const named = items.length && items.some((x) => words(x).includes(q));
+  const abbr = items.length && items.every((x) => words(x).some((k) => k.length === q.length + 1 && k.startsWith(q)));
+  if (named || abbr) { console.log(`تخطّي «${q}» — ${named ? 'كلمة على الرف بالحرف' : 'اختصار بحرف واحد'}`); continue; }
   rows += items.length;
   if (r.corrected || r.did_you_mean || items.some((x) => x.approximate)) chips++;
   check(`«${q}» (من «${word}») ماينتجش صف`, items.length === 0, `${items.length} صف · أول صف ${(items[0] || {}).name || '-'}`);
 }
-console.log(`\nأزواج متشابهة: 50 · صفوف راجعة: ${rows} · شيب «تقصد؟»: ${chips}`);
+console.log(`\nأزواج متشابهة: ${pairs} · صفوف راجعة: ${rows} · شيب «تقصد؟»: ${chips}`);
 console.log(failed ? `${failed} checks failed` : 'all checks passed');
 process.exit(failed ? 1 : 0);

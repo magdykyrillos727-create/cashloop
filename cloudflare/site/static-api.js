@@ -549,7 +549,9 @@ function cleanQuery(q){
 // A two-letter word is never read as the start of a longer one: «في» must not reach «فيوسيدين». Only the
 // filler words are held to this - a word the customer is still typing keeps its prefix, so the box answers
 // on the second letter the way it always has.
-const mayPrefix = t => t.length >= 3 || !FILLER.has(t);
+// A prefix hit needs a real word in front of it: four letters at least (the owner's rule). Three letters is
+// «رز» and «ملح», and the shelf is full of words that start with them.
+const mayPrefix = t => t.length >= 4;
 // A prefix hit must leave a suffix the language actually puts on a word: «صابون» is «صابونه» and «شامبو» is
 // «شامبوهات», but «رز» is not «رزاز» and «ملح» is not «ملاحة». A word the shelf writes longer is the same word
 // only when what is left over is an ending, never when it is the start of a different word.
