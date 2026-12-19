@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { placeOrder, cancelOrder, returnOrder, markDelivered, adoptGuestWallet, normalizePhone } from './src/orders.js';
+import { activatePass } from './src/passes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -229,11 +230,13 @@ await t('an order past packed cannot be cancelled but can be returned, with one 
   const ret = await returnOrder(env, { publicId: r.order.public_id, userId: 'u1', reason: 'رفض الاستلام' });
   ok(!ret.error, 'the return went through: ' + JSON.stringify(ret));
   eq(ret.order.status, 'returned', 'status is returned');
-  eq(ret.refunded_cents, r.order.total_cents, 'the paid amount came back');
+  // The goods come back, the delivery does not: the van went out. 20 EGP stays with the shop.
+  eq(ret.refunded_cents, r.order.subtotal_cents, 'the goods came back, not the delivery');
+  eq(ret.delivery_kept_cents, r.order.delivery_fee_cents, 'the delivery is kept');
   const again = await returnOrder(env, { publicId: r.order.public_id, userId: 'u1' });
   eq(again.already, true, 'a second return is a no-op');
   eq(env.DB._db.prepare("SELECT COUNT(*) n FROM wallet_entries WHERE type='REFUND'").get().n, 1, 'one REFUND only');
-  eq(env.DB._db.prepare('SELECT COALESCE(SUM(amount_cents),0) b FROM wallet_entries WHERE user_id=?').get('u1').b, 10000, 'the balance is whole again');
+  eq(env.DB._db.prepare('SELECT COALESCE(SUM(amount_cents),0) b FROM wallet_entries WHERE user_id=?').get('u1').b, 10000 - r.order.delivery_fee_cents, 'the balance is back except the delivery');
 });
 await t('a returned order takes its cashback back', async () => {
   const env = makeEnv(); seed(env);
@@ -462,6 +465,70 @@ await t('a basket that spans stores is delivered store by store, and each store 
   eq(sum, whole, 'the shares add up to the order cashback exactly');
   const again = await markDelivered(env, { orderId: r.order.id, actor: 'shop1', merchantId: 1 });
   eq(again.credited, false, 'a second tap credits nothing');
+});
+
+console.log('11. the delivery and the pass');
+await t('a cancelled order gives its pass delivery back', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  db.prepare("INSERT INTO delivery_passes (user_id,deliveries_total,deliveries_left,price_cents) VALUES ('u1',3,3,3000)").run();
+  cart(env, 'cp', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const r = await placeOrder(env, { userId: 'u1', cartId: 'cp', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k41' });
+  ok(!r.error, 'the order used the pass: ' + JSON.stringify(r));
+  eq(r.pass_used, true, 'the pass paid the delivery');
+  eq(db.prepare('SELECT deliveries_left n FROM delivery_passes').get().n, 2, 'one delivery came off the pass');
+  const c = await cancelOrder(env, { publicId: r.order.public_id, userId: 'u1' });
+  eq(c.order.status, 'cancelled', 'cancelled');
+  eq(db.prepare('SELECT deliveries_left n FROM delivery_passes').get().n, 3, 'the delivery came back to the pass');
+});
+await t('a return gives the pass delivery back once, and keeps the delivery money', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  db.prepare("INSERT INTO delivery_passes (user_id,deliveries_total,deliveries_left,price_cents) VALUES ('u1',3,3,3000)").run();
+  cart(env, 'cr', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const r = await placeOrder(env, { userId: 'u1', cartId: 'cr', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'wallet', idemKey: 'k42' });
+  db.prepare("UPDATE orders SET status='packed' WHERE id=?").run(r.order.id);
+  const ret = await returnOrder(env, { publicId: r.order.public_id, userId: 'u1' });
+  ok(!ret.error, 'returned: ' + JSON.stringify(ret));
+  eq(db.prepare('SELECT deliveries_left n FROM delivery_passes').get().n, 3, 'the delivery is back on the pass');
+  eq(ret.refunded_cents, 5000, 'the goods money came back');
+  const again = await returnOrder(env, { publicId: r.order.public_id, userId: 'u1' });
+  eq(again.already, true, 'a second return does nothing');
+  eq(db.prepare('SELECT deliveries_left n FROM delivery_passes').get().n, 3, 'and does not put a second delivery back');
+});
+await t('a clawback never takes the wallet below zero', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  cart(env, 'cc', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const r = await placeOrder(env, { userId: 'u1', cartId: 'cc', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k43' });
+  await markDelivered(env, { orderId: r.order.id, actor: 'admin' });
+  const earn = Number(db.prepare("SELECT amount_cents a FROM wallet_entries WHERE order_id=? AND type='EARN'").get(r.order.id).a);
+  ok(earn > 0, 'cashback credited');
+  // He spends the cashback, then returns the order: the clawback is capped at what is left.
+  db.prepare("INSERT INTO wallet_entries (user_id,type,amount_cents,idem_key,note) VALUES ('u1','SPEND',?, 'spend:test','اختبار')").run(-earn);
+  db.prepare("INSERT INTO wallet_entries (user_id,type,amount_cents,idem_key,note) VALUES ('u1','SPEND',-10000,'spend:all','اختبار')").run();
+  const bal = Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) b FROM wallet_entries WHERE user_id=?').get('u1').b);
+  eq(bal, 0, 'the wallet is empty');
+  const ret = await returnOrder(env, { publicId: r.order.public_id, userId: 'u1' });
+  ok(!ret.error, 'returned: ' + JSON.stringify(ret));
+  eq(ret.clawed_back_cents, 0, 'nothing to claw back');
+  ok(Number(db.prepare('SELECT COALESCE(SUM(amount_cents),0) b FROM wallet_entries WHERE user_id=?').get('u1').b) >= 0, 'the wallet never goes below zero');
+});
+
+await t('the delivery fee and the pass price are the shop numbers in settings, not constants', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  db.prepare("UPDATE settings SET value='2500' WHERE key='delivery_fee_cents'").run();
+  cart(env, 'cs', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const r = await placeOrder(env, { userId: 'u1', cartId: 'cs', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k51' });
+  eq(r.delivery_fee_cents, 2500, 'the order charges the number in settings');
+  db.prepare("UPDATE settings SET value='3500' WHERE key='pass_price_cents'").run();
+  db.prepare("UPDATE settings SET value='20' WHERE key='pass_deliveries'").run();
+  const p2 = await activatePass(env, { userId: 'u1', deliveries: null, priceCents: null });
+  ok(!p2.error, 'the pass is activated: ' + JSON.stringify(p2));
+  const row = db.prepare('SELECT price_cents p, deliveries_total d FROM delivery_passes ORDER BY id DESC LIMIT 1').get();
+  eq(row.p, 3500, 'the pass is sold at the price in settings');
+  eq(row.d, 20, 'with the delivery count in settings');
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

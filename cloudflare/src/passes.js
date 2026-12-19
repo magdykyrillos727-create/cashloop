@@ -30,8 +30,17 @@ export function spendPassStatement(env, passId) {
 }
 
 export async function activatePass(env, { userId, deliveries, priceCents, paidVia = 'transfer', activatedBy = 'admin', note = null }) {
-  const n = Math.max(1, Math.min(500, Math.round(Number(deliveries) || PASS_DELIVERIES)));
-  const price = Math.max(0, Math.round(Number(priceCents == null ? PASS_PRICE_CENTS : priceCents)));
+  // The shop's own numbers, from settings, with the code's numbers as the fallback: a pass sold at one price and
+  // printed at another is money the customer did not agree to.
+  const setN = async (key, fallback) => {
+    try {
+      const r = await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();
+      const v = Number(r && r.value);
+      return Number.isFinite(v) && v > 0 ? Math.round(v) : fallback;
+    } catch (e) { return fallback; }
+  };
+  const n = Math.max(1, Math.min(500, Math.round(Number(deliveries) || await setN('pass_deliveries', PASS_DELIVERIES))));
+  const price = Math.max(0, Math.round(Number(priceCents == null ? await setN('pass_price_cents', PASS_PRICE_CENTS) : priceCents)));
   const res = await env.DB.prepare(
     `INSERT INTO delivery_passes (user_id, deliveries_total, deliveries_left, price_cents, paid_via, activated_by, note)
      VALUES (?,?,?,?,?,?,?)`

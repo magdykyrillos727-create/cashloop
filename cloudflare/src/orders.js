@@ -12,7 +12,18 @@
 import { balanceCents, keyFor, refundStatements } from './wallet.js';
 import { nextPass, spendPassStatement, passLeft } from './passes.js';
 
-const DELIVERY_FEE_CENTS = 2000;   // the 20 EGP delivery line, charged when no pass pays for it
+const DELIVERY_FEE_CENTS = 2000;   // the fallback when settings has no number: the 20 EGP delivery line
+
+// The delivery price is the shop's number, kept in settings, not a constant in the code: the same 20 EGP has to
+// be the one the quote shows, the one the order charges and the one the invoice prints.
+export async function deliveryFeeCents(env) {
+  try {
+    const r = await env.DB.prepare("SELECT value FROM settings WHERE key='delivery_fee_cents'").first();
+    const n = Number(r && r.value);
+    if (Number.isFinite(n) && n >= 0) return Math.round(n);
+  } catch (e) { /* no settings table: the fallback is the rule */ }
+  return DELIVERY_FEE_CENTS;
+}
 
 // The courier calls this number, so it is required and it has to be a real Egyptian mobile.
 // Accepts 01xxxxxxxxx, 1xxxxxxxxx, +201xxxxxxxxx and 00201xxxxxxxxx; stores the 11-digit local form.
@@ -46,7 +57,7 @@ async function priceCart(env, cartId, frozen) {
             p.cashback_kind, p.cashback_value, pv.size AS variant_size, pv.id AS real_variant, pv.stock AS variant_stock,
             COALESCE(p.hidden,0) AS hidden, p.price_on_request, p.merchant_id,
             cr.kind AS cat_cashback_kind, cr.value AS cat_cashback_value,
-            COALESCE(pv.price_cents, p.price_cents) AS price_cents
+            COALESCE(NULLIF(pv.price_cents,0), p.price_cents) AS price_cents
        FROM ${source} ci
        LEFT JOIN products p ON p.id = ci.product_id
        LEFT JOIN product_variants pv ON pv.id = ci.variant_id AND pv.product_id=p.id
@@ -214,7 +225,7 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   // and the delivery is taken off the pass inside the same batch that creates the order.
   const pass = allCollectOnly ? null : await nextPass(env, userId);
   const passId = pass ? pass.id : null;
-  const deliveryFee = allCollectOnly ? 0 : (passId ? 0 : DELIVERY_FEE_CENTS);
+  const deliveryFee = allCollectOnly ? 0 : (passId ? 0 : await deliveryFeeCents(env));
   const total = subtotal + deliveryFee;
   if (frozen && (subtotal !== frozen.subtotal || deliveryFee !== frozen.delivery || total !== frozen.total)) {
     return { error: 'الإجمالي أو التوصيل اتغير، راجع الفاتورة تاني', code: 409, rule: 'price_changed' };
@@ -268,7 +279,7 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
          LEFT JOIN product_variants v ON v.id=json_extract(j.value,'$.variant_id') AND v.product_id=p.id
          WHERE p.id IS NULL OR COALESCE(p.hidden,0)<>0 OR p.in_stock<>1 OR COALESCE(p.price_on_request,0)<>0
             OR (json_extract(j.value,'$.variant_id') IS NOT NULL AND (v.id IS NULL OR v.stock<json_extract(j.value,'$.qty')))
-            OR COALESCE(v.price_cents,p.price_cents)<>json_extract(j.value,'$.unit_price_cents')
+            OR COALESCE(NULLIF(v.price_cents,0),p.price_cents)<>json_extract(j.value,'$.unit_price_cents')
        ) AND (? IS NULL OR EXISTS (SELECT 1 FROM delivery_passes WHERE id=? AND deliveries_left>0))` : ''}${walletGuard}`
     ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, addrText, tel || null, ip ? String(ip) : null, subtotal, deliveryFee, earnable, total, passId,
       ...(frozen ? [frozen.intentId, userId, JSON.stringify(frozen.items), passId, passId] : []),
@@ -282,9 +293,13 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   ).bind(userId, -total, keyFor.spend(id), id));
   // Taken in the same transaction as the order: an order that fails cannot eat a delivery, and a
   // delivery cannot be spent twice.
-  if (passId) stmts.push(frozen
-    ? env.DB.prepare('UPDATE delivery_passes SET deliveries_left=deliveries_left-1 WHERE id=? AND deliveries_left>0 AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)').bind(passId, id)
-    : spendPassStatement(env, passId));
+  let passStmt = null;
+  if (passId) {
+    passStmt = frozen
+      ? env.DB.prepare('UPDATE delivery_passes SET deliveries_left=deliveries_left-1 WHERE id=? AND deliveries_left>0 AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)').bind(passId, id)
+      : spendPassStatement(env, passId);
+    stmts.push(passStmt);
+  }
   for (const l of lines) {
     stmts.push(env.DB.prepare(
       `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
@@ -342,6 +357,21 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
     return { error: 'الطلب ماتسجّلش، جرّب تاني', code: 500 };
   }
 
+  if (passId && !frozen) {
+    // A pass that paid the delivery must actually have been decremented. The statement is guarded by
+    // deliveries_left>0, so a pass spent by another order in the same moment writes nothing - and an order that
+    // took a free delivery from a pass that did not move is a delivery nobody paid for.
+    const at = stmts.findIndex((x) => x === passStmt);
+    const passChanges = at >= 0 && batchRes && batchRes[at] && batchRes[at].meta ? Number(batchRes[at].meta.changes) : 0;
+    if (!passChanges) {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE id=? AND status='placed'").bind(order.id),
+        env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
+          .bind(order.id, 'placed', 'cancelled', 'system', 'التوصيلة ما اتحسبتش'),
+      ]);
+      return { error: 'التوصيلة خلصت قبل الطلب. راجع الباقة أو ادفع التوصيل.', code: 409, rule: 'pass_empty', order_id: order.id };
+    }
+  }
   if (wallet) {
     // Belt and braces: the guard above makes both rows or neither. If a future edit breaks that, an order
     // with no SPEND row is cancelled here rather than handed to the shop as a free one.
@@ -516,6 +546,16 @@ export async function adoptGuestWallet(env, { userId, deviceId, phone }) {
 // The two windows on an order's life: before the shop packs it, a cancel; after that, a return. Both end in
 // the same place for money - one REFUND entry, keyed once - so a customer who paid from the wallet never
 // loses the money because the goods were already on the van.
+// The delivery the pass paid for, given back when the goods never went out. Guarded by the order's new status,
+// so a second cancel or return cannot put the same delivery back twice.
+function giveBackPass(env, order, status) {
+  if (!order.pass_id) return [];
+  return [env.DB.prepare(
+    `UPDATE delivery_passes SET deliveries_left = deliveries_left + 1
+      WHERE id=? AND EXISTS (SELECT 1 FROM orders WHERE id=? AND status=?)`
+  ).bind(order.pass_id, order.id, status)];
+}
+
 const CANCELLABLE = ['placed', 'confirmed'];
 const RETURNABLE = ['packed', 'out_for_delivery', 'delivered'];
 
@@ -533,6 +573,8 @@ async function cancelRows(env, order, actor) {
       .bind(order.id, order.status, 'cancelled', actor || 'customer', 'اتلغي قبل التسليم'),
     // keepCashback: a cancelled order was never delivered, so there is no cashback to claw back.
     ...refundStatements(env, { order, goodsCents: paid, keepCashback: true }),
+    // A delivery the pass paid for comes back to the pass: the goods never went out, so the delivery was not used.
+    ...giveBackPass(env, order, 'cancelled'),
   ];
   await env.DB.batch(stmts);
   return { order: { ...order, status: 'cancelled' }, refunded_cents: paid,
@@ -564,14 +606,23 @@ export async function returnOrder(env, { publicId, orderId, userId, actor, reaso
   const earn = await env.DB.prepare("SELECT amount_cents FROM wallet_entries WHERE order_id=? AND type='EARN'").bind(order.id).first();
   const paid = spend ? -Number(spend.amount_cents) : 0;
   const note = reason ? 'مرتجع: ' + String(reason).slice(0, 200) : 'مرتجع';
+  // The goods come back, the delivery does not: the van went out and did its work. So the refund is what was
+  // paid for the goods alone, and the 20 EGP (or the pass delivery) stays with the shop.
+  const goodsBack = Math.max(0, paid - Number(order.delivery_fee_cents || 0));
+  // A clawback can never take the wallet below zero: the cashback may already be spent, and a negative balance
+  // is the one state the ledger does not allow.
+  const balNow = await balanceCents(env, order.user_id);
+  const claw = Math.max(0, Math.min(Number(earn ? earn.amount_cents : 0), Math.max(0, balNow)));
   const stmts = [
     env.DB.prepare("UPDATE orders SET status='returned', updated_at=datetime('now') WHERE id=? AND status IN ('packed','out_for_delivery','delivered')").bind(order.id),
     env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
       .bind(order.id, order.status, 'returned', actor || 'customer', note),
-    ...refundStatements(env, { order: { ...order, cashback_cents: earn ? Number(earn.amount_cents) : 0 }, goodsCents: paid }),
+    ...refundStatements(env, { order: { ...order, cashback_cents: claw }, goodsCents: goodsBack }),
+    ...giveBackPass(env, order, 'returned'),
   ];
   await env.DB.batch(stmts);
   const fresh = await env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(order.id).first();
-  return { order: fresh, refunded_cents: paid, clawed_back_cents: earn ? Number(earn.amount_cents) : 0,
+  return { order: fresh, refunded_cents: goodsBack, delivery_kept_cents: Math.max(0, paid - goodsBack),
+    clawed_back_cents: claw, cashback_kept_cents: Math.max(0, Number(earn ? earn.amount_cents : 0) - claw),
     balance_cents: await balanceCents(env, order.user_id) };
 }
