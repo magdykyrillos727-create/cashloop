@@ -523,7 +523,11 @@ function prodRow(p,sub){
  // one colour's sizes instead of all seventy-two chips.
  // A garment can also come in one colour: nine rows labelled S..6X-Large are sizes, not sellable units, and
  // a shirt card that says "الوحدة" over a size is the same mistake as printing the sizes eight times.
- const sizeLike={test:x=>isSizeLabel(x)};
+ // A strip and a box are units; وسط and كبير are sizes. One word for the row, chosen by the chips it holds, so a
+// pharmacy card does not say «الحجم» over «شريط» and a pizza card does not say «الوحدة» over «كبير».
+const PACK_WORD=/^(شريط|علبة|علبه|كبسولة|كبسوله|كبسولات|امبول|أمبول|امبولات|فيال|كيس|اكياس|أكياس|زجاجة|زجاجه|برطمان|ساشيه|عبوة|عبوه)$/;
+const wordForUnits=(labels)=>labels.length&&labels.every(l=>PACK_WORD.test(String(l).trim()))?t('الوحدة','Unit'):t('الحجم','Size');
+const sizeLike={test:x=>isSizeLabel(x)};
  const labels=uvs.map(v=>normSize(String(v.unit_label||v.size||'').trim()));
  const sizeRows=labels.filter(x=>sizeLike.test(x)).length;
  // One size is still a size: a shirt that only comes in L was called a "unit" and the card said الوحدة.
@@ -535,7 +539,7 @@ function prodRow(p,sub){
   // a restaurant product did nothing. The photo and the name open the page; the chips and counter stay buttons.
   return `<div class="card prodvar"><div class="row"><a class="emoji" href="${pHref(p)}">${thumb(p)}</a><div class="grow"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</a>
  <div class="sub">${esc([sub,arUnit(p.unit)].filter(x=>x&&/[\u0600-\u06FF]/.test(x)).join(' · '))}</div>${p.description?`<div class="sub desc">${esc(p.description)}</div>`:''}<div class="sub">${out?`<span class="bad">خلص</span>`:`<b>${priceTxt(p,u)}</b>`}</div></div></div>
- <div class="chiprow"><span class="chiplabel">${t('الحجم','Size')}</span><div class="sizes">${uvs.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickUnit(${p.id},${x.id})">${esc(x.unit_label||'')}${x.price>0?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>
+ <div class="chiprow"><span class="chiplabel">${wordForUnits(labels)}</span><div class="sizes">${uvs.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickUnit(${p.id},${x.id})">${esc(x.unit_label||'')}${x.price>0?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>
  <div class="row">${out?'':qtyCtl(p,k,q)}</div></div>`}
  if(p.service){const k=keyOf(p);const q=qtyOf(p.merchant_id,k);
   const cbAmt=p.cashback_bp?Math.floor(p.price*p.cashback_bp/10000):0;
@@ -727,7 +731,7 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  add(t('الحجم','Size'),chosenLabel||arUnit(p.unit)||arForm(p.unit)||p.unit);
  const basePrice=(chosenNow&&chosenNow.price>0)?chosenNow.price:(cheapest?cheapest.price:p.price);
  const colourChips=pageCols.length>1?`<div class="chiprow"><span class="chiplabel">${t('اللون','Colour')}</span><div class="sizes">${pageCols.map(c=>'<button class="chip '+(c===pageCol?'on':'')+'" onclick="pickColour('+p.id+',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')}</div></div>`:'';
- const unitChips=units.length?`<div class="chiprow"><span class="chiplabel">${t('الحجم','Size')}</span><div class="sizes">${units.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''}" onclick="pickUnit(${p.id},${x.id});route(true)">${esc(x.unit_label||x.kind)} · ${fmt(x.price)}</button>`).join('')}</div></div>`:'';
+ const unitChips=units.length?`<div class="chiprow"><span class="chiplabel">${wordForUnits(units.map(x=>x.unit_label||x.kind||''))}</span><div class="sizes">${units.map(x=>`<button class="chip sz ${x.id===SU[p.id]?'on':''}" onclick="pickUnit(${p.id},${x.id});route(true)">${esc(x.unit_label||x.kind)} · ${fmt(x.price)}</button>`).join('')}</div></div>`:'';
  const sizeChips=sizes.length>1?`<div class="chiprow"><span class="chiplabel">${t('الحجم','Size')}</span><div class="sizes">${sizes.map(x=>`<button class="chip sz ${x.id===SV[p.id]?'on':''} ${x.stock<1?'off':''}" ${x.stock<1?'disabled':''} onclick="pickSize(${p.id},${x.id});route(true)">${esc(sizeInSet(x.size,pageYears)||'')}${x.price>0&&x.price!==p.price?` · ${fmt(x.price)}`:''}</button>`).join('')}</div></div>`:'';
  const chosen=(units.find(x=>x.id===SU[p.id])||null)||(sizes.find(x=>x.id===SV[p.id])||null);
  // السطر تحت الصورة: الصورة بتبان علبة كاملة والبيع بشريط، فبنقولها على صفحة الصنف بس — مش على الكروت

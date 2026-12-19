@@ -36,11 +36,12 @@ check('an invoice line says which size it is', /\(l\.variant_label\|\|l\.vlabel\
 check('the size travels with the line the page keeps for itself', /const vlabel=uv\?String\(uv\.unit_label\|\|uv\.size\|\|''\):'';/.test(page));
 
 // 4. One word for it: «الحجم» on every size row, never «الوحدة» over a size and «المقاس» over another.
-const unitLabels = (page.match(/chiplabel">\$\{t\('الوحدة','Unit'\)\}/g) || []).length;
-const sizeLabels = (page.match(/chiplabel">\$\{t\('المقاس','Size'\)\}/g) || []).length;
-const oneWord = (page.match(/الحجم','Size'\)\}/g) || []).length;
-check('every size row is labelled «الحجم»', unitLabels === 0 && sizeLabels === 0 && oneWord >= 3,
-  `الوحدة ${unitLabels} · المقاس ${sizeLabels} · الحجم ${oneWord}`);
+// One word for a size row, and the pharmacy's pack words keep «الوحدة»: a strip and a box are units, not sizes.
+const hardcoded = (page.match(/chiplabel">\$\{t\('(الوحدة|المقاس)','(Unit|Size)'\)\}/g) || []).length;
+check('no size row is hardcoded to «المقاس» or «الوحدة»', hardcoded === 0, `${hardcoded} hardcoded labels`);
+check('the row word is chosen by what the chips are', /const wordForUnits=\(labels\)=>/.test(page)
+  && /wordForUnits\(labels\)/.test(page) && /wordForUnits\(units\.map/.test(page));
+check('the product page details line follows the chosen size', /add\(t\('الحجم','Size'\),chosenLabel/.test(page));
 
 for (const l of out) if (l.startsWith('FAIL')) console.log(l);
 console.log(`\n${out.length - failed}/${out.length} checks passed`);
