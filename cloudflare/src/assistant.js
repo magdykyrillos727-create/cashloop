@@ -2442,7 +2442,7 @@ async function loadCart(env, caller) {
          FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id
          LEFT JOIN merchants m ON m.id = p.merchant_id
         WHERE c.status='open' AND ` + (uid ? 'c.user_id=?' : 'c.device_id=?') + `
-        ORDER BY ci.id LIMIT 40`
+        ORDER BY ci.id DESC LIMIT 40`
     ).bind(uid || dev).all();
     const list = (q && q.results) || [];
     return {

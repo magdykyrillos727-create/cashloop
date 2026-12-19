@@ -2172,11 +2172,14 @@ async function handle(req, env, url) {
         const b = await req.json().catch(() => null);
         if (!b || !Array.isArray(b.items) || !b.items.length) return bad('items مطلوبين');
         const userId = who.userId || ('guest:' + who.deviceId);
+        // Both are required, not optional: without a key a double tap is two orders, and without the total the
+        // server has nothing to check its own price against, so a stale drawer is charged at the new price.
         const idemKey = b.idem_key ? String(b.idem_key).slice(0, 64) : null;
-        if (b.shown_total && idemKey) {
-          const existing = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
-          if (existing) return json({ order: existing, duplicate: true });
+        if (!idemKey || !b.shown_total) {
+          return bad('idem_key و shown_total مطلوبين: من غيرهم الطلب ممكن يتكرر أو يتسعّر غلط', 400);
         }
+        const existing = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+        if (existing) return json({ order: existing, duplicate: true });
         const lines = b.items.map((it) => ({
           merchant_id: Number(it.merchant_id) || 0,
           product_id: Number(it.product_id) || 0,
@@ -2244,7 +2247,7 @@ async function handle(req, env, url) {
           userId, cartId: cart.id, merchantId: null,
           address: b.address || null, phone: b.phone, ip: clientIp(req), payment: b.payment || 'cash',
           idemKey,
-          shownTotal: b.shown_total ? { ...b.shown_total, items: priced.map(l => ({product_id:l.product_id,variant_id:l.variant_id||null,qty:l.qty,unit_price_cents:l.unit})) } : null,
+          shownTotal: { ...b.shown_total, items: priced.map(l => ({product_id:l.product_id,variant_id:l.variant_id||null,qty:l.qty,unit_price_cents:l.unit})) },
         });
         if (r.error && ['wallet_all_or_nothing','price_changed'].includes(r.rule)) {
           const undo = [];

@@ -2886,6 +2886,7 @@ window.fetch = async function(u, o){
       return resp(await worker('/api/orders/direct','POST',{
         items, address: b.address || null, payment: b.payment || 'cash',
         idem_key: b.idem_key || b.idemKey || null,
+        shown_total: b.shown_total || null,
       }));
     }
     if(path==='orders' && method==='GET'){

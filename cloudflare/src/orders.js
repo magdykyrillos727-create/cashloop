@@ -9,7 +9,7 @@
 //   4. close the cart
 // If any statement in the batch fails, none of it applies.
 
-import { creditCashback, balanceCents, keyFor, refundStatements } from './wallet.js';
+import { balanceCents, keyFor, refundStatements } from './wallet.js';
 import { nextPass, spendPassStatement, passLeft } from './passes.js';
 
 const DELIVERY_FEE_CENTS = 2000;   // the 20 EGP delivery line, charged when no pass pays for it
@@ -98,6 +98,15 @@ export function lineCashbackCents(line, merchantBp) {
   return Math.floor((gross * (Number(merchantBp) || 0)) / 10000);
 }
 
+// An account is a person when it carries a number. A guest id and an account with no number are both refused
+// cashback: money credited to a device is money nobody can sign in for.
+async function phoneTied(env, userId) {
+  const id = String(userId || '');
+  if (!id || id.startsWith('guest:')) return false;
+  const u = await env.DB.prepare('SELECT phone FROM users WHERE id=?').bind(id).first();
+  return !!(u && normalizePhone(u.phone));
+}
+
 // The one sentence the wallet rule is: the whole order from the wallet, or nothing. A part-payment
 // would need a second settlement rule (what happens to the rest if the cash never arrives), and the app
 // has none - so this is a rule, not a balance check that happens to fail.
@@ -118,9 +127,22 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   // The daily cap has two keys that belong to the customer: the account/device and the number. Either one
   // passing the limit refuses the order. The network address is counted and reported, never enforced: a home,
   // a cafe or a shop shares one address, and a cap on it would stop a whole building after twenty orders.
+  // A replay is not a new order: the same key is answered with the order it made, before the cap counts it and
+  // before the basket is read - the first order already closed that basket, and a second tap must not be told
+  // «السلة اتقفلت» about the order it just placed.
+  if (idemKey) {
+    const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+    if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
+      delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
+      merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
+  }
+
   const cap = Number(env && env.ORDER_DAILY_CAP) > 0 ? Number(env.ORDER_DAILY_CAP) : ORDER_DAILY_CAP;
   const since = "placed_at >= datetime('now','-1 day') AND status<>'cancelled'";
-  const byUser = await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE user_id=? AND ${since}`).bind(userId).first();
+  // The cap belongs to the account and the number, never to a device header: a header can be cleared, so a cap
+  // counted on it is a cap the customer can reset by opening a private window. A guest is counted by number.
+  const isGuest = String(userId).startsWith('guest:');
+  const byUser = isGuest ? null : await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE user_id=? AND ${since}`).bind(userId).first();
   const byPhone = tel ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE phone=? AND ${since}`).bind(tel).first() : null;
   const byIp = ip ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE client_ip=? AND ${since}`).bind(String(ip)).first() : null;
   const userCount = Number(byUser && byUser.n) || 0;
@@ -200,6 +222,12 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   // Cashback is earned on cash actually paid. An order paid from the wallet is paid with money the
   // customer already holds, so it earns none; the cash share of an order is all of it or none of it.
   if (payment === 'wallet') cashback = 0;
+  // Cashback is an account's money, and an account is a person only when it carries a number. A device is not a
+  // person: nothing is credited to a guest id, and nothing is held on the device waiting for a sign-up. The order
+  // goes through and earns nothing until the account is tied to a number. The page's quote is still the
+  // rate-based number, so a quote built before this rule does not fail on it.
+  const tied = await phoneTied(env, userId);
+  const earnable = tied ? cashback : 0;
   if (shownTotal && (subtotal !== shownTotal.subtotal || deliveryFee !== shownTotal.delivery || total !== shownTotal.total || cashback !== shownTotal.cashback)) {
     return { error: 'الإجمالي أو التوصيل أو الكاش باك اتغير. راجع الفاتورة تاني.', code: 409, rule: 'price_changed' };
   }
@@ -209,12 +237,6 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   // A double tap must be harmless even if the UI guard misses: the same idem_key can only ever
   // make one order. The unique index on (user_id, idem_key) is what enforces it, and a losing
   // second write finds the first order and returns it instead of charging again.
-  if (idemKey) {
-    const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
-    if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
-      delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
-      merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
-  }
 
   // The rule, said out loud and checked before anything is written: a wallet order is paid by the wallet
   // in full, or it is not placed at all. There is no part-payment rule, so a balance below the total is
@@ -248,7 +270,7 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
             OR (json_extract(j.value,'$.variant_id') IS NOT NULL AND (v.id IS NULL OR v.stock<json_extract(j.value,'$.qty')))
             OR COALESCE(v.price_cents,p.price_cents)<>json_extract(j.value,'$.unit_price_cents')
        ) AND (? IS NULL OR EXISTS (SELECT 1 FROM delivery_passes WHERE id=? AND deliveries_left>0))` : ''}${walletGuard}`
-    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, addrText, tel || null, ip ? String(ip) : null, subtotal, deliveryFee, cashback, total, passId,
+    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, addrText, tel || null, ip ? String(ip) : null, subtotal, deliveryFee, earnable, total, passId,
       ...(frozen ? [frozen.intentId, userId, JSON.stringify(frozen.items), passId, passId] : []),
       ...(wallet ? [userId, total] : [])),
   ];
@@ -277,7 +299,9 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   // The basket the customer keeps: only the lines that went into this order leave it. A basket that still
   // holds another store's lines stays open, so nothing is lost by ordering one store at a time.
   if (!frozen) {
-    if (merchantId) stmts.push(env.DB.prepare(
+    // Whatever went into this order leaves the basket - the whole basket on the direct path, one store's lines
+    // when a store was named. A basket that still holds lines stays open with them; an emptied one closes.
+    stmts.push(env.DB.prepare(
       `DELETE FROM cart_items WHERE cart_id=? AND EXISTS (
          SELECT 1 FROM order_items oi WHERE oi.order_id=(SELECT id FROM orders WHERE public_id=?)
            AND oi.product_id=cart_items.product_id AND IFNULL(oi.variant_id,0)=IFNULL(cart_items.variant_id,0))`
@@ -339,7 +363,10 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   const notOrdered = leftOut.map(l => ({ product_id: l.product_id, name: l.name_ar || l.name_en, merchant_id: l.merchant_id, qty: l.qty }));
   return {
     order, items: lines, subtotal_cents: subtotal, delivery_fee_cents: deliveryFee,
-    cashback_cents: cashback, merchant_count: merchantCount,
+    cashback_cents: earnable, merchant_count: merchantCount,
+    cashback_note: (!tied && cashback > 0)
+      ? 'الكاش باك بيتحسب على حساب مربوط برقم. الطلب تمام، والكاش باك هيتسجل أول ما تربط رقمك.'
+      : '',
     not_ordered: notOrdered,
     not_ordered_note: notOrdered.length
       ? `الطلب ده من محل واحد: ${notOrdered.map(l => l.name).join('، ')} فضلوا في السلة (محل تاني) ومش داخلين الطلب.`
@@ -380,18 +407,32 @@ export async function markDelivered(env, { orderId, actor }) {
   if (!['placed', 'confirmed', 'packed', 'out_for_delivery'].includes(order.status)) {
     return { error: 'الطلب ملغي أو مرتجع، مش بيتسلّم', code: 409, status: order.status, credited: false };
   }
-  const upd = await env.DB.prepare(
-    `UPDATE orders SET status='delivered', updated_at=datetime('now')
-      WHERE id=? AND status IN ('placed','confirmed','packed','out_for_delivery')`
-  ).bind(orderId).run();
-  if (!upd.meta || !upd.meta.changes) {
+  // The status, the event and the cashback are one write: a crash between them used to be able to deliver an
+  // order and never credit it, which is money the customer earned and cannot see. Every statement is guarded by
+  // the delivered status, so the batch is all of it or none of it.
+  const batch = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE orders SET status='delivered', updated_at=datetime('now')
+        WHERE id=? AND status IN ('placed','confirmed','packed','out_for_delivery')`
+    ).bind(orderId),
+    env.DB.prepare(
+      `INSERT INTO order_events (order_id,from_status,to_status,actor,note)
+       SELECT ?,?, 'delivered', ?, 'تم التسليم' WHERE EXISTS (SELECT 1 FROM orders WHERE id=? AND status='delivered')`
+    ).bind(orderId, order.status, actor || 'system', orderId),
+    env.DB.prepare(
+      `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
+       SELECT user_id, id, 'EARN', cashback_cents, ?, 'كاش باك' FROM orders
+        WHERE id=? AND status='delivered' AND COALESCE(cashback_cents,0)>0
+       ON CONFLICT(idem_key) DO NOTHING`
+    ).bind(keyFor.cashback(orderId), orderId),
+  ]);
+  const moved = Number(batch[0] && batch[0].meta && batch[0].meta.changes) || 0;
+  if (!moved) {
     const now = await env.DB.prepare('SELECT status FROM orders WHERE id=?').bind(orderId).first();
     return { error: 'الطلب اتغيّر قبل كده', code: 409, status: now && now.status, credited: false };
   }
-  await env.DB.prepare("INSERT INTO order_events (order_id,from_status,to_status,actor,note) VALUES (?,?,?,?,?)")
-    .bind(orderId, order.status, 'delivered', actor || 'system', 'تم التسليم').run();
-  const credited = await creditCashback(env, order);
-  return { order: { ...order, status: 'delivered' }, credited: credited.written };
+  const credited = Number(batch[2] && batch[2].meta && batch[2].meta.changes) > 0;
+  return { order: { ...order, status: 'delivered' }, credited };
 }
 
 // Cancelling before delivery. Only an order the shop has not packed yet can be cancelled, and a

@@ -350,13 +350,17 @@ await t('a device over the cap is refused, and the address alone does not refuse
   const db = env.DB._db;
   for (let i = 0; i < 20; i++) {
     db.prepare("INSERT INTO orders (public_id,user_id,address_text,phone,client_ip,subtotal_cents,total_cents,status,placed_at) VALUES (?,?,?,?,?,?,?, 'placed', datetime('now'))")
-      .run('CL-ONE' + i, 'guest:heavy', 'x', '0105555' + String(1000 + i), '41.33.1.9', 1000, 1000);
+      .run('CL-ONE' + i, 'guest:heavy', 'x', '01177777777', '41.33.1.9', 1000, 1000);
   }
   cart(env, 'c1', 'guest:heavy', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
   const heavy = await placeOrder(env, { userId: 'guest:heavy', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01177777777', ip: '41.33.1.9', payment: 'cash', idemKey: 'kh1' });
   eq(heavy.rule, 'order_cap');
-  eq(heavy.blocked_by, 'customer', 'the device is what ran out');
+  eq(heavy.blocked_by, 'phone', 'the number is what ran out, not the device');
   eq(heavy.ip_orders_24h, 20, 'the address is reported, not enforced');
+  // Clearing the device is not a way round the cap: a new guest id with the same number is refused too.
+  cart(env, 'c3', 'guest:newdevice', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const fresh = await placeOrder(env, { userId: 'guest:newdevice', cartId: 'c3', address: 'شارع الجمهورية 5', phone: '01177777777', ip: '41.33.2.2', payment: 'cash', idemKey: 'kn1' });
+  eq(fresh.rule, 'order_cap', 'a new device header does not reset the cap');
   cart(env, 'c2', 'guest:light', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
   const light = await placeOrder(env, { userId: 'guest:light', cartId: 'c2', address: 'شارع الجمهورية 5', phone: '01188888888', ip: '41.33.1.9', payment: 'cash', idemKey: 'kl1' });
   ok(!light.error, 'the neighbour on the same address still orders: ' + JSON.stringify(light));
@@ -394,6 +398,47 @@ console.log('9. no header nobody reads');
 await t('x-user-id is gone from the allowed headers', () => {
   const src = fs.readFileSync(path.join(here, 'src', 'index.js'), 'utf8');
   ok(!src.includes('x-user-id'), 'x-user-id still appears in index.js');
+});
+
+console.log('10. cashback belongs to an account tied to a number');
+await t('an account with no number orders fine, earns nothing, and nothing lands on the device', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  db.prepare("INSERT INTO users (id,phone,name,active,role) VALUES ('u9',NULL,'من غير رقم',1,'customer')").run();
+  cart(env, 'c9', 'u9', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const r = await placeOrder(env, { userId: 'u9', cartId: 'c9', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k21' });
+  ok(!r.error, 'the order goes through: ' + JSON.stringify(r));
+  eq(r.cashback_cents, 0, 'no cashback for an untied account');
+  ok(String(r.cashback_note || '').length > 0, 'and the answer says why');
+  eq(db.prepare('SELECT COALESCE(cashback_cents,0) c FROM orders WHERE id=?').get(r.order.id).c, 0, 'the order carries no cashback');
+  const d = await markDelivered(env, { orderId: r.order.id, actor: 'admin' });
+  eq(d.credited, false, 'delivery credits nothing');
+  eq(db.prepare("SELECT COUNT(*) n FROM wallet_entries WHERE order_id=?").get(r.order.id).n, 0, 'no ledger row on the order');
+  eq(db.prepare("SELECT COUNT(*) n FROM wallet_entries WHERE user_id LIKE 'guest:%'").get().n, 0, 'nothing on any device id');
+});
+await t('a guest order earns nothing at all', async () => {
+  const env = makeEnv(); seed(env);
+  cart(env, 'cg', 'guest:dev9', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const r = await placeOrder(env, { userId: 'guest:dev9', cartId: 'cg', address: 'شارع الجمهورية 5', phone: '01099998888', payment: 'cash', idemKey: 'k22' });
+  ok(!r.error, 'the guest still orders: ' + JSON.stringify(r));
+  eq(r.cashback_cents, 0, 'a device earns nothing');
+  eq(env.DB._db.prepare('SELECT COALESCE(cashback_cents,0) c FROM orders WHERE id=?').get(r.order.id).c, 0, 'and the order carries none');
+});
+await t('after the number is linked the cashback lands on the account', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  db.prepare("INSERT INTO users (id,phone,name,active,role) VALUES ('u8',NULL,'هيربط',1,'customer')").run();
+  cart(env, 'c8', 'u8', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const before = await placeOrder(env, { userId: 'u8', cartId: 'c8', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k23' });
+  eq(before.cashback_cents, 0, 'before the link: nothing');
+  db.prepare("UPDATE users SET phone='01012345678' WHERE id='u8'").run();
+  cart(env, 'c8b', 'u8', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const after = await placeOrder(env, { userId: 'u8', cartId: 'c8b', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k24' });
+  ok(after.cashback_cents > 0, 'after the link the order earns: ' + JSON.stringify(after.cashback_cents));
+  const d = await markDelivered(env, { orderId: after.order.id, actor: 'admin' });
+  eq(d.credited, true, 'delivery credits it');
+  const earn = db.prepare("SELECT user_id u, amount_cents a FROM wallet_entries WHERE order_id=? AND type='EARN'").get(after.order.id);
+  ok(earn && earn.u === 'u8' && earn.a === after.cashback_cents, 'the entry is on the account, not a device: ' + JSON.stringify(earn));
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
