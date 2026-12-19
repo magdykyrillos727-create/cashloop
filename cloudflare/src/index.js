@@ -283,6 +283,12 @@ const BUSY_BODY = { error: 'الخدمة مشغولة دلوقتي، جرّب ت
 const busyResponse = () => new Response(JSON.stringify(BUSY_BODY), {
   status: 503, headers: { 'content-type': 'application/json', 'retry-after': '600' },
 });
+// The ten-second window is a different wait from the daily allowance: it clears in seconds, and the screen
+// tells the customer to try again now rather than tomorrow. Same shape, its own code.
+const OVERLOADED_BODY = { error: 'الخدمة عليها ضغط دلوقتي، جرّب تاني بعد شوية', code: 'D1_OVERLOADED', retry_after_seconds: 10 };
+const overloadedResponse = () => new Response(JSON.stringify(OVERLOADED_BODY), {
+  status: 503, headers: { 'content-type': 'application/json', 'retry-after': '10' },
+});
 
 export default {
   async fetch(req, env, ctx) {
@@ -309,7 +315,7 @@ export default {
       // them rethrown because only the daily-allowance message was recognised here.
       if (/D1 DB is overloaded|Too many resources consumed within a 10 second window/i.test(msg)
           || /exceeded D1's free tier|row write limit|database is locked|SQLITE_BUSY/i.test(msg)) {
-        res = busyResponse();
+        res = /D1 DB is overloaded|Too many resources consumed within a 10 second window/i.test(msg) ? overloadedResponse() : busyResponse();
       } else {
         throw e;
       }
