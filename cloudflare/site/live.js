@@ -602,7 +602,10 @@
       el('h3', title, 'lv-name', detail);
       if (latin) { const label = el('small', latin, 'lv-latin', detail); label.dir = 'ltr'; }
       const unit = String(p.unit || '').trim();
-      const unitNode = unit || pack ? el('small', [...new Set([unit, pack].filter(Boolean))].join(' · '), 'lv-pack', detail) : null;
+      // مقاس واحد مكتوب بحرف (S/M/L) زي ما المنيو كتبه: بيتكتب «الحجم M» مش حرف سايب لوحده، لأن الحرف لوحده
+      // مش بيقول إنه مقاس. الحرف نفسه ما بيتغيرش، والحاجة اللي في المنيو بقت بتبان.
+      const loneSize = /^(?:S|M|L|XL|XXL)$/i.test(unit) ? unit : '';
+      const unitNode = unit || pack ? el('small', loneSize ? `الحجم ${loneSize}` : [...new Set([unit, pack].filter(Boolean))].join(' · '), 'lv-pack', detail) : null;
       const price = p.price_egp == null ? null : Math.round(p.price_egp * 100);
       // The card's price is the price of what he asked for: a quarter kilo of a 1 kg pack is 6.49, not 25.95.
       // The pack price stays underneath as the unit he is buying a share of, so nothing is hidden from him.
