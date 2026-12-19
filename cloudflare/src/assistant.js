@@ -4048,15 +4048,13 @@ async function respondCore(env, q, pending, caller, appCart) {
   // screen, the sentence names the brand, and the only thing left to ask is «أضيفه؟». So this turn is built from
   // the rows, not from a reading of the sentence, and the word is never reported as missing.
   let brand = brandOut.brand || null;
-  // The storefront only promotes a spelling when the question IS the brand: «كليرار» alone, not «عايز كليرار للزور».
-  // A sentence is read word by word here instead, and the first word the list resolves answers the whole turn - the
-  // customer said «كليرار» in a sentence, and the row he means is the brand's, not whatever shares letters with it.
-  if (!brand) {
-    for (const w of itemWords(query).map(norm).filter((x) => x && x.length >= 4).slice(0, 4)) {
-      const one = {};
-      const rows = await searchProducts(env, w, 12, { brandOut: one });
-      if (one.brand && rows.length) { brand = one.brand; hits = rows; break; }
-    }
+  // The storefront only promotes a spelling when the question IS the brand, and the sentence's own order puts the
+  // strip before the box. The sentence is read word by word here instead: the word the list resolves answers the
+  // whole turn, and the rows are the list's order, so the line is the row the card draws.
+  for (const w of itemWords(query).map(norm).filter((x) => x && x.length >= 4).slice(0, 4)) {
+    const one = {};
+    const rows = await searchProducts(env, w, 12, { brandOut: one });
+    if (one.brand && rows.length) { brand = one.brand; hits = rows; break; }
   }
   // The size decides the price, so it is settled on the rows before a basket or an invoice exists. A dish
   // whose units include the size said takes that unit's own price; a dish that has several sizes and heard
