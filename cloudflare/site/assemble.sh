@@ -32,6 +32,10 @@ python3 slim_p.py "$OUT"
 # بتوقف البناء بدل ما الفقد يعدي تاني.
 python3 ../scripts/check_variants.py "${CATALOGUE_JSON:-/tmp/catalogue.json}" "$OUT" || {
   echo "الأحجام مش مطابقة للكتالوج — البناء وقف"; exit 1; }
+# صورة واحدة على منتجين مختلفين: 15541 و15542 و15543 كان ليهم نفس الصورة، فالعميل شاف شريط أقراص تحت اسم
+# «٧ أكياس» وافتكر إن الاسم غلط. الفحص بيقارن بخط أساس محفوظ، وأي صورة مشتركة جديدة بتوقف البناء.
+python3 ../scripts/check_photo_unique.py || {
+  echo "صورة واحدة بقت على أكتر من منتج — البناء وقف"; exit 1; }
 # The collected photo for a product, applied to the rows before anything is projected from them: r.json and the
 # per-shard files both read these rows, so the picture is the same everywhere.
 python3 ../scripts/apply_image_map.py "$OUT"

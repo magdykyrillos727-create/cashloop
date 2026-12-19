@@ -1,0 +1,47 @@
+{
+ "note": "قبل/بعد: صورة واحدة كانت على ٣ منتجات مختلفة (كلير اير ٤ مجم: ٧ أقراص · ١٤ قرص · ٧ أكياس). الصورة اتشالت من التلاتة، والتصنيف «بخاخ ربو» اتصحح للأقراص. مأخوذة من D1 في ١٩ ديسمبر ٢٠٢٦ قبل الكتابة. الصورة اتشالت من التلاتة (15541 · 15542 · 15543) لأنها كانت واحدة على تلات منتجات مختلفة. التصنيف اتصلح للأقراص (15541 · 15542) لـ«أقراص تنفس»؛ 15543 حبيبات ولسه مستني تصنيف صحيح.",
+ "rows": [
+  {
+   "id": 15541,
+   "name_ar": "كلير اير 4 مجم 7 أقراص (شريط)",
+   "image_before": "/img/products/ext/dac60f0a6721b4cb.jpg",
+   "image_after": null,
+   "subcategory_before": "بخاخ ربو",
+   "subcategory_after": "أقراص تنفس"
+  },
+  {
+   "id": 15542,
+   "name_ar": "كلير اير 4 مجم 14 قرص (قابل للمضغ)",
+   "image_before": "/img/products/ext/dac60f0a6721b4cb.jpg",
+   "image_after": null,
+   "subcategory_before": "بخاخ ربو",
+   "subcategory_after": "أقراص تنفس"
+  },
+  {
+   "id": 15543,
+   "name_ar": "كلير اير 4 مجم 7 أكياس حبيبات",
+   "image_before": "/img/products/ext/dac60f0a6721b4cb.jpg",
+   "image_after": null,
+   "subcategory_before": "بخاخ ربو",
+   "subcategory_after": "بخاخ ربو (مستني قرار: مفيش تصنيف صحيح موجود للحبيبات)"
+  }
+ ],
+ "applied_at": "2026-12-19",
+ "after": [
+  {
+   "id": 15541,
+   "subcategory": "أقراص تنفس",
+   "image_url": null
+  },
+  {
+   "id": 15542,
+   "subcategory": "أقراص تنفس",
+   "image_url": null
+  },
+  {
+   "id": 15543,
+   "subcategory": "بخاخ ربو",
+   "image_url": null
+  }
+ ]
+}
