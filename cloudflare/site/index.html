@@ -1194,7 +1194,10 @@ R['/wallet']=async()=>{const w=await api('/wallet');await loadMe();
    :e.type==='REFUND'?t('مرتجع','Refund'):e.type==='CLAWBACK'?t('استرداد كاش باك المرتجع','Cashback taken back')
    :e.type==='SPEND'?t('استخدام رصيد','Balance used'):(e.type||t('حركة','Entry'));
  const wBal=(w.entries||[]).some(e=>typeof e.balance_after==='number'&&isFinite(e.balance_after));
- return why+`<div class="hero"><small>${t('رصيد المحفظة المتاح','Available wallet balance')}</small><b>${fmt(w.available)}</b>${w.held?`<small>${t('محجوز لأوردرات قيد التوصيل:','Held for orders on the way:')} ${fmt(w.held)}</small>`:''}</div>
+ // A returned order can take back cashback that was already spent, and the balance can go below zero. That is
+ // a debt the shop carries for the customer, and it says so instead of showing a minus sign and nothing else.
+ const owed=w.available<0?`<div class="sub bad">${t('عليك','You owe')} ${fmt(-w.available)} ${t('من كاش باك اتسحب بعد إرجاع','from cashback taken back after a return')}</div>`:'';
+ return why+`<div class="hero"><small>${t('رصيد المحفظة المتاح','Available wallet balance')}</small><b>${fmt(w.available)}</b>${w.held?`<small>${t('محجوز لأوردرات قيد التوصيل:','Held for orders on the way:')} ${fmt(w.held)}</small>`:''}${owed}</div>
  <a class="card" href="#/savings" style="display:block;text-decoration:none;color:inherit"><div class="sub">${t('إجمالي التوفير التراكمي','Total savings, all time')}</div><div style="font-size:34px;font-weight:800;margin:6px 0" class="ok">${fmt(w.savings.total)}</div><div class="sub">${t('كاش باك من أوردراتك','Cashback from your orders')} ${fmt(w.savings.cashback)} + ${t('توصيل','delivery')} ${fmt(w.savings.delivery)}</div>
  <div class="tot"><span>${t('الشهر ده','This month')}</span><span>${fmt(w.savings.this_month)}</span></div><div class="tot"><span>${t('السنة دي','This year')}</span><span>${fmt(w.savings.this_year)}</span></div>
  <div class="hint">${t('من أول أوردر ليك · عمره ما بينقص · الشهر والسنة جزء من الإجمالي','Since your first order · never goes down · month and year are slices of the total')}</div></a><h2>${t('سجل الحركات','Wallet activity')}</h2>

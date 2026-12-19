@@ -36,3 +36,4 @@ LIVE_OWNER_IDS = "62723170-c347-47ad-85c0-260e686ced7d"
 # for first, and the rest of the chain in src/assistant.js is only the safety net behind it.
 GEMINI_MODEL = "gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite"
 ORDER_DAILY_CAP = "20"
+PHONE_REQUIRED = "0"   # 1 = an order without a number is refused; flip after the new bundle is everywhere

@@ -103,18 +103,27 @@ export function lineCashbackCents(line, merchantBp) {
 // has none - so this is a rule, not a balance check that happens to fail.
 export const WALLET_RULE = 'الطلب من المحفظة يا كله من المحفظة يا يترفض';
 
-export async function placeOrder(env, { userId, cartId, merchantId, address, phone, payment, idemKey, frozen, shownTotal }) {
-  // Nothing is written before these two are real: an order without a phone or an address is a delivery
-  // nobody can make, and the customer finds out at the door instead of at the tap.
-  const tel = normalizePhone(phone);
-  if (!tel) return { error: 'اكتب رقم موبايل صح للمندوب (زي 01012345678)', code: 400, rule: 'phone_required' };
+export async function placeOrder(env, { userId, cartId, merchantId, address, phone, ip, payment, idemKey, frozen, shownTotal }) {
+  // The courier has to be able to call, and a number that is given must be real. The number only becomes
+  // MANDATORY with env.PHONE_REQUIRED: a page already open in a browser keeps working until the new bundle is
+  // everywhere, and a client that sends nothing is not turned away over a deploy's timing.
+  const rawPhone = String(phone == null ? '' : phone).trim();
+  const tel = normalizePhone(rawPhone);
+  if (rawPhone && !tel) return { error: 'رقم الموبايل مش مظبوط (زي 01012345678)', code: 400, rule: 'phone_invalid' };
+  if (!tel && String(env && env.PHONE_REQUIRED) === '1') {
+    return { error: 'اكتب رقم موبايل صح للمندوب (زي 01012345678)', code: 400, rule: 'phone_required' };
+  }
   const addrText = String(address == null ? '' : address).trim();
   if (addrText.length < 5) return { error: 'اكتب عنوان التوصيل بالتفصيل (الشارع وعلامة مميزة)', code: 400, rule: 'address_required' };
+  // The daily cap counts three keys, not one: a device id comes from a header and a header is free to change,
+  // so the number and the network address are counted too. All three together are what make the cap real.
   const cap = Number(env && env.ORDER_DAILY_CAP) > 0 ? Number(env.ORDER_DAILY_CAP) : ORDER_DAILY_CAP;
-  const today = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM orders WHERE user_id=? AND placed_at >= datetime('now','-1 day') AND status<>'cancelled'"
-  ).bind(userId).first();
-  if (today && Number(today.n) >= cap) {
+  const since = "placed_at >= datetime('now','-1 day') AND status<>'cancelled'";
+  const byUser = await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE user_id=? AND ${since}`).bind(userId).first();
+  const byPhone = tel ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE phone=? AND ${since}`).bind(tel).first() : null;
+  const byIp = ip ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM orders WHERE client_ip=? AND ${since}`).bind(String(ip)).first() : null;
+  const used = Math.max(Number(byUser && byUser.n) || 0, Number(byPhone && byPhone.n) || 0, Number(byIp && byIp.n) || 0);
+  if (used >= cap) {
     return { error: 'وصلت لحد الطلبات المسموح بيه في اليوم. جرّب بكرة أو كلّم المحل.', code: 429, rule: 'order_cap', cap };
   }
   if (!frozen) {
@@ -224,8 +233,8 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   const walletGuard = wallet ? ` ${frozen ? 'AND' : 'WHERE'} (SELECT COALESCE(SUM(amount_cents),0) FROM wallet_entries WHERE user_id=?) >= ?` : '';
   const stmts = [
     env.DB.prepare(
-      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,phone,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,pass_id,status)
-       SELECT ?,?,?,?,?,?,?,?,?,?,?,?, 'placed' ${frozen ? `WHERE EXISTS (
+      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,phone,client_ip,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,pass_id,status)
+       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?, 'placed' ${frozen ? `WHERE EXISTS (
          SELECT 1 FROM order_intents WHERE id=? AND user_id=? AND status='prepared' AND expires_at>=datetime('now')
        ) AND NOT EXISTS (
          SELECT 1 FROM json_each(?) j
@@ -235,7 +244,7 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
             OR (json_extract(j.value,'$.variant_id') IS NOT NULL AND (v.id IS NULL OR v.stock<json_extract(j.value,'$.qty')))
             OR COALESCE(v.price_cents,p.price_cents)<>json_extract(j.value,'$.unit_price_cents')
        ) AND (? IS NULL OR EXISTS (SELECT 1 FROM delivery_passes WHERE id=? AND deliveries_left>0))` : ''}${walletGuard}`
-    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, addrText, tel, subtotal, deliveryFee, cashback, total, passId,
+    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, addrText, tel || null, ip ? String(ip) : null, subtotal, deliveryFee, cashback, total, passId,
       ...(frozen ? [frozen.intentId, userId, JSON.stringify(frozen.items), passId, passId] : []),
       ...(wallet ? [userId, total] : [])),
   ];
@@ -276,8 +285,9 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   } else stmts.push(env.DB.prepare(`UPDATE order_intents SET status='placed', order_id=(SELECT id FROM orders WHERE public_id=?)
     WHERE id=? AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)`).bind(id, frozen.intentId, id));
 
+  let batchRes = null;
   try {
-    await env.DB.batch(stmts);
+    batchRes = await env.DB.batch(stmts);
   } catch (e) {
     // the only expected failure here is the idem_key unique index: someone else's tap won
     if (idemKey) {
@@ -307,7 +317,10 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   if (wallet) {
     // Belt and braces: the guard above makes both rows or neither. If a future edit breaks that, an order
     // with no SPEND row is cancelled here rather than handed to the shop as a free one.
-    const spent = await env.DB.prepare("SELECT 1 AS x FROM wallet_entries WHERE order_id=? AND type='SPEND'").bind(order.id).first();
+    const spendChanges = batchRes && batchRes[1] && batchRes[1].meta ? Number(batchRes[1].meta.changes) : 0;
+    const spent = spendChanges > 0
+      ? { x: 1 }
+      : await env.DB.prepare("SELECT 1 AS x FROM wallet_entries WHERE order_id=? AND type='SPEND'").bind(order.id).first();
     if (!spent) {
       await env.DB.batch([
         env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE id=? AND status='placed'").bind(order.id),
@@ -399,16 +412,26 @@ export async function cancelOrderByStaff(env, { orderId, actor }) {
 // account. The ledger rows and the orders they hang off move together, in one batch, so a refund on an old
 // order lands on the account instead of on a guest id nobody can sign in as. A key that already exists on the
 // account would collide on the unique idem_key, so in that case only the ledger moves.
-export async function adoptGuestWallet(env, { userId, deviceId }) {
+export async function adoptGuestWallet(env, { userId, deviceId, phone }) {
   const guestId = 'guest:' + deviceId;
+  const mine = normalizePhone(phone);
+  // A device is not a person. Only the orders whose number is the number signing in follow the account; on a
+  // shared phone the other person's orders and cashback stay where they are, untouched.
+  if (!mine) return { wallet_cents: 0, orders_moved: false, moved: 0, skipped: 'no_phone' };
   const clash = await env.DB.prepare(
     "SELECT 1 AS x FROM orders g JOIN orders u ON u.idem_key=g.idem_key AND u.user_id=? WHERE g.user_id=? AND g.idem_key IS NOT NULL LIMIT 1"
   ).bind(userId, guestId).first();
-  const moves = [env.DB.prepare('UPDATE wallet_entries SET user_id=? WHERE user_id=?').bind(userId, guestId)];
-  if (!clash) moves.push(env.DB.prepare('UPDATE orders SET user_id=? WHERE user_id=?').bind(userId, guestId));
+  const mineRows = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders WHERE user_id=? AND phone=?').bind(guestId, mine).first();
+  const moves = [
+    env.DB.prepare(
+      `UPDATE wallet_entries SET user_id=?
+        WHERE user_id=? AND order_id IN (SELECT id FROM orders WHERE user_id=? AND phone=?)`
+    ).bind(userId, guestId, guestId, mine),
+  ];
+  if (!clash) moves.push(env.DB.prepare('UPDATE orders SET user_id=? WHERE user_id=? AND phone=?').bind(userId, guestId, mine));
   await env.DB.batch(moves);
   const bal = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').bind(userId).first();
-  return { wallet_cents: bal ? bal.b : 0, orders_moved: !clash };
+  return { wallet_cents: bal ? bal.b : 0, orders_moved: !clash, moved: Number(mineRows && mineRows.n) || 0 };
 }
 
 // The two windows on an order's life: before the shop packs it, a cancel; after that, a return. Both end in
@@ -441,7 +464,13 @@ async function cancelRows(env, order, actor) {
 // exist - an order past `packed` could not be cancelled and had nowhere to go, and a wallet-paid customer's
 // money stayed with the shop. One REFUND (and, if the cashback was already credited, one CLAWBACK) with the
 // same idem_key rule, written in the same batch as the status, so a second return cannot move money twice.
-export async function returnOrder(env, { publicId, orderId, userId, actor, reason }) {
+export async function returnOrder(env, { publicId, orderId, userId, actor, reason, lines }) {
+  // A return is the whole order or nothing. A per-line return would need its own arithmetic (which line's
+  // money, which line's cashback) and this app has none, so a partial request is refused by name instead of
+  // quietly refunding everything.
+  if (Array.isArray(lines) && lines.length) {
+    return { error: 'الإرجاع كامل بس: كل الطلب أو مفيش', code: 400, rule: 'full_return_only' };
+  }
   const order = publicId
     ? await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(publicId).first()
     : await env.DB.prepare('SELECT * FROM orders WHERE id=?').bind(orderId).first();

@@ -49,7 +49,9 @@ function seed(env) {
     INSERT INTO products (id,merchant_id,name_ar,price_cents,in_stock,hidden) VALUES
       (101,1,'شاي العروسة 250 جم',5000,1,0),
       (102,1,'سكر 1 كجم',3000,1,0),
-      (201,2,'بنادول 500 مجم',1500,1,0);
+      (201,2,'بنادول 500 مجم',1500,1,0),
+      (103,1,'زيت عافية 2 لتر',8000,1,0),
+      (104,1,'زيت عافية 2 لتر + قرش',8001,1,0);
     INSERT INTO users (id,phone,name,active,role) VALUES ('u1','01000000001','مستخدم',1,'customer');
     INSERT INTO wallet_entries (user_id,type,amount_cents,idem_key,note) VALUES ('u1','EARN',10000,'seed:1','رصيد تجريبي');
   `);
@@ -138,6 +140,53 @@ await t('the same guarantee holds on the frozen /orders/direct path', async () =
   eq(db.prepare("SELECT status FROM order_intents WHERE id='oi1'").get().status, 'placed', 'the intent is spent');
 });
 
+await t('a balance exactly equal to the total pays and lands on zero', async () => {
+  const env = makeEnv(); seed(env);
+  cart(env, 'c1', 'u1', [{ merchant: 1, product: 103, qty: 1, price: 8000 }]);
+  const r = await placeOrder(env, { userId: 'u1', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'wallet', idemKey: 'ke1' });
+  ok(!r.error, 'no error: ' + JSON.stringify(r));
+  eq(env.DB._db.prepare('SELECT COALESCE(SUM(amount_cents),0) b FROM wallet_entries WHERE user_id=?').get('u1').b, 0, 'the balance is exactly zero');
+});
+await t('one piaster short is refused, and no order row is written', async () => {
+  const env = makeEnv(); seed(env);
+  cart(env, 'c1', 'u1', [{ merchant: 1, product: 104, qty: 1, price: 8001 }]);
+  const r = await placeOrder(env, { userId: 'u1', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'wallet', idemKey: 'ke2' });
+  eq(r.rule, 'wallet_all_or_nothing');
+  eq(env.DB._db.prepare('SELECT COUNT(*) n FROM orders').get().n, 0, 'no order row');
+});
+await t('two wallet orders at once, with enough for one, make one order', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  const items = [{ product_id: 103, variant_id: null, qty: 1, unit_price_cents: 8000 }];
+  for (const id of ['oi1', 'oi2']) {
+    db.prepare(`INSERT INTO order_intents (id,user_id,items_json,subtotal_cents,delivery_cents,total_cents,expires_at)
+                VALUES (?,?,?,8000,2000,10000,datetime('now','+5 minutes'))`).run(id, 'u1', JSON.stringify(items));
+  }
+  const frozenOf = (id) => ({ intentId: id, items, subtotal: 8000, delivery: 2000, total: 10000 });
+  const shown = { subtotal: 8000, delivery: 2000, total: 10000, cashback: 0 };
+  const [a, b] = await Promise.all([
+    placeOrder(env, { userId: 'u1', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'wallet', idemKey: 'kc1', frozen: frozenOf('oi1'), shownTotal: shown }),
+    placeOrder(env, { userId: 'u1', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'wallet', idemKey: 'kc2', frozen: frozenOf('oi2'), shownTotal: shown }),
+  ]);
+  const okCount = [a, b].filter((r) => !r.error).length;
+  eq(okCount, 1, 'exactly one order went through');
+  eq(env.DB._db.prepare('SELECT COUNT(*) n FROM orders').get().n, 1, 'one order row');
+  eq(env.DB._db.prepare("SELECT COUNT(*) n FROM wallet_entries WHERE type='SPEND'").get().n, 1, 'one SPEND row');
+});
+await t('a SPEND that writes no rows leaves no live order behind', async () => {
+  const env = makeEnv(); seed(env);
+  cart(env, 'c1', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 8000 }]);
+  const realPrepare = env.DB.prepare;
+  env.DB.prepare = (sql) => (String(sql).includes('INSERT INTO wallet_entries') && String(sql).includes("'SPEND'")
+    ? new Stmt(env.DB._db, "INSERT INTO wallet_entries (user_id,order_id,type,amount_cents,idem_key,note) SELECT ?,NULL,'ADJUST',?,?,? WHERE 0")
+    : realPrepare(sql));
+  const r = await placeOrder(env, { userId: 'u1', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'wallet', idemKey: 'kz1' });
+  env.DB.prepare = realPrepare;
+  eq(r.rule, 'wallet_unpaid', 'the answer says the payment did not happen');
+  const o = env.DB._db.prepare('SELECT status FROM orders ORDER BY id DESC LIMIT 1').get();
+  ok(!o || o.status !== 'placed', 'no order is left in placed: ' + JSON.stringify(o));
+});
+
 console.log('2. double tap');
 await t('the same idem_key makes one order, twice', async () => {
   const env = makeEnv(); seed(env);
@@ -190,19 +239,35 @@ await t('a returned order takes its cashback back', async () => {
 });
 
 console.log('4. the courier has a number');
-await t('an order without a phone or an address is refused, and one with both keeps them', async () => {
+await t('all four ways of writing the number store the same one; a short one is refused', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  const forms = ['01012345678', '+201012345678', '00201012345678', '1012345678'];
+  for (let i = 0; i < forms.length; i++) {
+    cart(env, 'c' + i, 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+    const r = await placeOrder(env, { userId: 'u1', cartId: 'c' + i, address: 'شارع الجمهورية 5', phone: forms[i], payment: 'cash', idemKey: 'kp' + i });
+    ok(!r.error, 'form ' + forms[i] + ' refused: ' + JSON.stringify(r));
+    eq(r.order.phone, '01012345678', 'stored as the local form for ' + forms[i]);
+    db.prepare("UPDATE carts SET status='ordered' WHERE id=?").run('c' + i);
+  }
+  cart(env, 'cx', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const bad = await placeOrder(env, { userId: 'u1', cartId: 'cx', address: 'شارع الجمهورية 5', phone: '0123456', payment: 'cash', idemKey: 'kpbad' });
+  eq(bad.rule, 'phone_invalid');
+  eq(db.prepare('SELECT COUNT(*) n FROM orders').get().n, 4, 'only the four good ones were written');
+});
+await t('the number is optional until PHONE_REQUIRED says otherwise', async () => {
   const env = makeEnv(); seed(env);
   cart(env, 'c1', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
-  const noPhone = await placeOrder(env, { userId: 'u1', cartId: 'c1', address: 'شارع الجمهورية 5', payment: 'cash', idemKey: 'k8' });
-  eq(noPhone.rule, 'phone_required');
-  const badPhone = await placeOrder(env, { userId: 'u1', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '12345', payment: 'cash', idemKey: 'k9' });
-  eq(badPhone.rule, 'phone_required');
-  const noAddr = await placeOrder(env, { userId: 'u1', cartId: 'c1', address: '  ', phone: '01012345678', payment: 'cash', idemKey: 'k10' });
+  const free = await placeOrder(env, { userId: 'u1', cartId: 'c1', address: 'شارع الجمهورية 5', payment: 'cash', idemKey: 'kn0' });
+  ok(!free.error, 'an old client that sends no number still orders');
+  eq(free.order.phone, null, 'and the order carries no number');
+  env.PHONE_REQUIRED = '1';
+  env.DB._db.prepare("UPDATE carts SET status='ordered' WHERE id='c1'").run();
+  cart(env, 'c2', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const strict = await placeOrder(env, { userId: 'u1', cartId: 'c2', address: 'شارع الجمهورية 5', payment: 'cash', idemKey: 'kn1' });
+  eq(strict.rule, 'phone_required');
+  const noAddr = await placeOrder(env, { userId: 'u1', cartId: 'c2', address: '  ', phone: '01012345678', payment: 'cash', idemKey: 'kn2' });
   eq(noAddr.rule, 'address_required');
-  const good = await placeOrder(env, { userId: 'u1', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '+201012345678', payment: 'cash', idemKey: 'k11' });
-  ok(!good.error, 'the order went through');
-  eq(good.order.phone, '01012345678', 'the stored number is the local form');
-  eq(good.order.address_text, 'شارع الجمهورية 5', 'the address is stored');
 });
 
 console.log('5. a basket from two stores');
@@ -220,19 +285,52 @@ await t('ordering one store leaves the other store\'s lines in the basket, and n
   eq(db.prepare('SELECT COUNT(*) n FROM order_items WHERE order_id=?').get(r.order.id).n, 1, 'the order holds one line');
 });
 
-console.log('6. a guest\'s money follows them into the account');
-await t('wallet rows and orders move on adopt', async () => {
+console.log('6. a guest\'s money follows the number that earned it');
+await t('only the orders whose number is the one signing in move', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  db.prepare("INSERT INTO orders (public_id,user_id,address_text,phone,subtotal_cents,total_cents,status) VALUES ('CL-G1','guest:dev1','x','01012345678',1000,1000,'delivered')").run();
+  db.prepare("INSERT INTO orders (public_id,user_id,address_text,phone,subtotal_cents,total_cents,status) VALUES ('CL-G2','guest:dev1','x','01111111111',1000,1000,'delivered')").run();
+  db.prepare("INSERT INTO wallet_entries (user_id,order_id,type,amount_cents,idem_key,note) SELECT 'guest:dev1',id,'EARN',450,'seed:g1','كاش باك' FROM orders WHERE public_id='CL-G1'").run();
+  db.prepare("INSERT INTO wallet_entries (user_id,order_id,type,amount_cents,idem_key,note) SELECT 'guest:dev1',id,'EARN',900,'seed:g2','كاش باك' FROM orders WHERE public_id='CL-G2'").run();
+  db.prepare("UPDATE users SET phone='01012345678' WHERE id='u1'").run();
+  const r = await adoptGuestWallet(env, { userId: 'u1', deviceId: 'dev1', phone: '01012345678' });
+  eq(r.wallet_cents, 10000 + 450, 'the account got its own cashback, not the other person\'s');
+  eq(db.prepare("SELECT COUNT(*) n FROM orders WHERE user_id='guest:dev1'").get().n, 1, 'the other person\'s order stayed');
+  eq(db.prepare("SELECT COUNT(*) n FROM wallet_entries WHERE user_id='guest:dev1'").get().n, 1, 'and so did their money');
+});
+await t('with no number on the account, nothing moves', async () => {
   const env = makeEnv(); seed(env);
   const db = env.DB._db;
   db.prepare("INSERT INTO wallet_entries (user_id,type,amount_cents,idem_key,note) VALUES ('guest:dev1','EARN',450,'seed:g','كاش باك')").run();
-  db.prepare("INSERT INTO orders (public_id,user_id,address_text,phone,subtotal_cents,total_cents,status) VALUES ('CL-G1','guest:dev1','x','01012345678',1000,1000,'delivered')").run();
-  const r = await adoptGuestWallet(env, { userId: 'u1', deviceId: 'dev1' });
-  eq(r.wallet_cents, 10000 + 450, 'the guest balance joined the account');
-  eq(db.prepare("SELECT COUNT(*) n FROM wallet_entries WHERE user_id='guest:dev1'").get().n, 0, 'nothing is left on the guest');
-  eq(db.prepare("SELECT COUNT(*) n FROM orders WHERE user_id='guest:dev1'").get().n, 0, 'the order moved with it');
+  const r = await adoptGuestWallet(env, { userId: 'u1', deviceId: 'dev1', phone: null });
+  eq(r.skipped, 'no_phone');
+  eq(db.prepare("SELECT COUNT(*) n FROM wallet_entries WHERE user_id='guest:dev1'").get().n, 1, 'the money stayed put');
 });
 
 console.log('7. the daily cap');
+await t('a new device id on the same number does not get past the cap', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  for (let i = 0; i < 20; i++) {
+    db.prepare("INSERT INTO orders (public_id,user_id,address_text,phone,subtotal_cents,total_cents,status,placed_at) VALUES (?,?,?,?,?,?, 'placed', datetime('now'))")
+      .run('CL-CAPB' + i, 'guest:other-device', 'x', '01012345678', 1000, 1000);
+  }
+  cart(env, 'c1', 'guest:fresh-device', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const r = await placeOrder(env, { userId: 'guest:fresh-device', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k13b' });
+  eq(r.rule, 'order_cap', 'the number is what ran out, not the device');
+});
+await t('a new device id on the same network address does not get past it either', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  for (let i = 0; i < 20; i++) {
+    db.prepare("INSERT INTO orders (public_id,user_id,address_text,phone,client_ip,subtotal_cents,total_cents,status,placed_at) VALUES (?,?,?,?,?,?,?, 'placed', datetime('now'))")
+      .run('CL-CAPI' + i, 'guest:x' + i, 'x', '0109999' + String(1000 + i), '41.33.1.9', 1000, 1000);
+  }
+  cart(env, 'c1', 'guest:another', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+  const r = await placeOrder(env, { userId: 'guest:another', cartId: 'c1', address: 'شارع الجمهورية 5', phone: '01112345678', ip: '41.33.1.9', payment: 'cash', idemKey: 'k13c' });
+  eq(r.rule, 'order_cap', 'the address is counted too');
+});
 await t('the 21st order in a day is refused', async () => {
   const env = makeEnv(); seed(env);
   const db = env.DB._db;
@@ -246,7 +344,23 @@ await t('the 21st order in a day is refused', async () => {
   eq(r.code, 429);
 });
 
-console.log('8. no header nobody reads');
+console.log('8. the route a stale client calls');
+await t('POST /api/orders without idem_key answers 400 with a readable message, not 500', async () => {
+  const env = makeEnv(); seed(env);
+  const worker = (await import('./src/index.js')).default;
+  const ctx = { waitUntil() {}, passThroughOnException() {} };
+  const req = new Request('https://api.example.com/api/orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-device-id': 'dev-route' },
+    body: JSON.stringify({ cart_id: 'c1' }),
+  });
+  const res = await worker.fetch(req, env, ctx);
+  eq(res.status, 400, 'status');
+  const body = await res.json();
+  ok(String(body.error || '').includes('idem_key'), 'the message names what is missing: ' + JSON.stringify(body));
+});
+
+console.log('9. no header nobody reads');
 await t('x-user-id is gone from the allowed headers', () => {
   const src = fs.readFileSync(path.join(here, 'src', 'index.js'), 'utf8');
   ok(!src.includes('x-user-id'), 'x-user-id still appears in index.js');

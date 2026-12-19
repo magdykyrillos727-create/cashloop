@@ -26,6 +26,11 @@ const cors = (req) => {
   };
 };
 
+// Cloudflare sets this header itself; a client cannot forge it, which is what makes it worth counting.
+const clientIp = (req) => {
+  try { return String(req.headers.get('cf-connecting-ip') || '').slice(0, 64); } catch { return ''; }
+};
+
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -197,7 +202,8 @@ async function adopt(req, env, who) {
     }
   }
   // The money the guest earned on this device follows them into the account (orders.js keeps the ledger rules).
-  const moved = await adoptGuestWallet(env, { userId: who.userId, deviceId: who.deviceId });
+  const me = await env.DB.prepare('SELECT phone FROM users WHERE id=?').bind(who.userId).first();
+  const moved = await adoptGuestWallet(env, { userId: who.userId, deviceId: who.deviceId, phone: me && me.phone });
   return json({ adopted: true, ...moved });
 }
 
@@ -2148,7 +2154,7 @@ async function handle(req, env, url) {
         const r = await placeOrder(env, {
           userId: who.userId || ('guest:' + who.deviceId),
           cartId: b.cart_id, merchantId: b.merchant_id ? Number(b.merchant_id) : null,
-          address: b.address || null, phone: b.phone, payment: b.payment || 'cash',
+          address: b.address || null, phone: b.phone, ip: clientIp(req), payment: b.payment || 'cash',
           idemKey, shownTotal: b.shown_total,
         });
         return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
@@ -2234,7 +2240,7 @@ async function handle(req, env, url) {
         await env.DB.batch(writes);
         const r = await placeOrder(env, {
           userId, cartId: cart.id, merchantId: null,
-          address: b.address || null, phone: b.phone, payment: b.payment || 'cash',
+          address: b.address || null, phone: b.phone, ip: clientIp(req), payment: b.payment || 'cash',
           idemKey,
           shownTotal: b.shown_total ? { ...b.shown_total, items: priced.map(l => ({product_id:l.product_id,variant_id:l.variant_id||null,qty:l.qty,unit_price_cents:l.unit})) } : null,
         });
@@ -2267,7 +2273,7 @@ async function handle(req, env, url) {
         const address = typeof b.address === 'string' ? b.address.trim() : '';
         if (!address || address.length > 500) return bad('اكتب عنوان التوصيل الأول');
         const id = 'oi-' + crypto.randomUUID().replace(/-/g, '');
-        const snapshot = { payment: 'cash', address, items: lines.map(l => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty, unit_price_cents: l.price })) };
+        const snapshot = { payment: 'cash', address, phone: b.phone ? String(b.phone) : '', items: lines.map(l => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty, unit_price_cents: l.price })) };
         await env.DB.prepare(`INSERT INTO order_intents (id,user_id,items_json,subtotal_cents,delivery_cents,total_cents,expires_at)
           VALUES (?,?,?,?,?,?,datetime('now','+2 minutes'))`).bind(id, who.userId, JSON.stringify(snapshot), quote.subtotal, quote.delivery_due, quote.cash_to_pay).run();
         return json({ intent_id: id, payment: 'cash', quote });
@@ -2330,7 +2336,8 @@ async function handle(req, env, url) {
           return json({ error: 'العنوان أو طريقة الدفع اتغيروا، راجع الفاتورة تاني', rule: 'price_changed' }, 409);
         }
         const r = await placeOrder(env, {
-          userId, address: b.address || null, payment: snapshot.payment, idemKey: 'intent:' + intentId,
+          userId, address: b.address || null, phone: b.phone || snapshot.phone, ip: clientIp(req),
+          payment: snapshot.payment, idemKey: 'intent:' + intentId,
           frozen: { intentId, items: want, subtotal: intent.subtotal_cents, delivery: intent.delivery_cents, total: intent.total_cents },
         });
         if (r.error) {
@@ -2394,6 +2401,7 @@ async function handle(req, env, url) {
         const r = await returnOrder(env, {
           publicId: orr[1], userId: who.userId || ('guest:' + who.deviceId), actor: 'customer',
           reason: b && b.reason ? String(b.reason).slice(0, 200) : '',
+          lines: b && Array.isArray(b.lines) ? b.lines : null,
         });
         return r.error ? json({ error: r.error, status: r.status, rule: r.rule }, r.code || 400) : json(r);
       }
