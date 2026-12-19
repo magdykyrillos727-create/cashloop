@@ -1223,8 +1223,14 @@ async function doSearch(qRaw, mid){
   {
     const _t = tokenize(String(q || ''));
     if(_t.length && _t.every(t => isShape(t) || /^(و|يا|من|في|علي|على)$/.test(t))){
+      // A shape on its own is a shelf and a question, never an empty screen: «بخاخ» shows the sprays that are on
+      // the shelf and asks above them which one. The customer asked for something that exists, and «مفيش» is only
+      // for what is really not there. The owner's rule: the page always shows something he can tap.
       const _qq = _t[0] + ' لإيه؟';
-      return {products: [], note: _qq, clarify: {question: _qq, kind: 'shape'}, found: 0};
+      let _ids = [];
+      try { _ids = await searchIds(_t.filter(t => isShape(t)), false, mid); } catch(e) { _ids = []; }
+      const _rows = _ids && _ids.length ? await loadProds(_ids.slice(0, 40), 40, false) : [];
+      return {products: _rows, note: _qq, clarify: {question: _qq, kind: 'shape'}, found: _rows.length};
     }
   }
   // A question made only of courtesy and question words names nothing: «ايه اللي عندكم بيه» is not a request for
@@ -2546,7 +2552,7 @@ const isShape = (t) => {
   if(typeof unitOf === 'function' && unitOf(t)) return true;
   return SHAPE_STEM.some(st => t.startsWith(st));
 };
-const FORM_WORD = /^(?:بخاخ|بخاخه|بخاخات|اقراص|قرص|شراب|كريم|جل|حبوب|دوا|دواء|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|امبولات|فيال|لبوس|تحاميل|فوار|جرعه|مجم|ملجم|مكجم|ميكروجرام|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|capsules|drops|injection|eye|oral|mg|ml)$/u;
+const FORM_WORD = /^(?:بخاخ|بخاخه|بخاخات|اقراص|قرص|شراب|كريم|جل|حبوب|دوا|دواء|علاج|سبراي|محلول|انف|انفي|كبسول|كبسوله|كبسولات|مرهم|قطره|نقط|حقن|حقنه|امبول|امبولات|فيال|لبوس|تحاميل|فوار|جرعه|لوشن|لوسيون|سيرم|شامبو|مجم|ملجم|مكجم|ميكروجرام|مل|غم|جم|spray|nasal|tablet|tablets|syrup|cream|gel|capsule|capsules|drops|injection|eye|oral|mg|ml)$/u;
 function wholeDrugWords(p, tokens, shops){
   if(!isDrugRow(p,shops) || !tokens.some(w=>w.length>=3&&!FORM_WORD.test(w)&&/\p{L}/u.test(w))) return true;
   const nmStr = `${p.name_ar||p.name||''} ${p.name_en||''} ${p.unit||''}`;

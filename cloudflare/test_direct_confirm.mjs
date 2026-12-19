@@ -62,7 +62,8 @@ const orders = () => db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
   const r = await call({ items: [
     { merchant_id: 1, product_id: 9001, variant_id: 7001, qty: 2, unit_price_cents: 4100 },
     { merchant_id: 1, product_id: 9002, qty: 1, unit_price_cents: 2600 },
-  ], address: 'شارع الجمهورية', payment: 'cash', idem_key: 'direct-1' });
+  ], address: 'شارع الجمهورية', payment: 'cash', idem_key: 'direct-1',
+    shown_total: { subtotal: 10800, delivery: 2000, total: 12800, cashback: 324 } });
   const placed = r.body && r.body.order;
   check('a matching confirm places the order', r.status === 200 && !!placed, JSON.stringify(r.body).slice(0, 120));
   check('one order was written, not two', orders() === before + 1, `orders ${orders()}`);
@@ -76,8 +77,10 @@ const orders = () => db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
 // 2. The shelf moved: nothing is written, and the server says which line moved.
 {
   const before = orders();
+  // The drawer showed 3800 a unit and the shelf now says 4100: the totals are the shelf's, the line is not.
   const r = await call({ items: [{ merchant_id: 1, product_id: 9001, variant_id: 7001, qty: 2, unit_price_cents: 3800 }],
-    address: 'شارع الجمهورية', payment: 'cash', idem_key: 'direct-2' });
+    address: 'شارع الجمهورية', payment: 'cash', idem_key: 'direct-2',
+    shown_total: { subtotal: 8200, delivery: 2000, total: 10200, cashback: 246 } });
   check('a moved price is refused', r.status === 409 && r.body.rule === 'price_changed', `status ${r.status} rule ${r.body && r.body.rule}`);
   check('and it names the line that moved with both prices', Array.isArray(r.body.lines) && r.body.lines[0].shown === 3800 && r.body.lines[0].now === 4100,
     JSON.stringify(r.body.lines || []).slice(0, 100));
@@ -88,7 +91,8 @@ const orders = () => db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
 {
   const before = orders();
   const r = await call({ items: [{ merchant_id: 1, product_id: 999999, qty: 1, unit_price_cents: 100 }],
-    address: 'شارع الجمهورية', payment: 'cash', idem_key: 'direct-3' });
+    address: 'شارع الجمهورية', payment: 'cash', idem_key: 'direct-3',
+    shown_total: { subtotal: 100, delivery: 2000, total: 2100, cashback: 3 } });
   check('a product the shelf no longer has is refused', r.status === 404, `status ${r.status}`);
   check('nothing is written for it', orders() === before, `orders ${orders()}`);
 }
@@ -96,7 +100,8 @@ const orders = () => db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
 // 4. A line with no price from the page still works: the server is the reference when the page sends none.
 {
   const before = orders();
-  const r = await call({ items: [{ merchant_id: 1, product_id: 9002, qty: 1 }], address: 'شارع الجمهورية', payment: 'cash', idem_key: 'direct-4' });
+  const r = await call({ items: [{ merchant_id: 1, product_id: 9002, qty: 1 }], address: 'شارع الجمهورية', payment: 'cash', idem_key: 'direct-4',
+    shown_total: { subtotal: 2600, delivery: 2000, total: 4600, cashback: 78 } });
   check('a line with no shown price is priced by the server', r.status === 200 && !!r.body.order, `status ${r.status}`);
   check('and the order is written', orders() === before + 1);
 }
@@ -108,10 +113,10 @@ const orders = () => db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
   const item = { merchant_id:1, product_id:9001, qty:1, unit_price_cents:3850 };
   const shown = {subtotal:3850, delivery:2000, total:5850, cashback:115};
   db.prepare("INSERT INTO delivery_passes(user_id, deliveries_total, deliveries_left, price_cents, paid_via, activated_by) VALUES('guest:quote-guard',1,1,3000,'fixture','fixture')").run();
-  const stale = await call({items:[item], address:'x', payment:'cash', shown_total:shown, idem_key:'stale'},buyer);
-  check('a stale delivery total cannot place an order', stale.status===409 && stale.body.rule==='price_changed' && orders()===before);
-  const current = await call({items:[item], address:'x', payment:'cash', shown_total:{...shown,delivery:0,total:3850}, idem_key:'fresh'},buyer);
-  check('a matching fresh total can place', current.status===200 && current.body.order.total_cents===3850 && orders()===before+1);
+  const stale = await call({items:[item], address:'شارع الجمهورية، بني مزار', payment:'cash', shown_total:shown, idem_key:'stale'},buyer);
+  check('a stale delivery total cannot place an order', stale.status===409 && stale.body.rule==='price_changed' && orders()===before, JSON.stringify(stale.body).slice(0,140));
+  const current = await call({items:[item], address:'شارع الجمهورية، بني مزار', payment:'cash', shown_total:{...shown,delivery:0,total:3850}, idem_key:'fresh'},buyer);
+  check('a matching fresh total can place', current.status===200 && current.body.order.total_cents===3850 && orders()===before+1, JSON.stringify(current.body).slice(0,140));
 }
 
 db.close();

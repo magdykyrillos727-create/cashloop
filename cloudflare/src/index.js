@@ -2249,7 +2249,10 @@ async function handle(req, env, url) {
           userId, cartId: cart.id, merchantId: null,
           address: b.address || null, phone: b.phone, ip: clientIp(req), payment: b.payment || 'cash',
           idemKey,
-          shownTotal: { ...b.shown_total, items: priced.map(l => ({product_id:l.product_id,variant_id:l.variant_id||null,qty:l.qty,unit_price_cents:l.unit})) },
+          // The lines the customer was looking at, with the unit price the drawer showed - not the server's own
+          // price read back to itself. That is what lets the order name the line that moved instead of only
+          // saying the total changed. A line that carried no price is priced by the server, as before.
+          shownTotal: { ...b.shown_total, items: lines.map(l => ({product_id:l.product_id,variant_id:l.variant_id||null,qty:l.qty,unit_price_cents:l.shown})) },
         });
         if (r.error && ['wallet_all_or_nothing','price_changed'].includes(r.rule)) {
           const undo = [];
