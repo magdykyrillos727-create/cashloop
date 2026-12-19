@@ -23,30 +23,29 @@ proving it needs a live session, which needs the owner's session lookup, which n
 `test_live_cart.mjs` drives the tools against a page stub, not against Gemini. The tool-call path, the audio
 priming inside the tap and the barge-in are covered by reading and by unit tests; the session itself is not.
 
-## `ops/deploy.sh pages` publishes the Worker before Pages (2026-12-19, open)
+## `ops/deploy.sh pages` publishes the Worker before Pages (2026-12-19, CLOSED)
 
-The approved order is the bundle first, then the Worker: the new bundle is what sends `idem_key` and
-`shown_total`, so a Worker deployed first refuses every order from a page still on the old bundle with a 400.
-The script's `pages` target does it the other way round. Until the script is changed, deploys are done as two
-explicit commands in the order written in `RUNBOOK.md` §5.
+Fixed the same day: the `pages` target now builds, publishes the bundle, then the Worker, and the `worker`
+target refuses to publish when the bundle on live is not from the same commit (`require_bundle_live`).
 
-## `schema_migrations` is a second, unread tracker (2026-12-19, open)
+## `schema_migrations` is a second tracker, and the live copy is stale (2026-12-19, partly closed)
 
-The live database carries `schema_migrations` with 30 rows (0001-0030, 0011 twice, no 0020) from an older
-runner. Nothing reads it, and it disagrees with reality. Either drop it or name it as dead in the runbook;
-leaving it as a third source of truth invites a wrong decision.
+`migrate.py` now records every file it applies in **both** `schema_migrations` (with a checksum) and
+`d1_migrations`, and `migrate.py --reconcile` names the files the two disagree on. The live copy is still stale
+from before that (30 rows: 0001-0030, 0011 twice, no 0020) while `d1_migrations` has all 34. One owner-approved
+run of `python3 migrate.py --reconcile --remote` closes it; until then `migrate.py --remote` on live would try to
+re-apply 0031-0033.
 
 ## `PHONE_REQUIRED` is still 0 (2026-12-19, open)
 
 The new bundle sends the phone. The flag flips to 1 only after that bundle is everywhere, or orders arrive with
 no number to call the customer on.
 
-## No `ops/verify-live.sh` (2026-12-19, open)
+## No `ops/verify-live.sh` (2026-12-19, CLOSED)
 
-Live verification is a list of curl commands written in the runbook and remembered by whoever runs them. A
-script would make "read-only, never an order" a rule the machine enforces instead of a promise.
+Added the same day: `bash ops/verify-live.sh` runs the read-only checks (build stamp, commits, home, the 400 on
+`/orders/direct`, the 404 on a missing photo, `/api/quote`, pending migrations) and writes nothing.
 
-## The bundle file count is a remembered number (2026-12-19, open)
+## The bundle file count is a remembered number (2026-12-19, CLOSED)
 
-19,689 files in `site/out` is the expected count; a change of even one means a file appeared or vanished by
-accident. It is written in the runbook but not checked by the deploy script.
+`EXPECTED_SITE_FILES=19689` is now checked by `ops/deploy.sh` (`check_site_files`) before anything is published.

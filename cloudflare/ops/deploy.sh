@@ -3,8 +3,8 @@
 #
 #   ops/deploy.sh migrate    apply the schema, in order, once per database
 #   ops/deploy.sh seed       load the catalogue (only on a fresh database)
-#   ops/deploy.sh worker     publish the Worker
-#   ops/deploy.sh pages      build and publish the storefront
+#   ops/deploy.sh worker     publish the Worker (refuses unless the same commit's bundle is already live)
+#   ops/deploy.sh pages      build the storefront, publish it, then publish the Worker
 #   ops/deploy.sh pages-shell  publish the storefront shell over the catalogue already built
 #   ops/deploy.sh verify <phone> <password>   prove a session survives a restart
 #
@@ -16,6 +16,10 @@ TOKEN_FILE="${CLOUDFLARE_TOKEN_FILE:-$HOME/.vault/cloudflare-token/password}"
 ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-219423902723dc3f9f042ebc8a9d6516}"
 DB=cashloop
 API=https://cashloop-api.cashloop.workers.dev
+SITE=https://cashloop.pages.dev
+# The bundle is 19,689 files. A change of even one means a file appeared or vanished by accident, so the
+# number is a check, not a note: the deploy stops and asks before publishing something nobody meant to ship.
+EXPECTED_SITE_FILES=19689
 
 die() { echo "STOP: $*" >&2; exit 1; }
 need_token() {
@@ -50,6 +54,28 @@ require_pushed() {
   [ "$up" = "$SHA" ] || die "HEAD $SHA is not origin/main (${up:-none}) - push first, then deploy"
 }
 deploy_worker() { npx -y wrangler@3.114.0 deploy --var BUILD_COMMIT:"$SHA"; }
+deploy_pages() { npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; }
+
+# The commit the storefront on live was built from. The page carries it in `data-build`, so this reads the
+# bundle that is actually being served, not a file in the repository.
+live_page_commit() {
+  curl -s "$SITE/" | grep -oE 'data-build="[0-9a-f]{7,40}"' | head -1 | sed 's/.*="//; s/"//'
+}
+
+# The order is not a preference: the new bundle is what sends idem_key and shown_total, so a Worker published
+# before its bundle refuses every order from a page still on the old one with a 400. Bundle first, Worker after.
+require_bundle_live() {
+  local live; live=$(live_page_commit)
+  [ -n "$live" ] || die "could not read the build stamp from $SITE - is the site up?"
+  [ "$live" = "$SHA" ] || die "the storefront on live is $live, not $SHA - publish the bundle first: ops/deploy.sh pages"
+  echo "bundle live: $live"
+}
+
+check_site_files() {
+  local n; n=$(find site/out -type f | wc -l | tr -d ' ')
+  [ "$n" = "$EXPECTED_SITE_FILES" ] || die "site/out has $n files, expected $EXPECTED_SITE_FILES - a file appeared or vanished. Check what changed before publishing (git status, site/assemble.sh output), then update EXPECTED_SITE_FILES in ops/deploy.sh if the change is meant"
+  echo "site/out files: $n (as expected)"
+}
 # Nothing is published that has not passed the suite. The rules about a drug's name, its strength and the
 # number the customer pays are tests now, so a change that breaks one of them stops here instead of on the
 # phone of the person ordering. `npm test` is the same command: node run_tests.mjs.
@@ -78,15 +104,17 @@ case "${1:-}" in
     npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=/tmp/skeleton-pack.sql
     ;;
   seed)    need_token; npx -y wrangler@3.114.0 d1 execute "$DB" --remote --file=seed.sql ;;
-  worker)  require_pushed; run_tests; need_token; bash "$0" skeletons; bash "$0" index; deploy_worker; ./ops/parity.sh ;;
+  # The Worker never goes live ahead of the bundle that talks to it: require_bundle_live compares the build
+  # stamp on the live page with this commit and refuses when they differ.
+  worker)  require_pushed; run_tests; need_token; require_bundle_live; bash "$0" skeletons; bash "$0" index; deploy_worker; ./ops/parity.sh ;;
   # The storefront and the Worker carry the same commit stamp: a change to a stylesheet moves HEAD too, and
   # a live Worker still reporting yesterday's commit would make parity a lie. The Worker deploy is seconds.
-  pages)   require_pushed; run_tests; need_token; bash "$0" skeletons; bash "$0" index; deploy_worker; python3 site/build.py; ./site/assemble.sh; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
+  pages)   require_pushed; run_tests; need_token; bash "$0" skeletons; bash "$0" index; python3 site/build.py; ./site/assemble.sh; check_site_files; deploy_pages; deploy_worker; ./ops/parity.sh ;;
   # The app shell only, when the change touches the page and not the catalogue. Rebuilding the catalogue needs
   # the database, and a shell fix should not have to wait for that: the data already in site/out is the
   # catalogue that is live, and it is republished untouched. The push check, the suite and the commit stamp
   # still stand between the change and production; only the catalogue build is skipped, and the run says so.
-  pages-shell) require_pushed; run_tests; need_token; [ -d site/out/data ] || die "no built catalogue in site/out to publish over"; echo "pages-shell: publishing the shell over the catalogue already in site/out (catalogue not rebuilt)"; mkdir -p /tmp/site; rm -rf /tmp/site/data; cp -r site/out/data /tmp/site/data; deploy_worker; ./site/assemble.sh --allow-external-refs; npx -y wrangler@3.114.0 pages deploy site/out --project-name=cashloop --branch=main; ./ops/parity.sh ;;
+  pages-shell) require_pushed; run_tests; need_token; [ -d site/out/data ] || die "no built catalogue in site/out to publish over"; echo "pages-shell: publishing the shell over the catalogue already in site/out (catalogue not rebuilt)"; mkdir -p /tmp/site; rm -rf /tmp/site/data; cp -r site/out/data /tmp/site/data; ./site/assemble.sh --allow-external-refs; check_site_files; deploy_pages; deploy_worker; ./ops/parity.sh ;;
   verify)
     # A session must survive a restart. The Worker is redeployed between the two calls, which is the
     # closest thing to a restart this platform offers, and the same token has to keep working.

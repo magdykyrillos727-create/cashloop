@@ -2,10 +2,16 @@
 """Apply the migrations in migrations/ to a D1 database, in order, recording what ran.
 
     migrate.py [--local] [--db cashloop] [--dir migrations] [--dry-run]
+    migrate.py --reconcile [--local]     report (and record) what the two trackers disagree on
 
 Every file is applied once. The applied set lives in a `schema_migrations` table with each
 file's sha256, so a migration that was already applied and then edited is refused rather than
 silently skipped: the database and the repository would otherwise disagree forever.
+
+Every applied file is ALSO recorded in `d1_migrations`, the table `wrangler d1 migrations`
+reads. Two trackers, one truth: without this, a database built by this script looked to
+wrangler like it had nothing applied, and `wrangler d1 migrations apply` would re-run every
+file and die on the first duplicate column (which is exactly what happened on 19 Dec 2026).
 
 Rebuilding a database from the repository alone is:
 
@@ -46,7 +52,34 @@ def main():
         mdir = args[args.index('--dir') + 1]
 
     run_sql(command="CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL DEFAULT (datetime('now')));", local=local)
+    run_sql(command="CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);", local=local)
     applied = {r['version']: r['checksum'] for r in query('SELECT version, checksum FROM schema_migrations;', local)}
+    in_wrangler = {r['name'] for r in query('SELECT name FROM d1_migrations;', local)}
+
+    # --reconcile: the two trackers must name the same files. Anything this script applied but wrangler does
+    # not know about is recorded here, so `wrangler d1 migrations apply` only ever runs what is really new.
+    if '--reconcile' in args:
+        # Both directions. A database built by this script has schema_migrations rows wrangler has never seen;
+        # a database where the files were applied by hand (the live one, 19 Dec 2026) has the opposite. One run
+        # makes the two trackers name the same set, so neither runner re-applies a file that is already in.
+        to_wrangler = sorted(v for v in applied if v not in in_wrangler)
+        to_script = []
+        for f in sorted(f for f in os.listdir(mdir) if f.endswith('.sql')):
+            if f in in_wrangler and f not in applied:
+                to_script.append((f, hashlib.sha256(open(os.path.join(mdir, f), 'rb').read()).hexdigest()))
+        if not to_wrangler and not to_script:
+            print('trackers agree: %d migrations in both' % len(applied))
+            return 0
+        for v in to_wrangler:
+            print('d1_migrations <- %s' % v, flush=True)
+            if not dry:
+                run_sql(command="INSERT OR IGNORE INTO d1_migrations (name) VALUES ('%s');" % v, local=local)
+        for f, sum_ in to_script:
+            print('schema_migrations <- %s' % f, flush=True)
+            if not dry:
+                run_sql(command="INSERT OR IGNORE INTO schema_migrations (version, checksum) VALUES ('%s','%s');" % (f, sum_), local=local)
+        print('reconciled: %d into d1_migrations, %d into schema_migrations' % (len(to_wrangler), len(to_script)))
+        return 0
 
     files = sorted(f for f in os.listdir(mdir) if f.endswith('.sql'))
     pending, problems = [], []
@@ -73,6 +106,8 @@ def main():
             continue
         run_sql(sql_file=os.path.join(mdir, f), local=local)
         run_sql(command="INSERT INTO schema_migrations (version, checksum) VALUES ('%s','%s');" % (f, sum_), local=local)
+        # The same file in wrangler's table, so the two trackers can never drift apart again.
+        run_sql(command="INSERT OR IGNORE INTO d1_migrations (name) VALUES ('%s');" % f, local=local)
     print('applied %d migration(s)' % len(pending))
     return 0
 

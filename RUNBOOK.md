@@ -153,16 +153,25 @@ bash ops/deploy.sh worker             # بيرفض لو HEAD ≠ origin/main
 و`phone` على `/assistant`). لو الـWorker الجديد سبق الباندل، كل عميل لسه على الباندل القديم بياخد **400 على كل
 طلب** لحد ما الباندل يوصل. والعكس آمن: باندل جديد مع Worker قديم بيبعت حقول زيادة الـWorker بيتجاهلها.
 
-**تنبيه:** `ops/deploy.sh pages` بيعمل الـWorker **قبل** Pages — عكس الترتيب المعتمد. لحد ما يتصلح، النشر
-المعتمد بيتعمل بأمرين صريحين بالترتيب ده:
+**السكربت بقى بينفّذ الترتيب ده بنفسه** (19 ديسمبر): `ops/deploy.sh pages` = بناء → `check_site_files` → رفع
+Pages → رفع الـWorker → parity. و`ops/deploy.sh worker` **بيرفض** يرفع الـWorker لو الباندل اللي على الحي مش
+من نفس الكوميت (`require_bundle_live` بيقارن `data-build` اللي في الصفحة بالـHEAD)، ورسالته بتقول تعمل إيه.
+يعني الفخ اتقفل في السكربت، مش في التوثيق.
+
+ولو احتجت تنشر بإيديك (زي حالة عطل في السكربت)، الترتيب الإلزامي هو:
 
 ```bash
 cd cloudflare/site && npx wrangler@3.114.0 pages deploy out --project-name cashloop --commit-dirty=true --branch main
 cd cloudflare     && npx wrangler@3.114.0 deploy --var BUILD_COMMIT:<commit>
 ```
 
-قبل الرفع: **عدّ ملفات `site/out`** (`find out -type f | wc -l`). الرقم المعتمد 19,689؛ أي زيادة في العدد
-معناها ملف جديد اتولد من غير قصد — قف واسأل صاحب المشروع قبل الرفع.
+قبل الرفع: **عدّ ملفات `site/out`**. الرقم المعتمد 19,689، والسكربت بيفحصه (`check_site_files`،
+`EXPECTED_SITE_FILES` في `ops/deploy.sh`) وبيقف لو العدد اختلف — لو التغيير مقصود، حدّث الرقم في السكربت.
+
+**الفحص بعد النشر — قراءة بس:** `bash ops/verify-live.sh` (وبـ`--assistant` لو عايز تسأل المساعد سؤال واحد).
+بيفحص: البصمة · كوميت الصفحة والـWorker مقابل الـcheckout · الصفحة 200 · `/orders/direct` من غير `idem_key`
+و`shown_total` = 400 · صورة مش موجودة = 404 (مش 503) · `/api/quote` 200 · مفيش migrations معلّقة.
+**مبيكتبش حاجة على الحي أبدًا** — مفيش طلب ولا تسليم ولا إلغاء ولا حساب.
 
 **الصلاحية:** النشر وتسجيل الـmigrations محتاجين توكن المالك (`CLOUDFLARE_API_TOKEN`) — مش متاح لأي حد،
 وهو خطوة صريحة في أي دورة نشر (شوف `handover/ACCESS.md` قسم 2).
