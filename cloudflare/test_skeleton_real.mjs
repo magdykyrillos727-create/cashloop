@@ -185,7 +185,11 @@ const max = sorted.at(-1);
 // runners are shared and slower, so CI gets a documented budget of its own through SEARCH_LATENCY_BUDGET_MS -
 // a wider line, never no line: a p95 more than double the budget still fails on any machine, so a real
 // slowdown cannot hide behind a slow runner.
-const BUDGET = Number(process.env.SEARCH_LATENCY_BUDGET_MS || 120);
+// GitHub Actions يحدد CI=true في كل تشغيل، فالسويت على CI بياخد ميزانية أوسع من غير أي تعديل في الـworkflow
+// (تعديل ملفات workflow محتاج توكن بـworkflow scope، والتوكن اللي بينشر مش عنده). SEARCH_LATENCY_BUDGET_MS
+// بيتغلب على الاتنين لو حد عايز رقم تاني.
+const ON_CI = !!process.env.CI;
+const BUDGET = Number(process.env.SEARCH_LATENCY_BUDGET_MS || (ON_CI ? 200 : 120));
 const HARD = BUDGET * 2;
 check(`every spoken search answers under ${BUDGET} ms once warm`, p95 < BUDGET && p95 < HARD,
   `p50 ${p50}ms, p95 ${p95}ms, max ${max}ms over ${spoken.length} warm spoken searches (budget ${BUDGET}ms, hard ${HARD}ms; ${Math.min(WARMUP, spokenTimes.length)} warm-up calls excluded)`);
@@ -201,7 +205,7 @@ console.log(out.join('\n'));
 console.log(`\nindex: ${products} products, ${rows} skeleton rows, built in ${buildMs} ms`);
 console.log(`sample: ${sample.length} random products, ${sampleHit} found (${acc}%)`);
 if (sampleMiss.length) console.log('missed:\n  ' + sampleMiss.slice(0, 6).join('\n  '));
-console.log(`latency: p50 ${p50}ms, p95 ${p95}ms, max ${max}ms`);
+console.log(`latency: p50 ${p50}ms, p95 ${p95}ms, max ${max}ms (budget ${BUDGET}ms, hard ${HARD}ms${process.env.SEARCH_LATENCY_BUDGET_MS ? ', set by SEARCH_LATENCY_BUDGET_MS' : (ON_CI ? ', CI runner default' : ', local default')})`);
 console.log('slowest:\n  ' + slow.sort((a, b) => b[0] - a[0]).slice(0, 4).map(([ms, q, t]) => `${ms}ms  «${q}» ${JSON.stringify(t || {})}`).join('\n  '));
 console.log(`\n${out.length - failed}/${out.length} checks passed`);
 process.exit(failed ? 1 : 0);
