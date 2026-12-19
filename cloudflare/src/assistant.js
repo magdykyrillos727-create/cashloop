@@ -3255,6 +3255,9 @@ async function voiceOrder(env, ex, caller, search) {
   const find = search || ((n) => searchProducts(env, n, 8));
   if (strengthOnlyAsk(ex.transcript)) return strengthOnlyQuestion(ex.transcript, find);
   const rowsBy = {};
+  // A word the spelling list knows («كليرار» → «كلير اير») is the customer's own name for the row, said in another
+  // spelling. The list's rows answer it, in its order, so the line is the same row the card draws.
+  const brandOf = {};
   for (const it of ex.items) {
     if (!it.spoken_name) { rowsBy[it.spoken_name] = []; continue; }
     // The family is looked up by the core drug name, so every form under it comes back, then by the full spoken
@@ -3264,13 +3267,26 @@ async function voiceOrder(env, ex, caller, search) {
     const b = await find(it.spoken_name);
     const seen = new Set();
     rowsBy[it.spoken_name] = [...a, ...b].filter((r) => !seen.has(r.id) && seen.add(r.id));
+    const one = {};
+    const brandRows = await searchProducts(env, it.spoken_name, 8, { brandOut: one });
+    if (one.brand && brandRows.length) { brandOf[it.spoken_name] = one.brand; rowsBy[it.spoken_name] = brandRows; }
   }
   const ctx = await orderContext(env, caller);
   const f = runVoiceFlow(ex, (n) => rowsBy[n] || [], ctx);
   const inv = f.invoice;
   const held = f.review.filter((r) => r.product_id || (r.options && r.options.length));
   const missing = f.review.filter((r) => !(r.product_id || (r.options && r.options.length))).map((r) => r.spoken_name);
-  const lines = inv.items;
+  const allLines = inv.items;
+  // A line the spelling list resolved is offered, not added: the row is the brand's first (the one the card draws),
+  // it goes to `suggested`, and the basket stays exactly as it was until he says yes.
+  const suggested = [];
+  const lines = [];
+  for (const l of allLines) {
+    const k = Object.keys(brandOf).find((n) => (rowsBy[n] || []).some((r) => String(r.id) === String(l.product_id)));
+    if (k) suggested.push({ product_id: l.product_id, merchant_id: l.merchant_id || null, name: l.name, price: l.price,
+      qty: l.qty || 1, unit: l.unit || '', merchant_name: l.merchant_name || '', brand: brandOf[k].brand });
+    else lines.push(l);
+  }
   const askLines = held.map((h) => h.name || h.spoken_name);
   const ask = held.length ? `محتاج أتأكد من: ${askLines.join('، ')}.` : '';
   const gone = missing.length ? ` مش لاقي: ${missing.join('، ')}.` : '';
@@ -3278,14 +3294,18 @@ async function voiceOrder(env, ex, caller, search) {
   // The order is read back with its items and the total the invoice itself computed, then it waits for him:
   // nothing is placed from this sentence.
   const totalLine = lines.length ? ` الإجمالي ${money(inv.cashToPay)} جنيه.` : '';
-  const answer = lines.length ? `${head}.${totalLine} ${CONFIRM_LINE} لو عاجبك. ${ask}${gone}`.trim() : (`${ask}${gone}`.trim() || 'مفيش الحاجة دي عندنا.');
+  const offerLine = (suggested.length && !lines.length)
+    ? `لقيت ${suggested[0].name} بـ${money(suggested[0].price)} جنيه${suggested[0].merchant_name ? ' عند ' + suggested[0].merchant_name : ''}. مقترح، مش في السلة: تحب أضيفه؟`
+    : '';
+  const answer = lines.length ? `${head}.${totalLine} ${CONFIRM_LINE} لو عاجبك. ${ask}${gone}`.trim()
+    : (offerLine || (`${ask}${gone}`.trim() || 'مفيش الحاجة دي عندنا.'));
   return {
     mode: lines.length ? 'search' : 'question', intent: 'search', answer,
     confirm_line: lines.length ? CONFIRM_LINE : null, needs_confirm: !!lines.length,
     merchant: inv.merchant, merchants: inv.shops, items: lines, held, missing,
-    total: inv.goods, cashback: inv.cashback, show_cashback: inv.show_cashback, delivery_fee: inv.delivery,
+    total: lines.length ? inv.goods : 0, cashback: lines.length ? inv.cashback : 0, show_cashback: inv.show_cashback, delivery_fee: inv.delivery,
     wallet_used: inv.walletUsed, cash_goods: inv.cashGoods, cash_to_pay: inv.cashToPay, results: lines,
-    options: [], recommendations: [], transcript: ex.transcript, store_hint: ex.store_hint,
+    options: [], recommendations: [], suggested, transcript: ex.transcript, store_hint: ex.store_hint,
     decisions: f.decisions, model_tokens: ex.usage || null,
   };
 }
@@ -4023,11 +4043,21 @@ async function respondCore(env, q, pending, caller, appCart) {
   // per model), nothing is guessed: a row that only came from a corrected word is dropped, because a word the
   // catalogue does not have must get nothing rather than the nearest neighbour.
   const brandOut = {};
-  const hits = await searchProducts(env, query, 12, { brandOut });
+  let hits = await searchProducts(env, query, 12, { brandOut });
   // A word the spelling list resolved («كليرار» → «كلير اير») is an answer he already gave: the rows are on the
   // screen, the sentence names the brand, and the only thing left to ask is «أضيفه؟». So this turn is built from
   // the rows, not from a reading of the sentence, and the word is never reported as missing.
-  const brand = brandOut.brand || null;
+  let brand = brandOut.brand || null;
+  // The storefront only promotes a spelling when the question IS the brand: «كليرار» alone, not «عايز كليرار للزور».
+  // A sentence is read word by word here instead, and the first word the list resolves answers the whole turn - the
+  // customer said «كليرار» in a sentence, and the row he means is the brand's, not whatever shares letters with it.
+  if (!brand) {
+    for (const w of itemWords(query).map(norm).filter((x) => x && x.length >= 4).slice(0, 4)) {
+      const one = {};
+      const rows = await searchProducts(env, w, 12, { brandOut: one });
+      if (one.brand && rows.length) { brand = one.brand; hits = rows; break; }
+    }
+  }
   // The size decides the price, so it is settled on the rows before a basket or an invoice exists. A dish
   // whose units include the size said takes that unit's own price; a dish that has several sizes and heard
   // none is never priced at whichever size came first; a size the dish does not have is reported, not
