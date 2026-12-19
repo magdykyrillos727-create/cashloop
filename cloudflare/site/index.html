@@ -231,7 +231,9 @@ window.ai2Render=async function(){
  // The order the assistant prepared, above the basket: the exact pack, how many, who sells it, the delivery and
  // the total, and one button that places it. The basket card below is still the basket; this card is the order
  // as it will be charged, and the note says out loud that nothing is ordered until the tap.
- const it=AI2.intent;
+ // An order card with no lines is not an order: it says «٠ منتجات» under a reply that just offered a row. The
+ // card is drawn only when there is something in it.
+ const it=(AI2.intent&&(AI2.intent.items||[]).length)?AI2.intent:null;
  // The row the assistant named from a spelling the shelf did not carry («كليرار» → «كلير اير»): it is shown with its
  // price and said to be a suggestion, because nothing was added to the basket - the badge and the cart stay as they
  // were until he says yes.

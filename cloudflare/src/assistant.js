@@ -3306,6 +3306,9 @@ async function voiceOrder(env, ex, caller, search) {
     total: lines.length ? inv.goods : 0, cashback: lines.length ? inv.cashback : 0, show_cashback: inv.show_cashback, delivery_fee: inv.delivery,
     wallet_used: inv.walletUsed, cash_goods: inv.cashGoods, cash_to_pay: inv.cashToPay, results: lines,
     options: [], recommendations: [], suggested, transcript: ex.transcript, store_hint: ex.store_hint,
+    // No prepared order comes out of this flow, and `intent` is what the screen reads to draw the order card: a
+    // bare word here drew an empty «راجع طلبك ٠ منتجات» under an answer that had just offered a row.
+    intent: null,
     decisions: f.decisions, model_tokens: ex.usage || null,
   };
 }
