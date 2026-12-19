@@ -171,6 +171,26 @@ check('«فضي السلة» empties the basket', clr2.intent === 'clear_cart' &
 const last = await ask('شيل اللبن', { cart: { items: cart.items.filter((i) => /9001/.test(String(i.product_id))) } });
 check('removing the last line answers an empty basket (the app must clear its own)', last.mode === 'cart' && last.items.length === 0 && last.cart === null, last.answer);
 
+// 8. A sentence that orders several things adds what is clear, and asks only about what is not (owner, 19 Dec).
+{
+  const c1 = await ask('عايز لبن جهينة ١ لتر وبيض بلدي طبق ٣٠');
+  check('«عايز لبن جهينة ١ لتر وبيض بلدي طبق ٣٠» puts both in the basket, one each',
+    c1.mode === 'search' && (c1.items || []).length === 2 && (c1.items || []).every((i) => Number(i.qty) === 1),
+    JSON.stringify((c1.items || []).map((i) => [i.name, i.qty])) || c1.answer);
+  const c2 = await ask('عايز ٢ بيض بلدي و٣ لبن جهينة');
+  const q2 = (re) => { const it = (c2.items || []).find((i) => re.test(i.name)); return it ? Number(it.qty) : null; };
+  check('«عايز ٢ بيض بلدي و٣ لبن جهينة» keeps each count', q2(/بيض/) === 2 && q2(/لبن/) === 3,
+    JSON.stringify((c2.items || []).map((i) => [i.name, i.qty])) || c2.answer);
+  // This shelf holds one milk and one egg, so both parts are clear and both go in. On a shelf with two rows that
+  // answer the same word, that part is held and asked about on its own - which is the guard, not a refusal.
+  const c3 = await ask('عايز لبن وبيض');
+  check('«عايز لبن وبيض» adds what the shelf can settle', (c3.items || []).length === 2 && (c3.held || []).length === 0,
+    JSON.stringify((c3.items || []).map((i) => i.name)) || c3.answer);
+  const c4 = await ask('فيه لبن وبيض؟');
+  check('«فيه لبن وبيض؟» is a question: it offers and writes nothing',
+    (c4.items || []).length === 0 && c4.cart === null && /تحب أضيف/.test(c4.answer || ''), c4.answer);
+}
+
 console.log(out.join('\n'));
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

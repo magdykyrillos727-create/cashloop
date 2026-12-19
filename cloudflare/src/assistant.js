@@ -4238,11 +4238,69 @@ async function respondCore(env, q, pending, caller, appCart) {
           row = (rs || [])[0];
         } catch (e) { row = null; }
       }
+      // How clear this part is decides who acts: a row the search already matched, or a single candidate whose
+      // name carries every word he said, is clear; anything else is a question about that part alone.
+      const ws0 = itemWords(pt).map(norm).filter(Boolean);
+      let isClear = !!row;
+      if (!row) {
+        try {
+          const rs = (await searchProducts(env, pt, 3, { cheap: true })) || [];
+          row = rs[0];
+          const nm = norm(String((row && row.name_ar) || ''));
+          isClear = !!row && (rs.length === 1 || (ws0.length > 0 && ws0.every((w) => nm.includes(w))));
+        } catch (e) { row = null; isClear = false; }
+      }
       if (row && !found.some((f) => String(f.product_id) === String(row.id))) {
-        found.push({ product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true, reason: 'multi_item' });
+        found.push({ product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar,
+          price: Number(row.price_cents) || 0, cashback_bp: Number(row.cashback_bp) || 0,
+          merchant_name: row.merchant_name || null,
+          // The quantity is what he said about the thing, not a number written on the thing: «بيض بلدي طبق ٣٠» is
+          // one tray, and «٢ بيض بلدي طبق ٣٠» is two. The row's own words are taken out of the part first, and the
+          // number left over is the count.
+          qty: (() => {
+            // The row's own words come out of the sentence first, on the raw text, so a digit he said survives:
+            // «٢ بيض بلدي طبق ٣٠» leaves «2», and «لبن جهينة كامل الدسم ١ لتر» leaves nothing.
+            let raw = norm(String(pt));
+            for (const w of norm(String(row.name_ar || '')).split(/[^\p{L}\p{N}]+/u).filter(Boolean)) raw = raw.split(w).join(' ');
+            return Math.max(1, Number(quantityOf(raw).count) || 1);
+          })(), ask: itemWords(pt).join(' ') || pt,
+          clear: isClear, acceptedInInvoice: false, needsReview: !isClear, reason: 'multi_item' });
       } else if (!row) {
         gone.push(itemWords(pt).join(' ') || pt);
       }
+    }
+    // An order verb adds what is clear, now, with the quantity he said; only a part whose match is not clear is
+    // asked about. The owner's rule is that «عايز» is the instruction - asking him again about a line he just
+    // ordered is the thing he complained about. A question («فيه لبن وبيض؟») still only offers.
+    const clear = found.filter((f) => f.clear);
+    const unsure = found.filter((f) => !f.clear);
+    if (saysAdd(query) && clear.length) {
+      const items = clear.map((f) => ({ product_id: f.product_id, name: f.name, qty: f.qty, merchant_id: f.merchant_id,
+        price: f.price, line_total: Math.round(f.price * f.qty) }));
+      await saveCart(env, caller, items.map((i) => ({ product_id: i.product_id, qty: i.qty })), items[0].merchant_id);
+      const goods = items.reduce((a, i) => a + i.line_total, 0);
+      // The delivery price belongs to the request context, which is built further down this function: read it
+      // when it is there, and say nothing about it when it is not - a made-up delivery figure is worse than none.
+      let delivery = 0;
+      try { delivery = ctx && ctx.pass ? 0 : Number((ctx && ctx.delivery_fee) || 0); } catch (e) { delivery = 0; }
+      const cashback = clear.reduce((a, f) => a + Math.floor((Math.round(f.price * f.qty) * (f.cashback_bp || 0)) / 10000), 0);
+      const ask = unsure.length ? ` ومحتاج أتأكد من ${unsure.map((f) => f.ask).join(' و')}: تقصد إيه بالظبط؟` : '';
+      const missNote = gone.length ? ` وملقتش ${gone.join(' و')}.` : '';
+      return {
+        mode: 'search', intent: 'search',
+        answer: `ضفتلك ${items.map((i) => `${i.name} ${i.qty}`).join('، ')}. المنتجات ${money(goods)} جنيه`
+          + (delivery ? ` والتوصيل ${money(delivery)} جنيه، الإجمالي ${money(goods + delivery)} جنيه.` : '، والتوصيل مجاني.')
+          + `${missNote}${ask}`,
+        confirm_line: CONFIRM_LINE, needs_confirm: true,
+        merchant: { id: items[0].merchant_id, name: clear[0].merchant_name || null },
+        merchants: [], items, total: goods + delivery, cashback, show_cashback: 1,
+        missing: gone.map((g) => ({ ask: g, found_at: null, item: null })),
+        results: items, held: unsure,
+        cart: { merchant_id: items[0].merchant_id,
+          items: items.map((i) => ({ merchant_id: i.merchant_id, product_id: i.product_id, variant_id: null, qty: i.qty })) },
+        options: unsure.map((f) => f.ask),
+        pending: unsure.length ? { need: 'confirm', ask: unsure.map((f) => f.product_id).join(',') } : null,
+      };
     }
     if (found.length) {
       const names = found.map((f) => f.name).join('، ');
