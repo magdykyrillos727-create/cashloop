@@ -1,7 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-const OUT = '/tmp/cl/cloudflare/site/out';
+const here = dirname(fileURLToPath(import.meta.url));
+const OUT = join(here, 'site', 'out');
+if (!existsSync(join(OUT, 'static-api.js'))) {
+  console.log('needs a build — skipped: site/out is not here (run: python3 site/build.py && ./site/assemble.sh)');
+  process.exit(0);
+}
 const store = new Map();
 const sb = {
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
@@ -14,7 +20,7 @@ const sb = {
 };
 sb.window = sb; sb.globalThis = sb;
 vm.runInContext(readFileSync(join(OUT, 'static-api.js'), 'utf8'), vm.createContext(sb), { filename: 'static-api.js' });
-const phrases = JSON.parse(readFileSync('/tmp/cl/cloudflare/data/sem90-agent-queries.json', 'utf8'));
+const phrases = JSON.parse(readFileSync(join(here, 'data', 'sem90-agent-queries.json'), 'utf8'));
 let fired = 0;
 for (const [q] of phrases) {
   const res = await (await sb.fetch('/api/search?q=' + encodeURIComponent(q))).json();

@@ -883,6 +883,8 @@ const semFold = (w) => String(w || '')
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
   .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
   .replace(/[چگ]/g, 'ج').replace(/ق/g, 'ك').replace(/ط/g, 'ت').replace(/ث/g, 'س').replace(/[ذظض]/g, 'ز')
+  // «للعيش» و«العيش» و«بالعيش» نفس الكلمة: السابقة بتتشال قبل البحث في الجدول.
+  .replace(/^(?:وبال|وال|بال|كال|فال|لل|ال|و|ب|ل|ف)/, '')
   .replace(/\s+/g, '');
 function semShard(env, ch) {
   if (SEM_CACHE.has(ch)) return SEM_CACHE.get(ch);

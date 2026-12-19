@@ -1612,6 +1612,114 @@ async function lastResortByName(env, q, limit = 6) {
   }));
 }
 
+// جدول النية (`/data/sem/<hex>.json`): «مشروب ساقع» و«حاجة للعيش» مش أسماء أصناف، والقسم اللي بيرد
+// عليها معروف. القسم بيظهر كسطر زيادة في الرد، وصفوفه بتتضاف بعد صفوف البحث — في غير الصيدلية بس:
+// المساعد مبيوصّفش دوا لحالة، ومفيش صف دوا بيتضاف من الجدول. القراءة واحدة لكل حرف ومتخزّنة في الـisolate.
+const SEM_CACHE = new Map();
+const semFold = (w) => String(w || '')
+  .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
+  .replace(/[چگ]/g, 'ج').replace(/ق/g, 'ك').replace(/ط/g, 'ت').replace(/ث/g, 'س').replace(/[ذظض]/g, 'ز')
+  // «للعيش» و«العيش» و«بالعيش» نفس الكلمة: السابقة بتتشال قبل البحث في الجدول.
+  .replace(/^(?:وبال|وال|بال|كال|فال|لل|ال|و|ب|ل|ف)/, '')
+  .replace(/\s+/g, '');
+function semShard(env, ch) {
+  if (SEM_CACHE.has(ch)) return SEM_CACHE.get(ch);
+  const p = (async () => {
+    try {
+      const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+      const r = await fetch(origin + '/data/sem/' + ch + '.json');
+      return r && r.ok ? await r.json() : null;
+    } catch (e) { return null; }
+  })();
+  SEM_CACHE.set(ch, p);
+  return p;
+}
+async function semLookup(env, q) {
+  const toks = String(q || '').trim().split(/\s+/).filter(Boolean);
+  if (!toks.length) return null;
+  const folded = toks.map(semFold);
+  const seen = new Set();
+  const maps = {};
+  for (const f of folded) {
+    const ch = f ? f.codePointAt(0).toString(16) : '';
+    if (!ch || seen.has(ch)) continue;
+    seen.add(ch);
+    const sh = await semShard(env, ch);
+    if (sh && sh.v) maps[ch] = sh;
+  }
+  for (let n = Math.min(3, folded.length); n >= 1; n--) {
+    for (let i = 0; i + n <= folded.length; i++) {
+      const key = folded.slice(i, i + n).join('');
+      if (!key) continue;
+      const sh = maps[key.codePointAt(0).toString(16)];
+      const ids = sh && sh.v ? sh.v[key] : null;
+      if (Array.isArray(ids) && ids.length) {
+        return { phrase: toks.slice(i, i + n).join(' '), section: (sh.m && sh.m[key]) || null, ids: ids.map(String) };
+      }
+    }
+  }
+  return null;
+}
+// صفوف القسم بالـids بتاعته من البيانات المنشورة (نفس الملفات اللي المحرك بيقراها). ٦ صفوف بالكتير،
+// والقراءة متخزّنة دقيقة واحدة لكل isolate.
+let SEM_SITE = null;
+let SEM_SITE_AT = 0;
+async function semSite(env) {
+  if (SEM_SITE && Date.now() - SEM_SITE_AT < 60000) return SEM_SITE;
+  const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+  const man = await (await fetch(origin + '/data/manifest.json')).json();
+  const names = new Map(((man && man.merchants) || []).map((m) => [String(m.id), String(m.name || '')]));
+  SEM_SITE = { origin, names, buckets: Number((man && man.buckets) || 24) };
+  SEM_SITE_AT = Date.now();
+  return SEM_SITE;
+}
+async function semRows(env, ids, limit = 3) {
+  try {
+    const site = await semSite(env);
+    const out = [];
+    for (const id of (ids || []).slice(0, limit)) {
+      const rows = await (await fetch(site.origin + '/data/p/' + (Number(id) % site.buckets) + '.json')).json();
+      const r = rows && rows[String(id)];
+      if (!r || !r.in_stock) continue;
+      out.push({ id: Number(r.id), name_ar: r.name_ar, name: r.name_ar, name_en: r.name_en || '', price_cents: Number(r.price_cents),
+        merchant_id: r.merchant_id, merchant_name: site.names.get(String(r.merchant_id)) || '', unit: r.unit || '', in_stock: 1, _sem: 1,
+        // سطر لكل صف من صفوف القسم: الرف اللي بيرد على الجملة بيدّي سطر واحد للطلب، والقسم بيدّي ٣ كحد أقصى.
+        ask: 900 + out.length, shelf: 1 });
+    }
+    return out;
+  } catch (e) { return []; }
+}
+
+// القسم ده صيدلية؟ الأول من الرف نفسه (D1)، ولو الصفوف مش في القاعدة (بيئة اختبار أو كتالوج لسه
+// بيتحمّل) من البيانات المنشورة. ولو مش عارفين: بنعامله صيدلية — يعني مفيش سطر ومفيش صفوف.
+async function semSector(env, ids) {
+  const list = (ids || []).slice(0, 20).map(Number).filter(Boolean);
+  if (!list.length) return '';
+  try {
+    const ph = list.map(() => '?').join(',');
+    const r = await env.DB.prepare(`SELECT DISTINCT m.sector AS sector FROM products p JOIN merchants m ON m.id = p.merchant_id WHERE p.id IN (${ph})`).bind(...list).all();
+    const sectors = ((r && r.results) || []).map((x) => String(x.sector)).filter(Boolean);
+    if (sectors.length) return sectors.every((x) => x === 'pharmacy') ? 'pharmacy' : sectors[0];
+  } catch (e) { /* the published files answer next */ }
+  try {
+    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+    const man = await (await fetch(origin + '/data/manifest.json')).json();
+    const merchants = new Map(((man && man.merchants) || []).map((m) => [String(m.id), String(m.sector || '')]));
+    const buckets = Number((man && man.buckets) || 24);
+    const seen = new Set();
+    for (const id of list.slice(0, 4)) {
+      const b = Number(id) % buckets;
+      const rows = await (await fetch(origin + '/data/p/' + b + '.json')).json();
+      const row = rows && rows[String(id)];
+      if (row && row.merchant_id != null) seen.add(merchants.get(String(row.merchant_id)) || '');
+    }
+    const got = [...seen].filter(Boolean);
+    if (got.length) return got.every((x) => x === 'pharmacy') ? 'pharmacy' : got[0];
+  } catch (e) { /* nothing known */ }
+  return 'pharmacy';
+}
+
 async function searchProducts(env, q, limit = 6, opts = {}) {
   // One engine. The storefront's own search answers the assistant when SEARCH_CORE is on: the same file the page
   // runs, generated from the same bundle, so a question cannot be answered two ways. If the engine cannot start -
@@ -4140,6 +4248,32 @@ async function respondCore(env, q, pending, caller, appCart) {
     const rows = await searchProducts(env, w, 12, { brandOut: one });
     if (one.brand && rows.length) { brand = one.brand; hits = rows; break; }
   }
+  // جدول النية: العبارة اللي مش اسم صنف ليها قسم معروف. القسم بيظهر كسطر زيادة وصفوفه بتتضاف ورا صفوف
+  // البحث (في غير الصيدلية بس) — الصيدلية بتوصل الـids من غير صفوف ومن غير سطر.
+  const sem = await semLookup(env, query);
+  let semLine = null;
+  let semScreen = [];
+  if (sem && sem.section && (await semSector(env, sem.ids)) !== 'pharmacy') {
+    const have = new Set((hits || []).map((h) => String(h.id)));
+    // صفوف القسم على الشاشة بس: الرد المنطوق بياخد سطر واحد زيادة («القسم: …») ومش بيسمّي ٣ صفوف
+    // كمان، والسلة والفاتورة مالهمش دعوة — دول صفوف القسم، مش حاجة اتطلبت.
+    // الصفوف بتتضاف بس لما الرف نفسه ملقاش حاجة. لو لقى، السطر بيقول القسم والصفوف اللي على الشاشة
+    // بتفضل صفوفه هو: الرد ما بيطولش، والشاشة ما بتتكررش.
+    // الصفوف بتتضاف لما الرف ملقاش حاجة، أو لما لاقى حاجة من رف تاني غير رف القسم: «حاجة للعيش» ردّت
+    // بقطرة عين، والقسم بيقول خبز. غير كده الصفوف اللي على الشاشة بتفضل صفوف الرف.
+    const secSector2 = await semSector(env, sem.ids);
+    const hitSector = (hits || []).length ? await semSector(env, (hits || []).slice(0, 3).map((h) => h.id)) : '';
+    const sameShelf = !!hitSector && hitSector === secSector2;
+    const secRows = await semRows(env, sem.ids, 2);
+    if ((hits || []).length && !sameShelf && secRows.length) {
+      // الرف رد من رف تاني: «حاجة للعيش» ردّت بقطرة عين والقسم بيقول خبز. صفوف القسم بتبقى هي الرد.
+      hits = secRows;
+      semScreen = [];
+    } else {
+      semScreen = (hits || []).length && sameShelf ? [] : secRows.filter((r) => !have.has(String(r.id)));
+    }
+    semLine = `القسم: ${sem.section}.`;
+  }
   // The size decides the price, so it is settled on the rows before a basket or an invoice exists. A dish
   // whose units include the size said takes that unit's own price; a dish that has several sizes and heard
   // none is never priced at whichever size came first; a size the dish does not have is reported, not
@@ -4599,6 +4733,17 @@ async function respondCore(env, q, pending, caller, appCart) {
       items: basket.items.map((i) => ({ merchant_id: i.merchant_id || basket.merchant_id || null, product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) } : null,
   };
 
+  // سطر القسم: واحد بالكتير، وقدّام الرد عشان يتقال الأول.
+  if (semLine) {
+    base.answer = `${semLine} ${base.answer}`.trim();
+    base.semantic_section = sem.section;
+    base.semantic_ids = sem.ids;
+    if (semScreen.length) {
+      const screen = semScreen.map((r) => ({ product_id: r.id, name: r.name_ar, price: r.price_cents, qty: 1, line_total: r.price_cents,
+        unit: r.unit, merchant: r.merchant_name, merchant_id: r.merchant_id, section: sem.section, proposed: 1 }));
+      for (const key of ['items', 'results', 'proposed']) if (Array.isArray(base[key])) base[key] = [...base[key], ...screen];
+    }
+  }
   // A colour or a size that is not on the shelf does not lose the product: the answer says which one it
   // picked, so nobody is surprised by a white shirt when they asked for a blue one.
   const relaxedHit = (basket ? basket._hits : hits).find((h) => h._relaxed && h._relaxed.length);
