@@ -56,8 +56,11 @@ echo "5. the migrations"
 if command -v npx >/dev/null 2>&1; then
   # wrangler prints the answer on stdout and its progress on stderr; the success line wears a ✅. Both are read,
   # and a run that failed for another reason says so instead of being reported as a pending migration.
-  if npx -y wrangler@3.114.0 d1 migrations list cashloop --remote 2>&1 | grep -q 'No migrations to apply'; then
+  out=$(npx -y wrangler@3.114.0 d1 migrations list cashloop --remote 2>&1 || true)
+  if printf '%s' "$out" | grep -q 'No migrations to apply'; then
     ok "no migrations pending on the live database"
+  elif printf '%s' "$out" | grep -qiE 'not authenticated|CLOUDFLARE_API_TOKEN|10000|Authentication error'; then
+    echo "  (skipped: this check needs CLOUDFLARE_API_TOKEN - the rest of the run does not)"
   else
     bad "the live database still has migrations pending - see RUNBOOK.md §6"
   fi
