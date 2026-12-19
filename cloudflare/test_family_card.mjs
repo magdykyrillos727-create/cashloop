@@ -23,14 +23,16 @@ const check = (name, ok, extra = '') => { if (!ok) failed++; out.push(`${ok ? 'P
 // 1. الصفحة: بترسم `res.families`، وبس للعيل اللي فيها أكتر من صنف.
 check('the storefront reads the families the bundle returns', /res\.families/.test(page) && /famList=/.test(page));
 check('it draws a card only for a family with more than one item', /filter\(\(\[,v\]\)=>v&&Number\(v\.count\)>1\)/.test(page));
-check('the card carries the name, the count, the price range and the sizes',
-  /class="card fam"/.test(page) && /fmt\(from\)/.test(page) && /v\.sizes/.test(page));
-check('tapping it opens the family\'s items through the page\'s own search', /onclick="doSearch\('\$\{esc\(k\)/.test(page));
+check('the card carries the name, the count and the price range',
+  /class="card fam"/.test(page) && /fmt\(from\)/.test(page) && /famhd/.test(page));
+// الكارت بقى صف أصناف: صورة + تصنيف + سعر + «+». زرار «شوف الأصناف» اتشال لأنه مكان بيفتح حاجة.
+check('the card is a strip of the family\'s items with a + on each', /famstrip/.test(page) && /famplus/.test(page) && /famAdd/.test(page));
+check('there is no «see the items» button on the family card', !/شوف الأصناف'/.test(page) && !/onclick="doSearch\('\$\{esc\(k\)/.test(page));
 
 // 2. المساعد: الكارت من نفس رد البحث، من غير أي طلب زيادة. الـWorker بيحسب العيل من ملف العيل نفسه
 // (data/families.json) وبيحطها على الرد، والصفحة بترسمها. الطلب الزياد لكل كلمة هو اللي كسر عدّ الكروت قبل كده.
 const worker = readFileSync(join(here, 'src', 'index.js'), 'utf8');
-check('the assistant draws the family card', /lv-family/.test(live) && /batch\.family/.test(live));
+check('the assistant draws the same strip', /lv-family-strip/.test(live) && /lv-family-plus/.test(live) && /batch\.family/.test(live));
 check('it reads the families off the search answer itself', /result\.families/.test(live) && /families: j\.families/.test(live));
 check('and it asks for nothing extra to get them', !/\/search\?q=/.test(live.replace(/\/live\/search\?q=/g, '')));
 check('the Worker puts families on /live/search', /familyCardsFor\(await loadFamilies\(env\), outItems\)/.test(worker));

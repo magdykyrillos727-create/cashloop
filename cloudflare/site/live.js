@@ -676,16 +676,37 @@
       if (batch.items.length) batch.items.filter((p) => !p.merged_into).forEach((p,i) => card(cards,p,i,animate));
       // كارت العيلة، بنفس بيانات كارت الصفحة: اسم العيلة، عدد الأصناف، مدى السعر، والمقاسات. الضغط عليه بيدوّر
       // على اسم العيلة في نفس الصفحة - نفس الصفوف اللي الباندل جمّعها، ومفيش أي إضافة للسلة من هنا.
+      // كارت العيلة: كارت واحد بالعرض، جواه صف أصناف العيلة — صورة صغيرة، تحتها التصنيف، تحتها السعر، وتحتها
+      // زرار «+» بيضيف الصنف ده للسلة بنفس مسار الإضافة اللي في الكارت العادي. مفيش زرار «شوف الأصناف».
       if (batch.family && batch.family.count > 1) {
         const f = batch.family;
-        const famEl = el('article', '', 'lv-card lv-family', cards);
-        el('strong', f.name, 'lv-family-name', famEl);
         const range = f.from && f.to && f.from !== f.to ? ` · من ${pounds(f.from)} لحد ${pounds(f.to)}` : (f.from ? ` · ${pounds(f.from)}` : '');
-        el('small', `${f.count} أصناف${range}`, 'lv-family-sub', famEl);
-        if (f.sizes && f.sizes.length) el('small', f.sizes.join(' · '), 'lv-family-sizes', famEl);
-        const go = el('button', 'شوف الأصناف', 'lv-add', famEl);
-        go.type = 'button';
-        go.onclick = () => { const box = document.querySelector('#q'); if (box) { box.value = f.name; box.dispatchEvent(new Event('input', { bubbles: true })); } window.doSearch?.(f.name); };
+        const famEl = el('article', '', 'lv-card lv-family', cards);
+        const hd = el('div', '', 'lv-family-hd', famEl);
+        el('strong', f.name, 'lv-family-name', hd);
+        el('small', `${f.count} أصناف${range}`, 'lv-family-sub', hd);
+        const strip = el('div', '', 'lv-family-strip', famEl);
+        const rows = (batch.items || []).filter((p) => String(p.family || '') === f.name).slice(0, 12);
+        for (const p of rows) {
+          const it = el('div', '', 'lv-family-item', strip);
+          const ph = el('div', '', 'lv-family-ph', it);
+          const img = el('img', '', '', ph);
+          img.alt = ''; img.loading = 'lazy';
+          if (p.image_url) { img.src = p.image_url; img.onerror = () => { img.remove?.(); ph.textContent = String(p.emoji || '🛍️'); }; }
+          else { ph.textContent = String(p.emoji || '🛍️'); }
+          const cap = String(p.name || p.name_ar || '').split(f.name).join('').replace(/^[\s\-–—·|]+/u, '').trim() || String(p.unit || '');
+          el('small', cap, 'lv-family-cap', it);
+          el('bdi', p.price_egp == null ? '—' : pounds(Math.round(Number(p.price_egp) * 100)), 'lv-family-price', it);
+          const plus = el('button', '+', 'lv-family-plus', it);
+          plus.type = 'button';
+          plus.setAttribute('aria-label', `أضف ${cap}`);
+          plus.onclick = () => {
+            const done = acceptOffer([Number(p.product_id)], p.variant_id || null, p.variant_id ? { variant_id: p.variant_id, size: p.size || '', price_egp: p.price_egp } : null);
+            if (!done?.added) { announce('الصنف ده مش في نتائج البحث الحالية. دوّر عليه تاني وأضفه.'); return; }
+            plus.textContent = '✓'; plus.classList.add('lv-added');
+            setTimeout(() => { plus.textContent = '+'; plus.classList.remove('lv-added'); }, 1200);
+          };
+        }
       }
       if (!batch.items.length && !batch.correction) { const missing = el('article', '', 'lv-card lv-empty-result', cards); el('strong', batch.error || 'مش لاقي الصنف ده عندنا.', '', missing); }
       if (animate && !liveState.invoice && cards.getBoundingClientRect().top > innerHeight - 210) {
@@ -1981,6 +2002,18 @@
 .lv-photo-emoji{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:34px;background:#f7eef0}
 .lv-sizes{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}
 .lv-sizes-label{font-size:12px;color:#6a5a5f}
+.lv-family-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:2px 4px 8px}
+.lv-family-name{font-size:15px;color:#5e0d1c}
+.lv-family-sub{font-size:12px;color:#6a5a5f}
+.lv-family-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 4px 4px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+.lv-family-strip::-webkit-scrollbar{height:0}
+.lv-family-item{flex:0 0 auto;width:74px;display:flex;flex-direction:column;align-items:center;gap:4px;scroll-snap-align:start}
+.lv-family-ph{width:58px;height:58px;border-radius:12px;background:#f7f1f2;border:1px solid #efe3e6;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:30px}
+.lv-family-ph img{max-width:100%;max-height:100%;object-fit:contain}
+.lv-family-cap{font-size:11px;color:#5b4a4f;text-align:center;line-height:1.35;min-height:30px;display:flex;align-items:center}
+.lv-family-price{font-size:12.5px;font-weight:700;color:#391020}
+.lv-family-plus{width:26px;height:26px;border-radius:999px;border:0;background:#5e0d1c;color:#fff;font:700 17px/1 inherit;cursor:pointer}
+.lv-family-plus.lv-added{background:#2f7a3f}
 .lv-size-row{display:flex;flex-wrap:wrap;gap:6px}
 .lv-size{padding:7px 16px;border:1.5px solid #d9c6cc;border-radius:999px;background:#fff;font:inherit;font-size:13px;color:#391020;cursor:pointer}
 .lv-size.on{border-color:#7a1229;background:#7a1229;color:#fff}

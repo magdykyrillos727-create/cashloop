@@ -436,17 +436,23 @@ function renderSearch(v,res){const el=$('#results');if(!el)return;
    // كارت العيلة: الباندل بيرجّع `families` (اسم العيلة → {count, sizes, from, to}) في كل رد بحث، ومحدش كان
    // بيرسمه. بيظهر بس لما العيلة فيها أكتر من صنف فعلاً - كارت لصنف لوحده ضوضاء. الضغط عليه بيدوّر على اسم
    // العيلة، يعني نفس الصفوف اللي الباندل جمّعها، من غير أي مسار جديد.
+   // كارت العيلة: كارت واحد بالعرض، جواه صف أصناف العيلة — صورة صغيرة، تحتها التصنيف (الحجم أو العبوة زي ما هي
+   // في الداتا)، تحتها السعر، وتحتها زرار «+» بيضيف الصنف ده للسلة بنفس مسار الإضافة اللي في التطبيق. مفيش زرار
+   // «شوف الأصناف»: كان بيعيد نفس البحث، فمكانش بيفتح حاجة، والإضافة بقت من مكانها.
    const famMap=(!Array.isArray(res)&&res&&res.families)?res.families:null;
+   const famUnit=p=>(p.variants||[]).find(v=>v.kind&&v.kind!=='size')||null;
+   const famCaption=(k,p)=>{const n=String(p.name_ar||p.name||'');const rest=n.split(k).join('').replace(/^[\s\-–—·|]+/,'').trim();return rest||String(p.unit||'');};
    const famList=famMap?Object.entries(famMap).filter(([,v])=>v&&Number(v.count)>1):[];
    const famCards=famList.length?`<div class="famrow">`+famList.slice(0,6).map(([k,v])=>{
-     // The bundle writes `from` as the last row of its price-sorted list and `to` as the first, so the two arrive
-     // the other way round: «من 13.50 لحد 1.75» on the live page. The range is read as a range, not as names.
+     const mine=r.filter(p=>String(p.family||'')===k);
+     const list=(mine.length?mine:r.filter(p=>(v.sizes||[]).includes(String(p.name_ar||p.name||'')))).slice(0,12);
      const a=Number(v.from)||0,b=Number(v.to)||0;
      const from=Math.min(a||b,b||a),to=Math.max(a,b);
      const range=from&&to&&from!==to?`${t('من','from')} ${fmt(from)} ${t('لحد','to')} ${fmt(to)}`:(from||to)?fmt(from||to):'';
-     return `<div class="card fam"><b>${esc(k)}</b><div class="sub">${AR(v.count)} ${t('أصناف','items')}${range?` · ${range}`:''}</div>`
-       +`<div class="sub sizesline">${esc((v.sizes||[]).slice(0,4).join(' · '))}</div>`
-       +`<button class="btn sm" type="button" onclick="doSearch('${esc(k).replace(/'/g,'')}')">${t('شوف الأصناف','See the items')}</button></div>`;
+     const items=list.map(p=>{const u=famUnit(p);const price=u&&u.price>0?u.price:p.price;const cap=famCaption(k,p);
+       return `<div class="famitem"><div class="famph">${thumb(p)}</div><div class="famcap">${esc(cap)}</div><div class="famprice">${fmt(price)}</div>`
+        +`<button class="famplus" type="button" onclick="famAdd(${p.merchant_id},'${keyOf(p,u)}')" aria-label="${t('أضف','Add')} ${esc(cap)}">+</button></div>`;}).join('');
+     return `<div class="card fam"><div class="famhd"><b>${esc(k)}</b><span>${AR(v.count)} ${t('أصناف','items')}${range?` · ${range}`:''}</span></div><div class="famstrip">${items}</div></div>`;
    }).join('')+`</div>`:'';
    SR = r; SRP = 1;
    // When the index holds more matches than the page can show, the count says "the closest 120" instead
@@ -487,6 +493,8 @@ window.askAI=v=>{const q=String(v||'').trim();if(!q)return;window.__askPending=q
  if(location.hash==='#/voice'){window.__askPending=null;if(typeof ai2Say==='function')ai2Say(q)}else location.hash='#/voice'};
 window.addBasket=(mid,list)=>{cart={m:mid,i:{}};for(const [pid,q] of list)cart.i[`${mid}:${pid}`]=(cart.i[`${mid}:${pid}`]||0)+q;saveCart();cartBar();openCart()};
 const qtyOf=(m,k)=>cart.i[k]||0;
+// «+» جوه كارت العيلة: نفس إضافة الكارت العادي بالظبط — نفس الدالة، نفس السلة، نفس السعر.
+window.famAdd=(m,k)=>chg(m,k,1);
 const keyOf=(p,v)=>`${p.merchant_id}:${p.id}${v?':'+v.id:''}`;
 // Weighed goods are sold by weight, so the control is a weight, not a count: a quarter kilo per tap,
 // and a box you can type an exact weight into ("0.35"). The kilo price stays on the card.

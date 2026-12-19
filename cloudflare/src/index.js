@@ -876,6 +876,9 @@ function familyCardsFor(file, items) {
     const id = String(p && (p.product_id != null ? p.product_id : p.id != null ? p.id : ''));
     const k = famOf.get(id);
     if (!k) continue;
+    // The row says which family it belongs to, so the page can draw the family's strip from the rows it already
+    // has instead of asking for them again.
+    p.family = k;
     const a = by.get(k);
     if (a) a.push(p); else by.set(k, [p]);
   }
