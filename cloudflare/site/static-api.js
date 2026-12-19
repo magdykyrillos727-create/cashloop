@@ -137,17 +137,32 @@ let FORMS_OFF = false;
 // /data/variants.json: the spelling variants the build generates for the pharmacy brands - «كليرار» for «كلير اير»,
 // «برفين» for «بروفين». It is read once with the rest of the gate and consulted only for a word the key index does
 // not carry, so it can answer a question that had no answer and never overrule one that had.
-let VAR = null, VAR_P = null, VAR_IDS = null, VAR_BRAND = null, VARB = null;
-function varReady(){
-  if(!VAR_P) VAR_P = j('/data/catalogue_variants.json').then(m => {
-    if(m && m.variants && m.brands){
-      const o = {}, names = {};
-      for(const v in m.variants){ const b = m.variants[v]; const ids = m.brands[b]; if(ids && ids.length){ o[v] = ids; names[v] = b; } }
-      VAR = Object.keys(o).length ? o : null; VARB = names;
-    } else VAR = null;
-    return VAR;
-  }).catch(() => (VAR = null));
-  return VAR_P;
+let VAR = null, VAR_IDS = null, VAR_BRAND = null, VARB = null;
+// The spelling list ships split by the first letter of the word, the way the shelf index is split: a question reads
+// the one or two letters it actually uses instead of the whole list. A letter with no file is an empty list, never
+// an error shown to the customer.
+const promoShards = new Map();
+function promoBucket(w){ const f = pkFold(w); if(!f) return null; return f.codePointAt(0).toString(16); }
+function promoFor(w){
+  const h = promoBucket(w); if(!h) return Promise.resolve(null);
+  if(!promoShards.has(h)) promoShards.set(h, j('/data/promo/' + h + '.json').then(m => {
+    if(!m || !m.v || typeof m.v !== 'object') return null;
+    return m;
+  }).catch(() => null));
+  return promoShards.get(h);
+}
+// Reads the shards for the words on the question and keeps the list for the rest of the session.
+async function promoReady(tokens){
+  if(VAR) return VAR;
+  const seen = new Set(), ids = {}, names = {};
+  for(const t of tokens || []){
+    const h = promoBucket(t); if(!h || seen.has(h)) continue; seen.add(h);
+    const sh = await promoFor(t);
+    if(!sh) continue;
+    for(const v in sh.v){ const b = sh.v[v]; const list = (sh.b && sh.b[b]) || []; if(!list.length || ids[v]) continue; ids[v] = list; names[v] = b; }
+  }
+  if(Object.keys(ids).length){ VAR = ids; VARB = names; }
+  return VAR;
 }
 let ALIAS_P_DONE = false, SW_FROM_BOOT = null;
 // The key index ships split by the first letter of the folded word, so a question reads only the letters it uses.
@@ -1288,8 +1303,7 @@ function readyAll(){
       await Promise.all([
         aliasReady().catch(() => {}),
         rRowsReady().catch(() => {}),
-        pkReady(null).catch(() => {}),
-        varReady().catch(() => {})
+        pkReady(null).catch(() => {})
       ]);
       // pkReady hands back whatever is loaded and starts the packed index in the background; the gate has to wait
       // for that file itself, or the first search of a session runs with no key index at all.
@@ -2267,6 +2281,8 @@ async function searchOnce(q, fresh, mid){
     const _pageWords = new Set();
     for(const p of prods.slice(0, 10)) for(const w of norm(String(p.name_ar || p.name || '')).split(' ')) if(w) _pageWords.add(w);
     const ids = [];
+    // The spelling shards for the words on the question: a letter with no file answers with nothing.
+    await promoReady([..._cand]).catch(() => {});
     // Only a word the key index does not know: «كليرار» is not in it, «بنادول» is. A word the shelf knows is read by
     // the search itself, and promoting its brand would only move rows the search had already placed.
     if(VAR) for(const c of _cand){ const cf = pkFold(c); if(PK && PK[cf]) continue; if(_pageWords.has(cf) || _pageWords.has(c)) continue; const v = VAR[cf]; if(v){ if(!VAR_BRAND && VARB && VARB[cf]) VAR_BRAND = VARB[cf]; for(const id of v) if(ids.indexOf(id) < 0) ids.push(id); } }
