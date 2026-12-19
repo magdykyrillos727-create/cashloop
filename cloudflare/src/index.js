@@ -6,6 +6,8 @@ import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
 import { setSuggester, respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
+// المصنّف بيلفّ على نفس محرك المتجر، فبيتقري من نفس الملف اللي المحرك بيتولّد فيه.
+import { classifyQuery, getCore } from './search-core-worker.mjs';
 import { flush as cacheFlush } from './cache.js';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -1661,6 +1663,45 @@ async function handle(req, env, url) {
       // «سيفن» مش اسم منتج، هي «سفن» متسمّعة: نفس تصحيح المتجر، قبل أي بحث، عشان المساعد ميروحش يدوّر
       // الكلمة الغلط ويلاقي حاجة تانية خالص.
       const promo = await promoFix(env, q);
+      // المصنّف: أربعة مسارات. search = البحث زي ما هو بالحرف. search_weak = نفس الصفوف + جملة «ده اللي
+      // عندنا». need = مفيش بحث أعمى: سؤال توضيحي. talk = كلام مش طلب: رد محادثة. مفيش رفض في أي مسار،
+      // والرف نفسه هو اللي بيقول «مش موجود» لما الاسم مش عنده — مش المصنّف.
+      // المصنّف بيقرا الكلمة بعد التصحيح الإملائي («فيلكس» → «فليكس»)، والكلمة اللاتينية بتروح للبحث على
+      // طول: «flix» مش كلمة عربية مجهولة، دي اسم مكتوب بحروف إنجليزي والمحرك بيعرف يرد عليه.
+      const clsQ = (promo && promo.to) ? promo.to : q;
+      // كلمة لقيتها قائمة التصحيح هي كلمة الرف عارفها: مفيش سؤال ولا محادثة، البحث العادي.
+      const cls = (promo && promo.to) ? { route: 'search', score: 1, why: 'spelling list' }
+        : /[A-Za-z]/.test(clsQ) && !/[\u0621-\u064A]/.test(clsQ)
+        ? { route: 'search', score: 1, why: 'latin name' }
+        : await classifyQuery(env, clsQ).catch(() => ({ route: 'search', score: 0, why: 'classifier failed' }));
+      // المصنّف بيسأل قبل ما يبحث لما الكلمة مش في فهرسه. لكن الرف هو الحكم: لو المحرك نفسه لاقى صفوف،
+      // السؤال الغلط أسوأ من البحث — فبينزل لـsearch_weak. الرف بيفضل هو اللي يقول «مش موجود».
+      if (cls && (cls.route === 'need' || (cls.route === 'talk' && cls.why === 'no shelf word'))) {
+        // الرف هو الحكم: لو أول صف فيه كلمة من كلامه، السؤال الغلط أسوأ من البحث. أما الكلام (talk) فمش
+        // بياخد رأي الرف خالص: المحرك بيلاقي «ازيك» = «مس كاستيلاني»، وده بالظبط البحث الأعمى اللي بنمنعه.
+        try {
+          const core = await getCore(env);
+          const probe = core ? await core.search(clsQ) : null;
+          const first = ((probe && probe.products) || [])[0] || {};
+          const name = String(first.name_ar || first.name || '');
+          const stems = String(clsQ || '').split(/\s+/)
+            .map((w) => w.replace(/^(?:وبال|وال|بال|كال|فال|لل|ال|و|ب|ل|ف)/, ''))
+            .filter((w) => w.length >= 3);
+          // «فيلكس» مش في الفهرس ولا في قائمة التصحيح، والمحرك عنده «فليكس»: صف واحد من الرف كفاية عشان
+          // المسار ينزل لبحث بدل محادثة. الكلام الحقيقي (why = small talk) مابيدخلش هنا أصلًا.
+          const hit = cls.why === 'no shelf word' ? true : stems.some((w) => name.includes(w));
+          if (probe && (probe.products || []).length && hit) { cls.route = 'search_weak'; cls.why = (cls.why || '') + ' + shelf row names it'; }
+        } catch (e) { /* الرف مش جواب: نكمّل بالمسار اللي المصنّف قاله */ }
+      }
+      if (cls && cls.route === 'talk') {
+        return json({ q, route: 'talk', route_why: cls.why || null, count: 0, items: [], on_request: false, qty_question: null, approximate: false,
+          say: 'أنا مساعد كاش لوب. قولي عايز إيه وأنا أدور عليه في المحل.' });
+      }
+      if (cls && cls.route === 'need') {
+        return json({ q, route: 'need', route_why: cls.why || null, count: 0, items: [], on_request: false, qty_question: null, approximate: false,
+          ask: 'تحب أدور على إيه بالظبط؟ قولي اسم الحاجة أو نوعها وأنا أشوف اللي عندنا.',
+          say: 'تحب أدور على إيه بالظبط؟' });
+      }
       if (promo && promo.to) q = promo.to;
       // A bare number at the end is boxes or a strength: «باراسيتامول 4», «شيبسي 2». It is taken off the search and kept
       // aside. If what comes back is a drug the answer is the question «تقصد 4 علب ولا 4 مجم؟»; on any other shelf the
@@ -2052,7 +2093,9 @@ async function handle(req, env, url) {
       // بعشرين صف، القسم مش محتاج يتدخل - وقراءة الشرائح برضه مش على كل سؤال.
       const sem = outItems.length <= 2 ? await semFix(env, q) : null;
       const famCards = outItems.length > 1 ? familyCardsFor(await loadFamilies(env), outItems) : null;
-      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(promo ? { did_you_mean: promo } : {}), ...(sem ? { semantic_ids: sem.ids, semantic_section: sem.section, semantic_phrase: sem.phrase } : {}), ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}) });
+      return json({ q, route: (cls && cls.route) || 'search', route_why: (cls && cls.why) || null, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(promo ? { did_you_mean: promo } : {}), ...(sem ? { semantic_ids: sem.ids, semantic_section: sem.section, semantic_phrase: sem.phrase } : {}), // «ده اللي عندنا» بتتقال لما الجملة كانت نية من غير كلمة صنف (search_weak الحقيقي)، مش لكل كلمة
+      // واحدة على الرف: «بنادول» إجابة كاملة، ومش محتاجة سطر زيادة.
+      ...(cls && cls.route === 'search_weak' && cls.why === 'intent only' ? { say: 'ده اللي عندنا.' } : {}), ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database

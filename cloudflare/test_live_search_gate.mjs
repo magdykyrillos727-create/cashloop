@@ -72,7 +72,7 @@ for (const q of ['فيلكس','فيلكس بخاخ','بخاخ فيلكس']) {
  const r=await ask('tok-customer',q);
  // His rule, 13 Dec: a misspelling of the same product is not a substitution, so the card is shown straight away
  // with the corrected name, and the page says what it understood instead of asking first.
- check(`typo ${q} shows the Flix card with the corrected name`, r.status===200 && r.body.items.length===1 && r.body.items[0].product_id===15544 && r.body.corrected?.to==='فليكس' && !r.body.correction);
+ check(`typo ${q} shows the Flix card with the corrected name`, r.status===200 && r.body.items.length===1 && r.body.items[0].product_id===15544 && r.body.corrected?.to==='فليكس' && !r.body.correction, `route ${r.body.route} · items ${(r.body.items||[]).length} · corrected ${JSON.stringify(r.body.corrected)}`);
 }
 for (const q of ['فليكسونيز','بخاخ فليكسونيز','flixotide','فيلكس 100']) {
  const r=await ask('tok-customer',q);

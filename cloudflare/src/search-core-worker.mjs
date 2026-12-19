@@ -10,6 +10,7 @@
 // by the manifest's fingerprint - a new build changes it, and the old build's files are dropped rather than served
 // against new data. Nothing is installed in a global and nothing depends on when a module was imported.
 import { init } from './search-core-7e08d9c1.mjs';
+import { makeClassifier, NEED } from './classify.mjs';
 
 const CACHE = { origin: '', fp: '', files: new Map() };
 // The manifest names the build, so caching it for the life of the isolate meant a deploy could never reach an
@@ -77,6 +78,42 @@ export async function getCore(env) {
   };
   CORE = init(loader);
   return CORE;
+}
+
+
+// المصنّف: أربعة مسارات (search · search_weak · need · talk) وبيلفّ على نفس محرك المتجر. مساعداته من نفس
+// البيانات المنشورة اللي المحرك بيقراها: الكلمة في الفهرس، البراندات، وكلمات الأقسام. كله متخزّن لكل isolate.
+const IDX = new Map();
+let CLS = null;
+let CLS_FP = '';
+export async function classifyQuery(env, q) {
+  const core = await getCore(env);
+  if (!core) return { route: 'search', score: 0, why: 'no core' };
+  const fold = core.pkFold;
+  const toks = String(q || '').split(/[\s،,.!?؟]+/).filter(Boolean);
+  // شرائح الفهرس اللي الحروف دي محتاجاها، قبل التصنيف: التصنيف بيقرا الفهرس بشكل متزامن.
+  const hexes = new Set(toks.map((t) => { const f = fold(t); return f ? f.codePointAt(0).toString(16) : ''; }).filter(Boolean));
+  const shards = {};
+  for (const h of hexes) {
+    if (!IDX.has(h)) IDX.set(h, (await read('/data/idx/' + h + '.json')) || {});
+    shards[h] = IDX.get(h);
+  }
+  const known = (w) => { const f = fold(w); const sh = shards[f ? f.codePointAt(0).toString(16) : '']; return !!(sh && sh[f]); };
+  if (!CLS || CLS_FP !== CORE_FP) {
+    const [brands, cats, intent] = await Promise.all([read('/data/brands.json'), read('/data/head_cat.json'), read('/data/intent.json')]);
+    const brandWords = new Set();
+    for (const v of Object.values(brands || {})) for (const w of String(v || '').split(/\s+/)) { const f = fold(w); if (f) brandWords.add(f); }
+    const catWords = new Set([...Object.keys(cats || {}), ...Object.keys(intent || {})].map((k) => fold(k)).filter(Boolean));
+    CLS = makeClassifier({
+      fold,
+      inIndex: known,
+      isBrand: (w) => brandWords.has(fold(w)),
+      isNeed: (w) => NEED.has(w),
+      isCategoryWord: (w) => catWords.has(fold(w)),
+    });
+    CLS_FP = CORE_FP;
+  }
+  try { return CLS(String(q || '')); } catch (e) { return { route: 'search', score: 0, why: 'classifier failed' }; }
 }
 
 export function cacheState() {
