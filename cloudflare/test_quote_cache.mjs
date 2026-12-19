@@ -10,7 +10,9 @@ env.window=env;
 vm.runInNewContext(readFileSync(new URL('./site/quote.js',import.meta.url),'utf8'),env);
 const a=[{merchant_id:3,product_id:16811,qty:1}], b=[{...a[0],qty:2}], Q=env.basketQuote;
 const answer=(i,c)=>requests[i].resolve(Response.json({stores:[],cash_to_pay:c}));
-const due=()=>{for(const [k,v] of timers)if(v.delay===150){timers.delete(k);v.fn();}};
+// The debounce the cache uses, whatever it is set to: a hardcoded 150 stopped matching the moment the wait was
+// shortened, and the test then measured a request that was never meant to have gone out yet.
+const due=()=>{for(const [k,v] of timers)if(v.delay<=1000){timers.delete(k);v.fn();}};
 const settle=()=>new Promise(r=>setTimeout(r,0));
 Q.warm(a,false); Q.warm(b,false); due();
 assert.equal(requests.length,1); assert.equal(requests[0].body.items[0].qty,2);

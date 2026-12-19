@@ -1,6 +1,6 @@
 // One fresh server quote for the current basket, shared by the drawer and Live.
 (function () {
-  const maxAge = 30_000, debounce = 150, timeout = 5_000;
+  const maxAge = 30_000, debounce = 60, timeout = 5_000;
   const identity = () => [localStorage.getItem('cl_token') || localStorage.getItem('token') || '', window.__DEVICE || ''];
   const keyFor = (items, wallet) => JSON.stringify([identity(), !!wallet, items.map(l => [l.merchant_id, l.product_id, l.variant_id || 0, Number(l.qty)].join(':')).sort()]);
   const entries = new Map(), listeners = new Set();
@@ -56,7 +56,10 @@
       const e = select(items, wallet);
       if (!items.length) { invalidate(); return; }
       if (e.pending || fresh(e)) return;
-      timer = setTimeout(() => { if (current === e && keyFor(items, wallet) === e.key) void fetchQuote(e).catch(() => {}); }, debounce);
+      // The entry is what was warmed, not "the last thing selected": opening the invoice selects the same entry
+      // again, and comparing against `current` meant a warm fired and then threw its request away - the drawer
+      // opened with no price at all. The entry is still the same object unless the cache was invalidated.
+      timer = setTimeout(() => { if (entries.get(e.key) === e) void fetchQuote(e).catch(() => {}); }, debounce);
     },
   };
 })();
