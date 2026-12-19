@@ -24,6 +24,12 @@ const src = html.slice(from, end);
 // the size helpers are the real ones, not stubs: the card calls normSize and sizeLabel, and a stub that
 // says "return the label unchanged" would pass while the shop printed "2X" beside "XXL".
 const common = readFileSync(new URL('./site/common.js', import.meta.url), 'utf8');
+
+// arUnit is the page's own unit speaker and prodRow calls it, so it is taken from the page rather than stubbed:
+// a stub that returns the unit unchanged would pass while the card printed "12 piece" beside "12 قطعة".
+const unitEnd = "return ar?d+' '+ar:m;});";
+const unitSrc = html.slice(html.indexOf('const arUnit='), html.indexOf(unitEnd) + unitEnd.length);
+const arUnit = new Function(`${unitSrc}; return arUnit;`)();
 const sizeSrc = common.slice(common.indexOf('const SIZE_ONE='), common.indexOf('function colourAr'));
 const SZH = new Function(`${sizeSrc}; return { normSize, sizeLabel, sizeRank, sortSizes, isSizeLabel, sizeYearsCtx, sizeInSet, nameColour };`)();
 
@@ -35,6 +41,7 @@ const SB = {
   splitSize: () => ({}), splitName: (a) => ({ ar: a }), isW: () => false,
   num: (n) => String(n), AR: (n) => String(n), sv: () => '', cart: { i: {} }, SC: {}, SU: {}, SV: {}, MS: [],
   colourAr: (v) => String((v && v.colour) || ''), pickColour: () => '', pickSize: () => '', pickUnit: () => '', splitName: (a) => ({ ar: a }),
+  arUnit,
 };
 const prodRow = new Function('SB', `with(SB){ ${src}; return prodRow; }`)(SB);
 

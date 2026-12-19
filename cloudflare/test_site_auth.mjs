@@ -21,10 +21,22 @@ for (const f of readdirSync(join(here, 'migrations')).filter((x) => x.endsWith('
 }
 const stmt = (sql) => {
   let a = [];
-  const st = { bind(...x) { a = x; return st; }, async first() { return db.prepare(sql).get(...a) ?? null; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async run() { return { success: true, meta: db.prepare(sql).run(...a) }; } };
+  const st = {
+    bind(...x) { a = x; return st; },
+    sql, args: () => a,
+    async first() { return db.prepare(sql).get(...a) ?? null; },
+    async all() { return { results: db.prepare(sql).all(...a) }; },
+    async run() { return { success: true, meta: db.prepare(sql).run(...a) }; },
+  };
   return st;
 };
-const env = { DB: { prepare: stmt } };
+// D1's batch is one transaction: every statement lands or none does. The sign-up path adopts a guest wallet in
+// a batch, so a shim without one fails the storefront's own sign-in - which is what this test is here to catch.
+const batch = async (list) => {
+  const tx = db.transaction(() => list.map((s) => ({ success: true, meta: db.prepare(s.sql).run(...s.args()) })));
+  return tx();
+};
+const env = { DB: { prepare: stmt, batch } };
 db.prepare("INSERT INTO merchants(id,name,sector,sector_ar,emoji) VALUES(1,'هايبر بني مزار','hyper','هايبر','🛒')").run();
 db.prepare("INSERT INTO products(id,merchant_id,sku,name_ar,price_cents,in_stock) VALUES(9001,1,'S-1','أرز أبيض',3850,1)").run();
 
