@@ -248,6 +248,11 @@ function countingDb(env, c) {
 // different answers - «خطأ في السيرفر» with the database's own words, «مش متاحة» with a UTC date in the body, and
 // «فيه ضغط» - so the same situation read as a crash, a policy and a slowdown. The customer gets one sentence, no
 // internal detail, and a number of seconds he can act on.
+// A product with no photo names the drawn tile, and the database still holds the old white square's path: the swap
+// was made in the published data, so the shelf, the cart and the invoice would each show a different picture for the
+// same product. One function, applied wherever a row leaves the server.
+const tile = (u) => (String(u || '') === '/img/placeholder.svg' ? '/img/placeholder.webp' : (u || null));
+
 const BUSY_BODY = { error: 'الخدمة مشغولة دلوقتي، جرّب تاني بعد شوية', code: 'busy', retry_after_seconds: 600 };
 const busyResponse = () => new Response(JSON.stringify(BUSY_BODY), {
   status: 503, headers: { 'content-type': 'application/json', 'retry-after': '600' },
@@ -402,7 +407,7 @@ async function quoteCart(env, who, items, useWallet) {
     g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, cashback_kind: p.cashback_kind || null, cashback_value: p.cashback_value == null ? null : Number(p.cashback_value),
       cat_cashback_kind: p.cat_cashback_kind || null, cat_cashback_value: p.cat_cashback_value == null ? null : Number(p.cat_cashback_value),
       name: (v && v.size) ? `${p.name_ar} ${v.size}` : p.name_ar,
-      name_en: p.name_en || '', image_url: p.image_url, cashback: p.price_on_request ? null : cashbackInfo(p, line, qty, true), price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
+      name_en: p.name_en || '', image_url: tile(p.image_url), cashback: p.price_on_request ? null : cashbackInfo(p, line, qty, true), price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
     groups.set(p.merchant_id, g);
   }
   const stores = [...groups.values()].map(g => ({
@@ -1561,7 +1566,7 @@ async function handle(req, env, url) {
         shop: r.merchant_name || '',
         sector: r.merchant_sector || '',
         emoji: r.emoji || '',
-        image_url: r.image_url || null,
+        image_url: tile(r.image_url),
         cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents),
         in_stock: !!r.in_stock,
         rx: !!r.rx,
@@ -1629,7 +1634,7 @@ async function handle(req, env, url) {
         requested_total_egp: r.price_on_request || packQtyOf(r) == null ? null : Math.round(Number(r.price_cents || 0) * packQtyOf(r)) / 100,
         merchant_id: r.merchant_id, name: r.name_ar, name_en: r.name_en || '',
         price_egp: r.price_on_request ? null : Math.round(Number(r.price_cents || 0)) / 100,
-        unit: r.unit || '', shop: r.merchant_name || '', image_url: r.image_url || null,
+        unit: r.unit || '', shop: r.merchant_name || '', image_url: tile(r.image_url),
         cashback: r.price_on_request ? null : cashbackInfo(r, r.price_cents), in_stock: !!r.in_stock, rx: !!r.rx,
         approximate: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', confidence: r._conf },
       });
