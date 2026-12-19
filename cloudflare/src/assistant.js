@@ -1633,6 +1633,9 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
           if (named.length) rows = [...named, ...rows.filter((r) => !ids.has(String(r.id)))];
         }
         if (opts && opts.brandOut) opts.brandOut.brand = dym;
+        // جدول النية بيرجع مع نفس المحرك: العبارة اللي مش اسم صنف («حاجة للصداع») والقسم اللي بيرد عليها.
+        // المساعد بيوصّلها زي ما هي، وبيسيب الصفوف للمتجر: مفيش دوا بيتوصّف لحالة.
+        if (opts && opts.semOut) { opts.semOut.ids = (res && res.semantic_ids) || null; opts.semOut.section = (res && res.semantic && res.semantic.category) || null; }
         if (rows.length) return rows.slice(0, limit);
       }
     } catch (e) { /* the engine is a shortcut, never a dependency */ }
@@ -4123,7 +4126,8 @@ async function respondCore(env, q, pending, caller, appCart) {
   // per model), nothing is guessed: a row that only came from a corrected word is dropped, because a word the
   // catalogue does not have must get nothing rather than the nearest neighbour.
   const brandOut = {};
-  let hits = await searchProducts(env, query, 12, { brandOut });
+  const semOut = {};
+  let hits = await searchProducts(env, query, 12, { brandOut, semOut });
   // A word the spelling list resolved («كليرار» → «كلير اير») is an answer he already gave: the rows are on the
   // screen, the sentence names the brand, and the only thing left to ask is «أضيفه؟». So this turn is built from
   // the rows, not from a reading of the sentence, and the word is never reported as missing.
@@ -4583,6 +4587,9 @@ async function respondCore(env, q, pending, caller, appCart) {
     proposed: basket ? basket.items : [],
     // The brand the spelling list named, so the reply carries it as a result and not as a question.
     did_you_mean: brand,
+    // جدول النية: العبارة اللي مش اسم صنف والقسم اللي بيرد عليها، بنفس المحرك اللي المتجر بيشتغل بيه.
+    semantic_ids: semOut.ids || null,
+    semantic_section: semOut.section || null,
     // What the search handed over, so a live proof can see the rows the rules worked on and not only the one
     // line that came out. Only ever returned to a caller that asks for the debug header.
     debug_hits: (hits || []).map((h) => ({ id: h.id, name: h.name_ar, price: h.price_cents })),

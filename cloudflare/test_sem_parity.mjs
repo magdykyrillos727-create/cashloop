@@ -49,7 +49,7 @@ const store = new Map();
 const sb = {
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
   fetch: async (u) => {
-    const p = String(u).split('?')[0];
+    const p = String(u).replace(/^https?:\/\/[^/]+/, '').split('?')[0];
     try { return new Response(readFileSync(join(OUT, p), 'utf8'), { status: 200, headers: { 'content-type': 'application/json' } }); }
     catch { return Response.json({}); }
   },

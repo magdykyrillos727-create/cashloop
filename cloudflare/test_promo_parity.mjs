@@ -23,10 +23,9 @@ if (!existsSync(OUT)) {
 
 // ١) المساعد: نفس الدالة اللي /live/search بينده عليها، والشرائح المنشورة.
 globalThis.fetch = async (url) => {
-  const m = String(url).match(/\/data\/promo\/([0-9a-f]+)\.json$/);
-  if (!m) return { ok: false, json: async () => ({}) };
+  const p = String(url).replace(/^https:\/\/[^/]+/, '');
   try {
-    const body = JSON.parse(readFileSync(join(OUT, 'data', 'promo', `${m[1]}.json`), 'utf8'));
+    const body = JSON.parse(readFileSync(join(OUT, p.split('?')[0]), 'utf8'));
     return { ok: true, json: async () => body };
   } catch { return { ok: false, json: async () => ({}) }; }
 };
@@ -62,6 +61,18 @@ check('the storefront rows include سفن', names.some((n) => n.includes('سفن
 // ٣) وحاجة مش متسمّعة متتصححش
 const clean = await promoFix({}, 'بنادول');
 check('a name that is already right is left alone', clean === null, JSON.stringify(clean));
+
+// ٣) المساعد الحقيقي: المحرك اللي الـWorker بيشغّله (src/search-core-<bundle sha>.mjs، متولّد من نفس الباندل).
+// ده المسار اللي الصفحة بتضرب فيه فعلاً (/api/assistant/voice)، ومش /live/search.
+const { getCore } = await import('./src/search-core-worker.mjs');
+const core = await getCore({ SITE_ORIGIN: 'https://core.test' });
+const coreRes = core ? await core.search('سيفن') : null;
+const coreNames = ((coreRes && coreRes.products) || []).map((r) => String(r.name_ar || r.name || ''));
+check('محرك المساعد بيصحّح «سيفن» لنفس البراند', !!coreRes && !!coreRes.did_you_mean && coreRes.did_you_mean.brand === 'سفن', JSON.stringify(coreRes && coreRes.did_you_mean));
+check('والصفوف اللي بيرجّعها سفن', coreNames.some((n) => n.includes('سفن')), coreNames.slice(0, 3).join(' · '));
+// ونفس المحرك بيقرا جدول النية كمان: «عيش» الرف ملقاش غير صف واحد، فالقسم بيرد (خبز).
+const semRes = core ? await core.search('عيش') : null;
+check('محرك المساعد بيرجّع قسم «خبز» لعيش', !!(semRes && semRes.semantic && semRes.semantic.category === 'خبز' && (semRes.semantic_ids || []).length === 20), JSON.stringify(semRes && semRes.semantic && semRes.semantic.category));
 
 for (const l of out) if (l.startsWith('FAIL')) console.log(l);
 console.log(`\n${out.length - failed}/${out.length} checks passed`);
