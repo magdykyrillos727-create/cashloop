@@ -671,7 +671,20 @@
       resultHost.insertBefore(cards, hint);
       el('strong', batch.query, 'lv-section-label', cards);
       if (batch.items.length) batch.items.filter((p) => !p.merged_into).forEach((p,i) => card(cards,p,i,animate));
-      else if (!batch.correction) { const missing = el('article', '', 'lv-card lv-empty-result', cards); el('strong', batch.error || 'مش لاقي الصنف ده عندنا.', '', missing); }
+      // كارت العيلة، بنفس بيانات كارت الصفحة: اسم العيلة، عدد الأصناف، مدى السعر، والمقاسات. الضغط عليه بيدوّر
+      // على اسم العيلة في نفس الصفحة - نفس الصفوف اللي الباندل جمّعها، ومفيش أي إضافة للسلة من هنا.
+      if (batch.family && batch.family.count > 1) {
+        const f = batch.family;
+        const famEl = el('article', '', 'lv-card lv-family', cards);
+        el('strong', f.name, 'lv-family-name', famEl);
+        const range = f.from && f.to && f.from !== f.to ? ` · من ${pounds(f.from)} لحد ${pounds(f.to)}` : (f.from ? ` · ${pounds(f.from)}` : '');
+        el('small', `${f.count} أصناف${range}`, 'lv-family-sub', famEl);
+        if (f.sizes && f.sizes.length) el('small', f.sizes.join(' · '), 'lv-family-sizes', famEl);
+        const go = el('button', 'شوف الأصناف', 'lv-add', famEl);
+        go.type = 'button';
+        go.onclick = () => { const box = document.querySelector('#q'); if (box) { box.value = f.name; box.dispatchEvent(new Event('input', { bubbles: true })); } window.doSearch?.(f.name); };
+      }
+      if (!batch.items.length && !batch.correction) { const missing = el('article', '', 'lv-card lv-empty-result', cards); el('strong', batch.error || 'مش لاقي الصنف ده عندنا.', '', missing); }
       if (animate && !liveState.invoice && cards.getBoundingClientRect().top > innerHeight - 210) {
         cards.scrollIntoView({block:'start',behavior:'instant'});
       }
@@ -966,7 +979,7 @@
         })();
         const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
-        result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count} : {items:[],error:'search_failed',status:r.status};
+        result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count, families: j.families || null} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
       // A Latin-only query that found nothing is the transcriber's spelling of an Arabic name, not a product he asked for
@@ -982,6 +995,17 @@
         return { status: 'latin_query_rejected', ask_repeat: latinAsks, say: 'الاسم وصلني بحروف إنجليزي ومفيش صنف بالحروف دي. اسأله يعيد الاسم بالعربي أو يتهجاه حرف حرف، ومتقولش إن الصنف مش موجود.' };
       }
       liveState.hits = result.items.filter(it => !it.approximate); lastHits.clear();
+      // كارت العيلة: الـWorker بيرجّعه في نفس رد البحث (`families`)، فمفيش طلب زيادة لكل كلمة اتقالت. الكارت
+      // بيظهر بس لما العيلة فيها أكتر من صنف واحد من اللي على الشاشة - كارت لصنف لوحده ضوضاء.
+      liveState.family = null;
+      if (liveState.hits.length && result.families) {
+        const shown = String((liveState.hits[0] || {}).name || '');
+        for (const [k, v] of Object.entries(result.families)) {
+          if (!v || Number(v.count) < 2) continue;
+          const mine = (v.sizes || []).some((n) => String(n) === shown);
+          if (mine) { liveState.family = { name: k, count: Number(v.count), sizes: (v.sizes || []).slice(0, 4), from: Number(v.from) || 0, to: Number(v.to) || 0 }; break; }
+        }
+      }
       // A weight he said a moment ago still stands while he is choosing which row he meant: answering the
       // question with a brand name («ميزة») must not quietly turn a quarter kilo into a whole pack. It is
       // re-applied only to a row he was already shown for that same ask, and only until the offer is made.
@@ -998,7 +1022,7 @@
       // A search that found nothing keeps the rows already drawn and adds its own empty batch, which is what the
       // page's own test requires: a miss marks itself as unavailable instead of wiping what he was looking at. What
       // fixes the trace's contradiction is the payload below - the model is told the rows still on screen.
-      resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
+      resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.',family:liveState.family});
 
       weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
       const groups = Array.from({length:Math.min(6, Math.max(0,Number(result.askCount)||0))}, () => []);

@@ -838,6 +838,60 @@ function adoptModuleIndex() {
   buildTokIndex(SKEL_NAMES);
   return SKEL_IDX;
 }
+// The family file: one name per group of rows that are the same product in different sizes, with the ids it holds.
+// The page already fetches it (69 KB) the first time a search has a family; the voice page cannot fetch it per word,
+// so the Worker keeps it and puts the cards on the search answer itself. Nothing new is stored and nothing is guessed:
+// a row whose id is not in the file simply has no card.
+let FAM_FILE = null;
+let FAM_AT = 0;
+let FAM_LOADING = null;
+async function loadFamilies(env) {
+  if (FAM_FILE && Date.now() - FAM_AT < 6 * 3600 * 1000) return FAM_FILE;
+  if (FAM_LOADING) return await FAM_LOADING;
+  FAM_LOADING = (async () => {
+    try {
+      const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+      const r = await fetch(origin + '/data/families.json', { cf: { cacheTtl: 3600, cacheEverything: true } });
+      if (!r || !r.ok) return FAM_FILE;
+      const m = await r.json();
+      if (m && typeof m === 'object') { FAM_FILE = m; FAM_AT = Date.now(); }
+      return FAM_FILE;
+    } catch (_) { return FAM_FILE; } finally { FAM_LOADING = null; }
+  })();
+  return await FAM_LOADING;
+}
+// The cards for the rows this answer is showing, in the shape the page already draws: name, how many of the rows on
+// screen are in it, the price range and the sizes. A family with one row on screen gets no card - a card for a lone
+// row is noise, and the row itself already says everything the card would.
+function familyCardsFor(file, items) {
+  if (!file || !Array.isArray(items) || items.length < 2) return null;
+  const famOf = new Map();
+  for (const k in file) {
+    const v = file[k];
+    for (const id of (v && v.ids) || []) famOf.set(String(id), k);
+  }
+  if (!famOf.size) return null;
+  const by = new Map();
+  for (const p of items) {
+    const id = String(p && (p.product_id != null ? p.product_id : p.id != null ? p.id : ''));
+    const k = famOf.get(id);
+    if (!k) continue;
+    const a = by.get(k);
+    if (a) a.push(p); else by.set(k, [p]);
+  }
+  const out = {};
+  for (const [k, arr] of by) {
+    if (arr.length < 2) continue;
+    const cents = arr.map((p) => Math.round(Number(p.price_egp || 0) * 100)).filter((n) => n > 0);
+    out[k] = {
+      count: arr.length,
+      sizes: arr.map((p) => String(p.name || p.name_ar || '')).slice(0, 4),
+      from: cents.length ? Math.min(...cents) : 0,
+      to: cents.length ? Math.max(...cents) : 0,
+    };
+  }
+  return Object.keys(out).length ? out : null;
+}
 async function loadSkelIndex(env) {
   if (SKEL_IDX) return SKEL_IDX;
   if (MODULE_INDEX && String((env && env.SKEL_FROM_DB) || '') !== '1') return adoptModuleIndex();
@@ -1410,8 +1464,11 @@ async function handle(req, env, url) {
       if (!caller || !caller.userId) return bad('لازم تسجّل دخول الأول', 401);
       const t0 = Date.now();
       const map = await loadSkelIndex(env);
+      // The family file warms here too: it is the second thing a spoken name needs, and paying for it on the page's
+      // opening keeps it off the first search.
+      const fam = await loadFamilies(env);
       await countLive(env, 'live-warm');
-      return json({ ok: !!map, ms: Date.now() - t0, tokens: SKEL_TOK ? SKEL_TOK.size : 0 });
+      return json({ ok: !!map, ms: Date.now() - t0, tokens: SKEL_TOK ? SKEL_TOK.size : 0, families: fam ? Object.keys(fam).length : 0 });
     }
     if (path === '/live/search' && req.method === 'GET') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
@@ -1809,7 +1866,11 @@ async function handle(req, env, url) {
       const who = await consoleOwner(req, env);
       env.__console = { tools: 'search_products:' + outItems.length, userId: who && who.userId, text: null };
       const timing = env.LIVE_TEST === '1' ? { search: T.search || 0, skeleton: T.skeleton || 0, total: Date.now() - T.start, levels: outItems.map((x) => x._level || '') } : undefined;
-      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(correctedOut ? { corrected: correctedOut } : {}) });
+      // The family cards ride on this answer instead of a second request: the voice page cannot spend a round trip per
+      // spoken word, and the card has to be there when the rows are. Same field name and same shape as the page's own
+      // search, so both surfaces draw it the same way.
+      const famCards = outItems.length > 1 ? familyCardsFor(await loadFamilies(env), outItems) : null;
+      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database

@@ -1,4 +1,5 @@
-// كارت العيلة: الباندل بيرجّع `families` في كل رد بحث، والصفحة والمساعد لازم يرسموه.
+// كارت العيلة: الباندل بيرجّع `families` في كل رد بحث، والـWorker بقى بيرجّعها في رد البحث الصوتي كمان،
+// والصفحة والمساعد لازم يرسموه.
 //
 // القاعدة اللي كيرلس طلبها: الكارت يظهر بس لما العيلة فيها أكتر من صنف فعلاً - كارت لصنف لوحده ضوضاء. والضغط
 // عليه بيفتح أصناف العيلة. الفحص ده بيقرا الملفين اللي البناء بينشرهم ويتأكد إن الحقل بيترسم في الاتنين، وإن
@@ -26,11 +27,15 @@ check('the card carries the name, the count, the price range and the sizes',
   /class="card fam"/.test(page) && /fmt\(from\)/.test(page) && /v\.sizes/.test(page));
 check('tapping it opens the family\'s items through the page\'s own search', /onclick="doSearch\('\$\{esc\(k\)/.test(page));
 
-// 2. المساعد: بيقرا نفس الحقل من نفس المسار، وبيحطه على البطاقة.
-// المساعد لسه: الكارت في البحث الكتابي بس دلوقتي. اللي جربته في live.js كسر عدّ الكروت في test_live_mic_layout،
-// فاتشال لحد ما يتعمل بالطريقة الصح (البحث في الـWorker يرجّع families، مش طلب زيادة لكل كلمة).
-const assistantHasCard = /lv-family/.test(live);
-out.push(`${assistantHasCard ? 'PASS' : 'NOTE'} the assistant's family card is ${assistantHasCard ? 'drawn' : 'not drawn yet (storefront only, as agreed)'}`);
+// 2. المساعد: الكارت من نفس رد البحث، من غير أي طلب زيادة. الـWorker بيحسب العيل من ملف العيل نفسه
+// (data/families.json) وبيحطها على الرد، والصفحة بترسمها. الطلب الزياد لكل كلمة هو اللي كسر عدّ الكروت قبل كده.
+const worker = readFileSync(join(here, 'src', 'index.js'), 'utf8');
+check('the assistant draws the family card', /lv-family/.test(live) && /batch\.family/.test(live));
+check('it reads the families off the search answer itself', /result\.families/.test(live) && /families: j\.families/.test(live));
+check('and it asks for nothing extra to get them', !/\/search\?q=/.test(live.replace(/\/live\/search\?q=/g, '')));
+check('the Worker puts families on /live/search', /familyCardsFor\(await loadFamilies\(env\), outItems\)/.test(worker));
+check('the Worker builds them from the family file the page uses', /\/data\/families\.json/.test(worker) && /function familyCardsFor/.test(worker));
+check('a family with one row on screen gets no card', /arr\.length < 2\) continue/.test(worker) && /Number\(v\.count\) < 2/.test(live));
 
 // 3. Runtime: the real bundle returns families for a name that has siblings, and none for a lone row.
 const store = new Map();
