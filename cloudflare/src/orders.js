@@ -262,100 +262,118 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
     }
   }
 
-  const id = publicId();
   // Paying from the wallet is part of the order's own transaction, not a second one after it. The order row
   // and the SPEND row are written by the same batch and guarded by the same balance condition, so the two
   // states that used to be reachable - an order that is placed but unpaid, and money taken for no order -
   // cannot be reached at all. A crash between two calls cannot land in the gap because there is no gap.
   const wallet = payment === 'wallet';
   const walletGuard = wallet ? ` ${frozen ? 'AND' : 'WHERE'} (SELECT COALESCE(SUM(amount_cents),0) FROM wallet_entries WHERE user_id=?) >= ?` : '';
-  const stmts = [
-    env.DB.prepare(
-      `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,phone,client_ip,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,pass_id,status)
-       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?, 'placed' ${frozen ? `WHERE EXISTS (
-         SELECT 1 FROM order_intents WHERE id=? AND user_id=? AND status='prepared' AND expires_at>=datetime('now')
-       ) AND NOT EXISTS (
-         SELECT 1 FROM json_each(?) j
-         LEFT JOIN products p ON p.id=json_extract(j.value,'$.product_id')
-         LEFT JOIN product_variants v ON v.id=json_extract(j.value,'$.variant_id') AND v.product_id=p.id
-         WHERE p.id IS NULL OR COALESCE(p.hidden,0)<>0 OR p.in_stock<>1 OR COALESCE(p.price_on_request,0)<>0
-            OR (json_extract(j.value,'$.variant_id') IS NOT NULL AND (v.id IS NULL OR v.stock<json_extract(j.value,'$.qty')))
-            OR COALESCE(NULLIF(v.price_cents,0),p.price_cents)<>json_extract(j.value,'$.unit_price_cents')
-       ) AND (? IS NULL OR EXISTS (SELECT 1 FROM delivery_passes WHERE id=? AND deliveries_left>0))` : ''}${walletGuard}`
-    ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, addrText, tel || null, ip ? String(ip) : null, subtotal, deliveryFee, earnable, total, passId,
-      ...(frozen ? [frozen.intentId, userId, JSON.stringify(frozen.items), passId, passId] : []),
-      ...(wallet ? [userId, total] : [])),
-  ];
-  // The SPEND itself, in the same batch and after the order row, keyed so a replay writes nothing.
-  if (wallet) stmts.push(env.DB.prepare(
-    `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
-     SELECT ?, id, 'SPEND', ?, ?, 'دفع من المحفظة' FROM orders WHERE public_id=?
-     ON CONFLICT(idem_key) DO NOTHING`
-  ).bind(userId, -total, keyFor.spend(id), id));
-  // Taken in the same transaction as the order: an order that fails cannot eat a delivery, and a
-  // delivery cannot be spent twice.
-  let passStmt = null;
-  if (passId) {
-    passStmt = frozen
-      ? env.DB.prepare('UPDATE delivery_passes SET deliveries_left=deliveries_left-1 WHERE id=? AND deliveries_left>0 AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)').bind(passId, id)
-      : spendPassStatement(env, passId);
-    stmts.push(passStmt);
-  }
-  for (const l of lines) {
+  // The order row, its ledger rows, its lines and the basket all carry the order's public id. A collision on that
+  // id is the one failure a fresh id fixes, so the whole batch is rebuilt with a new one: three attempts, then a
+  // clear error the customer can act on, never a 500 about something he cannot see.
+  const buildOrderBatch = (id) => {
+    const stmts = [
+      env.DB.prepare(
+        `INSERT INTO orders (public_id,user_id,merchant_id,merchant_count,idem_key,address_text,phone,client_ip,subtotal_cents,delivery_fee_cents,cashback_cents,total_cents,pass_id,status)
+         SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?, 'placed' ${frozen ? `WHERE EXISTS (
+           SELECT 1 FROM order_intents WHERE id=? AND user_id=? AND status='prepared' AND expires_at>=datetime('now')
+         ) AND NOT EXISTS (
+           SELECT 1 FROM json_each(?) j
+           LEFT JOIN products p ON p.id=json_extract(j.value,'$.product_id')
+           LEFT JOIN product_variants v ON v.id=json_extract(j.value,'$.variant_id') AND v.product_id=p.id
+           WHERE p.id IS NULL OR COALESCE(p.hidden,0)<>0 OR p.in_stock<>1 OR COALESCE(p.price_on_request,0)<>0
+              OR (json_extract(j.value,'$.variant_id') IS NOT NULL AND (v.id IS NULL OR v.stock<json_extract(j.value,'$.qty')))
+              OR COALESCE(NULLIF(v.price_cents,0),p.price_cents)<>json_extract(j.value,'$.unit_price_cents')
+         ) AND (? IS NULL OR EXISTS (SELECT 1 FROM delivery_passes WHERE id=? AND deliveries_left>0))` : ''}${walletGuard}`
+      ).bind(id, userId, singleMerchant, merchantCount, idemKey || null, addrText, tel || null, ip ? String(ip) : null, subtotal, deliveryFee, earnable, total, passId,
+        ...(frozen ? [frozen.intentId, userId, JSON.stringify(frozen.items), passId, passId] : []),
+        ...(wallet ? [userId, total] : [])),
+    ];
+    // The SPEND itself, in the same batch and after the order row, keyed so a replay writes nothing.
+    if (wallet) stmts.push(env.DB.prepare(
+      `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
+       SELECT ?, id, 'SPEND', ?, ?, 'دفع من المحفظة' FROM orders WHERE public_id=?
+       ON CONFLICT(idem_key) DO NOTHING`
+    ).bind(userId, -total, keyFor.spend(id), id));
+    // Taken in the same transaction as the order: an order that fails cannot eat a delivery, and a
+    // delivery cannot be spent twice.
+    let passStmt = null;
+    if (passId) {
+      passStmt = frozen
+        ? env.DB.prepare('UPDATE delivery_passes SET deliveries_left=deliveries_left-1 WHERE id=? AND deliveries_left>0 AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)').bind(passId, id)
+        : spendPassStatement(env, passId);
+      stmts.push(passStmt);
+    }
+    for (const l of lines) {
+      stmts.push(env.DB.prepare(
+        `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
+         SELECT id,?,?,?,?,?,?,? FROM orders WHERE public_id=?`
+      ).bind(l.merchant_id, l.product_id, l.variant_id || null,
+        ((l.name_ar || l.name_en) + (l.variant_size ? ' ' + l.variant_size : '')), l.price_cents, l.qty, l.line_total_cents, id));
+    }
     stmts.push(env.DB.prepare(
-      `INSERT INTO order_items (order_id,merchant_id,product_id,variant_id,name_snapshot,unit_price_cents,qty,line_total_cents)
-       SELECT id,?,?,?,?,?,?,? FROM orders WHERE public_id=?`
-    ).bind(l.merchant_id, l.product_id, l.variant_id || null,
-      ((l.name_ar || l.name_en) + (l.variant_size ? ' ' + l.variant_size : '')), l.price_cents, l.qty, l.line_total_cents, id));
-  }
-  stmts.push(env.DB.prepare(
-    `INSERT INTO order_events (order_id,from_status,to_status,actor,note)
-     SELECT id,NULL,'placed','customer','تم الطلب' FROM orders WHERE public_id=?`
-  ).bind(id));
-  // The basket the customer keeps: only the lines that went into this order leave it. A basket that still
-  // holds another store's lines stays open, so nothing is lost by ordering one store at a time.
-  if (!frozen) {
-    // Whatever went into this order leaves the basket - the whole basket on the direct path, one store's lines
-    // when a store was named. A basket that still holds lines stays open with them; an emptied one closes.
-    stmts.push(env.DB.prepare(
-      `DELETE FROM cart_items WHERE cart_id=? AND EXISTS (
-         SELECT 1 FROM order_items oi WHERE oi.order_id=(SELECT id FROM orders WHERE public_id=?)
-           AND oi.product_id=cart_items.product_id AND IFNULL(oi.variant_id,0)=IFNULL(cart_items.variant_id,0))`
-    ).bind(cartId, id));
-    stmts.push(env.DB.prepare(
-      `UPDATE carts SET status=CASE WHEN (SELECT COUNT(*) FROM cart_items WHERE cart_id=?)>0 THEN 'open' ELSE 'ordered' END,
-              updated_at=datetime('now') WHERE id=?`
-    ).bind(cartId, cartId));
-  } else stmts.push(env.DB.prepare(`UPDATE order_intents SET status='placed', order_id=(SELECT id FROM orders WHERE public_id=?)
-    WHERE id=? AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)`).bind(id, frozen.intentId, id));
-
+      `INSERT INTO order_events (order_id,from_status,to_status,actor,note)
+       SELECT id,NULL,'placed','customer','تم الطلب' FROM orders WHERE public_id=?`
+    ).bind(id));
+    // The basket the customer keeps: only the lines that went into this order leave it. A basket that still
+    // holds another store's lines stays open, so nothing is lost by ordering one store at a time.
+    if (!frozen) {
+      // Whatever went into this order leaves the basket - the whole basket on the direct path, one store's lines
+      // when a store was named. A basket that still holds lines stays open with them; an emptied one closes.
+      stmts.push(env.DB.prepare(
+        `DELETE FROM cart_items WHERE cart_id=? AND EXISTS (
+           SELECT 1 FROM order_items oi WHERE oi.order_id=(SELECT id FROM orders WHERE public_id=?)
+             AND oi.product_id=cart_items.product_id AND IFNULL(oi.variant_id,0)=IFNULL(cart_items.variant_id,0))`
+      ).bind(cartId, id));
+      stmts.push(env.DB.prepare(
+        `UPDATE carts SET status=CASE WHEN (SELECT COUNT(*) FROM cart_items WHERE cart_id=?)>0 THEN 'open' ELSE 'ordered' END,
+                updated_at=datetime('now') WHERE id=?`
+      ).bind(cartId, cartId));
+    } else stmts.push(env.DB.prepare(`UPDATE order_intents SET status='placed', order_id=(SELECT id FROM orders WHERE public_id=?)
+      WHERE id=? AND EXISTS (SELECT 1 FROM orders WHERE public_id=?)`).bind(id, frozen.intentId, id));
+    return { stmts, passStmt };
+  };
+  let id = publicId();
   let batchRes = null;
-  try {
-    batchRes = await env.DB.batch(stmts);
-  } catch (e) {
-    // the only expected failure here is the idem_key unique index: someone else's tap won
-    if (idemKey) {
-      const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
-      if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
-        delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
-        merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
+  let order = null;
+  let stmts = [];
+  let passStmt = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const built = buildOrderBatch(id);
+    stmts = built.stmts;
+    passStmt = built.passStmt;
+    try {
+      batchRes = await env.DB.batch(stmts);
+    } catch (e) {
+      const msg = String((e && e.message) || '');
+      // the only expected failure here is the idem_key unique index: someone else's tap won
+      if (idemKey) {
+        const already = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+        if (already) return { order: already, duplicate: true, subtotal_cents: already.subtotal_cents,
+          delivery_fee_cents: already.delivery_fee_cents, cashback_cents: already.cashback_cents,
+          merchant_count: already.merchant_count, items: [], balance_cents: await balanceCents(env, userId) };
+      }
+      if (/public_id/i.test(msg)) {
+        if (attempt < 3) { id = publicId(); continue; }
+        return { error: 'مقدرناش نجهّز رقم الطلب، جرّب تاني', code: 500, rule: 'public_id_collision' };
+      }
+      throw e;
     }
-    throw e;
-  }
-
-  const order = await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(id).first();
-  if (!order) {
-    if (wallet) {
-      // The batch wrote nothing at all: the balance condition inside it was false. No order, no ledger row,
-      // and the basket is untouched - the customer can pay cash for the same basket.
-      return { error: WALLET_RULE + ': الرصيد مش مكفي', code: 409, rule: 'wallet_all_or_nothing', balance_cents: await balanceCents(env, userId) };
+    order = await env.DB.prepare('SELECT * FROM orders WHERE public_id=?').bind(id).first();
+    if (order) break;
+    if (!order) {
+      if (wallet) {
+        // The batch wrote nothing at all: the balance condition inside it was false. No order, no ledger row,
+        // and the basket is untouched - the customer can pay cash for the same basket.
+        return { error: WALLET_RULE + ': الرصيد مش مكفي', code: 409, rule: 'wallet_all_or_nothing', balance_cents: await balanceCents(env, userId) };
+      }
+      if (frozen) {
+        const existing = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
+        if (existing) return { order: existing, duplicate: true, items: [] };
+        return { error: 'السلة أو الأرقام اتغيرت، راجع الفاتورة تاني', code: 409, rule: 'cart_changed' };
+      }
+      return { error: 'الطلب ماتسجّلش، جرّب تاني', code: 500 };
     }
-    if (frozen) {
-      const existing = await env.DB.prepare('SELECT * FROM orders WHERE user_id=? AND idem_key=?').bind(userId, idemKey).first();
-      if (existing) return { order: existing, duplicate: true, items: [] };
-      return { error: 'السلة أو الأرقام اتغيرت، راجع الفاتورة تاني', code: 409, rule: 'cart_changed' };
-    }
-    return { error: 'الطلب ماتسجّلش، جرّب تاني', code: 500 };
   }
 
   if (passId && !frozen) {

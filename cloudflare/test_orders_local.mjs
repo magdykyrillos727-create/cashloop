@@ -7,7 +7,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { placeOrder, cancelOrder, returnOrder, markDelivered, adoptGuestWallet, normalizePhone } from './src/orders.js';
+import { placeOrder, cancelOrder, returnOrder, markDelivered, adoptGuestWallet, normalizePhone, publicId } from './src/orders.js';
 import { activatePass } from './src/passes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -529,6 +529,42 @@ await t('the delivery fee and the pass price are the shop numbers in settings, n
   const row = db.prepare('SELECT price_cents p, deliveries_total d FROM delivery_passes ORDER BY id DESC LIMIT 1').get();
   eq(row.p, 3500, 'the pass is sold at the price in settings');
   eq(row.d, 20, 'with the delivery count in settings');
+});
+
+console.log('12. a public id that is already taken');
+await t('a collision on public_id is retried with a fresh id, and after three the answer is clear', async () => {
+  const env = makeEnv(); seed(env);
+  const db = env.DB._db;
+  const realCrypto = globalThis.crypto;
+  const realNow = Date.now;
+  let queue = [];
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {
+    getRandomValues: (arr) => { arr[0] = queue.length ? queue.shift() : 123456789; return arr; },
+  } });
+  Date.now = () => 1700000000000;
+  try {
+    // The id the next call would produce, put into the table first: this is the collision.
+    queue = [777777];
+    const taken = publicId();
+    db.prepare("INSERT INTO orders (public_id,user_id,subtotal_cents,total_cents,status) VALUES (?,?,0,0,'placed')").run(taken, 'u1');
+    // Attempt 1 and 2 collide, attempt 3 gets a new number.
+    queue = [777777, 777777, 999999];
+    cart(env, 'cx', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+    const r = await placeOrder(env, { userId: 'u1', cartId: 'cx', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k61' });
+    ok(!r.error, 'the order landed on a later attempt: ' + JSON.stringify(r));
+    ok(r.order && r.order.public_id !== taken, 'with an id of its own: ' + (r.order && r.order.public_id));
+    eq(db.prepare('SELECT COUNT(*) n FROM orders WHERE user_id=? AND idem_key=?').get('u1','k61').n, 1, 'one order, not three');
+    // Three collisions in a row: a clear error, not a 500 with nothing in it.
+    queue = [777777, 777777, 777777];
+    cart(env, 'cy', 'u1', [{ merchant: 1, product: 101, qty: 1, price: 5000 }]);
+    const bad = await placeOrder(env, { userId: 'u1', cartId: 'cy', address: 'شارع الجمهورية 5', phone: '01012345678', payment: 'cash', idemKey: 'k62' });
+    eq(bad.rule, 'public_id_collision', 'the answer names the rule');
+    ok(String(bad.error || '').length > 0, 'and it is a sentence he can read');
+    eq(db.prepare('SELECT COUNT(*) n FROM orders WHERE user_id=? AND idem_key=?').get('u1','k62').n, 0, 'nothing was written');
+  } finally {
+    Date.now = realNow;
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: realCrypto });
+  }
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
