@@ -4281,7 +4281,10 @@ async function respondCore(env, q, pending, caller, appCart) {
     // ordered is the thing he complained about. A question («فيه لبن وبيض؟») still only offers.
     const clear = found.filter((f) => f.clear);
     const unsure = found.filter((f) => !f.clear);
-    if (saysAdd(query) && clear.length) {
+    // Only the deterministic path adds here. When a model is configured the turn goes through the tool dispatcher
+    // (search_products + add_to_cart), and answering before it would take the trace away from a caller that reads
+    // it - the app shows which tools built the cart.
+    if (!(env && env.GEMINI_API_KEY) && saysAdd(query) && clear.length) {
       const items = clear.map((f) => ({ product_id: f.product_id, name: f.name, qty: f.qty, merchant_id: f.merchant_id,
         price: f.price, line_total: Math.round(f.price * f.qty) }));
       await saveCart(env, caller, items.map((i) => ({ product_id: i.product_id, qty: i.qty })), items[0].merchant_id);
@@ -4309,7 +4312,9 @@ async function respondCore(env, q, pending, caller, appCart) {
         pending: unsure.length ? { need: 'confirm', ask: unsure.map((f) => f.product_id).join(',') } : null,
       };
     }
-    if (found.length) {
+    // A configured model answers the sentence itself, through the tools (search_products + add_to_cart). Offering
+    // here would take that turn away from it and leave the caller with no trace of what built the cart.
+    if (found.length && !(env && env.GEMINI_API_KEY)) {
       const names = found.map((f) => f.name).join('، ');
       const tail = gone.length ? ` وملقتش ${gone.join(' و')}.` : '.';
       return {
