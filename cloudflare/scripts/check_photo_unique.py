@@ -32,7 +32,7 @@ def shared_images():
             if not isinstance(row, dict):
                 continue
             img = row.get('image_url') or ''
-            if not img or '/placeholder' in img or img.startswith('http'):
+            if not img or '/placeholder' in img or '/img/fb-' in img or img.startswith('http'):
                 continue
             seen.setdefault(img, []).append(row.get('id'))
     return {k: v for k, v in seen.items() if len(v) > 1}
