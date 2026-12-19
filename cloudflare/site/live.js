@@ -677,7 +677,8 @@
         const f = batch.family;
         const cardEl = el('article', '', 'lv-card lv-family', cards);
         el('strong', f.name, '', cardEl);
-        const range = f.from && f.to && f.from !== f.to ? ` · من ${pounds(f.from)} لحد ${pounds(f.to)}` : (f.from ? ` · ${pounds(f.from)}` : '');
+        const lo = Math.min(f.from || f.to || 0, f.to || f.from || 0), hi = Math.max(f.from || 0, f.to || 0);
+        const range = lo && hi && lo !== hi ? ` · من ${pounds(lo)} لحد ${pounds(hi)}` : (lo ? ` · ${pounds(lo)}` : '');
         el('small', `${f.count} أصناف${range}`, '', cardEl);
         if (f.sizes.length) el('small', f.sizes.join(' · '), '', cardEl);
         const go = el('button', 'شوف الأصناف', 'lv-add', cardEl);

@@ -439,7 +439,10 @@ function renderSearch(v,res){const el=$('#results');if(!el)return;
    const famMap=(!Array.isArray(res)&&res&&res.families)?res.families:null;
    const famList=famMap?Object.entries(famMap).filter(([,v])=>v&&Number(v.count)>1):[];
    const famCards=famList.length?`<div class="famrow">`+famList.slice(0,6).map(([k,v])=>{
-     const from=Number(v.from)||0,to=Number(v.to)||0;
+     // The bundle writes `from` as the last row of its price-sorted list and `to` as the first, so the two arrive
+     // the other way round: «من 13.50 لحد 1.75» on the live page. The range is read as a range, not as names.
+     const a=Number(v.from)||0,b=Number(v.to)||0;
+     const from=Math.min(a||b,b||a),to=Math.max(a,b);
      const range=from&&to&&from!==to?`${t('من','from')} ${fmt(from)} ${t('لحد','to')} ${fmt(to)}`:(from||to)?fmt(from||to):'';
      return `<div class="card fam"><b>${esc(k)}</b><div class="sub">${AR(v.count)} ${t('أصناف','items')}${range?` · ${range}`:''}</div>`
        +`<div class="sub sizesline">${esc((v.sizes||[]).slice(0,4).join(' · '))}</div>`
