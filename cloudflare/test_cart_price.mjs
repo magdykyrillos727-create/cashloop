@@ -27,7 +27,7 @@ function harness(serverAnswer) {
                        { product_id: 317, variant_id: 6386, qty: 1, price: 6300, line: 6300 }] }] };
   const stubs = {
     VOICE: { placing: false }, cartCount: () => 3, CART_POR: false, LAB_NEEDED: false, PICKUP: false,
-    addr: 'شارع 1', useWallet: false,
+    addr: 'شارع 1', useWallet: false, tel: '01012345678',
     cart: { i: { '3:59:6356': 2, '3:317:6386': 1 } },
     QT,
     parseKey: (k) => { const [merchant_id, product_id, variant_id] = k.split(':').map(Number); return { merchant_id, product_id, variant_id }; },
@@ -42,7 +42,7 @@ function harness(serverAnswer) {
     fetch: async (url, opts) => { seen.requests.push({ url, body: JSON.parse(opts.body) }); return serverAnswer(); },
   };
   const run = new AsyncFunction('S', 'from', `
-    const {VOICE,cartCount,CART_POR,LAB_NEEDED,PICKUP,addr,useWallet,QT,parseKey,api,openCart,toast,t,AR,labSlot,saveCart,closeCart,document,localStorage,location,window,fetch}=S;
+    const {VOICE,cartCount,CART_POR,LAB_NEEDED,PICKUP,addr,useWallet,tel,QT,parseKey,api,openCart,toast,t,AR,labSlot,saveCart,closeCart,document,localStorage,location,window,fetch}=S;
     const shownQuoteKey='test-key', drawerItems=()=>[];
     let cart=S.cart, rxPhotos=S.rxPhotos;   // the page reassigns both when the order lands
     ${helpers}

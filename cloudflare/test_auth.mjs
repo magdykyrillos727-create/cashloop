@@ -27,7 +27,10 @@ function openDb() {
     };
     return st;
   };
-  return { db, DB: { prepare: stmt }, close: () => db.close() };
+  // D1 has batch, and the worker uses it (one round trip for several writes). A stub without it turns a real
+  // code path into a TypeError, so the harness answers the same way the platform does.
+  const batch = async (list) => { const out = []; for (const st of list) out.push(await st.run()); return out; };
+  return { db, DB: { prepare: stmt, batch }, close: () => db.close() };
 }
 
 function migrate(db) {

@@ -65,11 +65,18 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
 
 const reg = await call('POST', '/api/auth/register', { body: { phone: '01099990005', name: 'TEST - delete me', password: 'Test-cust-2026' } });
 const auth = { authorization: 'Bearer ' + reg.body.token };
+// The drawer's total goes with the order, as the page sends it (index.html:1106).
+const shownFor = async (items) => {
+  const q = (await call('POST', '/api/quote', { body: { items }, headers: auth })).body;
+  return { subtotal: q.subtotal, delivery: q.delivery_due, total: q.cash_to_pay + (q.wallet_used || 0), cashback: q.new_cashback };
+};
+const ADDR = 'شارع الجمهورية، بني مزار';
 const order = await call('POST', '/api/orders/direct', {
-  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 2 }], address: 'شارع الجمهورية', payment: 'cash', idem_key: 'deliver-1' },
+  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 2 }], address: ADDR, payment: 'cash', idem_key: 'deliver-1', shown_total: await shownFor([{ product_id: 9001, qty: 2 }]) },
   headers: auth,
 });
-const id = order.body.order.id;
+const id = (order.body.order && order.body.order.id) || null;
+if (!id) console.log('ORDER FAILED:', JSON.stringify(order.body).slice(0, 200));
 const balance = () => db.prepare('SELECT COALESCE(SUM(amount_cents),0) AS b FROM wallet_entries WHERE user_id=?').get(reg.body.user.id).b;
 const status = () => db.prepare('SELECT status FROM orders WHERE id=?').get(id).status;
 
@@ -99,7 +106,8 @@ check('delivering twice credits once', again.status === 409 && again.body.credit
 
 // A basket that spans stores: the admin may deliver it, and each shop's token may too.
 const multi = await call('POST', '/api/orders/direct', {
-  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }, { product_id: 9002, merchant_id: 2, qty: 1 }], address: 'شارع الجمهورية', payment: 'cash', idem_key: 'deliver-2' },
+  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }, { product_id: 9002, merchant_id: 2, qty: 1 }], address: ADDR, payment: 'cash', idem_key: 'deliver-2',
+    shown_total: await shownFor([{ product_id: 9001, qty: 1 }, { product_id: 9002, qty: 1 }]) },
   headers: auth,
 });
 const mid = multi.body.order.id;
