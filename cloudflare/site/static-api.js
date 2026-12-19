@@ -151,6 +151,27 @@ function promoFor(w){
   }).catch(() => null));
   return promoShards.get(h);
 }
+// The intent table: the words people actually say («حاجة للصداع») answered by the section that fits. It ships the
+// same way as the spelling list, one file per first letter, and it is a plain map lookup - no model, no CPU, no cost.
+let SEM = null, SEMM = null;
+const semShards = new Map();
+const semBucket = w => { const f = pkFold(w); if(!f) return null; return f.codePointAt(0).toString(16); };
+function semFor(w){
+  const h = semBucket(w); if(!h) return Promise.resolve(null);
+  if(!semShards.has(h)) semShards.set(h, j('/data/sem/' + h + '.json').then(m => (m && m.v) ? m : null).catch(() => null));
+  return semShards.get(h);
+}
+async function semReady(tokens){
+  const seen = new Set();
+  for(const t of tokens || []){
+    const h = semBucket(t); if(!h || seen.has(h)) continue; seen.add(h);
+    const sh = await semFor(t);
+    if(!sh) continue;
+    SEM = SEM || {}; SEMM = SEMM || {};
+    for(const k in sh.v){ if(SEM[k]) continue; SEM[k] = sh.v[k]; if(sh.m && sh.m[k]) SEMM[k] = sh.m[k]; }
+  }
+  return SEM;
+}
 // Reads the shards for the words on the question and keeps them for the rest of the session. A later question with
 // other letters reads its own shard: the list is per letter, so holding the first one would answer the second
 // question with the first question's letters and nothing else.
@@ -2328,10 +2349,35 @@ async function searchOnce(q, fresh, mid){
   // the shape of «كليرار» or «بنادول احمر». Anything longer is a sentence the search already knows how to read.
   // The brand the spelling list named travels beside the list, never inside its order: the page can ask «هل تقصد
   // كلير اير؟» above the results, and the voice assistant gets the candidates it needs to ask the same question.
+  // The intent table answers the sentence the shelf has nothing for: «حاجة للصداع» is not a product name, and the
+  // section that answers it is known. Rows join after the cut, never in front of what the search already chose.
+  let SEM_HIT = null;
+  {
+    const _toks = tokenize(String(qTyped || '')).filter(Boolean);
+    if(_toks.length){
+      await semReady(_toks).catch(() => {});
+      if(SEM){
+        let best = null;
+        for(let i = 0; i < _toks.length; i++) for(let n = 3; n >= 1; n--){
+          if(i + n > _toks.length) continue;
+          const k = pkFold(_toks.slice(i, i + n).join('')).replace(/\s+/g, '');
+          if(k && SEM[k] && (!best || n > best.n)) best = {k, n, ids: SEM[k]};
+        }
+        if(best && prods.length <= 2){
+          const _have = new Set(prods.map(p => String(p.id)));
+          const _miss = best.ids.filter(id => !_have.has(String(id)));
+          const _extra = _miss.length ? await loadProds(_miss, 40, fresh) : [];
+          if(_extra.length) prods = [...prods, ..._extra];
+          SEM_HIT = {phrase: best.k, category: (SEMM && SEMM[best.k]) || '', ids: best.ids.slice(0, 20)};
+        }
+      }
+    }
+  }
   const _vb = (VAR_IDS && VAR_BRAND) ? {brand: VAR_BRAND, count: VAR_IDS.size, ids: [...VAR_IDS].slice(0, 40)} : null;
   const out = {products: prods.map(p=>{ const c=fix(p); c.merchant_name=(byId[p.merchant_id]||{}).name||''; return c; }), stores,
     found: Math.max(ids.length, prods.length), capped: ids.length > CAP, loose: wasLoose, cards,
-    variant_brand: _vb, did_you_mean: _vb ? {brand: _vb.brand, count: _vb.count} : null};
+    variant_brand: _vb, did_you_mean: _vb ? {brand: _vb.brand, count: _vb.count} : null,
+    semantic: SEM_HIT, semantic_ids: SEM_HIT ? SEM_HIT.ids : null};
   if(negNote) out.excluded = {word: negNote, note: 'مفيش بدون ' + negNote + '، دي أقرب حاجة'};
 
   // Nothing found is not the end of the sentence, and it is not a dead end either: the same word with one

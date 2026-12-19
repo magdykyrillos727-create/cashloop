@@ -68,6 +68,13 @@ python3 ../scripts/merge_boot.py "$OUT"
 # the bundle would fetch a 404 and fall back in silence, which is a feature that looks shipped and is not.
 # الشرائح اللي وكيل البحث سلّمها (v328) بتتنسخ زي ما هي: المولّد بتاعه محتاج مجلد بيانات مش موجود في الريبو،
 # والشرائح نفسها محفوظة في promo-prebuild مع بصمة كل واحدة في MANIFEST.json.
+# شرائح البحث الدلالي (v330): نفس الطريقة — منسوخة زي ما سلّمها وكيل البحث، وبصمة كل واحدة في MANIFEST.json.
+if [ -d sem-prebuild ] && [ -f sem-prebuild/MANIFEST.json ]; then
+  rm -rf "$OUT/data/sem"; mkdir -p "$OUT/data/sem"
+  cp sem-prebuild/*.json "$OUT/data/sem/"
+  rm -f "$OUT/data/sem/MANIFEST.json"
+  echo "sem: $(ls "$OUT/data/sem" | wc -l) شريحة من sem-prebuild"
+fi
 if [ -d promo-prebuild ] && [ -f promo-prebuild/MANIFEST.json ]; then
   rm -rf "$OUT/data/promo"; mkdir -p "$OUT/data/promo"
   cp promo-prebuild/*.json "$OUT/data/promo/"
