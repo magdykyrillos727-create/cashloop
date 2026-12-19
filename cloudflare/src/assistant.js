@@ -2376,6 +2376,9 @@ async function orderWithModel(env, query, rows, ctx) {
 // search in that same turn.
 const TOOL_SYSTEM = `انت مساعد طلبات Cash Loop - بني مزار. العميل بيقول جملة فيها صنف أو أكتر.
 - استخدم search_products مرة لكل صنف في الجملة، وكلهم في نفس الرد (نداءات متوازية، مش واحدة ورا التانية).
+- العميل اللي بيقول عاوز/عايز/هاته/هاتلي/ضيف مع صنف: ده أمر، ضيفه بـadd_to_cart على طول من غير سؤال.
+- لو انت اللي اقترحت الصنف أو سألت «تحب أضيفه؟»: استنى «أيوه» منه، ومتضيفش حاجة قبله.
+- لو الصنف اتذكر في جملة عادية مش طلب («كلير اير غالي»): اعرضه بس، ومتضيفوش.
 - بعد ما ترجع النتائج استخدم add_to_cart لكل صنف لقيته، بـproduct_id اللي رجع من البحث بس.
 - ممنوع تكتب سعر أو رقم جنيه في كلامك: الكود بيحسب الفاتورة من الصفوف.
 - لو search_products رجعت فاضي لصنف بالاسم: قول إنه مش موجود عندنا، وممنوع تقترح بديل أو صنف تاني مكانه.
@@ -3791,6 +3794,16 @@ const SHOW_WORDS = /(وريني|اوريني|أوريني|اعرض|عرض|شوف
 // «امسح كل حاجة» and «فضي السلة» empty the basket. They used to be read as «remove a product called كل حاجة».
 const CLEAR_ALL = /^(?:(?:امسح|شيل|احذف|الغي|ازال|نشيل|فضي|فضّي|فرغ|نضف)\s+)?(?:كل\s*(?:حاجه|الاصناف|المنتجات|اللي\s*في\s*(?:السله|العربيه))|الكل|كله|السله(?:\s*كلها)?|العربيه|الطلب(?:\s*كله)?|الفاتوره)$|^(?:فضي|فضّي|فرغ|نضف)\s+(?:السله|العربيه|الطلب)$/;
 const TOTAL_WORDS = /(كام|بكام|بكم|اجمالي|الاجمالي|مجموع|المجموع|حساب|الحساب|فيها|محتويات)/;
+// The customer's own words are the order: «عاوز/هاته/ضيف» with an item is an instruction, and it lands in the
+// basket at once. A line the assistant offered, or one mentioned in passing («كلير اير غالي»), is shown and waits
+// for «أيوه». Removing is the same rule the other way (see cartActOf).
+const ADD_SAID = /(^|\s)(عاوز|عايز|عايزه|عايزها|هاته|هاتها|هاتلي|هات|ضيف|ضيفه|ضيفها|ضيفلي|اضف|أضف|محتاج)(\s|$)/;
+function saysAdd(q) {
+  const said = norm(String(q || '')).replace(/\s+/g, ' ').trim();
+  if (!said) return false;
+  if (/(اعرف|اسال|اقول|تشوف|شوف|بكام|سعره|سعرها|فين|امتى)/.test(said)) return false;
+  return ADD_SAID.test(said);
+}
 function cartActOf(query) {
   const said = norm(String(query || '')).replace(/\s+/g, ' ').trim();
   if (!said) return null;
@@ -3923,7 +3936,23 @@ async function respondCore(env, q, pending, caller, appCart) {
   if (act && act.kind === 'ask_what') {
     return questionOf('تشيل إيه من السلة؟', { need: 'remove', pending: { need: 'remove', ask: '' } });
   }
+  // A removal the customer asked for is written, not only said: the saved basket follows his words.
+  const writeCart = async (rest) => {
+    let mid = (cartItems[0] && cartItems[0].merchant_id) || null;
+    if (!mid) {
+      const uid0 = caller && caller.userId, dev0 = caller && caller.deviceId;
+      if (uid0 || dev0) {
+        try {
+          const c = await env.DB.prepare(`SELECT merchant_id FROM carts WHERE status='open' AND ` +
+            (uid0 ? 'user_id=?' : 'device_id=?') + ' ORDER BY created_at DESC LIMIT 1').bind(uid0 || dev0).first();
+          mid = c && c.merchant_id;
+        } catch (e) { mid = null; }
+      }
+    }
+    return saveCart(env, caller, (rest || []).map((i) => ({ product_id: i.product_id, qty: i.qty })), mid);
+  };
   if (act && act.kind === 'clear') {
+    if (cartItems.length) await writeCart([]);
     return cartAnswer([], cartItems.length ? 'فضيت السلة.' : 'السلة فاضية أصلاً.', 'clear_cart');
   }
   if (act && act.kind === 'show') {
@@ -3950,9 +3979,11 @@ async function respondCore(env, q, pending, caller, appCart) {
     if (cur && takeN && Number.isInteger(takeN) && takeN < Number(cur.qty)) {
       const left = Number(cur.qty) - takeN;
       const rest2 = cartItems.map((i) => (String(i.product_id) === String(hit.id) ? { ...i, qty: left } : i));
+      await writeCart(rest2);
       return cartAnswer(rest2, `شلت ${ar(takeN)} من ${hit.name_ar}، وفاضل ${ar(left)}.`, 'remove_from_cart');
     }
     const rest = cartItems.filter((i) => String(i.product_id) !== String(hit.id));
+    await writeCart(rest);
     return cartAnswer(rest, `شلت ${hit.name_ar} من السلة.`, 'remove_from_cart');
   }
   // A question about the shop is answered with the shop's own numbers, never with a product row.
@@ -4287,8 +4318,15 @@ async function respondCore(env, q, pending, caller, appCart) {
     // The basket the invoice just priced is the basket the next sentence and the cart screen work on. Only
     // the lines that survived the invoice are written back, so a line held for review never becomes a
     // silent line in the cart that a later turn invoices without asking.
-    // Nothing is written to the cart here. A search turn offers its lines (`proposed`) and the basket stays the
-    // customer's own until he says yes: the saved cart is read for context and never written by an answer.
+    // The cart is written only when the sentence itself asked for the item: an explicit order verb is the
+    // customer's instruction. An answer the assistant offered waits for «أيوه», and a passing mention writes
+    // nothing - both are shown as `proposed` only.
+    const saidAdd = saysAdd(query);
+    if (saidAdd && lines.length) {
+      const firstRow = invoiceRows.find((r) => String(r.id) === String(lines[0].product_id)) || invoiceRows[0];
+      await saveCart(env, caller, lines.map((i) => ({ product_id: i.product_id, qty: i.qty })),
+        (firstRow && firstRow.merchant_id) || saved.merchantId);
+    }
     let said = String(order.reply || '').trim();
     // Second net: the model was told not to name a price, and if it names one that is not on the invoice the
     // sentence is not read out. The numbers the customer sees are the invoice's.
@@ -4341,7 +4379,7 @@ async function respondCore(env, q, pending, caller, appCart) {
       results: lines,
       // The screen adopts this as its cart, so what it shows is the basket that was just priced instead of
       // its own copy that could drift by a line.
-      cart: lines.length ? { merchant_id: (lines[0] && lines[0].merchant_id) || null,
+      cart: (saidAdd && lines.length) ? { merchant_id: (lines[0] && lines[0].merchant_id) || null,
         items: lines.map((i) => ({ merchant_id: i.merchant_id || null, product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) } : null,
       options: inv.recs.map((r) => r.row.name_ar),
       recommendations: inv.recs.map((r) => ({ product_id: r.row.id, name: r.row.name_ar, reason: r.reason })),
@@ -4388,6 +4426,12 @@ async function respondCore(env, q, pending, caller, appCart) {
       extra.push({ product_id: row.id, name: row.name_ar, price: row.price_cents, qty, line_total: Number(row.price_cents) * qty,
         unit: row.unit, merchant: row.merchant_name });
     }
+    // A line the basket already holds keeps the quantity it has: saying the item again without a new number is
+    // not a second one.
+    for (const i of basket.items) {
+      const same = ctx.cartLines.find((l) => String(l.product_id) === String(i.product_id));
+      if (same) i.qty = Math.max(Number(i.qty) || 1, Number(same.qty) || 1);
+    }
     if (extra.length) basket = { ...basket, items: [...basket.items, ...extra] };
   }
   // Everything he named is priced on request: there is nothing to invoice and nothing to confirm. That is a
@@ -4419,6 +4463,11 @@ async function respondCore(env, q, pending, caller, appCart) {
       need: 'product', options: ['أيوه دورلي', 'لا شكراً'], pending: { need: 'product', ask: query },
     });
   }
+  // The customer's own words are the order: an explicit verb writes the basket here too, so the app and the next
+  // sentence see the line he asked for. A mention or an offer writes nothing.
+  if (saysAdd(query) && basket && (basket.items || []).length) {
+    await saveCart(env, caller, basket.items.map((i) => ({ product_id: i.product_id, qty: i.qty })), basket.merchant_id);
+  }
   const base = {
     mode: 'search', intent: 'search',
     answer: (basket && basket._hits.some((h) => h._fix)
@@ -4445,7 +4494,9 @@ async function respondCore(env, q, pending, caller, appCart) {
     // What the search handed over, so a live proof can see the rows the rules worked on and not only the one
     // line that came out. Only ever returned to a caller that asks for the debug header.
     debug_hits: (hits || []).map((h) => ({ id: h.id, name: h.name_ar, price: h.price_cents })),
-    cart: basket && basket.items.length ? { merchant_id: basket.merchant_id || null,
+    // Same rule as the model path: a sentence with an order verb writes the basket, an answer the assistant
+    // offered does not.
+    cart: (saysAdd(query) && basket && basket.items.length) ? { merchant_id: basket.merchant_id || null,
       items: basket.items.map((i) => ({ merchant_id: i.merchant_id || basket.merchant_id || null, product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) } : null,
   };
 

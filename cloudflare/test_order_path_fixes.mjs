@@ -38,6 +38,7 @@ function makeDb() {
 function seed(db) {
   db.prepare("INSERT OR REPLACE INTO merchants (id,name,sector,sector_ar,cashback_bp,show_cashback,open,emoji,updated_at,pickup) VALUES (3,'صيدلية الشفاء','pharmacy','صيدلية',500,1,1,'P','2026-01-01',0)").run();
   db.prepare("INSERT OR REPLACE INTO products (id,merchant_id,name_ar,name_en,category,unit,price_cents,in_stock,rx,price_on_request) VALUES (16177,3,'كلير اير 10مجم 14قرص','Clair Air','أدوية','قرص',5000,1,0,0)").run();
+  db.prepare("INSERT OR REPLACE INTO products (id,merchant_id,name_ar,name_en,category,unit,price_cents,in_stock,rx,price_on_request) VALUES (9001,3,'بنادول 500 مجم 12 قرص','Panadol','أدوية','قرص',1400,1,0,0)").run();
   db.prepare("INSERT OR REPLACE INTO users (id,phone,name) VALUES ('u1','01012345678','Kyrillos')").run();
   db.prepare("INSERT INTO addresses (user_id,line1,area,phone,is_default) VALUES ('u1','شارع الجمهورية 12','بني مزار','01012345678',1)").run();
 }
@@ -69,7 +70,7 @@ console.log('3. a search answer writes no cart');
 {
   const before = db.prepare('SELECT COUNT(*) AS n FROM cart_items').get().n;
   const cartsBefore = db.prepare('SELECT COUNT(*) AS n FROM carts').get().n;
-  await respond(env, 'عايز بنادول', null, { userId: 'u1' }, null);
+  await respond(env, 'بنادول غالي', null, { userId: 'u1' }, null);
   const after = db.prepare('SELECT COUNT(*) AS n FROM cart_items').get().n;
   const cartsAfter = db.prepare('SELECT COUNT(*) AS n FROM carts').get().n;
   ok('no cart line was written by the answer', after === before, `before ${before} after ${after}`);
@@ -83,10 +84,37 @@ console.log('4. saying the same line twice does not double it');
   const cartId = 'c2-' + Date.now();
   db.prepare("INSERT INTO carts (id,user_id,merchant_id,status) VALUES (?,?,3,'open')").run(cartId, 'u1');
   db.prepare("INSERT INTO cart_items (cart_id,product_id,qty,unit_price_cents) VALUES (?,?,2,5000)").run(cartId, 16177);
-  await respond(env, 'عايز كلير اير', null, { userId: 'u1' }, { merchant_id: 3, items: [{ product_id: 16177, qty: 1 }] });
+  // The page sends the basket it is showing, with the quantity on the screen: that is the number he has.
+  await respond(env, 'عايز كلير اير', null, { userId: 'u1' }, { merchant_id: 3, items: [{ product_id: 16177, qty: 2 }] });
   const q = db.prepare("SELECT COALESCE(SUM(qty),0) AS n FROM cart_items WHERE cart_id=? AND product_id=16177").get(cartId).n;
   ok('the line stays at 2, not 3', Number(q) === 2, 'qty ' + q);
 }
 
+
+console.log('5. the sentence decides: an order verb adds, a mention does not');
+{
+  const cartOf = () => db.prepare("SELECT COALESCE(SUM(qty),0) AS n FROM cart_items ci JOIN carts c ON c.id=ci.cart_id WHERE c.user_id='u1' AND c.status='open'").get().n;
+  db.prepare("DELETE FROM cart_items").run(); db.prepare("DELETE FROM carts").run();
+  const r1 = await respond(env, 'عاوز بنادول', null, { userId: 'u1' }, null);
+  ok('«عاوز بنادول» lands in the basket at once', Number(cartOf()) === 1, 'qty ' + cartOf());
+  ok('and the reply carries the cart', !!(r1.cart && r1.cart.items && r1.cart.items.length), JSON.stringify(r1.cart));
+
+  db.prepare("DELETE FROM cart_items").run(); db.prepare("DELETE FROM carts").run();
+  const r2 = await respond(env, 'كلير اير غالي', null, { userId: 'u1' }, null);
+  ok('a passing mention writes nothing', Number(cartOf()) === 0, 'qty ' + cartOf());
+  ok('and the reply offers it as proposed', !!(r2.proposed && r2.proposed.length) && !r2.cart, JSON.stringify({ proposed: (r2.proposed || []).length, cart: r2.cart }));
+
+  db.prepare("DELETE FROM cart_items").run(); db.prepare("DELETE FROM carts").run();
+  await respond(env, 'هاته ٢ بنادول', null, { userId: 'u1' }, null);
+  ok('«هاته ٢ بنادول» lands with quantity 2', Number(cartOf()) === 2, 'qty ' + cartOf());
+
+  db.prepare("DELETE FROM cart_items").run(); db.prepare("DELETE FROM carts").run();
+  await respond(env, 'عاوز بنادول', null, { userId: 'u1' }, null);
+  await respond(env, 'عاوز بنادول', null, { userId: 'u1' }, null);
+  ok('said twice without a number stays at 1', Number(cartOf()) === 1, 'qty ' + cartOf());
+
+  const r5 = await respond(env, 'شيل بنادول', null, { userId: 'u1' }, { merchant_id: 3, items: [{ product_id: 9001, qty: 1 }] });
+  ok('«شيل بنادول» removes it at once', Number(cartOf()) === 0, 'qty ' + cartOf() + ' / ' + String(r5.answer).slice(0, 60));
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
