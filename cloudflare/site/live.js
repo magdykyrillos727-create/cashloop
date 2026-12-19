@@ -1003,7 +1003,7 @@
         })();
         const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
-        result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count, families: j.families || null} : {items:[],error:'search_failed',status:r.status};
+        result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count, families: j.families || null, didYouMean: j.did_you_mean || null, semanticIds: j.semantic_ids || null, semanticSection: j.semantic_section || null} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
       // A Latin-only query that found nothing is the transcriber's spelling of an Arabic name, not a product he asked for
@@ -1039,6 +1039,9 @@
       if (result.correction?.from === 'فيلكس' && result.correction?.to === 'فليكس') spelling={prompt:'ملقتش فيلكس، تقصد فليكس؟',q:'فليكس بخاخ',ready:localDisplay};
       // One clear family: the card is shown and the page says what it understood, instead of asking him first.
       if (result.corrected?.to === 'فليكس' && (result.items || []).length) line('note', 'فهمتها فليكس. لو مش هو، قول مش هو.');
+      // نفس اللي المتجر بيقوله: الكلمة اللي اتصلحت بتتقال قبل الصفوف، مش بدل ما تتقال. «سيفن» كان بيروح يدوّر
+      // على كريم اسمه «ايجي سيفن» ويقوله كأنه هو اللي اتقال.
+      if (result.didYouMean?.to && liveState.hits.length) line('note', `هل تقصد ${result.didYouMean.to}؟`);
       // A near spelling of a drug name is offered as the storefront offers it: a «تقصد ده؟» card he answers, and
       // never a substitution made for him. «مش هو» drops it, and nothing is added until he says yes.
       const near = result.items.find(it => it.approximate);

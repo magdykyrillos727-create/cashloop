@@ -842,6 +842,86 @@ function adoptModuleIndex() {
 // The page already fetches it (69 KB) the first time a search has a family; the voice page cannot fetch it per word,
 // so the Worker keeps it and puts the cards on the search answer itself. Nothing new is stored and nothing is guessed:
 // a row whose id is not in the file simply has no card.
+// التصحيح الإملائي: نفس شرائح المتجر (`/data/promo/<hex>.json`، أول حرف من الكلمة). المتجر بيعرض
+// «هل تقصد سفن؟» والمساعد كان بيروح يدوّر «سيفن» على طول فيلاقي كريم اسمه «ايجي سيفن» ويقوله. القراءة
+// واحدة لكل حرف ومتخزّنة في الـisolate، فمش طلب لكل كلمة.
+const PROMO_CACHE = new Map();
+async function promoShard(env, ch) {
+  if (PROMO_CACHE.has(ch)) return PROMO_CACHE.get(ch);
+  const p = (async () => {
+    try {
+      const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+      const r = await fetch(origin + '/data/promo/' + ch + '.json', { cf: { cacheTtl: 3600, cacheEverything: true } });
+      return r && r.ok ? await r.json() : null;
+    } catch (_) { return null; }
+  })();
+  PROMO_CACHE.set(ch, p);
+  return p;
+}
+// كلمة متسمّعة ← الكلمة الصح، ومنها البراند وعدد صفوفه. مفيش تخمين: الشريحة هي اللي بتقول.
+async function promoFix(env, q) {
+  const said = String(q || '').trim();
+  if (!said) return null;
+  const first = said.split(/\s+/)[0];
+  if (!first) return null;
+  const ch = first.codePointAt(0).toString(16);
+  const sh = await promoShard(env, ch);
+  if (!sh) return null;
+  const v = (sh.v || {})[said];
+  const x = (sh.x || {})[said];
+  const to = v || (Array.isArray(x) ? x[0] : null);
+  if (!to || to === said) return null;
+  const rows = ((sh.b || {})[to] || []).length;
+  return { from: said, to, count: rows || null };
+}
+// جدول النية (`/data/sem/<hex>.json`): «حاجة للصداع» مش اسم صنف، والشريحة بتقول القسم اللي بيرد عليها.
+// نفس تجزئة المتجر بالحرف (pkFold): ق←ك، ض/ذ/ظ←ز، ة←ه، ى/ئ←ي، ؤ←و، ط←ت، ث←س، چ/گ←ج. القراءة واحدة
+// لكل حرف ومتخزّنة في الـisolate. اللي بيرجع: العبارة اللي اتفهمت + القسم + الـids — مش صفوف جوه إجابة
+// الصيدلية، عشان قاعدة كيرلس: المساعد مبيوصّفش دوا لحالة.
+const SEM_CACHE = new Map();
+const semFold = (w) => String(w || '')
+  .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
+  .replace(/[چگ]/g, 'ج').replace(/ق/g, 'ك').replace(/ط/g, 'ت').replace(/ث/g, 'س').replace(/[ذظض]/g, 'ز')
+  .replace(/\s+/g, '');
+function semShard(env, ch) {
+  if (SEM_CACHE.has(ch)) return SEM_CACHE.get(ch);
+  const p = (async () => {
+    try {
+      const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+      const r = await fetch(origin + '/data/sem/' + ch + '.json', { cf: { cacheTtl: 3600, cacheEverything: true } });
+      return r && r.ok ? await r.json() : null;
+    } catch (_) { return null; }
+  })();
+  SEM_CACHE.set(ch, p);
+  return p;
+}
+async function semFix(env, q) {
+  const toks = String(q || '').trim().split(/\s+/).filter(Boolean);
+  if (!toks.length) return null;
+  const folded = toks.map(semFold);
+  const seen = new Set();
+  const maps = {};
+  for (const f of folded) {
+    const ch = f ? f.codePointAt(0).toString(16) : '';
+    if (!ch || seen.has(ch)) continue;
+    seen.add(ch);
+    const sh = await semShard(env, ch);
+    if (sh && sh.v) maps[ch] = sh;
+  }
+  for (let n = Math.min(3, folded.length); n >= 1; n--) {
+    for (let i = 0; i + n <= folded.length; i++) {
+      const key = folded.slice(i, i + n).join('');
+      if (!key) continue;
+      const sh = maps[key.codePointAt(0).toString(16)];
+      const ids = sh && sh.v ? sh.v[key] : null;
+      if (Array.isArray(ids) && ids.length) {
+        return { phrase: toks.slice(i, i + n).join(' '), section: (sh.m && sh.m[key]) || null, ids: ids.map(String) };
+      }
+    }
+  }
+  return null;
+}
 // الشكل الدوائي والعبوة من ملفات البناء المنشورة (`/data/df/<id%24>.json`) — نفس الملف اللي صفحة المنتج
 // بتقراه: [form, manufacturer, strength, active_ingredient, pack_count, subcategory, strength_alt].
 // الموديل بيقرر «تقصد أنهي نوع» بالشكل والعبوة، وكانوا مش واصلين له أصلًا.
@@ -1536,6 +1616,10 @@ async function handle(req, env, url) {
         .replace(/^(?:فين|ور[يى]ن[يى]|اعرض(?:لي)?|[أا]ر[يى]ن[يى]|بكام|سعر)\s+/u, '')
         .replace(/\s+و?\s*ور[يى]ن[يى]\s+(?:شكل(?:ها|ه)|صورت(?:ها|ه))[.!؟?]*$/u, ''));
       if (!q) return bad('السؤال ناقص', 400);
+      // «سيفن» مش اسم منتج، هي «سفن» متسمّعة: نفس تصحيح المتجر، قبل أي بحث، عشان المساعد ميروحش يدوّر
+      // الكلمة الغلط ويلاقي حاجة تانية خالص.
+      const promo = await promoFix(env, q);
+      if (promo && promo.to) q = promo.to;
       // A bare number at the end is boxes or a strength: «باراسيتامول 4», «شيبسي 2». It is taken off the search and kept
       // aside. If what comes back is a drug the answer is the question «تقصد 4 علب ولا 4 مجم؟»; on any other shelf the
       // number is how many he wants. Searched as part of the name it matched nothing, so «باراسيتامول 4» answered
@@ -1922,8 +2006,11 @@ async function handle(req, env, url) {
       // spoken word, and the card has to be there when the rows are. Same field name and same shape as the page's own
       // search, so both surfaces draw it the same way.
       await enrichItems(env, outItems);
+      // جدول النية بنفس شرط المتجر بالحرف: بيرد بس لما الرف نفسه ملقاش غير صف واحد أو اتنين. لو الرف رد
+      // بعشرين صف، القسم مش محتاج يتدخل - وقراءة الشرائح برضه مش على كل سؤال.
+      const sem = outItems.length <= 2 ? await semFix(env, q) : null;
       const famCards = outItems.length > 1 ? familyCardsFor(await loadFamilies(env), outItems) : null;
-      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}) });
+      return json({ q, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(promo ? { did_you_mean: promo } : {}), ...(sem ? { semantic_ids: sem.ids, semantic_section: sem.section, semantic_phrase: sem.phrase } : {}), ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database
@@ -2783,4 +2870,4 @@ export { LIVE_SYSTEM, skeletonSuggest, skeletonKeys, skelOf, liveWords, livePhar
 export const __names = () => SKEL_NAMES;
 
 // للفحوص: نفس الدالة اللي مسار /live/search بينده عليها قبل ما يرد.
-export { enrichItems, dfRow };
+export { enrichItems, dfRow, promoFix, semFix };
