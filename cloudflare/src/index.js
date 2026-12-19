@@ -1681,6 +1681,7 @@ async function handle(req, env, url) {
       // لحد توقيع الصيدلي. hard = صفر صفوف · rx = «بروشتة — الصيدلي يراجعه» ومفيش شراء · otc = بحث عادي
       // + سطر refer في الرد. القلب = متغير بيئة واحد، من غير نشر كود.
       let medRefer = null;
+      let medRxInfo = null;
       if (env.MED_GATE === '1') {
         const med = await medGateFor(env, q).catch(() => null);
         if (med && med.kind === 'hard') {
@@ -1688,12 +1689,9 @@ async function handle(req, env, url) {
             count: 0, items: [], on_request: false, qty_question: null, approximate: false,
             say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.', ask: 'الحالة دي محتاجة دكتور — متاخدش دوا لوحدك. تحب أوريك حاجة تانية؟' });
         }
-        if (med && med.kind === 'rx') {
-          return json({ q, route: 'rx', escalate: false, rx_sid: med.sid, rx_class: med.rx_class || [],
-            count: 0, items: [], buyable: false, on_request: false, qty_question: null, approximate: false,
-            say: 'الحالة دي ليها دوا بروشتة — الصيدلي يراجعه قبل الصرف.',
-            ask: 'الحالة دي محتاجة روشتة. تحب أجمعلك الصيدلي يراجعها؟' });
-        }
+        // قرار كريم: المضاد الحيوي (rx_class) **مش منع شراء** — العميل يشتري براحته. rx_class معلومة عرض بس،
+        // وبترجع مع الرد كـrx_info ومش بتوقف البحث ولا بتشيل زرار الشراء.
+        if (med && med.kind === 'rx') medRxInfo = { sid: med.sid, rx_class: med.rx_class || [] };
         if (med && med.kind === 'otc') medRefer = { sid: med.sid, refer: (med.refer || []).slice(0, 2), note: med.note || '', rx_class: med.rx_class || [] };
       }
       const clsQ = (promo && promo.to) ? promo.to : q;
@@ -2134,7 +2132,7 @@ async function handle(req, env, url) {
       const famCards = outItems.length > 1 ? familyCardsFor(await loadFamilies(env), outItems) : null;
       return json({ q, route: (cls && cls.route) || 'search', route_why: (cls && cls.why) || null, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(promo ? { did_you_mean: promo } : {}), ...(sem ? { semantic_ids: sem.ids, semantic_section: sem.section, semantic_phrase: sem.phrase } : {}), // «ده اللي عندنا» بتتقال لما الجملة كانت نية من غير كلمة صنف (search_weak الحقيقي)، مش لكل كلمة
       // واحدة على الرف: «بنادول» إجابة كاملة، ومش محتاجة سطر زيادة.
-      ...(cls && cls.route === 'search_weak' && cls.why === 'intent only' ? { say: 'ده اللي عندنا.' } : {}), ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}), ...(medRefer ? { med_refer: medRefer } : {}) });
+      ...(cls && cls.route === 'search_weak' && cls.why === 'intent only' ? { say: 'ده اللي عندنا.' } : {}), ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}), ...(medRefer ? { med_refer: medRefer } : {}), ...(medRxInfo ? { rx_info: medRxInfo } : {}) });
     }
     // ── the console: what the assistant did and what it cost, for the owner only ──────────────────────
     // One load reads the log once. There is no polling and no timer: a console that watched the database

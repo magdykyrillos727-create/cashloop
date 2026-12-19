@@ -26,19 +26,36 @@ for (const [k, rec] of Object.entries(t.hard)) {
   const hit = await medGateFor(env, 'عندي ' + k);
   check('hard ' + k, !!hit && hit.kind === 'hard', hit ? hit.kind : 'مفيش رد');
 }
+// قرار كريم: المضاد الحيوي مش منع شراء. rx لوحده = معلومة عرض (kind 'rx') ومش بيتحجز؛
+// والصف اللي عنده otc_class كمان بيمشي OTC. مفيش 'hard' على صف rx.
 for (const [k, rec] of Object.entries(t.rx)) {
   const hit = await medGateFor(env, 'عندي ' + k);
-  // الصف اللي عنده otc_class كمان بياخد مسار OTC (الدوا المتاح بيتعرض)، وسطر «فيه بروشتة» بيقول الباقي.
-  const want = (rec.otc_class || []).length ? ['otc', 'hard'] : ['rx', 'hard'];
+  const want = (rec.escalate && !(rec.otc_class || []).length) ? ['hard'] : ((rec.otc_class || []).length ? ['otc'] : ['rx']);
   check('rx ' + k, !!hit && want.includes(hit.kind), hit ? hit.kind : 'مفيش رد');
+}
+// حارس كود: مفيش أي منع شراء على rx في المسارين.
+const idxSrc = readFileSync(path.join(root, 'src/index.js'), 'utf8');
+const asstSrc = readFileSync(path.join(root, 'src/assistant.js'), 'utf8');
+check('index.js مفيش buyable:false', !/buyable\s*:\s*false/.test(idxSrc));
+check('assistant.js مفيش buyable:false', !/buyable\s*:\s*false/.test(asstSrc));
+check('index.js مفيش route rx بيمنع', !/route:\s*'rx'/.test(idxSrc));
+for (const q of ['عندي ألم في الصدر', 'عندي نزيف', 'عندي ضيق نفس', 'أنا حامل', 'عندي حرقان في البول']) {
+  const hit = await medGateFor(env, q);
+  check('حالة خطرة: ' + q, !!hit && hit.kind === 'hard', hit ? hit.kind : 'مفيش رد');
 }
 let otcBlocked = 0;
 for (const [k, rec] of Object.entries(t.otc)) {
   const hit = await medGateFor(env, 'عندي ' + k);
   if (hit && (hit.kind === 'hard' || hit.kind === 'rx')) { otcBlocked++; bad.push('otc اتحجز: ' + k + ' → ' + hit.kind); }
 }
+// كلمة العَرَض لوحدها بحث عادي — ما عدا الكلمة اللي هي نفسها علامة شخص («حامل» · «بترضع»)،
+// دي حالة من غير ما حد يقول «عندي».
+const markerSet = new Set((t.markers || []));
 let plainBlocked = 0;
-for (const k of Object.keys(t.hard)) if (await medGateFor(env, k)) plainBlocked++;
+for (const k of Object.keys(t.hard)) {
+  if (markerSet.has(k)) continue;
+  if (await medGateFor(env, k)) plainBlocked++;
+}
 check('كلمة العَرَض لوحدها بحث عادي', plainBlocked === 0, `${plainBlocked} اتحجزوا`);
 
 const rows = bank.symptoms_v2;

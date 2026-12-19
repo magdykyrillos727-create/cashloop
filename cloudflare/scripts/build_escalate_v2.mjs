@@ -5,14 +5,15 @@
 //
 // الفرق عن v1: الجدول بقى عنده ثلاث حالات مش واحدة.
 //   hard  = escalate && مفيش otc_class  → مفيش دوا خالص: صفر صفوف + «استشير دكتور».
-//   rx    = rx_class مليان             → «بيتصرف بروشتة — الصيدلي يراجعه»، ومفيش زرار شراء.
+//   rx    = rx_class مليان             → معلومة عرض بس (rx_info). قرار كريم: المضاد الحيوي **مش** منع شراء.
 //   otc   = otc_class مليان            → مسار OTC + سطر refer (متى يتحول لدكتور).
 // الصف اللي فيه escalate وotc_class مع بعض (٣٨) بيتعامل OTC + refer: «escalate» في الجدول معناها
 // «محتاج مراجعة دكتور في الحالة دي»، ومش معناها إن مفيش دوا — والدليل إن الصف نفسه بيسمّي otc_class.
 //
 // القاعدة زي v1: صياغة حالة (فيها علامة شخص) + عَرَض من الجدول = الحالة. كلمة العرض لوحدها بحث عادي.
-// كل الصفوف reviewed:false، فالملف ده **ظل**: البناء بينشره بس الـWorker مش بيقراه غير لما MED_GATE=1
-// وتوقيع الصيدلي. الإصدار اللي في الخدمة دلوقتي هو v1.
+// كل الصفوف reviewed:false، فالملف ده **ظل**: البناء بينشره بس الـWorker مش بيقراه غير لما MED_GATE=1.
+// قرار كريم (١٩ ديسمبر): مراجعة الصفوف هتتعمل بجيمناي، مش بصيدلي بشري — فالشرط بقى reviewed:true من
+// مراجعة جيمناي. لحد ما الصفوف تتحوّل reviewed:true الملف بيفضل ظل.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +29,7 @@ const fold = (s) => String(s || '')
   .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
   .replace(/\s+/g, ' ').trim();
 
-const MARKERS = ['عندي', 'عندى', 'حاسس', 'حاسه', 'بقالي', 'بقالى', 'بقالها', 'بقاله', 'رجعلي', 'رجعلى', 'معايا', 'فيني', 'فيا', 'بكح', 'بوجعني', 'بيوجعني', 'وجعني', 'بقى لي', 'بقى لى'];
+const MARKERS = ['عندي', 'عندى', 'حاسس', 'حاسه', 'بقالي', 'بقالى', 'بقالها', 'بقاله', 'رجعلي', 'رجعلى', 'معايا', 'فيني', 'فيا', 'بكح', 'بوجعني', 'بيوجعني', 'وجعني', 'بقى لي', 'بقى لى', 'انا', 'أنا', 'مراتي', 'زوجتي', 'بترضع', 'برضع'];
 const FILLER = MARKERS.concat(['من', 'في', 'علي', 'على', 'عن', 'مع', 'منذ']);
 const skel = (s) => fold(s).split(' ').filter((w) => w && !FILLER.includes(w)).join(' ');
 
@@ -58,11 +59,16 @@ for (const r of rows) {
   const otc = Array.isArray(r.otc_class) ? r.otc_class.filter(Boolean) : [];
   const rx = Array.isArray(r.rx_class) ? r.rx_class.filter(Boolean) : [];
   for (const k of keysFor(r)) {
-    if (rx.length) out.rx[k] = rec(r, { rx_class: rx, otc_class: otc });
+    if (rx.length) out.rx[k] = rec(r, { rx_class: rx, otc_class: otc, escalate: !!r.escalate });
     if (otc.length) out.otc[k] = rec(r, { otc_class: otc, rx_class: rx, refer: r.red_flags || [], escalate: !!r.escalate });
     if (r.escalate && !otc.length) out.hard[k] = rec(r, { rx_class: rx });
   }
 }
+
+// الحمل والرضاعة: قرار كريم إنهم يفضلوا حاجز (صفر صفوف + «استشير دكتور»). الجدول مالهمش كعَرَض،
+// فبيدخلوا كصفوف صريحة: «أنا حامل» و«بترضع» و«مراتي حامل» كلهم حالة.
+const PREG = { sid: 'PREGNANCY', symptom: 'حمل أو رضاعة', red_flags: ['الحمل أو الرضاعة = دكتور أو صيدلي'], note: 'استشير دكتور أو صيدلي قبل أي دوا', rx_class: [], otc_class: [] };
+for (const k of ['حامل', 'حمل', 'مرضعه', 'مرضع', 'بترضع', 'برضع', 'رضاعه', 'حامل في الشهر']) out.hard[k] = PREG;
 
 out.counts = {
   symptoms: rows.length,

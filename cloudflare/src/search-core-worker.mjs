@@ -129,12 +129,18 @@ export async function medGateFor(env, q) {
   const hasMarker = markers.some((m) => new RegExp('(?:^|\\s)' + m + '(?:\\s|$)').test(folded));
   if (!hasMarker) return null;
   const filler = markers.concat(['من', 'في', 'علي', 'على', 'عن', 'مع', 'منذ']);
-  const k = folded.split(' ').filter((w) => w && !filler.includes(w)).join(' ');
-  // الترتيب بالأمان: hard (مفيش دوا) → otc (فيه دوا بدون روشتة، وسطر refer) → rx (روشتة بس).
-  // الصف اللي عنده الاتنين بيتعامل OTC: منع دوا متاح بدون روشتة أسوأ من إننا نقول إن فيه بديل بروشتة.
-  if (t.hard && t.hard[k]) return { kind: 'hard', ...t.hard[k] };
-  if (t.otc && t.otc[k]) return { kind: 'otc', ...t.otc[k] };
-  if (t.rx && t.rx[k]) return { kind: 'rx', ...t.rx[k] };
+  // مفاتيح محتملة: الجملة من غير علامات الشخص، ثم الجملة زي ما هي، ثم كل كلمة لوحدها
+  // («بترضع» علامة وبرضه مفتاح، و«حامل في الشهر» بيتطابق بكلمتين).
+  // الكلمة الواحدة بتتحسب مفتاح بس لو هي نفسها علامة شخص («حامل» · «بترضع») — وإلا كل «حرقان» في جملة
+  // كانت هتتحوّل لحالة، وده مش المطلوب.
+  const keys = [folded.split(' ').filter((w) => w && !filler.includes(w)).join(' '), folded,
+    folded.split(' ').filter((w) => w && !markers.includes(w)).join(' '),
+    ...folded.split(' ').filter((w) => markers.includes(w))].filter(Boolean);
+  const pick = (m) => (m ? keys.find((x) => m[x]) : null);
+  // الترتيب بالأمان: hard (مفيش دوا) → otc (فيه دوا بدون روشتة، وسطر refer) → rx (معلومة عرض، مش منع).
+  const hk = pick(t.hard); if (hk) return { kind: 'hard', ...t.hard[hk] };
+  const ok = pick(t.otc); if (ok) return { kind: 'otc', ...t.otc[ok] };
+  const rk = pick(t.rx); if (rk) return { kind: 'rx', ...t.rx[rk] };
   return null;
 }
 export async function escalationFor(env, q) {
@@ -148,7 +154,8 @@ export async function escalationFor(env, q) {
   // نفس اللي بيتشال وقت بناء الجدول: علامات الشخص + حروف الجر اللي بتدخل في الصياغة («التهاب في العين»
   // و«التهاب العين» نفس الحاجة). القائمة واحدة في الاتنين، وإلا المفتاح مش هيتطابق.
   const filler = markers.concat(['من', 'في', 'علي', 'على', 'عن', 'مع', 'منذ']);
-  const k = folded.split(' ').filter((w) => w && !filler.includes(w)).join(' ');
+  // كلمة الحالة نفسها علامة («بترضع» · «حامل»): لو شيل العلامات ساب حاجة فاضية، الجملة كلها هي المفتاح.
+  const k = (folded.split(' ').filter((w) => w && !filler.includes(w)).join(' ')) || folded;
   const hit = t.enforced[k];
   if (!hit) return null;
   return { sid: hit.sid, symptom: hit.symptom, red_flag: hit.red_flag, targets: hit.targets || [], q: hit.q };

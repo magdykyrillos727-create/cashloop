@@ -4245,13 +4245,7 @@ async function respondCore(env, q, pending, caller, appCart) {
         semantic_ids: null, semantic_section: null, debug_hits: [],
         need: 'doctor', options: ['تمام', 'أوريني حاجة تانية'], pending: { need: 'doctor', ask: query } };
     }
-    if (med && med.kind === 'rx') {
-      return { mode: 'search', intent: 'search', escalate: false, rx_sid: med.sid, rx_class: med.rx_class || [], buyable: false,
-        answer: 'الحالة دي ليها دوا بروشتة — الصيدلي يراجعه قبل الصرف.',
-        results: [], items: [], proposed: [], total: 0, cart: null, missing: [],
-        semantic_ids: null, semantic_section: null, debug_hits: [],
-        need: 'rx', options: ['تمام', 'أوريني حاجة تانية'], pending: { need: 'rx', ask: query } };
-    }
+    // rx_class مش منع شراء (قرار كريم): بيمشي بحث عادي، والمعلومة بترجع مع الرد بس.
   }
   const escHit = await escalationFor(env, query).catch(() => null);
   if (escHit) {
