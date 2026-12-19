@@ -671,6 +671,19 @@
       resultHost.insertBefore(cards, hint);
       el('strong', batch.query, 'lv-section-label', cards);
       if (batch.items.length) batch.items.filter((p) => !p.merged_into).forEach((p,i) => card(cards,p,i,animate));
+      // كارت العيلة، بنفس شكل كروت الصفحة: اسم العيلة، عدد الأصناف، مدى السعر، والمقاسات. الضغط عليه بيفتح صفحة
+      // البحث على اسم العيلة - نفس الأصناف اللي الباندل جمّعها، ومفيش أي إضافة للسلة من هنا.
+      if (batch.family && batch.family.count > 1) {
+        const f = batch.family;
+        const cardEl = el('article', '', 'lv-card lv-family', cards);
+        el('strong', f.name, '', cardEl);
+        const range = f.from && f.to && f.from !== f.to ? ` · من ${pounds(f.from)} لحد ${pounds(f.to)}` : (f.from ? ` · ${pounds(f.from)}` : '');
+        el('small', `${f.count} أصناف${range}`, '', cardEl);
+        if (f.sizes.length) el('small', f.sizes.join(' · '), '', cardEl);
+        const go = el('button', 'شوف الأصناف', 'lv-add', cardEl);
+        go.type = 'button';
+        go.onclick = () => { const q = document.querySelector('#q'); if (q) { q.value = f.name; q.dispatchEvent(new Event('input', { bubbles: true })); } window.doSearch?.(f.name); document.getElementById('ai2')?.scrollIntoView?.({ block: 'start' }); };
+      }
       else if (!batch.correction) { const missing = el('article', '', 'lv-card lv-empty-result', cards); el('strong', batch.error || 'مش لاقي الصنف ده عندنا.', '', missing); }
       if (animate && !liveState.invoice && cards.getBoundingClientRect().top > innerHeight - 210) {
         cards.scrollIntoView({block:'start',behavior:'instant'});
@@ -982,6 +995,26 @@
         return { status: 'latin_query_rejected', ask_repeat: latinAsks, say: 'الاسم وصلني بحروف إنجليزي ومفيش صنف بالحروف دي. اسأله يعيد الاسم بالعربي أو يتهجاه حرف حرف، ومتقولش إن الصنف مش موجود.' };
       }
       liveState.hits = result.items.filter(it => !it.approximate); lastHits.clear();
+      // كارت العيلة: نفس الحقل اللي صفحة البحث بترسم منه (`families` من /api/search). المساعد بيسأل نفس المسار
+      // اللي الصفحة بتسأله، مرة واحدة لكل استعلام، ومش بيخترع مسار جديد. الكارت بيظهر بس لما العيلة فيها أكتر
+      // من صنف واحد - يعني اللي على الشاشة جزء من عيلة فعلاً.
+      liveState.family = null;
+      if (liveState.hits.length) {
+        try {
+          const fr = await fetch(API + '/search?q=' + encodeURIComponent(requestQuery), { headers: authHeaders() });
+          const fj = await fr.json().catch(() => ({}));
+          const fam = fj && fj.families ? fj.families : null;
+          const shownName = String((liveState.hits[0] || {}).name || '');
+          if (fam) {
+            for (const [k, v] of Object.entries(fam)) {
+              if (!v || Number(v.count) < 2) continue;
+              const inFamily = String((liveState.hits[0] || {}).family || '') === k
+                || (v.sizes || []).some((n) => String(n) === shownName);
+              if (inFamily) { liveState.family = { name: k, count: Number(v.count), sizes: (v.sizes || []).slice(0, 4), from: Number(v.from) || 0, to: Number(v.to) || 0 }; break; }
+            }
+          }
+        } catch (_) { liveState.family = null; }
+      }
       // A weight he said a moment ago still stands while he is choosing which row he meant: answering the
       // question with a brand name («ميزة») must not quietly turn a quarter kilo into a whole pack. It is
       // re-applied only to a row he was already shown for that same ask, and only until the offer is made.
@@ -998,7 +1031,7 @@
       // A search that found nothing keeps the rows already drawn and adds its own empty batch, which is what the
       // page's own test requires: a miss marks itself as unavailable instead of wiping what he was looking at. What
       // fixes the trace's contradiction is the payload below - the model is told the rows still on screen.
-      resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.'});
+      resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.',family:liveState.family});
 
       weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
       const groups = Array.from({length:Math.min(6, Math.max(0,Number(result.askCount)||0))}, () => []);

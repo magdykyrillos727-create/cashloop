@@ -433,6 +433,18 @@ function renderSearch(v,res){const el=$('#results');if(!el)return;
    const dym=(!Array.isArray(res)&&res&&res.did_you_mean&&res.did_you_mean.brand)?res.did_you_mean:null;
    const dymCard=dym?`<div class="card" id="dymask"><b>${t('هل تقصد','Did you mean')} ${esc(dym.brand)}؟</b><div class="sub">${AR(dym.count)} ${t('صفوف','rows')}</div><button class="btn sm" type="button" id="dymbtn" style="margin-top:8px">${t('دوّر على','Search for')} ${esc(dym.brand)}</button></div>`:'';
    const sugCard=sug?`<div class="card"><b>${t('هل تقصد','Did you mean')} «${esc(sug.q)}»؟</b>${sug.name?`<div class="sub">${esc(sug.name)}</div>`:''}<button class="btn sm" style="margin-top:8px" onclick="doSearch('${esc(sug.q).replace(/'/g,'')}')">${t('دوّر على','Search for')} «${esc(sug.q)}»</button></div>`:'';
+   // كارت العيلة: الباندل بيرجّع `families` (اسم العيلة → {count, sizes, from, to}) في كل رد بحث، ومحدش كان
+   // بيرسمه. بيظهر بس لما العيلة فيها أكتر من صنف فعلاً - كارت لصنف لوحده ضوضاء. الضغط عليه بيدوّر على اسم
+   // العيلة، يعني نفس الصفوف اللي الباندل جمّعها، من غير أي مسار جديد.
+   const famMap=(!Array.isArray(res)&&res&&res.families)?res.families:null;
+   const famList=famMap?Object.entries(famMap).filter(([,v])=>v&&Number(v.count)>1):[];
+   const famCards=famList.length?`<div class="famrow">`+famList.slice(0,6).map(([k,v])=>{
+     const from=Number(v.from)||0,to=Number(v.to)||0;
+     const range=from&&to&&from!==to?`${t('من','from')} ${fmt(from)} ${t('لحد','to')} ${fmt(to)}`:(from||to)?fmt(from||to):'';
+     return `<div class="card fam"><b>${esc(k)}</b><div class="sub">${AR(v.count)} ${t('أصناف','items')}${range?` · ${range}`:''}</div>`
+       +`<div class="sub sizesline">${esc((v.sizes||[]).slice(0,4).join(' · '))}</div>`
+       +`<button class="btn sm" type="button" onclick="doSearch('${esc(k).replace(/'/g,'')}')">${t('شوف الأصناف','See the items')}</button></div>`;
+   }).join('')+`</div>`:'';
    SR = r; SRP = 1;
    // When the index holds more matches than the page can show, the count says "the closest 120" instead
    // of pretending that is everything the shop has.
@@ -441,7 +453,7 @@ function renderSearch(v,res){const el=$('#results');if(!el)return;
    // With nothing found the card is the answer, so it sits directly under the search box instead of a
    // «نتائج البحث» heading over an empty list.
    const head = (r.length || shops.length || sug || dym) ? `<h2>${t('نتائج البحث','Results')}</h2>` : '';
-   el.innerHTML=head+dymCard+shopCards+sugCard+(near?`<div id="nearbox">${nearHtml()}</div>`:'')
+   el.innerHTML=head+dymCard+famCards+shopCards+sugCard+(near?`<div id="nearbox">${nearHtml()}</div>`:'')
      +`<div id="searchlist">${r.slice(0,SEARCH_STEP).map(p=>prodRow(cardOf(p),p.merchant_name)).join('')||empty}</div>`
      +`<div id="searchmore"></div>`;
    // The tap fills the box with the brand's real name before it searches: the search drops an answer whose word
