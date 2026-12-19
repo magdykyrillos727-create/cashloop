@@ -5,7 +5,7 @@
 // workflow runs on every push to main - so a change that breaks a rule is stopped by a command rather than
 // by somebody remembering to look.
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +15,23 @@ const here = dirname(fileURLToPath(import.meta.url));
 // service, name it here and say why - a silently skipped test is a test nobody runs.
 const OFFLINE_SKIP = new Set();
 const files = readdirSync(here).filter((f) => /^test_.*\.mjs$/.test(f) && !OFFLINE_SKIP.has(f)).sort();
+
+// حارس الحصة قبل أي مجموعة اختبارات: بنقرا عدّاد D1 من Analytics (مش من D1). الاختبارات نفسها محلية كلها،
+// فمش بنوقفها — اللي بنوقفه هو أي فحص بيلمس الحي (ops/verify-live.sh). وبنمنع من الأصل إن اختبار يلمس
+// الحي: أي ملف اختبار فيه fetch على الدومين الحقيقي بيفشّل السويت.
+{
+  const { spawnSync } = await import('node:child_process');
+  const q = spawnSync(process.execPath, ['ops/d1_quota.mjs'], { cwd: here, encoding: 'utf8', env: { ...process.env, D1_QUOTA_STOP: '2' } });
+  const line = String(q.stdout || '').split('\n').find((l) => l.startsWith('D1 rows read')) || '';
+  if (line) console.log(line);
+  const LIVE = /fetch\([^)]*(?:cashloop-api\.cashloop\.workers\.dev|cashloop\.pages\.dev)/;
+  const touching = files.filter((f) => LIVE.test(readFileSync(join(here, f), 'utf8')));
+  if (touching.length) {
+    console.log(`FAIL ${touching.length} test file(s) call the live site: ${touching.join(', ')}`);
+    console.log('الاختبارات على نسخة محلية أو على الملفات المنشورة — مفيش اختبار بيقرا من الحي.');
+    process.exit(1);
+  }
+}
 
 const rows = [];
 let failed = 0;

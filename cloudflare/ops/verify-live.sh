@@ -8,6 +8,11 @@
 # write the whole project ever needs on live is a migration, and that is a separate, explicit step
 # (`ops/deploy.sh migrate` or the procedure in RUNBOOK.md §6) - never a side effect of checking.
 set -uo pipefail
+# حارس الحصة قبل أي قراءة على الحي: ١٩ ديسمبر الحصة اليومية لـD1 اتعدّت، والحي رد 503 لكل مسار بيقرا من
+# القاعدة. الحارس بيقرا العدّاد من Analytics (مش من D1) وبيمنع الفحص لو قربنا من الحد.
+if [ -f "$(dirname "$0")/d1_quota.mjs" ]; then
+  node "$(dirname "$0")/d1_quota.mjs" || { echo "VERIFY STOPPED - D1 quota guard"; exit 1; }
+fi
 API=https://cashloop-api.cashloop.workers.dev
 SITE=https://cashloop.pages.dev
 DEV=verify-readonly-001
