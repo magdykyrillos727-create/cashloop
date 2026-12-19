@@ -8,3 +8,6 @@ __pycache__/
 # The name index IS tracked (12 MB), because a clone that has to build it from the live database cannot run the
 # suite at all: the assistant tests answered from an empty index on every fresh clone and CI went red. It is
 # rebuilt at deploy from the live catalogue, and skel_data.sha256 records the build that was measured.
+
+# the handover archive is built by handover/build_release.sh and attached to the release, not committed
+dist/
