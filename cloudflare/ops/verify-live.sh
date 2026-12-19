@@ -54,7 +54,9 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/quote" -H 'conte
 
 echo "5. the migrations"
 if command -v npx >/dev/null 2>&1; then
-  if npx -y wrangler@3.114.0 d1 migrations list cashloop --remote 2>/dev/null | grep -q 'No migrations to apply'; then
+  # wrangler prints the answer on stdout and its progress on stderr; the success line wears a ✅. Both are read,
+  # and a run that failed for another reason says so instead of being reported as a pending migration.
+  if npx -y wrangler@3.114.0 d1 migrations list cashloop --remote 2>&1 | grep -q 'No migrations to apply'; then
     ok "no migrations pending on the live database"
   else
     bad "the live database still has migrations pending - see RUNBOOK.md §6"
@@ -62,6 +64,16 @@ if command -v npx >/dev/null 2>&1; then
 else
   echo "  (skipped: npx is not here)"
 fi
+
+# 5. The link is serving THIS checkout, not an older deployment, and the sizes it serves are the shelf's.
+#    «خلص» means in the published build and checked on the link - the commit the page carries is that check.
+want=$(git -C "$(dirname "$0")/.." rev-parse --short HEAD 2>/dev/null || echo "")
+got=$(curl -s "$SITE/" | grep -o 'data-build="[^"]*"' | head -1 | sed 's/.*="//;s/"//')
+if [ -n "$want" ] && [ "$want" = "$got" ]; then ok "the link serves this checkout ($got)"
+else bad "the link serves '${got:-nothing}' but this checkout is '${want:-unknown}' - deploy it, or check which project owns $SITE"; fi
+# A meal's sizes are the case that was published empty for weeks: the shard the product page reads must carry them.
+sizes=$(curl -s "$SITE/data/p/$((11790 % 24)).json" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(len((d.get("11790") or {}).get("variants") or []))' 2>/dev/null)
+[ "${sizes:-0}" -ge 2 ] && ok "the published shard carries both sizes of 11790 ($sizes)" || bad "the published shard carries ${sizes:-0} sizes of 11790 - the build dropped them (scripts/check_variants.py)"
 
 if [ "${1:-}" = "--assistant" ]; then
   echo "6. the assistant"
