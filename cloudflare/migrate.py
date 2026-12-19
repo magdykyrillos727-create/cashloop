@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Apply the migrations in migrations/ to a D1 database, in order, recording what ran.
 
-    migrate.py [--local] [--db cashloop] [--dir migrations] [--dry-run]
+    migrate.py [--local] [--db cashloop] [--dir migrations] [--dry-run | --check]
     migrate.py --reconcile [--local]     report (and record) what the two trackers disagree on
 
 Every file is applied once. The applied set lives in a `schema_migrations` table with each
@@ -46,7 +46,7 @@ def query(sql, local):
 def main():
     args = sys.argv[1:]
     local = '--local' in args
-    dry = '--dry-run' in args
+    dry = '--dry-run' in args or '--check' in args   # --check is the same thing: say what would run, write nothing
     mdir = 'migrations'
     if '--dir' in args:
         mdir = args[args.index('--dir') + 1]
