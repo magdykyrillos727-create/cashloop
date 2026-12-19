@@ -273,6 +273,9 @@ async function ai2Say(text, pick, typed, audio) {
     // The order the assistant prepared: a read-back with a token, not an order. It stays on screen until the
     // customer taps confirm or goes back, and any change to the basket on the server expires it.
     AI2.intent = r.intent || null; AI2.intentNote = null;
+    // A brand the spelling list resolved comes back as one offered row, not as a basket line: it is drawn in the
+    // panel marked «مقترح» and the basket stays exactly as it was until he says yes.
+    AI2.suggested = Array.isArray(r.suggested) ? r.suggested.slice(0, 2) : [];
     // every product the assistant names comes back as a card, from the database row it was found in
     AI2.sug = (r.suggestions || r.results || []).slice(0, 12);
     // only the cards he has not seen yet animate in: re-rendering the panel must not replay the row

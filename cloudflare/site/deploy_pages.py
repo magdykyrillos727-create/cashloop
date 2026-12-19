@@ -57,27 +57,39 @@ def main():
 
     hs = sorted(hashes)
     missing = set()
-    for i in range(0, len(hs), 500):
-        r = api('/pages/assets/check-missing', {'hashes': hs[i:i + 500]}, auth=jwt)
-        missing |= set(r.get('result') or [])
+    # The project answers a hash check 500 at a time and an upload 60 at a time, and one call at a time spent the whole
+    # deploy on round trips: 35 checks then 289 uploads, none of them dependent on each other. Six at a time finishes
+    # inside one sitting; the calls are independent, so the order they come back in does not matter.
+    from concurrent.futures import ThreadPoolExecutor
+    def check(chunk):
+        r = api('/pages/assets/check-missing', {'hashes': chunk}, auth=jwt)
+        return set(r.get('result') or [])
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for got in ex.map(check, [hs[i:i + 500] for i in range(0, len(hs), 500)]):
+            missing |= got
     print('missing', len(missing), flush=True)
 
     todo = [(rel, full) for rel, full in files if man[rel] in missing]
-    batch = []
-    for n, (rel, full) in enumerate(todo):
-        b = open(full, 'rb').read()
-        batch.append({'key': man[rel], 'value': base64.b64encode(b).decode(),
-                      'metadata': {'contentType': CT.get(os.path.splitext(rel)[1].lower(), 'application/octet-stream')},
-                      'base64': True})
-        if len(batch) >= 60:
-            r = api('/pages/assets/upload', batch, auth=jwt)
-            if not r.get('success'):
-                print('UPLOAD ERR', str(r)[:250]); return 1
-            batch = []
-    if batch:
-        r = api('/pages/assets/upload', batch, auth=jwt)
-        if not r.get('success'):
-            print('UPLOAD ERR', str(r)[:250]); return 1
+    def batch_of(chunk):
+        out = []
+        for rel, full in chunk:
+            b = open(full, 'rb').read()
+            out.append({'key': man[rel], 'value': base64.b64encode(b).decode(),
+                        'metadata': {'contentType': CT.get(os.path.splitext(rel)[1].lower(), 'application/octet-stream')},
+                        'base64': True})
+        return out
+    def send(chunk):
+        r = api('/pages/assets/upload', batch_of(chunk), auth=jwt)
+        return r.get('success'), str(r)[:250]
+    chunks = [todo[i:i + 60] for i in range(0, len(todo), 60)]
+    done = 0
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for ok, err in ex.map(send, chunks):
+            if not ok:
+                print('UPLOAD ERR', err); return 1
+            done += 1
+            if done % 40 == 0:
+                print('  uploaded %d/%d batches' % (done, len(chunks)), flush=True)
     print('uploaded', len(todo), flush=True)
     up = api('/pages/assets/upsert-hashes', {'hashes': sorted(hashes)}, auth=jwt)
     print('upsert-hashes', up.get('success'), len(hashes), flush=True)

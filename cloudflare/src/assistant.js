@@ -4196,7 +4196,10 @@ async function respondCore(env, q, pending, caller, appCart) {
   }
   // No candidates from the catalogue means no model call at all: there is nothing for it to pick from, and a
   // request with an empty shelf can be answered from code for zero tokens.
-  const toolRun = wantsTools(query, hits) ? await orderWithTools(env, query, hits, ctx) : null;
+  // A brand the spelling list resolved is answered from the rows, end to end: no model reading of the sentence and
+  // no tool run, because either one picks a row of its own - «كليرار» was answered with the 7-tablet strip while the
+  // card above showed the 14-tablet box, same price, two different packs.
+  const toolRun = (!brand && wantsTools(query, hits)) ? await orderWithTools(env, query, hits, ctx) : null;
   // A turn that added or removed something is written back to the cart, so the next sentence and the cart
   // screen work on the same basket.
   if (toolRun && (toolRun.trace || []).some((t) => t.name === 'add_to_cart' || t.name === 'remove_from_cart')) {
@@ -4443,6 +4446,22 @@ async function respondCore(env, q, pending, caller, appCart) {
   const model = needsWords ? await askModel(env, query, facts) : null;
   if (model && pricesAreReal(model.text, basket)) {
     return { ...base, mode: 'model', answer: base.total ? `${model.text} ${CONFIRM_LINE} لو عاجبك.` : model.text, note: `model:${model.model}` };
+  }
+  if (brand) {
+    // The one row the sentence is about: the first row of the search, the same row the card draws. It is offered,
+    // not added - the basket is empty until he says yes - so the panel says «مقترح» and the badge does not move.
+    const line = (basket && (basket.items || [])[0]) || null;
+    base.suggested = line ? [{ product_id: line.product_id, merchant_id: line.merchant_id || (basket && basket.merchant_id) || null,
+      name: line.name, price: line.price, qty: line.qty || 1, unit: line.unit || '', merchant_name: (basket && basket.merchant_name) || '' }] : null;
+    base.items = [];
+    base.needs_confirm = false;
+    base.total = 0;
+    base.cashback = 0;
+    base.confirm_line = null;
+    base.cart = null;
+    if (line) {
+      base.answer = `لقيت ${line.name} بـ${money(line.price)} جنيه عند ${basket.merchant_name}. مقترح، مش في السلة: تحب أضيفه؟`;
+    }
   }
   return base;
 }
