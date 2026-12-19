@@ -1,0 +1,359 @@
+{
+ "note": "نسخة قبل أي تعديل على وحدة العبوة في الصيدلية (١٩ ديسمبر ٢٠٢٦). المصدر: D1، جدول products، merchant 3. مفيش أي تعديل اتعمل وقت أخذ النسخة.",
+ "taken_at": "2026-12-19",
+ "phase_1_sachet_rows": [
+  {
+   "id": 456,
+   "name_ar": "ديكلوبرو كيه 30 كيس",
+   "name_en": "DICLOPRO K 30 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 500,
+   "subcategory": "مسكن"
+  },
+  {
+   "id": 1699,
+   "name_ar": "يوتوبيا كولد 6 اكياس 6 جم",
+   "name_en": "UTOPIACOLD 6 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 600,
+   "subcategory": "مضاد هيستامين"
+  },
+  {
+   "id": 1748,
+   "name_ar": "جواموسين 12 كيس",
+   "name_en": "GUAMUSIN 12 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 750,
+   "subcategory": "طارد بلغم"
+  },
+  {
+   "id": 1787,
+   "name_ar": "فلوسيدوركس 10 اكياس",
+   "name_en": "FLUSEDOREX 10 PWD. ORAL SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 600,
+   "subcategory": "مسكن"
+  },
+  {
+   "id": 1905,
+   "name_ar": "يوروكولين 6 اكياس فوارة",
+   "name_en": "UROCOLINE 6 EFF. SACHETS",
+   "unit_before": "شريط · 12",
+   "unit_after": "أكياس",
+   "price_cents": 1500,
+   "subcategory": "نقرس"
+  },
+  {
+   "id": 1960,
+   "name_ar": "ازموراب 10 مجم 7 اكياس",
+   "name_en": "ESMORAP 10 MG 7 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 900,
+   "subcategory": "PPI وحموضة"
+  },
+  {
+   "id": 1962,
+   "name_ar": "ازموراب 20 مجم 7 اكياس",
+   "name_en": "ESMORAP 20 MG 7 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 900,
+   "subcategory": "PPI وحموضة"
+  },
+  {
+   "id": 1963,
+   "name_ar": "ازموراب 40 مجم 7 اكياس",
+   "name_en": "ESMORAP 40 MG 7 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 1500,
+   "subcategory": "PPI وحموضة"
+  },
+  {
+   "id": 2128,
+   "name_ar": "ساروبرازول 20/1680 مجم 30 كيس",
+   "name_en": "ZARROPRAZOLE 20/1680MG 10 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 650,
+   "subcategory": "PPI وحموضة"
+  },
+  {
+   "id": 2259,
+   "name_ar": "مامي فيتال 14 كيس",
+   "name_en": "MAMY VITAL 30 CAPS",
+   "unit_before": "كبسولات",
+   "unit_after": "أكياس",
+   "price_cents": 11000,
+   "subcategory": "مكملات أخرى"
+  },
+  {
+   "id": 2291,
+   "name_ar": "نيكسيكيور 10مجم 14 كيس",
+   "name_en": "NEXICURE 10 MG 14 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 1000,
+   "subcategory": "PPI وحموضة"
+  },
+  {
+   "id": 2292,
+   "name_ar": "نيكسيكيور 2.5مجم 28 كيس",
+   "name_en": "NEXICURE 2.5 MG 28 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 600,
+   "subcategory": "PPI وحموضة"
+  },
+  {
+   "id": 2295,
+   "name_ar": "نيكسيكور 5مجم 28 كيس",
+   "name_en": "NEXICURE 5 MG 28 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 600,
+   "subcategory": "PPI وحموضة"
+  },
+  {
+   "id": 2566,
+   "name_ar": "اسينيوراكس 200مجم 10 اكياس",
+   "name_en": "ACENEWRAX 200 MG 10 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 450,
+   "subcategory": "طارد بلغم"
+  },
+  {
+   "id": 2635,
+   "name_ar": "جيماسيستاين 300مجم 10 اكياس",
+   "name_en": "GEMACYSTEINE 300 MG 30 CAPS",
+   "unit_before": "كبسولات",
+   "unit_after": "أكياس",
+   "price_cents": 4000,
+   "subcategory": "طارد بلغم"
+  },
+  {
+   "id": 4734,
+   "name_ar": "اكتيفاست 50مجم 30 كيس",
+   "name_en": "ACTIFAST 50 MG 30 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 350,
+   "subcategory": "مسكن"
+  },
+  {
+   "id": 4735,
+   "name_ar": "اكتيفاست 50مج 6 اكياس",
+   "name_en": "ACTIFAST 50 MG 6 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 350,
+   "subcategory": "مسكن"
+  },
+  {
+   "id": 4741,
+   "name_ar": "انالجي بروف 400مجم 25 كيس",
+   "name_en": "ANALGIPROF 400 MG 25 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 300,
+   "subcategory": "مسكن"
+  },
+  {
+   "id": 4750,
+   "name_ar": "ايوجيسيتاميد 1000مجم 10 اكياس",
+   "name_en": "AUGICETAMIDE 1000 MG 20 SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 750,
+   "subcategory": "مسكن"
+  },
+  {
+   "id": 4793,
+   "name_ar": "بروفين 600 مجم فوار 20 كيس",
+   "name_en": "BRUFEN 600 MG 10 EFF. GR. IN SACHETS",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 600,
+   "subcategory": "مسكن"
+  },
+  {
+   "id": 12840,
+   "name_ar": "اورجالايت كريم 30 كيس 5 جم",
+   "name_en": "ORGALIGHT CREAM 30 SACHETS 5 GM",
+   "unit_before": "كريم",
+   "unit_after": "أكياس",
+   "price_cents": 9000,
+   "subcategory": null
+  },
+  {
+   "id": 14237,
+   "name_ar": "ديكلوبرو كيه 50مجم 10 اكياس",
+   "name_en": "DICLOPRO K 50 MG 10 SACHET",
+   "unit_before": "شريط · 1",
+   "unit_after": "أكياس",
+   "price_cents": 500,
+   "subcategory": "مسكن"
+  },
+  {
+   "id": 18180,
+   "name_ar": "الدارا 5% كريم 12 كيس",
+   "name_en": "aldara 5% cream 12 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 87900,
+   "subcategory": null
+  },
+  {
+   "id": 22280,
+   "name_ar": "يوروجيلبلاد 100مجم 30 كيس",
+   "name_en": "urogilblad 100mg top. gel 30 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 10500,
+   "subcategory": null
+  },
+  {
+   "id": 24126,
+   "name_ar": "بونكيدي كريم 20 كيس",
+   "name_en": "bonkidy no rash cream 20 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 6000,
+   "subcategory": null
+  },
+  {
+   "id": 25184,
+   "name_ar": "كوفى 100 مجم 14 كيس",
+   "name_en": "covit 100 caps",
+   "unit_before": "كبسولات",
+   "unit_after": "أكياس",
+   "price_cents": 1150,
+   "subcategory": "متعدد الفيتامينات"
+  },
+  {
+   "id": 26932,
+   "name_ar": "فرونتكين مساج كريم-30 كيس",
+   "name_en": "frontkeen massage cream -30 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 15000,
+   "subcategory": null
+  },
+  {
+   "id": 29034,
+   "name_ar": "ماروديرم لوشن 5 اكياس",
+   "name_en": "maroderm lotion 5 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 1050,
+   "subcategory": "كريم ترطيب"
+  },
+  {
+   "id": 29689,
+   "name_ar": "موفيستا جل مساج 50 كيس",
+   "name_en": "muvista massage gel 50 sachet",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 25000,
+   "subcategory": null
+  },
+  {
+   "id": 30036,
+   "name_ar": "نو راش وايت كريم 20 كيس",
+   "name_en": "no rash white cream 20 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 15000,
+   "subcategory": null
+  },
+  {
+   "id": 30967,
+   "name_ar": "فارماكون ديب فريز جل 25 كيس",
+   "name_en": "pharmakon deep freeze gel 25 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 17500,
+   "subcategory": null
+  },
+  {
+   "id": 31321,
+   "name_ar": "بروليكا جل للسيدات 5 جم 4 اكياس",
+   "name_en": "prolica intimate feminine gel 5 gm * 4 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 2500,
+   "subcategory": null
+  },
+  {
+   "id": 31905,
+   "name_ar": "ريوبان 1600مجم/10مل جل اكياس",
+   "name_en": "riopan 1600mg /10ml gel in sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 300,
+   "subcategory": null
+  },
+  {
+   "id": 34097,
+   "name_ar": "فيروزا جل 10 اكياس",
+   "name_en": "verousa gel 10 sachets",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 19000,
+   "subcategory": null
+  },
+  {
+   "id": 34424,
+   "name_ar": "ويل ديرم كريم 15 كيس 5 جم",
+   "name_en": "well derm cream 15 sachets * 5 gm",
+   "unit_before": "مرهم",
+   "unit_after": "أكياس",
+   "price_cents": 4900,
+   "subcategory": null
+  }
+ ],
+ "confirmed_form_rows": [
+  {
+   "id": 4742,
+   "unit_before": null,
+   "unit_after": null,
+   "note": "اتأكد بالشكل الدوائي من الاسم؛ الوحدة الحالية تُقرأ من D1 وقت التنفيذ"
+  },
+  {
+   "id": 4746,
+   "unit_before": null,
+   "unit_after": null,
+   "note": "اتأكد بالشكل الدوائي من الاسم؛ الوحدة الحالية تُقرأ من D1 وقت التنفيذ"
+  },
+  {
+   "id": 4853,
+   "unit_before": null,
+   "unit_after": null,
+   "note": "اتأكد بالشكل الدوائي من الاسم؛ الوحدة الحالية تُقرأ من D1 وقت التنفيذ"
+  },
+  {
+   "id": 5761,
+   "unit_before": null,
+   "unit_after": null,
+   "note": "اتأكد بالشكل الدوائي من الاسم؛ الوحدة الحالية تُقرأ من D1 وقت التنفيذ"
+  },
+  {
+   "id": 917,
+   "unit_before": null,
+   "unit_after": null,
+   "note": "اتأكد بالشكل الدوائي من الاسم؛ الوحدة الحالية تُقرأ من D1 وقت التنفيذ"
+  },
+  {
+   "id": 12835,
+   "unit_before": null,
+   "unit_after": null,
+   "note": "اتأكد بالشكل الدوائي من الاسم؛ الوحدة الحالية تُقرأ من D1 وقت التنفيذ"
+  }
+ ]
+}
