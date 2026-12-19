@@ -2481,9 +2481,20 @@ async function handle(req, env, url) {
       // which is both useless to him and none of his business. Every write path (order, cart, wallet, delivery,
       // cashback) lands here, so the sentence is written once.
       const raw = String((e && e.message) || e || '');
-      if (/D1_ERROR|exceeded|row write limit|database is locked|SQLITE_BUSY|too many/i.test(raw)) {
+      // A missing table or column is not "the shop is busy". Telling the customer to try again in ten minutes
+      // hides a deployment that is missing something, and hides it for good: this rule once reported a missing
+      // product_images table as «الخدمة مشغولة» for a photo that could never load. It is a 500, the log keeps
+      // the object that is missing, and the customer gets a sentence with no internals in it.
+      if (/no such (table|column)|has no column named/i.test(raw)) {
+        try { console.error('[schema]', path, raw.slice(0, 300)); } catch (x) { /* a log that throws is worse */ }
+        return json({ error: 'حاجة في النظام ناقصة، والإدارة اتبلّغت. جرّب تاني بعد شوية.', code: 'schema' }, 500);
+      }
+      // The database itself is under pressure or out of its daily allowance: the same answer as before, and the
+      // only case where «جرّب تاني» is the truth.
+      if (/D1_ERROR|exceeded|row write limit|database is locked|SQLITE_BUSY|too many|overloaded|timed out|timeout/i.test(raw)) {
         return json(BUSY_BODY, 503);
       }
+      try { console.error('[error]', path, raw.slice(0, 300)); } catch (x) { /* same */ }
       return json({ error: 'خطأ في السيرفر', code: 'server', ref: (env && env.__reqId) || null }, 500);
     }
   }

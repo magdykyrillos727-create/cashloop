@@ -567,5 +567,47 @@ await t('a collision on public_id is retried with a fresh id, and after three th
   }
 });
 
+console.log('13. what the customer is told when the database fails');
+const brokenEnv = (message) => ({
+  DB: {
+    prepare: () => ({
+      bind: () => ({ first: () => Promise.reject(new Error(message)), all: () => Promise.reject(new Error(message)), run: () => Promise.reject(new Error(message)) }),
+      first: () => Promise.reject(new Error(message)), all: () => Promise.reject(new Error(message)), run: () => Promise.reject(new Error(message)),
+    }),
+    batch: () => Promise.reject(new Error(message)),
+  },
+});
+const callWallet = async (message) => {
+  const worker = (await import('./src/index.js')).default;
+  const ctx = { waitUntil() {}, passThroughOnException() {} };
+  const req = new Request('https://api.example.com/api/wallet', { method: 'GET', headers: { 'x-device-id': 'dev-err' } });
+  const res = await worker.fetch(req, brokenEnv(message), ctx);
+  return { status: res.status, body: await res.json() };
+};
+await t('a missing table is a 500 that says something is missing, not «مشغولة»', async () => {
+  const r = await callWallet('D1_ERROR: no such table: product_images: SQLITE_ERROR');
+  eq(r.status, 500, 'status');
+  eq(r.body.code, 'schema', 'the code names the kind of failure');
+  ok(!/مشغول/.test(String(r.body.error || '')), 'it does not tell him the shop is busy: ' + r.body.error);
+  ok(!/product_images|SQLITE|D1_ERROR/.test(JSON.stringify(r.body)), 'no internals reach the customer');
+});
+await t('a missing column is the same 500', async () => {
+  const r = await callWallet('D1_ERROR: table orders has no column named cashback_note: SQLITE_ERROR');
+  eq(r.status, 500, 'status');
+  eq(r.body.code, 'schema', 'code');
+});
+await t('a database that is really overloaded is still a 503 with a retry', async () => {
+  const r = await callWallet('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.');
+  eq(r.status, 503, 'status');
+  eq(r.body.code, 'busy', 'code');
+  eq(r.body.retry_after_seconds, 600, 'and it says how long');
+});
+await t('anything else is a 500 with a general sentence and no internals', async () => {
+  const r = await callWallet('TypeError: cannot read properties of undefined (reading x)');
+  eq(r.status, 500, 'status');
+  eq(r.body.code, 'server', 'code');
+  ok(!/TypeError|undefined/.test(JSON.stringify(r.body)), 'no internals: ' + JSON.stringify(r.body));
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

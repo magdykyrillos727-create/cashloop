@@ -1,8 +1,8 @@
 -- The live database was built before wrangler tracked migrations, so d1_migrations was empty and all
 -- 34 files looked pending: `wrangler d1 migrations apply` would have re-run them and died on the first
 -- duplicate column. These rows record what is already in the database, so apply runs only what is not.
--- Deliberately NOT recorded: 0011_product_images and 0021_model_usage_kind - their objects are absent on
--- live, so they are still pending and will be created by the next apply (both are IF NOT EXISTS).
+-- 0011_product_images and 0021_model_usage_kind were absent on live when this file was written; both were run
+-- on 19 Dec and recorded by scripts/record_late_migrations.sql.
 INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES
 ('0001_schema.sql', datetime('now')),
 ('0002_staff_sheet.sql', datetime('now')),
@@ -35,4 +35,6 @@ INSERT OR IGNORE INTO d1_migrations (name, applied_at) VALUES
 ('0030_products_active_ingredient.sql', datetime('now')),
 ('0031_orders_phone.sql', datetime('now')),
 ('0032_order_deliveries.sql', datetime('now')),
-('0033_pass_settings.sql', datetime('now'));
+('0033_pass_settings.sql', datetime('now')),
+('0011_product_images.sql', datetime('now')),
+('0021_model_usage_kind.sql', datetime('now'));
