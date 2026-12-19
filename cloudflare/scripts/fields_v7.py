@@ -173,8 +173,13 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
 
     # --- the size, next to the form word when there is one
     sizes = []
+    seen_sz = set()
     for i, t in enumerate(toks):
         if t in SIZE_WORDS and i and is_num(toks[i - 1]):
+            key = (round(num(toks[i - 1]) * (SIZE_UNITS[t] or 1), 6),)
+            if key in seen_sz:
+                continue
+            seen_sz.add(key)
             sizes.append((i, num(toks[i - 1]), SIZE_UNITS[t], t))
     if form and hits:
         near = [s for s in sizes if min(abs(s[0] - hh) for hh, ff in hits if ff == form) <= 2]
@@ -204,6 +209,16 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
     for i, t in enumerate(toks):
         if i and is_num(toks[i - 1]) and (t in CONC_UNITS or (t in CONC_TAIL and i >= 2 and toks[i - 2] == '/')):
             conc.append([i, num(toks[i - 1]), t])
+    # The English name repeats the Arabic one, so «100مجم» and «100 mg» are one concentration, not two.
+    seen = set()
+    uniq = []
+    for c in conc:
+        k = (round(c[1], 6), c[2])
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append(c)
+    conc = uniq
     merged = []
     skip = set()
     for k, c in enumerate(conc):
