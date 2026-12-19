@@ -27,6 +27,11 @@ cp data/*.json "$OUT"/data/ 2>/dev/null || true
 # A search result reads fourteen fields from p/; the rest of the record only matters when a product page opens.
 # slim_p.py splits them so the buckets a query downloads stay small, and writes the remainder to data/detail/.
 python3 slim_p.py "$OUT"
+# الأحجام: كل مقاس في الكتالوج لازم يكون في الملفات اللي التطبيق بيقراها. الفيتشر كان موجود في D1 من ١٤
+# ديسمبر و`variants` كان متشال هنا في slim_p، فاللينك فضل بيوري مقاس واحد لكل وجبة ومحدش عرف. البوابة دي
+# بتوقف البناء بدل ما الفقد يعدي تاني.
+python3 ../scripts/check_variants.py "${CATALOGUE_JSON:-/tmp/catalogue.json}" "$OUT" || {
+  echo "الأحجام مش مطابقة للكتالوج — البناء وقف"; exit 1; }
 # The collected photo for a product, applied to the rows before anything is projected from them: r.json and the
 # per-shard files both read these rows, so the picture is the same everywhere.
 python3 ../scripts/apply_image_map.py "$OUT"
