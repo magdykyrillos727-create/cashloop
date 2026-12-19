@@ -4586,12 +4586,19 @@ async function respondCore(env, q, pending, caller, appCart) {
     // number and only when the sentence does not already carry it.
     const cbLine = inv.show_cashback && inv.cashback > 0 && !String(head).includes(money(inv.cashback))
       ? ` وهيرجعلك ${money(inv.cashback)} جنيه على المحفظة.` : '';
+    // جدول النية في مسار الأدوات كمان (ده المسار اللي الموديل بيشتغل فيه): نفس السطر، ونفس القاعدة —
+    // الصيدلية ملهاش سطر وملهاش صفوف.
+    const semTool = await semLookup(env, query);
+    const semToolOk = !!(semTool && semTool.section && (await semSector(env, semTool.ids)) !== 'pharmacy');
+    const semPre = semToolOk ? `القسم: ${semTool.section}. ` : '';
     return {
       mode: lines.length ? 'search' : 'question',
       intent: 'search',
+      semantic_section: semToolOk ? semTool.section : null,
+      semantic_ids: semToolOk ? semTool.ids : null,
       // The cashback is said before the prices, so the sentence ends on the number he pays: a listener who
       // stops at the last figure stops on the amount leaving his hand, not on money coming back later.
-      answer: lines.length ? `${String(head).replace(/[.،]\s*$/, '')}.${cbLine} ${payLine} ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head,
+      answer: (semPre + (lines.length ? `${String(head).replace(/[.،]\s*$/, '')}.${cbLine} ${payLine} ${CONFIRM_LINE} لو عاجبك.${askQty ? ' ' + askQty : ''}` : head)).trim(),
       confirm_line: lines.length ? CONFIRM_LINE : null,
       needs_confirm: !!lines.length,
       merchant: inv.merchant,
@@ -4789,7 +4796,7 @@ async function respondCore(env, q, pending, caller, appCart) {
   const needsWords = base.mode === 'question' || (base.items || []).length > 1 || distinct > 1;
   const model = needsWords ? await askModel(env, query, facts) : null;
   if (model && pricesAreReal(model.text, basket)) {
-    return { ...base, mode: 'model', answer: base.total ? `${model.text} ${CONFIRM_LINE} لو عاجبك.` : model.text, note: `model:${model.model}` };
+    return { ...base, mode: 'model', answer: (base.semantic_section ? `القسم: ${base.semantic_section}. ` : '') + (base.total ? `${model.text} ${CONFIRM_LINE} لو عاجبك.` : model.text), note: `model:${model.model}` };
   }
   if (brand) {
     // The one row the sentence is about: the first row of the search, the same row the card draws. It is offered,
