@@ -57,8 +57,8 @@ python3 ../scripts/merge_boot.py "$OUT"
 # question instead of the 9 MB table. It is built here, not shipped as a table, and it reads the built r.json and
 # pk_v.json so a shard only carries spellings the key index does not already know. A missing table stops the build:
 # the bundle would fetch a 404 and fall back in silence, which is a feature that looks shipped and is not.
-[ -f ../data/catalogue_variants.json ] || { echo "ملف الصيغ data/catalogue_variants.json مش موجود — البناء وقف"; exit 1; }
-node ../scripts/build_promo.mjs --variants ../data/catalogue_variants.json --data "$OUT/data" --out "$OUT/data/promo" || {
+[ -f ../../data/catalogue_variants.json ] || { echo "ملف الصيغ data/catalogue_variants.json مش موجود — البناء وقف"; exit 1; }
+node ../scripts/build_promo.mjs --variants ../../data/catalogue_variants.json --data "$OUT/data" --out "$OUT/data/promo" || {
   rm -rf "$OUT"; echo "تقسيم الصيغ فشل — البناء وقف"; exit 1; }
 # Every photo the built catalogue actually names, from whichever tree has it. The repository's public/img
 # and this project's copy had drifted apart, so a photo that lived only in the repository's copy was named
