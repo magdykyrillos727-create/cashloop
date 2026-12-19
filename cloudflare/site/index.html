@@ -66,6 +66,15 @@ const drawerItems=()=>Object.entries(cart.i).map(([k,qty])=>({...parseKey(k),qty
 const warmDrawer=()=>window.basketQuote.warm(drawerItems(),/^#?\/voice/.test(location.hash||'')?false:useWallet);
 const saveCart=()=>{localStorage.cart=JSON.stringify(cart);warmDrawer()};
 const api=(p,o)=>apiCall(p,o,localStorage.token?{'x-token':localStorage.token}:{});
+// سجل البحث: نفس الـendpoint اللي محرك البحث بيستخدمه (window.__QBANK_LOG). sendBeacon بيكمّل حتى لو
+// الصفحة اتقفلت، وأي فشل هنا مش بيوصّل حاجة للعميل: سطر مش متسجل مش سبب يفشل شراء.
+window.__QBANK_LOG=window.__QBANK_LOG||((window.__API_BASE||'https://cashloop-api.cashloop.workers.dev')+'/api/log');
+function qbankLog(e){try{
+ const b={id:(self.crypto&&self.crypto.randomUUID?self.crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2,8)),ts:Date.now(),session:window.__DEVICE||localStorage.cl_dev||'',...e};
+ const body=JSON.stringify(b);
+ if(navigator.sendBeacon){navigator.sendBeacon(window.__QBANK_LOG,new Blob([body],{type:'application/json'}));return}
+ fetch(window.__QBANK_LOG,{method:'POST',headers:{'content-type':'application/json'},body,keepalive:true}).catch(()=>{});
+}catch(_){}}
 const greet=()=>new Date().getHours()<12?t('صباح الخير','Good morning'):t('مساء الخير','Good evening');
 const SECT=[['all','الكل'],['hyper','هايبر'],['pharmacy','صيدلية'],['clothes','ملابس وأحذية'],['restaurant','مطاعم']];
 const SVG={home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>',
@@ -709,6 +718,7 @@ const arForm=v=>{const k=String(v||'').trim().toLowerCase();return AR_FORM[k]||v
 // «4000iu» is «4000 وحدة دولية»: the number stays, the unit is spoken in Arabic.
 const arStrength=v=>{const s=String(v||'').trim();if(!s)return '';const m=s.match(/^([0-9.,/]+)\s*([a-zA-Z]+)$/);return m?(m[1]+' '+arForm(m[2])):s};
 R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api('/p/'+mid+'/'+pid);const m=d.merchant;
+ qbankLog({event:'click',product_id:String(pid||''),category:String((d.product&&d.product.category)||'')});
  // The row the card carried is the shelf row, and it holds the six fields the page draws - form, maker,
  // strength, active ingredient, the pack, the sub-category. The API answer wins wherever the two disagree
  // (price and stock come from the database, never from a file), and the file fills only what it does not have.
@@ -1152,6 +1162,7 @@ window.place=async from=>{
  if(!r.ok)throw new Error(d.error||t('الطلب مامشيش، جرب تاني','The order did not go through, try again'));
  const o=d.order||{};
  window.__placeKey=null;
+ qbankLog({event:'buy',product_id:String((items[0]&&items[0].product_id)||''),shown:items.length,filter_json:JSON.stringify({items:items.map(i=>({p:i.product_id,q:i.qty}))})});
  cart={m:null,i:{}};rxPhotos={};saveCart();closeCart();
  toast('تم الطلب رقم '+AR(o.public_id||o.id)+(d.pass_used?' · '+t('التوصيل على الباقة، باقي','Delivery on your pass, left')+' '+AR(d.pass_deliveries_left):''));location.hash='#/orders'}catch(e){if(__btn){__btn.disabled=false;__btn.innerHTML=__label}toast(e.message||t('الطلب مامشيش، جرب تاني','The order did not go through, try again'))}finally{VOICE.placing=false;window.__placing=false}};
 const ST={placed:t('جديد، في انتظار التاجر','New, waiting for the store'),preparing:t('بيتجهّز','Being prepared'),ready:t('جاهز، في انتظار المندوب','Ready, waiting for the driver'),claimed:t('المندوب استلم الأوردر','Driver took the order'),picked_up:t('المندوب في المحل','Driver at the store'),on_way:t('في الطريق إليك','On the way to you'),delivered:t('وصل ✓','Delivered ✓'),cancelled:t('ملغي','Cancelled'),returned:t('مرتجع','Returned')};

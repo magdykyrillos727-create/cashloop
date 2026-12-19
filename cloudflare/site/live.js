@@ -939,6 +939,7 @@
       }
       const c = localCart();
       if (c && state.sig === cartSignature()) { lastAddedKey=null; c.i = {}; c.m = null; refreshCartUi(); window.basketQuote.warm([], false); basketCards.clear(); liveState.quote = null; liveState.invoice = false; renderLive(); }
+      try { if (window.qbankLog) window.qbankLog({ event: 'buy', product_id: String((checkoutCart()[0] || {}).product_id || ''), shown: checkoutCart().length }); } catch (e) {}
       announce(`تم الطلب، رقمه ${o.public_id}.`);
     } catch (e) {
       state.refresh = ['price_changed', 'expired', 'stock', 'gone'].includes(e.rule);

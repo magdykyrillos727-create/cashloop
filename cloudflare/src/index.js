@@ -279,6 +279,42 @@ async function imageMap(env) {
 
 const tile = (u) => (String(u || '') === '/img/placeholder.svg' ? '/img/placeholder.webp' : (u || null));
 
+// سجل البحث: كتابة واحدة، صفر قراءات. كل صف بيستهلك صف كتابة (وصف لكل index) ومفيش SELECT هنا خالص،
+// والمسار بيتنفذ قبل أي قراءة جلسة — عشان تسجيل حدث ما ياكلش من كوتة القراءة اللي التطبيق عايش عليها.
+// أي فشل في السجل بيرجع {ok:false} ومش بيرجّع خطأ للصفحة: سطر مش متسجل مش سبب يفشل عميل.
+const LOG_COLS = ['id', 'ts', 'session', 'event', 'q', 'skel', 'matched', 'score', 'filter_json', 'category', 'shown', 'top1', 'top1_in_category', 'product_id'];
+async function logEvent(req, env) {
+  let b = null;
+  try { b = await req.json(); } catch (e) { b = null; }
+  if (!b || typeof b !== 'object') return bad('البيانات ناقصة', 400);
+  const txt = (v, n) => (v == null || v === '' ? null : String(v).slice(0, n));
+  const num = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+  const id = txt(b.id, 60) || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'log-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));
+  const row = [
+    id,
+    num(b.ts) || Date.now(),
+    txt(b.session, 80),
+    txt(b.event, 20) || 'search',
+    txt(b.q, 300),
+    txt(b.skel, 300),
+    b.matched == null ? null : (b.matched ? 1 : 0),
+    num(b.score),
+    typeof b.filter_json === 'string' ? b.filter_json.slice(0, 1000) : (b.filter ? JSON.stringify(b.filter).slice(0, 1000) : null),
+    txt(b.category, 120),
+    num(b.shown),
+    txt(b.top1, 300),
+    b.top1_in_category == null ? null : (b.top1_in_category ? 1 : 0),
+    txt(b.product_id, 40),
+  ];
+  try {
+    await env.DB.prepare(`INSERT OR REPLACE INTO search_log (${LOG_COLS.join(', ')}) VALUES (${LOG_COLS.map(() => '?').join(',')})`).bind(...row).run();
+  } catch (e) {
+    try { console.error('[log]', String((e && e.message) || e).slice(0, 200)); } catch (x) {}
+    return json({ ok: false });
+  }
+  return json({ ok: true, id });
+}
+
 const BUSY_BODY = { error: 'الخدمة مشغولة دلوقتي، جرّب تاني بعد شوية', code: 'busy', retry_after_seconds: 600 };
 const busyResponse = () => new Response(JSON.stringify(BUSY_BODY), {
   status: 503, headers: { 'content-type': 'application/json', 'retry-after': '600' },
@@ -346,7 +382,9 @@ export default {
       // Every request is logged, not only the assistant's: the owner asked to see what a search, a browse and a
       // cart action each cost, and that answer needs one row per action. It is one row written and no read, so
       // the log cannot become the cost it is measuring; the console's own pages are the one exception.
-      if (!url.pathname.startsWith('/api/console')) {
+      // The search log is not an app action and must cost one write: a console row for it would double the
+      // price of every event the browser sends.
+      if (!url.pathname.startsWith('/api/console') && url.pathname !== '/api/log') {
         const write = logRequest(env, entry);
         if (ctx && ctx.waitUntil) ctx.waitUntil(write); else await write;
       }
@@ -1540,6 +1578,8 @@ async function liveFlixRows(env, flixonase) {
 async function handle(req, env, url) {
   {
     const path = url.pathname.replace(/^\/api/, '');
+    // قبل identity: قراءة الجلسة بتكلّف صفوف قراءة، والسجل مش محتاجها.
+    if (path === '/log' && req.method === 'POST') return logEvent(req, env);
     const who = await identity(req, env);
     // Accounts and sessions. A session is a token on the user row in D1, so it outlives a Worker
     // restart; the storefront sends it back as Authorization: Bearer or x-token.
