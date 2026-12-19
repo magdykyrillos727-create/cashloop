@@ -251,6 +251,24 @@ function countingDb(env, c) {
 // A product with no photo names the drawn tile, and the database still holds the old white square's path: the swap
 // was made in the published data, so the shelf, the cart and the invoice would each show a different picture for the
 // same product. One function, applied wherever a row leaves the server.
+// The photos collected for a product by its barcode live in one small file the storefront also reads. The cart and
+// the invoice take their picture from the same map, so a product looks the same in the shelf, the basket and the
+// order. Read once a minute per isolate: it changes only when a build publishes a new collection.
+let IMG_MAP = null;
+let IMG_MAP_AT = 0;
+async function imageMap(env) {
+  if (IMG_MAP && Date.now() - IMG_MAP_AT < 60000) return IMG_MAP;
+  const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+  try {
+    const r = await fetch(origin + '/data/image_map.json');
+    if (r && r.ok) {
+      const m = await r.json();
+      if (m && typeof m === 'object') { IMG_MAP = m; IMG_MAP_AT = Date.now(); }
+    }
+  } catch (e) { /* the tile is the fallback, never a broken picture */ }
+  return IMG_MAP || {};
+}
+
 const tile = (u) => (String(u || '') === '/img/placeholder.svg' ? '/img/placeholder.webp' : (u || null));
 
 const BUSY_BODY = { error: 'الخدمة مشغولة دلوقتي، جرّب تاني بعد شوية', code: 'busy', retry_after_seconds: 600 };
@@ -351,6 +369,7 @@ async function quoteCart(env, who, items, useWallet) {
   // Whether a pass is read at all depends on the stores, which need the shelf rows first. The batch reads it either way
   // and the figure is settled from the priced stores below. Where the binding has no batch (a test harness on SQLite),
   // the same statements run one at a time.
+  const imap = await imageMap(env);
   let rows = { results: [] }, vrows = [], balances = null, batched = false;
   if (typeof env.DB.batch === 'function') {
     try {
@@ -407,7 +426,7 @@ async function quoteCart(env, who, items, useWallet) {
     g.lines.push({ product_id: p.id, variant_id: v ? Number(v.id) : null, cashback_kind: p.cashback_kind || null, cashback_value: p.cashback_value == null ? null : Number(p.cashback_value),
       cat_cashback_kind: p.cat_cashback_kind || null, cat_cashback_value: p.cat_cashback_value == null ? null : Number(p.cat_cashback_value),
       name: (v && v.size) ? `${p.name_ar} ${v.size}` : p.name_ar,
-      name_en: p.name_en || '', image_url: tile(p.image_url), cashback: p.price_on_request ? null : cashbackInfo(p, line, qty, true), price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
+      name_en: p.name_en || '', image_url: (imap[String(p.id)] || tile(p.image_url)), cashback: p.price_on_request ? null : cashbackInfo(p, line, qty, true), price: unitPrice, qty, line, unit: (v && v.size) || p.unit, price_on_request: !!p.price_on_request });
     groups.set(p.merchant_id, g);
   }
   const stores = [...groups.values()].map(g => ({

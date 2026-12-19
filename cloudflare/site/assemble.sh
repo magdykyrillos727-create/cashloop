@@ -27,6 +27,9 @@ cp data/*.json "$OUT"/data/ 2>/dev/null || true
 # A search result reads fourteen fields from p/; the rest of the record only matters when a product page opens.
 # slim_p.py splits them so the buckets a query downloads stay small, and writes the remainder to data/detail/.
 python3 slim_p.py "$OUT"
+# The collected photo for a product, applied to the rows before anything is projected from them: r.json and the
+# per-shard files both read these rows, so the picture is the same everywhere.
+python3 ../scripts/apply_image_map.py "$OUT"
 # The words the build cut and the words the page cuts have to be the same cut, and the manifest has to name it.
 # Runs here because it reads the built shards, not the source.
 python3 ../scripts/check_tokenizer.py "$OUT" || { echo "التوكنزر في المانيفست مش مطابق — البناء وقف"; exit 1; }

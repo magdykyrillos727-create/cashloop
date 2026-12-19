@@ -49,16 +49,35 @@ def main():
             files += 1
             total += size
 
+    # The pictures are part of what is published: a build that swaps a photo and keeps the same fingerprint would be
+    # one fingerprint describing two shelves. They live outside data/, so they are hashed here by content as well.
+    img = os.path.join(out, 'img')
+    img_files = 0
+    if os.path.isdir(img):
+        for root, dirs, names in os.walk(img):
+            dirs.sort()
+            for name in sorted(names):
+                p = os.path.join(root, name)
+                rel = os.path.relpath(p, out).replace(os.sep, '/')
+                size = os.path.getsize(p)
+                h.update(('%s\t%d\t' % (rel, size)).encode())
+                with open(p, 'rb') as fh:
+                    for chunk in iter(lambda: fh.read(1 << 20), b''):
+                        h.update(chunk)
+                h.update(b'\n')
+                img_files += 1
+
     digest = h.hexdigest()[:16]
     old = man.get('generated')
     man['generated'] = digest
     man['data_files'] = files
     man['data_bytes'] = total
+    man['image_files'] = img_files
     json.dump(man, open(man_path, 'w', encoding='utf-8'), ensure_ascii=False)
-    json.dump({'generated': digest, 'data_files': files, 'data_bytes': total},
+    json.dump({'generated': digest, 'data_files': files, 'data_bytes': total, 'image_files': img_files},
               open(os.path.join(data, 'BUILD.json'), 'w', encoding='utf-8'), ensure_ascii=False)
-    print('fingerprint: %s (%s) over %d data files, %.1f MB'
-          % (digest, 'changed' if old != digest else 'unchanged', files, total / 1e6))
+    print('fingerprint: %s (%s) over %d data files and %d image files, %.1f MB'
+          % (digest, 'changed' if old != digest else 'unchanged', files, img_files, total / 1e6))
     return 0
 
 
