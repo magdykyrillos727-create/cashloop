@@ -1,4 +1,4 @@
-import { placeOrder, markDelivered, cancelOrder, deliverGuard, lineCashbackCents } from './orders.js';
+import { placeOrder, markDelivered, cancelOrder, returnOrder, adoptGuestWallet, deliverGuard, lineCashbackCents } from './orders.js';
 import { INDEX_B64 } from './skel_data.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
@@ -20,7 +20,7 @@ const cors = (req) => {
   return {
     'access-control-allow-origin': ok ? o : ALLOWED[0],
     'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
-    'access-control-allow-headers': 'content-type,x-user-id,x-device-id,authorization,x-staff-token',
+    'access-control-allow-headers': 'content-type,x-device-id,authorization,x-staff-token',
     'access-control-max-age': '86400',
     vary: 'origin',
   };
@@ -196,7 +196,9 @@ async function adopt(req, env, who) {
       await env.DB.prepare('UPDATE carts SET user_id=? WHERE id=?').bind(who.userId, g.id).run();
     }
   }
-  return json({ adopted: true });
+  // The money the guest earned on this device follows them into the account (orders.js keeps the ledger rules).
+  const moved = await adoptGuestWallet(env, { userId: who.userId, deviceId: who.deviceId });
+  return json({ adopted: true, ...moved });
 }
 
 // A preview Worker version can be given a canned model answer (VOICE_MOCK_JSON) so the whole client path can be
@@ -2134,13 +2136,20 @@ async function handle(req, env, url) {
         res.headers.set('server-timing', `quote;dur=${Date.now() - started}`);
         return res;
       }
+      // POST /api/orders - the server-cart path. It takes the same protection as /orders/direct: an
+      // idem_key, so a double tap is one order, and the total the customer was shown, so the order is
+      // never placed at a number the screen did not show. A caller that sends neither is refused loudly
+      // instead of placing an unprotected order.
       if (path === '/orders' && req.method === 'POST') {
         const b = await req.json().catch(() => null);
         if (!b || !b.cart_id) return bad('cart_id مطلوب');
+        const idemKey = b.idem_key ? String(b.idem_key).slice(0, 64) : null;
+        if (!idemKey || !b.shown_total) return bad('idem_key و shown_total مطلوبين: من غيرهم الطلب ممكن يتكرر أو يتسعّر غلط');
         const r = await placeOrder(env, {
           userId: who.userId || ('guest:' + who.deviceId),
           cartId: b.cart_id, merchantId: b.merchant_id ? Number(b.merchant_id) : null,
-          address: b.address || null, payment: b.payment || 'cash',
+          address: b.address || null, phone: b.phone, payment: b.payment || 'cash',
+          idemKey, shownTotal: b.shown_total,
         });
         return r.error ? json({ error: r.error, rule: r.rule, balance_cents: r.balance_cents, total_cents: r.total_cents }, r.code || 400) : json(r);
       }
@@ -2225,7 +2234,7 @@ async function handle(req, env, url) {
         await env.DB.batch(writes);
         const r = await placeOrder(env, {
           userId, cartId: cart.id, merchantId: null,
-          address: b.address || null, payment: b.payment || 'cash',
+          address: b.address || null, phone: b.phone, payment: b.payment || 'cash',
           idemKey,
           shownTotal: b.shown_total ? { ...b.shown_total, items: priced.map(l => ({product_id:l.product_id,variant_id:l.variant_id||null,qty:l.qty,unit_price_cents:l.unit})) } : null,
         });
@@ -2376,6 +2385,17 @@ async function handle(req, env, url) {
           publicId: oc[1], userId: who.userId || ('guest:' + who.deviceId), actor: 'customer',
         });
         return r.error ? bad(r.error, r.code || 400) : json(r);
+      }
+      // A return, for an order the shop has already packed. Same person, same money: the goods go back and
+      // the wallet gets one REFUND, keyed so it can only happen once.
+      const orr = path.match(/^\/orders\/([A-Za-z0-9-]+)\/return$/);
+      if (orr && req.method === 'POST') {
+        const b = await req.json().catch(() => null);
+        const r = await returnOrder(env, {
+          publicId: orr[1], userId: who.userId || ('guest:' + who.deviceId), actor: 'customer',
+          reason: b && b.reason ? String(b.reason).slice(0, 200) : '',
+        });
+        return r.error ? json({ error: r.error, status: r.status, rule: r.rule }, r.code || 400) : json(r);
       }
       const od = path.match(/^\/orders\/(\d+)\/deliver$/);
       if (od && req.method === 'POST') {

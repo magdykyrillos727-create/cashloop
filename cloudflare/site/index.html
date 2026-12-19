@@ -34,7 +34,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 <script src="/staff.js?v=20261209a"></script>
 <script>
 let labSlot=JSON.parse(localStorage.labSlot||'null'),LAB_NEEDED=false,PICKUP=false;
-let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=false,addr=localStorage.addr||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
+let cart=JSON.parse(localStorage.cart||'{"m":null,"i":{}}'),sector='all',useWallet=false,addr=localStorage.addr||'',tel=localStorage.tel||'',ME=null,SETTINGS=null,MS=[],rxPhotos={};
 // The rows this page has already drawn, with their prices and their units. A basket that cannot reach the
 // server has to show the numbers the customer is looking at, and the row he is looking at may have come
 // from a product page or a shelf card rather than from the store list the cart used to search.
@@ -988,7 +988,7 @@ window.openCart=async(force=false)=>{if(!cartCount())return;
  ${(LAB_ONLY||PICKUP||!qt.delivery_saving)?'':`<div class="tot green"><span>${t('توفير التوصيل','Delivery saving')} (${t('باقة شغالة','pass active')})</span><span>+${fmt(qt.delivery_saving)}</span></div>`}
  <div class="tot b"><span>${t('إجمالي اللي هتوّفره','Total you save')}</span><span>${fmt((qt.new_cashback||0)+(qt.delivery_saving||0))}</span></div>
  ${!qt.pass_active&&!(LAB_ONLY||PICKUP)?`<div class="sub">${t('اشترك في باقة التوصيل:','Get the delivery pass:')} ${fmt(SETTINGS.pack_price)} ${t('لـ','for')} ${AR(SETTINGS.pack_deliveries)} ${t('توصيلة مجانية','free deliveries')}</div>`:''}</div>
- ${LAB_NEEDED?labBlock():''}${(LAB_ONLY||PICKUP)?'':`<div class="card"><b>${t('عنوان التوصيل','Delivery address')}</b><input id="addr" value="${esc(addr)}" placeholder="${t('الشارع، العلامة المميزة','Street, landmark')}" oninput="addr=this.value;localStorage.addr=addr"></div>`}
+ ${LAB_NEEDED?labBlock():''}${(LAB_ONLY||PICKUP)?'':`<div class="card"><b>${t('عنوان التوصيل','Delivery address')}</b><input id="addr" value="${esc(addr)}" placeholder="${t('الشارع، العلامة المميزة','Street, landmark')}" oninput="addr=this.value;localStorage.addr=addr"><b style="margin-top:8px;display:block">${t('رقم الموبايل للمندوب','Phone for the courier')}</b><input id="tel" type="tel" inputmode="tel" dir="ltr" value="${esc(tel)}" placeholder="01xxxxxxxxx" oninput="tel=this.value;localStorage.tel=tel"></div>`}
  ${(()=>{const rx=Object.keys(cart.i).map(k=>{const {product_id}=parseKey(k);return (MS.flatMap(m=>m.products||[]).find(x=>x.id==product_id))}).filter(p=>p&&p.rx);return rx.length?`<div class="card rxblock"><b>${t('📋 أصناف بروشتة','📋 Prescription items')}</b><div class="sub">${t('لو معاك روشتة، ارفع صورتها (اختياري). الطلب بيمشي عادي من غيرها.','If you have a prescription, upload its photo (optional). The order goes through without it.')}</div>
  ${rx.map(p=>`<div class="rxrow"><span class="grow">${nameHtml(p.name,p.name_ar,p.name_en)}${mfrHtml(p)}</span><label class="filebtn">${t('ارفع صورة','Upload photo')}<input type="file" accept="image/*" capture="environment" onchange="setRx(${p.id},this)"></label></div>`).join('')}
  <div class="hint" id="rxstat">${Object.keys(rxPhotos).length?t('✓ '+AR(Object.keys(rxPhotos).length)+' صورة مرفوعة','✓ '+Object.keys(rxPhotos).length+' photo(s) uploaded'):t('اختياري: مفيش صور مرفوعة','Optional: no photos uploaded')}</div></div>`:''})()}
@@ -1041,6 +1041,10 @@ window.place=async from=>{
  if(CART_POR)return toast(t('الصيدلي يأكد سعر الصنف الأول','The pharmacist confirms that price first'));
  if(from==='voice')return;                                                     // nothing calls this any more
  if(!LAB_NEEDED&&!PICKUP&&!addr.trim())return toast('اكتب عنوان التوصيل');   // a lab visit has no address to deliver to
+ // The courier has to be able to call. The server refuses an order without a number too; this is the same
+ // rule said at the tap, before a request goes out.
+ const telOk=String(tel||'').replace(/[^0-9]/g,'').replace(/^0020/,'').replace(/^20(?=[0-9]{10}$)/,'').replace(/^1(?=[0-9]{9}$)/,'01');
+ if(!LAB_NEEDED&&!PICKUP&&!/^01[0125][0-9]{8}$/.test(telOk))return toast(t('اكتب رقم موبايل صح للمندوب (01xxxxxxxxx)','Enter a valid mobile number for the courier (01xxxxxxxxx)'));
  // The basket can change under him (a pass he just bought, a wallet credit, a fee the owner changed).
  // Before charging, ask the server for the current numbers and, if they moved, show them again instead of
  // charging an amount he never saw.
@@ -1076,7 +1080,7 @@ window.place=async from=>{
  const guard=setTimeout(()=>ctl.abort(),9000);
  let r,d;
  try{
-  r=await fetch(window.__API_BASE+'/api/orders/direct',{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json','x-device-id':window.__DEVICE,...(localStorage.token?{authorization:'Bearer '+localStorage.token}:{})},body:JSON.stringify({items:items.map(i=>({merchant_id:i.merchant_id,product_id:i.product_id,variant_id:i.variant_id||null,qty:i.qty,unit_price_cents:i.unit_price_cents})),address:addr,payment:QT.wallet_used?'wallet':'cash',shown_total:{subtotal:QT.subtotal,delivery:QT.delivery_due,total:QT.cash_to_pay+(QT.wallet_used||0),cashback:QT.new_cashback},idem_key:window.__placeKey})});
+  r=await fetch(window.__API_BASE+'/api/orders/direct',{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json','x-device-id':window.__DEVICE,...(localStorage.token?{authorization:'Bearer '+localStorage.token}:{})},body:JSON.stringify({items:items.map(i=>({merchant_id:i.merchant_id,product_id:i.product_id,variant_id:i.variant_id||null,qty:i.qty,unit_price_cents:i.unit_price_cents})),address:addr,phone:telOk,payment:QT.wallet_used?'wallet':'cash',shown_total:{subtotal:QT.subtotal,delivery:QT.delivery_due,total:QT.cash_to_pay+(QT.wallet_used||0),cashback:QT.new_cashback},idem_key:window.__placeKey})});
   d=await r.json().catch(()=>({}));
  }finally{clearTimeout(guard)}
  if(r.status===409&&d&&d.rule==='price_changed'){

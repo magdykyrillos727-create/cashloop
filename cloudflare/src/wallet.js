@@ -71,18 +71,33 @@ export async function spendFromWallet(env, { order, userId }) {
 
 // A return: the goods money goes back, and the cashback earned on that order is
 // taken back as a negative entry. Never a subtraction from a stored balance.
-export async function refundOrder(env, { order, goodsCents, keepCashback = false, seq = 1 }) {
+//
+// The statements are built, not written: the caller puts them in the same batch as the order's new status,
+// so a return can never move money without the order saying so, or say so without the money moving.
+export function refundStatements(env, { order, goodsCents, keepCashback = false, seq = 1 }) {
   const out = [];
-  out.push(await writeEntry(env, {
-    userId: order.user_id, orderId: order.id, type: 'REFUND',
-    amountCents: goodsCents, idemKey: keyFor.refund(order.id, seq), note: 'مرتجع',
-  }));
+  if (Number(goodsCents) > 0) {
+    out.push(env.DB.prepare(
+      `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
+       VALUES (?,?, 'REFUND', ?, ?, 'مرتجع')
+       ON CONFLICT(idem_key) DO NOTHING`
+    ).bind(order.user_id, order.id, Number(goodsCents), keyFor.refund(order.id, seq)));
+  }
   if (!keepCashback && order.cashback_cents > 0) {
-    out.push(await writeEntry(env, {
-      userId: order.user_id, orderId: order.id, type: 'CLAWBACK',
-      amountCents: -order.cashback_cents, idemKey: keyFor.clawback(order.id, seq),
-      note: 'استرداد كاش باك المرتجع',
-    }));
+    out.push(env.DB.prepare(
+      `INSERT INTO wallet_entries (user_id, order_id, type, amount_cents, idem_key, note)
+       VALUES (?,?, 'CLAWBACK', ?, ?, 'استرداد كاش باك المرتجع')
+       ON CONFLICT(idem_key) DO NOTHING`
+    ).bind(order.user_id, order.id, -order.cashback_cents, keyFor.clawback(order.id, seq)));
   }
   return out;
+}
+
+// The same thing, written on its own. Kept for callers that hold no batch; the order path uses the
+// statements above so the money and the status land together.
+export async function refundOrder(env, { order, goodsCents, keepCashback = false, seq = 1 }) {
+  const stmts = refundStatements(env, { order, goodsCents, keepCashback, seq });
+  if (!stmts.length) return [];
+  const res = await env.DB.batch(stmts);
+  return res.map((r) => ({ written: ((r && r.meta && r.meta.changes) || 0) > 0 }));
 }

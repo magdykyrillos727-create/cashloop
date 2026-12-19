@@ -35,3 +35,4 @@ LIVE_OWNER_IDS = "62723170-c347-47ad-85c0-260e686ced7d"
 # Production answers on Flash, not on the free tier's 20-a-day ceiling: this is the model the app asks
 # for first, and the rest of the chain in src/assistant.js is only the safety net behind it.
 GEMINI_MODEL = "gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite"
+ORDER_DAILY_CAP = "20"
