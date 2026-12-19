@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import worker from './src/index.js';
-import { searchProducts } from './src/assistant.js';
+import { searchProducts, quantityOf } from './src/assistant.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FILE = '/tmp/cashloop-voicefix-test.db';
@@ -111,6 +111,20 @@ const ask = async (q, extra = {}) => (await call('POST', '/api/assistant', { bod
 const names = (b) => (b.items || []).map((i) => i.name).join(' | ');
 const qtyOf = (b, re) => { const it = (b.items || []).find((i) => re.test(i.name)); return it ? Number(it.qty) : null; };
 
+
+// How Egyptians say a count: the dual, a number with a plural, the fractions of a kilo, and the digits written
+// Arabic. Each of these used to read as one of the thing.
+for (const [q, want] of [
+  ['علبتين', { count: 2 }], ['كيسين', { count: 2 }], ['تلات علب', { count: 3 }], ['خمس أزاز', { count: 5 }],
+  ['خمس ازاز', { count: 5 }], ['ربع كيلو', { grams: 250 }], ['نص كيلو', { grams: 500 }],
+  ['٢ علبة', { count: 2 }], ['٢علبة ملزوق', { count: 2 }], ['عايز علبتين لبن جهينة كامل الدسم ١ لتر', { count: 2 }],
+  ['كام تمن البيض', { count: null, grams: null }], ['عايز تمن علب لبن', { count: 8 }],
+]) {
+  const got = quantityOf(q);
+  const ok = Object.entries(want).every(([k, v]) => got[k] === v);
+  check(`«${q}» reads as ${JSON.stringify(want)}`, ok, JSON.stringify(got));
+}
+
 // 1. The definite article is grammar. «الارز» is the shelf's «أرز».
 for (const [q, re] of [['الارز', /أرز/], ['اللبن بكام', /لبن جهينة/], ['سعر اللبن', /لبن جهينة/], ['البيض ده بكام', /بيض/], ['عايز اعرف سعر الجبنة الرومي', /جبنة رومي/], ['ثمن اللبن كام', /لبن جهينة/]]) {
   const b = await ask(q);
@@ -132,7 +146,11 @@ check('«عايز اتأكد من سعر اللبن» answers the price', /لب�
 check('«اطلب لبن» is an order for milk', /لبن جهينة/.test(names(await ask('اطلب لبن'))));
 
 // 4. «تمن» is eight, and it is the price when the sentence asks how much.
-check('«كام تمن البيض» is one tray at its price, not eight', qtyOf(await ask('كام تمن البيض'), /بيض/) === 1);
+// A fresh basket for each of these two: the device keeps its cart between sentences, and the count on an
+// older line would answer a question about this sentence.
+const askFresh = async (q, dev) => (await call('POST', '/api/assistant', { body: { q }, headers: { 'x-device-id': dev } })).body;
+const bEgg = await askFresh('كام تمن البيض', 'dev-egg-price');
+check('«كام تمن البيض» is one tray at its price, not eight', qtyOf(bEgg, /بيض/) === 1, JSON.stringify({ items: bEgg.items, answer: bEgg.answer }));
 check('«عايز تمن علب لبن» is still eight', qtyOf(await ask('عايز تمن علب لبن'), /لبن جهينة/) === 8);
 
 // 5. Spoken quantities.
@@ -141,7 +159,8 @@ check('«اتنين كيلو ونص ارز» is 2.5 kg', qtyOf(await ask('اتن
 check('«كيلو وربع جبنة رومي» is 1.25 kg', qtyOf(await ask('كيلو وربع جبنة رومي'), /جبنة/) === 1.25);
 check('«كيلوين ارز» is 2 kg', qtyOf(await ask('كيلوين ارز'), /أرز/) === 2);
 check('«طبقين بيض» is 2 trays', qtyOf(await ask('طبقين بيض'), /بيض/) === 2);
-check('«عايز علبتين لبن» is 2', qtyOf(await ask('عايز علبتين لبن جهينة كامل الدسم ١ لتر'), /لبن جهينة/) === 2);
+const bDual = await askFresh('عايز علبتين لبن جهينة كامل الدسم ١ لتر', 'dev-dual');
+check('«عايز علبتين لبن» is 2', qtyOf(bDual, /لبن جهينة/) === 2, JSON.stringify({ items: bDual.items, answer: bDual.answer }));
 check('«نص كيلو جبنة رومي» is still half a kilo', qtyOf(await ask('نص كيلو جبنة رومي'), /جبنة/) === 0.5);
 check('«اتنين كيلو ارز» is still 2', qtyOf(await ask('اتنين كيلو ارز'), /أرز/) === 2);
 

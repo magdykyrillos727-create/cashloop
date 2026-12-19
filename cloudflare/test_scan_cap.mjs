@@ -72,7 +72,7 @@ const cart = await call('/api/cart', { token: 'tok' });
 check('the cart route answers without a server error', cart.status < 500, String(cart.status));
 check('the cart never touches the scan counter', touchedBudget(cart.sql) === 0);
 
-const quote = await call('/api/quote', { method: 'POST', token: 'tok', body: { items: [{ product_id: 1, qty: 2 }] } });
+const quote = await call('/api/quote', { method: 'POST', token: 'tok', body: { items: [{ product_id: 1, qty: 1 }] } });
 check('the quote answers', quote.status === 200 && quote.body.subtotal > 0, String(quote.status));
 check('the quote never touches the scan counter', touchedBudget(quote.sql) === 0);
 
@@ -80,8 +80,11 @@ const add = await call('/api/cart/items', { method: 'POST', token: 'tok', body: 
 check('adding to the cart answers', add.status === 200 || add.status === 201, String(add.status));
 check('adding to the cart never touches the scan counter', touchedBudget(add.sql) === 0);
 
+// The order carries the total the drawer showed, exactly as the page sends it.
+const shown = { subtotal: quote.body.subtotal, delivery: quote.body.delivery_due,
+  total: quote.body.cash_to_pay + (quote.body.wallet_used || 0), cashback: quote.body.new_cashback };
 const order = await call('/api/orders/direct', { method: 'POST', token: 'tok',
-  body: { merchant_id: 1, items: [{ product_id: 1, qty: 1 }], payment: 'cash', idem_key: 'cap-test-1' } });
+  body: { merchant_id: 1, items: [{ product_id: 1, qty: 1 }], address: 'شارع الجمهورية، بني مزار', payment: 'cash', idem_key: 'cap-test-1', shown_total: shown } });
 check('an order still goes through with the cap untouched', order.status === 200 && !order.body.error, JSON.stringify(order.body).slice(0, 120));
 check('an order never touches the scan counter', touchedBudget(order.sql) === 0);
 

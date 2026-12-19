@@ -57,8 +57,18 @@ check('sign-up returns a session', reg.status === 200 && !!reg.body.token, `stat
 const userId = reg.body.user.id;
 const auth = { authorization: 'Bearer ' + reg.body.token };
 
+
+// The page shows the customer a total before he taps, and the order must arrive with that total: the server
+// refuses an order it cannot check against the drawer. So the test asks for the quote first, exactly as the
+// page does, and sends what it was shown.
+const shownFor = async (items) => {
+  const q = (await call('POST', '/api/quote', { body: { items }, headers: auth })).body;
+  return { subtotal: q.subtotal, delivery: q.delivery_due, total: q.cash_to_pay + (q.wallet_used || 0), cashback: q.new_cashback };
+};
+
+const orderItems = [{ product_id: 9001, merchant_id: 1, qty: 2 }];
 const order = await call('POST', '/api/orders/direct', {
-  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 2 }], address: 'شارع الجمهورية، بني مزار', payment: 'cash', idem_key: 'test-order-1' },
+  body: { items: orderItems, address: 'شارع الجمهورية، بني مزار', payment: 'cash', idem_key: 'test-order-1', shown_total: await shownFor(orderItems) },
   headers: auth,
 });
 const placed = (order.body && order.body.order) || null;

@@ -35,7 +35,9 @@ const NUM_WORDS = {
   اربعه: 4, اربع: 4, اربعا: 4,
   خمسه: 5, خمس: 5, خماسه: 5, خمستا: 5,
   سته: 6, ست: 6, ستا: 6, سبعه: 7, سبع: 7, سبعا: 7,
-  تمانيه: 8, تمانيه: 8, تمن: 8, ثمانيه: 8, تمانتا: 8,
+  // «تمن» is not eight here: in Egyptian it is what you pay - «كام تمن البيض» - and reading it as a count
+  // invoiced eight trays. Someone who means eight says تمانية.
+  تمانيه: 8, تمانيه: 8, ثمانيه: 8, تمانتا: 8,
   تسعه: 9, تسع: 9, تسعا: 9, عشره: 10, عشر: 10, عشرا: 10,
   // the teens
   حداشر: 11, اتناشر: 12, تلاتاشر: 13, اربعتاشر: 14, خمستاشر: 15,
@@ -73,8 +75,9 @@ function quantityOf(q) {
     (m, num) => (Number(String(num).replace(',', '.')) >= 10 ? ' ' : m));
   // The dual: «طبقين» is two trays, «علبتين» two boxes, «كيلوين» two kilos. It is the commonest way an Egyptian says
   // two, and it carries no number word, so it used to be read as one of them.
-  n = n.replace(/(^|\s)(كيلوين|كجمين)(?=\s|$)/g, ' اتنين كيلو ')
-    .replace(/(^|\s)(طبقين|علبتين|كيسين|لترين|كرتونتين|كارتونتين|زجاجتين|ازازتين|قطعتين|حبتين|شريطين|باكتين|عبوتين|كوبايتين|رغيفين|برطمانين|دستتين)(?=\s|$)/g, ' اتنين ');
+  let dualWord = false;
+  n = n.replace(/(^|\s)(كيلوين|كجمين)(?=\s|$)/g, () => { dualWord = true; return ' اتنين كيلو '; })
+    .replace(/(^|\s)(طبقين|علبتين|كيسين|لترين|كرتونتين|كارتونتين|زجاجتين|ازازتين|قطعتين|حبتين|شريطين|باكتين|عبوتين|كوبايتين|رغيفين|برطمانين|دستتين)(?=\s|$)/g, () => { dualWord = true; return ' اتنين '; });
   // «كيلو ونص» is a kilo and a half and «اتنين كيلو وربع» two and a quarter: the fraction after the و is added to the
   // weight, not read as a half of one.
   let plusFrac = 0;
@@ -85,7 +88,10 @@ function quantityOf(q) {
   }
   const digits = n.match(/(?:^|\s)(\d+(?:[.,]\d+)?)(?=\s|$|[^\d])/);
   // A number with a counting unit next to it - "٢٠ علبة", "3 أكياس" - is how many.
-  const countingUnit = /(^|\s)(علبه|علبة|كيس|اكياس|قطعه|قطعة|عدد|شوال|برطمان|كوب|كوبايه)(\s|$)/.test(n);
+  const countingUnit = /(^|\s)(علبه|علبة|علب|كيس|اكياس|أكياس|قطعه|قطعة|عدد|شوال|برطمان|برطمانات|كوب|كوبايه|ازاز|أزاز|ازازه|أزازه|زجاجه|زجاجة)(\s|$)/.test(n);
+  // «علبتين لبن جهينة ١ لتر»: the litre is the pack he is buying, and the boxes are how many he wants. A count
+  // said with a counting word outranks a size written in the product's own name.
+  const countedByWord = dualWord || countingUnit;
   if (digits) count = Number(digits[1].replace(',', '.'));
   // In a sentence about clothes a bare number is a size - "تيشيرت 32" is a medium, never thirty-two
   // shirts. In a shop that sells by the piece a bare number is how many, which is what a customer says.
@@ -93,11 +99,12 @@ function quantityOf(q) {
   if (count === null) {
     // «تمن» is eight, and it is also what an Egyptian calls the price: «كام تمن البيض». In a sentence that asks how
     // much, it is the price, or a question about a tray of eggs became an invoice for eight of them.
-    const asksPrice = /(^|\s)(كام|بكام|بكم|ايه|سعر|ثمن)(\s|$)/.test(n);
     for (const [w, v] of Object.entries(NUM_WORDS)) {
-      if (w === 'تمن' && asksPrice) continue;
       if (new RegExp(`(^|\\s)${w}(\\s|$)`).test(n)) { count = v; break; }
     }
+    // «عايز تمن علب» is eight boxes; «كام تمن البيض» is what the eggs cost. The counting word after it is what
+    // separates the two.
+    if (count === null && /(^|\s)تمن\s+(علب|علبة|علبه|كيس|اكياس|أكياس|ازاز|أزاز|قطعة|قطعه|شوال|برطمان)(\s|$)/.test(n)) count = 8;
   }
   const frac = /(^|\s)(نص|نصف)(\s|$)/.test(n) ? 0.5 : /(^|\s)(ربع)(\s|$)/.test(n) ? 0.25 : /(^|\s)تلت(\s|$)/.test(n) ? 0.33 : null;
   const unit = Object.keys(UNIT_GRAMS).find((u) => new RegExp(`(^|\\s)${u}(\\s|$)`).test(n));
@@ -106,7 +113,7 @@ function quantityOf(q) {
     grams = Math.round(mult * UNIT_GRAMS[unit]);
     count = null;
   } else if (grams !== null) {
-    count = null;
+    if (countedByWord && count != null) grams = null; else count = null;
   } else if (frac != null && count === null) {
     count = frac;
   }
@@ -4687,4 +4694,4 @@ async function respondInner(env, q, pending, caller, appCart) {
   };
 }
 
-export { setSuggester, keyOf, respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { quantityOf, setSuggester, keyOf, respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

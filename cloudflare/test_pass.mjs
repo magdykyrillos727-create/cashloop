@@ -69,8 +69,16 @@ check('the admin activates a 15-delivery pass for 30 EGP',
 const noAuth = await call('POST', '/api/staff/pass', { body: { phone: '01099990005' } });
 check('a customer cannot activate their own pass', noAuth.status === 401, `status ${noAuth.status}`);
 
+
+// What the drawer showed: the order carries it, and the server refuses one it cannot check.
+const shownFor = async (items, useWallet = false) => {
+  const q = (await call('POST', '/api/quote', { body: { items, use_wallet: useWallet }, headers: auth })).body;
+  return { subtotal: q.subtotal, delivery: q.delivery_due, total: q.cash_to_pay + (q.wallet_used || 0), cashback: q.new_cashback };
+};
+const ADDR = 'شارع الجمهورية، بني مزار';
+
 const o1 = await call('POST', '/api/orders/direct', {
-  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: 'شارع الجمهورية، بني مزار', payment: 'cash', idem_key: 'pass-order-1' },
+  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: ADDR, payment: 'cash', idem_key: 'pass-order-1', shown_total: await shownFor([{ product_id: 9001, qty: 1 }]) },
   headers: auth,
 });
 const p1 = (o1.body && o1.body.order) || null;
@@ -84,14 +92,14 @@ check('the customer sees 14 deliveries left', seen.body.deliveries_left === 14, 
 
 for (let i = 2; i <= 15; i++) {
   await call('POST', '/api/orders/direct', {
-    body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], payment: 'cash', idem_key: 'pass-order-' + i },
+    body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: ADDR, payment: 'cash', idem_key: 'pass-order-' + i, shown_total: await shownFor([{ product_id: 9001, qty: 1 }]) },
     headers: auth,
   });
 }
 const drained = db.prepare('SELECT SUM(deliveries_left) AS n FROM delivery_passes WHERE user_id=?').get(userId);
 check('fifteen orders drain the pass', drained.n === 0, `left ${drained.n}`);
 const o16 = await call('POST', '/api/orders/direct', {
-  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], payment: 'cash', idem_key: 'pass-order-16' },
+  body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: ADDR, payment: 'cash', idem_key: 'pass-order-16', shown_total: await shownFor([{ product_id: 9001, qty: 1 }]) },
   headers: auth,
 });
 const p16 = (o16.body && o16.body.order) || null;
@@ -99,7 +107,7 @@ const r16 = p16 ? db.prepare('SELECT delivery_fee_cents, total_cents, subtotal_c
 check('with the pass empty the 20 EGP delivery is charged again', r16 && r16.delivery_fee_cents === 2000 && r16.total_cents === r16.subtotal_cents + 2000, JSON.stringify(r16));
 
 const por = await call('POST', '/api/orders/direct', {
-  body: { items: [{ product_id: 9002, merchant_id: 1, qty: 1 }], payment: 'cash', idem_key: 'por-order-1' },
+  body: { items: [{ product_id: 9002, merchant_id: 1, qty: 1 }], address: ADDR, payment: 'cash', idem_key: 'por-order-1', shown_total: await shownFor([{ product_id: 9002, qty: 1 }]) },
   headers: auth,
 });
 check('a price-on-request item cannot be ordered at zero', por.status === 409 && /عند الطلب/.test(por.body.error || ''), JSON.stringify(por.body).slice(0, 100));
@@ -107,11 +115,11 @@ check('a price-on-request item cannot be ordered at zero', por.status === 409 &&
 // Cashback is on cash actually paid: a cash order earns its 3%, a wallet order earns nothing.
 db.prepare('DELETE FROM cart_items').run();
 db.prepare("UPDATE delivery_passes SET deliveries_left=50 WHERE user_id=?").run(userId);
-const cashO = await call('POST', '/api/orders/direct', { body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: 'x', payment: 'cash', idem_key: 'cb-cash' }, headers: auth });
+const cashO = await call('POST', '/api/orders/direct', { body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: ADDR, payment: 'cash', idem_key: 'cb-cash', shown_total: await shownFor([{ product_id: 9001, qty: 1 }]) }, headers: auth });
 const cashRow = db.prepare('SELECT id, cashback_cents FROM orders WHERE id=?').get(cashO.body.order.id);
 check('a cash order earns its normal cashback', cashRow.cashback_cents === Math.floor(3850 * 300 / 10000), `cashback ${cashRow.cashback_cents}`);
 db.prepare("INSERT INTO wallet_entries(user_id,type,amount_cents,idem_key,note) VALUES(?,'ADJUST',10000,'test-fund','TEST')").run(userId);
-const walO = await call('POST', '/api/orders/direct', { body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: 'x', payment: 'wallet', idem_key: 'cb-wallet' }, headers: auth });
+const walO = await call('POST', '/api/orders/direct', { body: { items: [{ product_id: 9001, merchant_id: 1, qty: 1 }], address: ADDR, payment: 'wallet', idem_key: 'cb-wallet', shown_total: await shownFor([{ product_id: 9001, qty: 1 }], true) }, headers: auth });
 check('the wallet order went through', walO.status === 200 && !!walO.body.order, JSON.stringify(walO.body).slice(0, 90));
 const walRow = walO.body.order ? db.prepare('SELECT id, cashback_cents FROM orders WHERE id=?').get(walO.body.order.id) : null;
 check('a wallet order earns no cashback', walRow && walRow.cashback_cents === 0, `cashback ${walRow && walRow.cashback_cents}`);
