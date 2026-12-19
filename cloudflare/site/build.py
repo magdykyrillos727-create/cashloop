@@ -142,7 +142,7 @@ for mid,v in cat.items():
     prods=[p for p in v['products'] if not p.get('hidden')]
     # chunk shelf
     d=f'{site}/data/m/{mid}'; os.makedirs(d,exist_ok=True)
-    KEEP=('id','name','name_ar','name_en','category','unit','price','image_url','emoji','description','in_stock','rx','subcategory','merchant_id','manufacturer','manufacturer_dataset','variants')
+    KEEP=('id','name','name_ar','name_en','category','unit','price','image_url','emoji','description','in_stock','rx','subcategory','merchant_id','manufacturer','manufacturer_dataset','variants','strength_alt')
     for i in range(0,len(prods),CH):
         rows=[]
         for p in prods[i:i+CH]:

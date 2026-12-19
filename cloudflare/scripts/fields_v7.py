@@ -284,6 +284,9 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
     elif len(merged) == 1:
         c, second = merged[0]
         val = (_fmt_num(c[1]) if not isinstance(c[1], str) else c[1]) + UNIT_TEXT.get(c[2], c[2])
+        # «1مجم/مل» is a dose per millilitre: the denominator carries no number, so it is read from the slash.
+        if not second and c[0] + 2 < len(toks) and toks[c[0] + 1] == '/' and toks[c[0] + 2] in CONC_TAIL:
+            val += '/' + UNIT_TEXT.get(toks[c[0] + 2], toks[c[0] + 2])
         if second:
             val += '/' + _fmt_num(second[1]) + UNIT_TEXT.get(second[2], second[2])
         out['strength'] = val
