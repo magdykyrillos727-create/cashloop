@@ -132,6 +132,10 @@ def is_num(t):
 
 
 def num(t):
+    # «10.000 وحدة» is ten thousand, not ten: a dot with exactly three digits and a small integer part is a
+    # thousands separator, which is how Egyptian packs write big counts.
+    if re.fullmatch(r'[0-9]{1,3}\.[0-9]{3}', t or ''):
+        return float(t.replace('.', ''))
     return float(t.replace(',', '.'))
 
 
@@ -205,20 +209,31 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
     # --- strength: a number with a concentration unit, never a pack count.
     # «156مجم/5مل» is ONE concentration (mg per ml), not two strengths. Two concentrations not joined that
     # way are a real ambiguity and the field stays empty.
+    # «40/12.5 مجم» is one combined dose written as two numbers before a single unit.
+    joined = []
+    for i, t in enumerate(toks):
+        if t in CONC_UNITS and i >= 3 and is_num(toks[i - 1]) and toks[i - 2] == '/' and is_num(toks[i - 3]):
+            joined.append((i, toks[i - 3] + '/' + toks[i - 1], t))
     conc = []
     for i, t in enumerate(toks):
-        if i and is_num(toks[i - 1]) and (t in CONC_UNITS or (t in CONC_TAIL and i >= 2 and toks[i - 2] == '/')):
+        if i and is_num(toks[i - 1]) and (t in CONC_UNITS or (
+                t in CONC_TAIL and i >= 4 and toks[i - 2] == '/' and toks[i - 4] in CONC_UNITS)):
             conc.append([i, num(toks[i - 1]), t])
-    # The English name repeats the Arabic one, so «100مجم» and «100 mg» are one concentration, not two.
+    # The English name repeats the Arabic one, so «100مجم» and «100 mg» are the same concentration written
+    # twice, not two. Comparison is on the value AND its canonical unit: 100 مجم = 100 mg.
     seen = set()
     uniq = []
     for c in conc:
-        k = (round(c[1], 6), c[2])
+        k = (round(c[1], 6), UNIT_TEXT.get(c[2], c[2]))
         if k in seen:
             continue
         seen.add(k)
         uniq.append(c)
     conc = uniq
+    if joined:
+        j = joined[0]
+        conc = [c for c in conc if c[0] != j[0]]
+        conc.append([j[0], j[1], j[2]])
     merged = []
     skip = set()
     for k, c in enumerate(conc):
@@ -230,11 +245,19 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
             skip.add(k + 1)
         else:
             merged.append((c, None))
-    if len(merged) > 1:
-        flags.append('two_strengths')
+    # A conflict is two values of the SAME unit («500 مجم» and «250 مجم»). A dose beside a pack count
+    # («500 مجم 20 قرص») is not a conflict, and neither is a dose beside a volume. Two different values of
+    # one unit is the only thing that makes the field unknowable.
+    by_unit = {}
+    for c, second in merged:
+        u = UNIT_TEXT.get(c[2], c[2])
+        by_unit.setdefault(u, set()).add(c[1] if isinstance(c[1], str) else round(c[1], 6))
+    conflict = any(len(v) > 1 for v in by_unit.values())
+    if conflict:
+        flags.append('strength_conflict')
     elif len(merged) == 1:
         c, second = merged[0]
-        val = _fmt_num(c[1]) + UNIT_TEXT.get(c[2], c[2])
+        val = (_fmt_num(c[1]) if not isinstance(c[1], str) else c[1]) + UNIT_TEXT.get(c[2], c[2])
         if second:
             val += '/' + _fmt_num(second[1]) + UNIT_TEXT.get(second[2], second[2])
         out['strength'] = val
@@ -269,6 +292,11 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
     elif form and unit_form and unit_form != form:
         flags.append('unit_conflict')
 
+    if form and merchant_id != 3:
+        # rule 4 again, after the unit column has had its say: no form outside the pharmacy, whoever named it
+        if 'form_outside_pharmacy' not in flags:
+            flags.append('form_outside_pharmacy')
+        form = ''
     out['form'] = form
     if 'two_forms' in flags or 'two_strengths' in flags or 'two_sizes' in flags or 'form_in_brand' in flags:
         out['form'] = '' if ('two_forms' in flags or 'form_in_brand' in flags) else out['form']
