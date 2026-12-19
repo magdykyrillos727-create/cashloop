@@ -40,9 +40,10 @@ export function normalizePhone(raw) {
 const ORDER_DAILY_CAP = 20;
 
 export function publicId() {
-  // short, human-readable, and not guessable from another order
+  // short, human-readable, and not guessable from another order. Six random characters, not four: a
+  // collision is a 500 for the customer, and the extra two characters cost nothing on an invoice.
   const t = Date.now().toString(36).toUpperCase().slice(-5);
-  const r = crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase().slice(0, 4);
+  const r = crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase().padStart(6, '0').slice(0, 6);
   return `CL-${t}${r}`;
 }
 
