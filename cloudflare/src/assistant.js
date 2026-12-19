@@ -434,7 +434,11 @@ const SHELVES = [
     names: ['مياه', 'ميه', 'عصير', 'بيبسي', 'كولا', 'شويبس', 'فانتا', 'سفن', 'صودا', 'مشروب', 'جالون', 'مياه غازيه'],
   },
 ];
-const shelfWords = new Set(SHELVES.flatMap((s) => s.phrases.flatMap((p) => p.split(' '))));
+// Every way the same shelf word arrives: with the article, with the ل of «للعيال», and bare. «حاجة ساقعة للعيال»
+// carried «للعيال» as a product word, so the drinks shelf and the word filter cancelled each other out and the
+// answer was an empty page.
+const shelfWordForms = (w) => { const b = bare(w); return [w, b, 'ال' + b, 'لل' + b, 'ل' + b, 'ب' + b]; };
+const shelfWords = new Set(SHELVES.flatMap((s) => s.phrases.flatMap((p) => p.split(' ').flatMap(shelfWordForms))));
 // A raw ingredient is not a dish. "فراخ" and "لحمة" mean the butcher's counter, and a shelf that has
 // no fresh chicken or meat must say so instead of answering with شاورما or حواوشي. The words here are
 // only read as raw when they are the whole ask: "شاورما فراخ" and "مكعبات مرقة دجاج" name products.
@@ -878,6 +882,19 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     const cand = await ftsIds(env, seg);
     ids = cand.ids;
     exact = cand.exact;
+  }
+  // A shelf on its own - «حاجة ساقعة للعيال», «عصير» - names no product word, so there is nothing for the index
+  // to look up and the query would fall to a whole-catalogue read. The shelf's own names are the words to look
+  // up: they are an index lookup, so a cold drink for the kids costs a lookup and never the daily scan budget.
+  if ((!ids || !ids.length) && !onlyMerchant) {
+    const sh = shelfOf(seg);
+    if (sh) {
+      const leftover = words(seg).filter((t) => !(shelfWords.has(t) || shelfWords.has(bare(t))));
+      if (!leftover.length) {
+        const cand = await ftsIds(env, sh.names.join(' '));
+        if (cand && cand.ids && cand.ids.length) { ids = cand.ids; exact = cand.exact; }
+      }
+    }
   }
   if (ids && ids.length) return searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact);
   const key = ['seg', norm(seg), onlyMerchant || '', sector || '', sym && sym.terms ? sym.terms.join(',') : '', pruned ? 1 : 0, relaxed ? 1 : 0].join('|');
