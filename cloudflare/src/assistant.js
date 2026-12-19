@@ -1593,7 +1593,17 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
       const core = await getCore(env);
       if (core) {
         const res = await core.search(q);
-        const rows = (res && res.products) || [];
+        let rows = (res && res.products) || [];
+        // The spelling list answers a word the shelf does not carry: «كليرار» is «كلير اير». Those rows are the
+        // answer to the word he already said, so they go first: the assistant shows the card and names the brand,
+        // and never asks him what he meant. The page keeps its «هل تقصد؟» chip - that is the written path.
+        const dym = (res && res.did_you_mean && res.did_you_mean.brand) ? res.did_you_mean : null;
+        if (dym) {
+          const ids = new Set((((res.variant_brand || {}).ids) || []).map(String));
+          const named = rows.filter((r) => ids.has(String(r.id)));
+          if (named.length) rows = [...named, ...rows.filter((r) => !ids.has(String(r.id)))];
+        }
+        if (opts && opts.brandOut) opts.brandOut.brand = dym;
         if (rows.length) return rows.slice(0, limit);
       }
     } catch (e) { /* the engine is a shortcut, never a dependency */ }
@@ -4012,7 +4022,12 @@ async function respondCore(env, q, pending, caller, appCart) {
   // from those rows and the settings table. When no model can answer (the free tier gives 20 requests a day
   // per model), nothing is guessed: a row that only came from a corrected word is dropped, because a word the
   // catalogue does not have must get nothing rather than the nearest neighbour.
-  const hits = await searchProducts(env, query, 12);
+  const brandOut = {};
+  const hits = await searchProducts(env, query, 12, { brandOut });
+  // A word the spelling list resolved («كليرار» → «كلير اير») is an answer he already gave: the rows are on the
+  // screen, the sentence names the brand, and the only thing left to ask is «أضيفه؟». So this turn is built from
+  // the rows, not from a reading of the sentence, and the word is never reported as missing.
+  const brand = brandOut.brand || null;
   // The size decides the price, so it is settled on the rows before a basket or an invoice exists. A dish
   // whose units include the size said takes that unit's own price; a dish that has several sizes and heard
   // none is never priced at whichever size came first; a size the dish does not have is reported, not
@@ -4111,6 +4126,7 @@ async function respondCore(env, q, pending, caller, appCart) {
   // by its position in the sentence, and one mismatch marked every part missing while five rows sat in the answer.
   const missing = parts.map((pt, i) => ({ i, pt })).filter(({ i, pt }) => {
     if (covered.has(i) || covered.has(String(i))) return false;
+    if (brand) return false;
     const ws = itemWords(pt).map(norm).filter(Boolean);
     if (!ws.length) return false;
     return !(hits || []).some((h) => {
@@ -4188,7 +4204,7 @@ async function respondCore(env, q, pending, caller, appCart) {
     const row = first ? (toolRun.rows || []).find((r) => String(r.id) === String(first.product_id)) : null;
     await saveCart(env, caller, toolRun.order.items || [], (row && row.merchant_id) || saved.merchantId);
   }
-  let order = toolRun ? toolRun.order : (hits.length ? await orderWithModel(env, query, hits, ctx) : null);
+  let order = toolRun ? toolRun.order : ((hits.length && !brand) ? await orderWithModel(env, query, hits, ctx) : null);
   let invoiceRows = toolRun ? toolRun.rows : hits;
   // The invoice is the whole basket, not this turn's lines. The cart the app shows was filled by earlier
   // sentences, so a readback built from one sentence told him 126 while the button charged 378. The saved
@@ -4372,6 +4388,8 @@ async function respondCore(env, q, pending, caller, appCart) {
     show_cashback: basket ? basket.show_cashback : 1,
     missing,
     results: basket ? basket.items : [],
+    // The brand the spelling list named, so the reply carries it as a result and not as a question.
+    did_you_mean: brand,
     // What the search handed over, so a live proof can see the rows the rules worked on and not only the one
     // line that came out. Only ever returned to a caller that asks for the debug header.
     debug_hits: (hits || []).map((h) => ({ id: h.id, name: h.name_ar, price: h.price_cents })),
