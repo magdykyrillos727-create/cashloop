@@ -6,12 +6,19 @@
 // sizes, one that has a single size, and one with none, and fails on any thrown error or an empty screen.
 //
 //   node cloudflare/test_page_smoke.mjs
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const here = dirname(fileURLToPath(import.meta.url));
+// حزمة التسليم بتتشحن من غير site/out (مستثنى في .gitignore، وده صح): من غير بناء، الفحص بيقول اللي ناقص
+// ويمشي بدل ما يقع. سويت أحمر على حزمة نضيفة بيعلّم الناس يتجاهلوا الأحمر.
+if (!existsSync(join(here, 'site', 'out'))) {
+  console.log('needs a build — skipped: site/out is not here (run: python3 site/build.py && ./site/assemble.sh)');
+  process.exit(0);
+}
+
 const OUT = join(here, 'site', 'out');
 const html = readFileSync(join(here, 'site', 'index.html'), 'utf8');
 const inline = [...html.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);

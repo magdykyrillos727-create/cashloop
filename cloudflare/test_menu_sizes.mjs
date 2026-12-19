@@ -8,11 +8,18 @@
 // و«بيتزا شاورما فراخ» بيتزا. المقارنة هنا بتاخد القسم مع الاسم، وما بتستخدمش نفس الصف مرتين.
 //
 //   node cloudflare/test_menu_sizes.mjs
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+// حزمة التسليم بتتشحن من غير site/out (مستثنى في .gitignore، وده صح): من غير بناء، الفحص بيقول اللي ناقص
+// ويمشي بدل ما يقع. سويت أحمر على حزمة نضيفة بيعلّم الناس يتجاهلوا الأحمر.
+if (!existsSync(join(here, 'site', 'out'))) {
+  console.log('needs a build — skipped: site/out is not here (run: python3 site/build.py && ./site/assemble.sh)');
+  process.exit(0);
+}
+
 const repo = join(here, '..');
 const out = [];
 let failed = 0;

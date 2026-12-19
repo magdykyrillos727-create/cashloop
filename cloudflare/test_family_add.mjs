@@ -6,11 +6,20 @@
 //
 //   node cloudflare/test_family_add.mjs
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import puppeteer from 'puppeteer-core';
 
 // البناء المنشور نفسه هو اللي بيتقدم: الباندل بيقرا ملفات /data/ المحلية، فالبحث حقيقي والنتيجة حقيقية.
+const here = dirname(fileURLToPath(import.meta.url));
+// حزمة التسليم بتتشحن من غير site/out (مستثنى في .gitignore، وده صح): من غير بناء، الفحص بيقول اللي ناقص
+// ويمشي بدل ما يقع. سويت أحمر على حزمة نضيفة بيعلّم الناس يتجاهلوا الأحمر.
+if (!existsSync(join(here, 'site', 'out'))) {
+  console.log('needs a build — skipped: site/out is not here (run: python3 site/build.py && ./site/assemble.sh)');
+  process.exit(0);
+}
 const root = new URL('./site/out/', import.meta.url);
 const out = [];
 let failed = 0;
