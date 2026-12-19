@@ -117,9 +117,10 @@ SIZE_UNITS = {
 # A concentration is a dose per unit. A bare «مل» is a bottle size, not a concentration - it only becomes one
 # as the denominator of «156مجم/5مل», which is handled below. Without this, every syrup read as two conflicting
 # strengths and the field stayed empty for 21,000 rows.
-CONC_UNITS = {'مجم', 'mg', 'مج', '%', 'iu', 'i.u', 'وحده', 'دوليه'}
+CONC_UNITS = {'مجم', 'mg', 'مج', '%', 'iu', 'i.u', 'وحده', 'دوليه', 'مكجم', 'ميكروجرام', 'mcg', 'ug'}
 CONC_TAIL = {'مل', 'ml'}
 UNIT_TEXT = {'مجم': 'mg', 'مج': 'mg', 'mg': 'mg', '%': '%', 'iu': 'iu', 'i.u': 'iu', 'وحده': 'iu', 'دوليه': 'iu',
+             'مكجم': 'mcg', 'ميكروجرام': 'mcg', 'mcg': 'mcg', 'ug': 'mcg',
              'مل': 'ml', 'ml': 'ml'}
 PACK_WORDS = {'قرص', 'اقراص', 'حبه', 'حبات', 'كبسول', 'كبسولات', 'كبسوله', 'امبول', 'امبولات', 'فيال',
               'فيالات', 'شريط', 'شرائط', 'كيس', 'اكياس', 'زجاجه', 'قطعه', 'قطع', 'معلقه', 'قلم', 'باتش',
@@ -147,7 +148,7 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
     en_start = len(tokens(name_ar)) + 1
     unit_toks = tokens(unit_text)
     flags = []
-    out = {'form': '', 'strength': '', 'size': '', 'pack_count': ''}
+    out = {'form': '', 'strength': '', 'strength_alt': '', 'size': '', 'pack_count': ''}
 
     # --- the form words in the name, and where they are
     hits = [(i, WORD2FORM[t]) for i, t in enumerate(toks) if t in WORD2FORM]
@@ -261,6 +262,23 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
         u = UNIT_TEXT.get(c[2], c[2])
         by_unit.setdefault(u, set()).add(c[1] if isinstance(c[1], str) else round(c[1], 6))
     conflict = any(len(v) > 1 for v in by_unit.values())
+    # A bracketed dose after the main one - «6مجم/مل (100 مجم)», «200 مجم (97/103 مجم)» - is a second way the
+    # same pack is asked for (the vial total, or the two ingredients). It is kept beside the main strength
+    # instead of thrown away, so a question about either number finds the pack.
+    alt = ''
+    if True:
+        import re as _re
+        mpar = _re.search(r'\(([^)]*\d[^)]*)\)', name_ar or '')
+        if mpar:
+            alt_toks = tokens(mpar.group(1))
+            for k in range(len(alt_toks) - 1):
+                if is_num(alt_toks[k]) and alt_toks[k + 1] in CONC_UNITS:
+                    alt = _fmt_num(num(alt_toks[k])) + UNIT_TEXT.get(alt_toks[k + 1], alt_toks[k + 1])
+                    break
+                if is_num(alt_toks[k]) and k + 3 < len(alt_toks) and alt_toks[k + 1] == '/' and is_num(alt_toks[k + 2]) and alt_toks[k + 3] in CONC_UNITS:
+                    alt = _fmt_num(num(alt_toks[k])) + '/' + _fmt_num(num(alt_toks[k + 2])) + UNIT_TEXT.get(alt_toks[k + 3], alt_toks[k + 3])
+                    break
+    out['strength_alt'] = alt
     if conflict:
         flags.append('strength_conflict')
     elif len(merged) == 1:
@@ -399,10 +417,13 @@ def main():
         for x in fl:
             flags[x] += 1
         # the unit column is the shelf's own size line: the parser only fills a form, strength and pack count
+        # A pack of «1» in the old file was a default, not a count: it is dropped, not carried as unverified.
+        old_pack = '' if str(r['pack_count']).strip() in ('1', '') else r['pack_count']
         new = {
             'form': parsed['form'] or (r['form'] if mid == 3 else ''),
             'strength': parsed['strength'] or r['strength'],
-            'pack_count': parsed['pack_count'] or r['pack_count'],
+            'strength_alt': parsed.get('strength_alt', ''),
+            'pack_count': parsed['pack_count'] or old_pack,
             'unit': r['unit'] or parsed['size'],
         }
         for f in FIELDS:
@@ -434,9 +455,9 @@ def main():
 
     with open(args.out, 'w', encoding='utf-8', newline='') as fh:
         w = csv.writer(fh)
-        w.writerow(['id', 'sku', 'merchant_id', 'form', 'strength', 'pack_count', 'unit'])
+        w.writerow(['id', 'sku', 'merchant_id', 'form', 'strength', 'strength_alt', 'pack_count', 'unit'])
         for rid, v in new_values.items():
-            w.writerow([rid, rows[rid].get('sku', ''), rows[rid]['merchant_id'], v['form'], v['strength'], v['pack_count'], v['unit']])
+            w.writerow([rid, rows[rid].get('sku', ''), rows[rid]['merchant_id'], v['form'], v['strength'], v.get('strength_alt', ''), v['pack_count'], v['unit']])
     print('\nكتبت القيم الجديدة في %s' % args.out)
 
     json.dump(changed[:4000], open('/tmp/fields_v7_changed.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)

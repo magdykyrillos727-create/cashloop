@@ -516,7 +516,11 @@ const UNIT_WORDS = UNIT_KEYS.slice().sort((a,b)=>b.length-a.length).join('|');
 const STRENGTH_RE = new RegExp('(\\d+(?:[.,]\\d+)?)\\s*(' + UNIT_WORDS + ')(?![\\p{L}\\p{N}])', 'giu');
 const AR_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
 function strengths(text){
-  const s = String(text||'').toLowerCase().replace(AR_DIGITS, d => String(d.charCodeAt(0) & 15)).replace(/[\u064B-\u065F\u0670]/g,'');
+  let s = String(text||'').toLowerCase().replace(AR_DIGITS, d => String(d.charCodeAt(0) & 15)).replace(/[\u064B-\u065F\u0670]/g,'');
+  // «50/500mg» is two doses sharing one unit, and «50mg/2ml» is a dose and the volume it is in. Expanding the
+  // first form before reading means a question about either component finds the pack, which is what a customer
+  // asking for «50 مجم» means.
+  s = s.replace(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*([a-z\u0600-\u06FF]+)/g, '$1$3 $2$3');
   const out = new Set();
   for(const m of s.matchAll(STRENGTH_RE)) out.add(unitOf(m[2]) + ':' + m[1].replace(',', '.'));
   return out;

@@ -32,7 +32,7 @@ OPTIONAL_COLS = ['active_ingredient', 'strength', 'form', 'pack_count', 'size', 
 # shipped without the fields would be worse than no deploy. FIELDS_CSV still overrides it for a one-off run.
 FIELDS_CSV = os.environ.get('FIELDS_CSV') or os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                          '..', 'data', 'fields_by_sku.csv')
-EXTRA_FIELDS = ['product_type', 'brand', 'strength', 'form', 'pack_count', 'size', 'barcode', 'active_ingredient',
+EXTRA_FIELDS = ['product_type', 'brand', 'strength', 'strength_alt', 'form', 'pack_count', 'size', 'barcode', 'active_ingredient',
                 'colour', 'type', 'meal', 'dish', 'brand_index', 'match_key', 'strength_source']
 # A brand is only a brand where the shelf has brands. The parser's rule is «the first words before a form word or a
 # number», which on a pharmacy row gives the maker and on a hyper row gives the product itself: «أرز مصري» and

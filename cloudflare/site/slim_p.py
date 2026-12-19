@@ -25,7 +25,7 @@ KEEP = {'id','merchant_id','name_ar','name_en','category','price_cents','price',
 # strength, a[3] as active_ingredient, a[4] as pack_count and a[5] as subcategory. Four fields in this list
 # against six readers shifted every value by two, and the live page showed the active ingredient as the maker
 # and the section as the ingredient. Six, in this order, is the only list that matches.
-PAGE = ['form','manufacturer','strength','active_ingredient','pack_count','subcategory']
+PAGE = ['form','manufacturer','strength','active_ingredient','pack_count','subcategory','strength_alt']
 
 # The fields the ranking reads and nothing else: what a candidate needs to be scored and shown in a list. A search
 # that loads every product shard to rank pays for the images, the unit and the merchant of 48,700 rows it will not

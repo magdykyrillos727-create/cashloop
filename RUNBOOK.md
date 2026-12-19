@@ -344,6 +344,24 @@ D1 على الخطة المجانية عنده **100 ألف صف كتابة في
 
 ---
 
+## 11.3 طبقة الحقول (fields v7) — من السكربت للنشر
+
+المصدر الوحيد للحقول الأربعة (`form` · `strength` · `strength_alt` · `pack_count`) هو
+`cloudflare/scripts/fields_v7.py`. البناء بيقرا ناتجه من `cloudflare/data/fields_by_sku.csv`.
+
+```bash
+python3 cloudflare/scripts/fields_v7.py --out cloudflare/data/fields_by_sku.csv
+cd cloudflare/site && python3 build.py && ./assemble.sh    # كتالوج جديد + بصمة جديدة
+```
+ثم نشر Pages وبعده الـWorker (نفس دورة النشر العادية).
+
+قواعد ثابتة في السكربت: حدود الكلمة على التوكنزر · ممنوع استنتاج الشكل من مل/جم · الشكل للصيدلية بس ·
+المقاس الملاصق لكلمة الشكل · الاسم العربي هو المرجع والإنجليزي يكمّل بس · التعارض = نفس الوحدة بقيمتين مختلفتين ·
+القوس بيتحفظ في `strength_alt` · العلبة «1» مش بيانات (بتتمسح ومابتتعرضش) · اللي مش متأكد بيتعلّم `unverified`
+ومابيمنعش نتيجة البحث.
+
+---
+
 ## 12. اللي محتاج قيم أسرار حقيقية عند التسليم
 
 `GEMINI_API_KEY`، `PROBE_KEY`، `GITHUB_DISPATCH_TOKEN`، و`CLOUDFLARE_API_TOKEN` (للنشر).

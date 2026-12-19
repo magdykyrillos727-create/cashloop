@@ -668,7 +668,7 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  // Opened from a card the row is already in hand. Opened from a link it is not: the one shard the id lives in
  // is fetched, so the page draws the same six fields either way instead of only when the customer came
  // through search. One file, cached by the browser, and only on a direct open.
- if(!row){ try{ const NB=(window.__MANIFEST&&window.__MANIFEST.buckets)||24; const sh=await fetch('/data/df/'+(Number(pid)%NB)+'.json').then(r=>r.json()); const a=sh[String(pid)]; if(a) row={form:a[0],manufacturer:a[1],strength:a[2],active_ingredient:a[3],pack_count:a[4],subcategory:a[5]}; }catch(e){} }
+ if(!row){ try{ const NB=(window.__MANIFEST&&window.__MANIFEST.buckets)||24; const sh=await fetch('/data/df/'+(Number(pid)%NB)+'.json').then(r=>r.json()); const a=sh[String(pid)]; if(a) row={form:a[0],manufacturer:a[1],strength:a[2],active_ingredient:a[3],pack_count:a[4],subcategory:a[5],strength_alt:a[6]}; }catch(e){} }
  const p={...(row||{}),...(d.product||{})};
  // This page is drawing the row and its units, so the cart can price a line for it even with the API down.
  if(p&&p.id){PC[p.id]=p;PCV[p.id]=d.variants||[];}
@@ -694,7 +694,9 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
  add(t('الشركة المصنعة','Manufacturer'),p.manufacturer||p.brand_ar);
  add(t('المادة الفعالة','Active ingredient'),p.ingredient_ar||p.active_ingredient);
  add(t('التركيز','Strength'),arStrength(p.strength));
- add(t('العلبة','Pack'),p.pack_label||p.pack_count||'');
+ // «1» is not a pack: it is what a default looks like, and it reads as a size next to «20 قرص».
+ const packVal=String(p.pack_label||p.pack_count||'').trim();
+ if(packVal && packVal!=='1' && packVal!=='١') add(t('العلبة','Pack'),packVal);
  add(t('الوحدة','Unit'),arUnit(p.unit)||arForm(p.unit)||p.unit);
  const cheapest=units.length?units.slice().sort((a,b)=>a.price-b.price)[0]:null;
  const basePrice=cheapest?cheapest.price:p.price;
