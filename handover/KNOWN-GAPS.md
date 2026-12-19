@@ -28,13 +28,17 @@ priming inside the tap and the barge-in are covered by reading and by unit tests
 Fixed the same day: the `pages` target now builds, publishes the bundle, then the Worker, and the `worker`
 target refuses to publish when the bundle on live is not from the same commit (`require_bundle_live`).
 
-## `schema_migrations` is a second tracker, and the live copy is stale (2026-12-19, partly closed)
+## `schema_migrations` is a second tracker, and the live copy was stale (2026-12-19, CLOSED)
 
-`migrate.py` now records every file it applies in **both** `schema_migrations` (with a checksum) and
-`d1_migrations`, and `migrate.py --reconcile` names the files the two disagree on. The live copy is still stale
-from before that (30 rows: 0001-0030, 0011 twice, no 0020) while `d1_migrations` has all 34. One owner-approved
-run of `python3 migrate.py --reconcile --remote` closes it; until then `migrate.py --remote` on live would try to
-re-apply 0031-0033.
+`migrate.py` records every file it applies in **both** `schema_migrations` (with a checksum) and
+`d1_migrations`, and `migrate.py --reconcile` names the files the two disagree on, in both directions.
+
+The live copy is reconciled: it was 34 rows against 35 in `d1_migrations`, missing `0034_console_writes.sql`
+(which had been applied and recorded in wrangler's table only). One owner-approved
+`python3 migrate.py --reconcile --remote` added that single row - nothing removed, nothing re-applied - and now
+both trackers hold 35, `wrangler d1 migrations list --remote` answers `No migrations to apply!`, and
+`migrate.py --check --remote` is clean. The data was dumped to `cloudflare/backup/cashloop-2026-12-19.data.sql`
+(73,711 rows, 35 tables) **before** the write.
 
 ## `PHONE_REQUIRED` is still 0 (2026-12-19, open)
 
