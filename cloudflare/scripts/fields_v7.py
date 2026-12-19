@@ -144,6 +144,7 @@ def num(t):
 def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand=''):
     """Return the fields this name supports, and the reason for every value it refused to write."""
     toks = tokens(name_ar) + ['|en|'] + tokens(name_en)
+    en_start = len(tokens(name_ar)) + 1
     unit_toks = tokens(unit_text)
     flags = []
     out = {'form': '', 'strength': '', 'size': '', 'pack_count': ''}
@@ -214,8 +215,15 @@ def parse(name_ar, name_en, unit_text, current_form='', merchant_id=0, brand='')
     for i, t in enumerate(toks):
         if t in CONC_UNITS and i >= 3 and is_num(toks[i - 1]) and toks[i - 2] == '/' and is_num(toks[i - 3]):
             joined.append((i, toks[i - 3] + '/' + toks[i - 1], t))
+    # The Arabic name is the shelf's own name and the English line is a translation of it. Where they
+    # disagree - «اكتومثرين 2.5%» against «ectomethrin 5%», or «انترستو 100 mg» against «(49/51 mg)» - the
+    # Arabic is the product. The English is read only when the Arabic names no concentration at all.
+    ar_conc = [i for i, t in enumerate(toks) if t in CONC_UNITS and i and is_num(toks[i - 1]) and i < en_start]
+    scan = toks if ar_conc else toks
     conc = []
-    for i, t in enumerate(toks):
+    for i, t in enumerate(scan):
+        if ar_conc and i >= en_start:
+            break
         if i and is_num(toks[i - 1]) and (t in CONC_UNITS or (
                 t in CONC_TAIL and i >= 4 and toks[i - 2] == '/' and toks[i - 4] in CONC_UNITS)):
             conc.append([i, num(toks[i - 1]), t])
