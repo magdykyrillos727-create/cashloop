@@ -2591,6 +2591,16 @@ async function symptomRows(env, sym, limit = 6) {
                       `SELECT DISTINCT token FROM postings WHERE token IN (${ph2})`).bind(...allToks).all();
                     for (const r of ((kq && kq.results) || [])) known.add(r.token);
                   } catch (e) { for (const t of allToks) known.add(t); }
+                  const lev2 = (a, b) => {
+                    if (a === b) return true;
+                    if (Math.abs(a.length - b.length) > 2) return false;
+                    const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+                    for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+                    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+                      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+                    }
+                    return dp[a.length][b.length] <= 2;
+                  };
                   const lev1 = (a, b) => {
                     if (Math.abs(a.length - b.length) > 1) return false;
                     let i = 0, j = 0, d = 0;
@@ -2614,9 +2624,14 @@ async function symptomRows(env, sym, limit = 6) {
                     try {
                       const k2 = skelOf2(t);
                       if (k2.length >= 3) {
-                        const sq2 = await env.DB.prepare(
-                          `SELECT DISTINCT token FROM postings WHERE token = ? AND field = 'skel' LIMIT 5`).bind(k2).all();
-                        if (sq2 && (sq2.results || []).length) { known.add(t); continue; }
+                        const keys = [k2];
+                        for (let i = 0; i < k2.length; i++) keys.push(k2.slice(0, i) + k2.slice(i + 1));
+                        const ph6 = keys.map(() => '?').join(',');
+                        const dq = await env.DB.prepare(
+                          `SELECT DISTINCT token FROM del_keys WHERE del_key IN (${ph6}) LIMIT 40`).bind(...keys).all();
+                        const cands2 = ((dq && dq.results) || []).map((r) => r.token).filter((x) => x !== t);
+                        const near2 = cands2.filter((x) => lev2(t, x)).slice(0, 3);
+                        if (near2.length) { allToks.push(...near2); near2.forEach((x) => known.add(x)); fixes.set(t, near2[0]); known.add(t); continue; }
                       }
                     } catch (e) {}
                     try {

@@ -42,6 +42,21 @@ db.transaction(() => {
   }
 })();
 db.exec('CREATE INDEX IF NOT EXISTS postings_token ON postings(token, field)');
+// فهرس الحذف (SymSpell): مفتاح = سكل ساكن للتوكن، وكل حذف واحد منه → التوكن.
+db.exec(`CREATE TABLE IF NOT EXISTS del_keys (del_key TEXT NOT NULL, token TEXT NOT NULL, PRIMARY KEY (del_key, token)) WITHOUT ROWID`);
+db.exec('DELETE FROM del_keys');
+const skelOf = (t) => t.replace(/[اأإآوويىهة]/gu, '').replace(/(.)\1+/gu, '$1');
+const insDel = db.prepare('INSERT OR IGNORE INTO del_keys (del_key, token) VALUES (?,?)');
+const allTokens = db.prepare("SELECT DISTINCT token FROM postings WHERE field = 'name'").all();
+db.transaction(() => {
+  for (const { token } of allTokens) {
+    const k = skelOf(token);
+    if (k.length < 3) continue;
+    insDel.run(k, token);
+    for (let i = 0; i < k.length; i++) insDel.run(k.slice(0, i) + k.slice(i + 1), token);
+  }
+})();
+db.exec('CREATE INDEX IF NOT EXISTS del_keys_key ON del_keys(del_key)');
 const cnt = db.prepare('SELECT count(*) c FROM postings').get().c;
 const tok = db.prepare('SELECT count(DISTINCT token) c FROM postings').get().c;
 console.log(JSON.stringify({ db: DB, products: n, postings: cnt, tokens: tok }));
