@@ -457,6 +457,7 @@ body{width:100%}
 .v-b-mascot .ic{width:18px;height:18px}
 .v-b-foot{position:relative;z-index:2;font-size:10.5px;color:#d9b9c0;margin-top:6px}
 .v-log{display:flex;flex-direction:column;gap:10px;margin:0 16px}
+#ai2{padding-bottom:190px}/* كروت المنتجات كانت بتغطيها خانة الكتابة */
 .v-me{align-self:flex-end;display:flex;align-items:center;gap:10px;max-width:84%;background:linear-gradient(135deg,#8d1830,#a01f38);color:#fff;font-size:14px;padding:13px 15px;border-radius:20px 20px 6px 20px}
 .v-wave{display:flex;align-items:center;gap:2px;flex:none}
 .v-wave i{width:2.5px;border-radius:2px;background:rgba(255,255,255,.9)}

@@ -217,7 +217,18 @@ window.ai2Render=async function(){
  const bubbles=log.map(m=>m.me
    ? `<div class="v-me"><span class="v-wave">${'<i></i>'.repeat(10)}</span><span>${esc(m.t)}</span></div>`
    : `<div class="v-ai">${esc(m.t)}</div>`).join('');
- box.innerHTML=bubbles+`<div id="v-cart"></div>`;
+ // الكروت بتترسم هنا، في نفس الحاوية اللي بترسم الفقاعات (ده الـ renderer الحقيقي لـ #/voice).
+ // الدالة التانية في voice2.js بترسم .v2-log ومش اللي بيظهر على الصفحة، فالكروت كانت بتتولد هناك وتضيع.
+ const sugRow=(AI2.sug&&AI2.sug.length)?`<div class="sugrow">${AI2.sug.slice(0,6).map((p,i)=>{
+   const img=p.image_url||p.image_fallback||'';
+   const price=p.price!=null?p.price:(Number(p.price_cents||0)/100);
+   return `<div class="sugcard" onclick="location.hash='#/p/${p.merchant_id}-${p.product_id}'">
+     <div class="sugimg">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:'<div class="sugph">صورة</div>'}</div>
+     <div class="sugname">${esc(p.name_ar||p.name||'')}</div>
+     <div class="sugfoot"><b>${fmt(price)}</b></div>
+     <button class="sugadd" onclick="event.stopPropagation();ai2Pick(${i},this)">${t('أضف','Add')}</button>
+   </div>`;}).join('')}</div>`:'';
+ box.innerHTML=bubbles+sugRow+`<div id="v-cart"></div>`;
  const host=document.getElementById('v-cart');
  // The lines the assistant would not invoice, shown with what it heard, the closest catalogue row and its
  // match score, and a quantity he can set himself before it goes in the basket. Nothing is added on his behalf.

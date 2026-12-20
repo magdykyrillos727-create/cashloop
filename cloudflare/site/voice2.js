@@ -651,6 +651,9 @@ function cashbackChip(p, price) {
   return Math.floor((Number(price) || 0) * Number(m.cashback_bp) / 10000);
 }
 function ai2Render() {
+  // renderer واحد بس: على #/voice اللي بيرسم الفقاعات هو window.ai2Render في index.html، والدالة دي
+  // كانت بترسم .v2-log في نفس العنصر فالكروت بتتولد في مسار والفوم بيظهر من مسار تاني. لو التاني موجود بنسلّمه.
+  if (window.ai2Render && window.ai2Render !== ai2Render) { try { window.ai2Render(); return; } catch (e) {} }
   const el = document.getElementById('ai2'); if (!el) return;
   const inv = AI2.lastInvoice;
   el.innerHTML = `
