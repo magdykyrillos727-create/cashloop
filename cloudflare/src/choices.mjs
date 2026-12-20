@@ -51,7 +51,7 @@ export function pickThree(q, candidates) {
     if (Number(c.price_cents) <= 0) continue;
     seen.add(id);
     const up = unitPrice(Number(c.price_cents), c.name_ar);
-    list.push({ product_id: id, merchant_id: Number(c.merchant_id), name_ar: c.name_ar,
+    list.push({ product_id: id, merchant_id: Number(c.merchant_id), name_ar: c.name_ar, merchant_name: c.merchant_name || null, available: c.available !== false,
       price_cents: Number(c.price_cents), score: Number(c.score || 0), unit_per: up.per, unit_cents: up.cents,
       pack: packOf(c.name_ar), form: formOf(c.name_ar), dose: doseOf(c.name_ar) });
   }
@@ -87,6 +87,7 @@ export function pickThree(q, candidates) {
     options: out.map((o, i) => ({
       index: i + 1, product_id: o.product_id, merchant_id: o.merchant_id, name_ar: o.name_ar,
       price_cents: o.price_cents, unit_price: o.unit_cents != null ? { cents: o.unit_cents, per: o.unit_per } : null,
+      available: o.available !== false, merchant_name: o.merchant_name || null,
       diff: axis === 'pack' ? (o.pack != null ? o.pack + ' ' + (o.form || 'قرص') : o.form) :
             axis === 'dose' ? (o.dose || o.form) : axis === 'form' ? o.form :
             (o.pack != null ? o.pack + ' ' + (o.form || 'قرص') : (o.dose || o.form || null)),
@@ -94,4 +95,45 @@ export function pickThree(q, candidates) {
     })),
     more: Math.max(0, list.length - out.length),
   };
+}
+
+// ── ترجمة رد العميل على الاختيار: بالكود مش بالموديل ─────────────────────────
+export function resolveChoice(text, options, axis) {
+  const t = String(text || '').trim().toLowerCase()
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  const opts = Array.isArray(options) ? options.filter(Boolean) : [];
+  if (!opts.length) return { action: 'none' };
+  const pick = (o) => ({ action: 'pick', product_id: o.product_id, option: o });
+
+  const ORD = [[/^(الاول|اول|١|1)$/u, 0], [/^(التاني|تاني|٢|2)$/u, 1], [/^(التالت|تالت|٣|3)$/u, 2],
+    [/^(الاخير|اخر)$/u, opts.length - 1], [/^(اللي في النص|النص|وسط)$/u, 1]];
+  for (const [re, i] of ORD) if (re.test(t) && opts[i]) return pick(opts[i]);
+
+  if (/^(ايوه|ايوة|تمام|هاته|هات|اخده|موافق|ماشي|ok|yes)$/u.test(t)) return pick(opts[0]);
+  if (/^(لا|مش ده|مش دا|غلط|no)$/u.test(t)) return { action: 'again' };
+
+  const pm = /(?:بـ|ب)?\s*(\d+(?:[.,]\d+)?)\s*(?:جنيه|ج)?/u.exec(t);
+  if (pm && /جنيه|بـ|ب /u.test(text || '')) {
+    const want = Number(String(pm[1]).replace(',', '.'));
+    const hits = opts.filter((o) => Math.abs(o.price_cents / 100 - want) <= 1);
+    if (hits.length === 1) return pick(hits[0]);
+    if (hits.length > 1) return { action: 'again', why: 'price_ambiguous' };
+  }
+
+  if (/(الكبير|الاكبر|كبير)/u.test(t) || /(الصغير|الاصغر|صغير)/u.test(t)) {
+    const val = (o) => (axis === 'price' ? o.price_cents : Number(String(o.diff || '').replace(/[^\d.]/g, '')) || 0);
+    const sorted = [...opts].sort((a, b) => val(a) - val(b));
+    return pick(/(الصغير|الاصغر|صغير)/u.test(t) ? sorted[0] : sorted[sorted.length - 1]);
+  }
+
+  const toks = t.split(' ').filter((x) => x.length > 1);
+  const hits = opts.filter((o) => {
+    const hay = (String(o.name_ar || '') + ' ' + String(o.diff || '')).toLowerCase()
+      .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+    return toks.length && toks.every((x) => hay.includes(x));
+  });
+  if (hits.length === 1) return pick(hits[0]);
+  if (hits.length > 1) return { action: 'again', why: 'ambiguous' };
+  return { action: 'again', why: 'unclear' };
 }

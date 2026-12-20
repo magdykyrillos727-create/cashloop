@@ -2683,7 +2683,8 @@ async function symptomRows(env, sym, limit = 6) {
               seen.add(id);
               out.push({ product_id: id, merchant_id: Number(row.merchant_id || r.merchant_id),
                 name_ar: row.name_ar || r.name_ar, price_cents: Number(row.price_cents),
-                image_url: r.image_url || '' });
+                image_url: r.image_url || '', available: Number(row.in_stock) !== 0,
+                merchant_name: row.merchant_name || null });
             };
             const toks2 = toksOf(f.q);
             const ph4 = toks2.map(() => '?').join(',');
@@ -2696,7 +2697,7 @@ async function symptomRows(env, sym, limit = 6) {
               if (ids4.length) {
                 const ph5 = ids4.map(() => '?').join(',');
                 const q4 = await env.DB.prepare(
-                  `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND id IN (${ph5})`).bind(...ids4).all();
+                  `SELECT p.id, p.merchant_id, p.name_ar, p.price_cents, p.in_stock, m.name AS merchant_name FROM products p LEFT JOIN merchants m ON m.id = p.merchant_id WHERE p.in_stock=1 AND p.price_cents>0 AND p.id IN (${ph5})`).bind(...ids4).all();
                 for (const r of ((q4 && q4.results) || [])) {
                   const m3 = matchItem(f.q, r.name_ar, { ignoreExtra: true });
                   if (m3.match) { push(r); out[out.length - 1].score = cnt.get(Number(r.id)) || 0; }
