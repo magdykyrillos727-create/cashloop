@@ -126,9 +126,13 @@ export function segmentSentence(sentence, isProduct, isTok) {
     // «وايتوال»: BRAND_W شافتها «وايت…» فمقسمتهاش، والاسم الحقيقي «ايتوال» والواو عطف —
     // فبندين اتلزقوا في بند واحد وواحد منهم اختفى. عضوية الكتالوج تغلب قايمة البراندات.
     const restIsCat = CATALOG.has(normName(rest)) && !CATALOG.has(normName(t));
+    // «و» جوه اسم طويل مش عطف: «سعودي دبوس دجاج متبل بالبيض **والبقسماط**» اسم واحد،
+    // و«لوريال … للشعر العادي **والجاف**» كمان. القطع لما الجزء الحالي قصير (≤٢ كلمة) أو الكلمة أداة عطف صريحة.
+    const curWords = raw.length ? String(raw[raw.length - 1]).split(/\s+/u).filter(Boolean).length : 0;
     const shouldSplit = /^و/u.test(t) && t.length > 2 && (!BRAND_W.test(t) || restIsCat) && raw.length
       && !WAW_STOP.has(t)
       && !wholeKnown
+      && (CONJ.has(t) || !/^وال/u.test(t) || curWords <= 2)
       && (restIsCat || knownRest || !isProduct);
     if (shouldSplit) { raw.push(rest); continue; }
     if (raw.length) raw[raw.length - 1] += ' ' + t; else raw.push(t);
@@ -155,7 +159,9 @@ export function segmentSentence(sentence, isProduct, isTok) {
     })
     // صفر إسقاط: البند القصير جدًا مايتشالش — بيرجع معلَّم عشان الرد يسأل عليه.
     // الإسقاط الصامت كان بيخلّي العميل يطلب ٥ حاجات والنظام يرد على ٤ ويسكت.
-    .map((x) => ((x.q && x.q.length > 1) ? x : { q: String(x.q || '').trim() || '؟', qty: null, dropped: 'too_short' }));
+    // الجزء الفاضي (بعد أداة عطف لوحدها) مش بند — يتشال. البند القصير لأ: بيرجع سؤال.
+    .filter((x) => String((x && x.q) || '').trim().length > 0)
+    .map((x) => ((x.q && x.q.length > 1) ? x : { q: String(x.q || '').trim(), qty: null, dropped: 'too_short' }));
 }
 
 export default segmentSentence;

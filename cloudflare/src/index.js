@@ -2506,7 +2506,11 @@ async function symptomRows(env, sym, limit = 6) {
         // ── صفر إسقاط ───────────────────────────────────────────────────────────
         // العدّاد هو آلية التنفيذ نفسها: كل جزء خارج من التقطيع لازم يظهر في الرد (بند أو سؤال)،
         // ولو دخل غير اللي خرج يبقى فيه عطل — بيتسجل، وبيبان في الرد لما DEBUG=1.
-        const tr = { in: segs.length, out: 0, drop: [] };
+        // عدّاد على مستوى الجملة: تقدير مستقل لعدد البنود اللي العميل قالها (عدد أدوات العطف + ١)،
+        // مش عدد الأجزاء الخارجة من التقطيع. الدمج بيخلّي ٢ داخل = ١ خارج، والعدّاد القديم ماكانش يشوفه.
+        const CONJ_TOK = /^(?:و|وكمان|ومعاهم|ومعاها|ومعايا|وبرضه|وبعدين|وكذلك|وكل|وكذا)$/u;
+        const saidCount = 1 + gateSaid.split(/\s+/u).filter((t) => CONJ_TOK.test(t)).length;
+        const tr = { in: segs.length, said: saidCount, out: 0, drop: [] };
         const items = segs.filter((x) => x && x.q && !x.question && !x.dropped);
         for (const s of segs) {
           if (!(s && s.q && !s.question && !s.dropped)) {
@@ -2935,8 +2939,9 @@ async function symptomRows(env, sym, limit = 6) {
             askList.push({ q: d.text || '؟', qty: null, match_reason: d.why === 'question' ? 'question' : 'not_understood', product: null });
           }
           tr.out = found.length + tr.drop.length;
-          if (tr.in !== tr.out) {
-            try { console.log(JSON.stringify({ e: 'drop', n: tr.in - tr.out })); } catch (x) {}
+          tr.missing = Math.max(0, tr.said - tr.out);
+          if (tr.in !== tr.out || tr.missing > 0) {
+            try { console.log(JSON.stringify({ e: 'drop', n: tr.missing || (tr.in - tr.out), said: tr.said, out: tr.out })); } catch (x) {}
           }
           const askChoices = [];
           for (const f of askList) {

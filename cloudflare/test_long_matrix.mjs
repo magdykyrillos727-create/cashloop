@@ -18,7 +18,7 @@ class Stmt {
 }
 const kv = () => ({ get: async () => null, put: async () => {}, delete: async () => {}, list: async () => ({ keys: [] }) });
 const env = { DB: { prepare: (s) => new Stmt(db, s), batch: async () => [], exec: async (s) => db.exec(s) },
-  SEARCH_CORE: '0', PHONE_REQUIRED: '0', GATE_MODE: 'off', MULTI_ITEMS: '1', FTS_DEBUG: '1' };
+  SEARCH_CORE: '0', PHONE_REQUIRED: '0', GATE_MODE: 'off', MULTI_ITEMS: '1', FTS_DEBUG: '1', DEBUG: '1' };
 for (const k of ['CACHE','KV','SESSIONS','CASHLOOP_BANK','BANK','BUCKET','R2','ASSETS']) env[k] = kv();
 
 const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
@@ -79,7 +79,8 @@ async function runOne(c) {
       has_punct: name ? /[+.\-_/()%]/.test(name) : null,
       ingredient_empty: p ? !p.active_ingredient : null };
   });
-  return { text: c.text, group: c.group, len: c.len, ms, err, lines, ok: lines.filter((l) => l.ok).length, total: lines.length };
+  return { text: c.text, group: c.group, len: c.len, ms, err, lines, ok: lines.filter((l) => l.ok).length, total: lines.length,
+    reply_qs: multi.map((m) => m.q), asks, trace: (body && body._trace) || null };
 }
 const workers = Array.from({ length: 8 }, async () => { while (idx < cases.length) results.push(await runOne(cases[idx++])); });
 await Promise.all(workers);
