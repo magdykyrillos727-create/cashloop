@@ -11,7 +11,7 @@ import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from '.
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
-import { segmentSentence, matchItem } from './segment.mjs';
+import { segmentSentence, matchItem, suggestOne } from './segment.mjs';
 import { pickThree } from './choices.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -2869,6 +2869,7 @@ async function symptomRows(env, sym, limit = 6) {
           const spoken = cartItems.length
             ? `حطيت ${cartItems.length} في السلة من ${items.length}، الإجمالي ${(totalCents / 100).toFixed(2)} جنيه.`
               + (askList.length ? ` وفي ${askList.length} محتاجين تأكيد: ` + askList.map((f) => f.q).join('، ') + '.' : '')
+              + (askList.filter((f) => f.suggest).map((f) => ` فيه «${f.suggest.name_ar}» — بيختلف في ${f.suggest.diff}. تحب ده؟`).join(''))
               + (got.length < items.length ? ' والباقي مش لاقيه، قوللي اسمه تاني.' : '')
             : 'مش لاقي حاجة من دول بالظبط. قوللي الأسماء تاني.';
           // الاختيار من ٣ مع الأسعار للسؤال: البند اللي ماوصلش للسلة بياخد ٣ منتجات
@@ -2938,10 +2939,18 @@ async function symptomRows(env, sym, limit = 6) {
           for (const f of askList) {
             const cands = await nearChoices(f);
             const pick = pickThree(f.q, cands);
+            // اقتراح واحد بشرط: البند اللي رجع «كلمة زيادة» بس الفرق شكلي ومرشح واحد ونفس المتجر
+            // والجرعة بالحرف — يتعرض بالفرق مكتوب. **عمره ما بيضيف للسلة**، عرض بس.
+            let sug = null;
+            if (f.match_reason === 'extra_words' && Array.isArray(f.rows) && f.rows.length) {
+              try { sug = suggestOne(f.q, f.rows, { merchantId: f.product && f.product.merchant_id }); } catch (e) { sug = null; }
+            }
+            f.suggest = sug;
             askChoices.push({ q: f.q, qty: f.qty || null, why: f.match_reason || 'no_match',
               kind: pick.kind, axis: pick.axis || null, more: pick.more || 0,
               choices: pick.kind === 'choose' ? pick.options : [],
-              nearest: pick.kind === 'none' ? (pick.nearest || []) : [] });
+              nearest: pick.kind === 'none' ? (pick.nearest || []) : [],
+              ...(sug ? { suggest: sug } : {}) });
           }
           return json({
             mode: 'multi', spoken, answer: spoken,

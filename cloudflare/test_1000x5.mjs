@@ -211,6 +211,10 @@ async function one(c) {
       brand: it.brand || null, qty: cp ? cp.qty : null, verdict, reason: m ? (m.match_reason || null) : (typeof lost_why === 'string' ? lost_why : 'not_segmented'), q: m ? m.q : null,
       fts_ids: (m && m._fts) || null, fts_q: (m && m._q) || null, dbg: (m && m._dbg) || null, text: c.text };
   });
+  // اقتراح واحد بشرط: بنعدّه وناخد نماذج عشان نتأكد إنه بيطلع في الرد فعلًا.
+  for (const a of ((body && body.ask_choices) || [])) {
+    if (a && a.suggest) { results.suggests = (results.suggests || 0) + 1; if (!(results.suggestSamples = results.suggestSamples || []).length || results.suggestSamples.length < 5) results.suggestSamples.push({ q: a.q, s: a.suggest.name_ar, diff: a.suggest.diff }); }
+  }
   const choiceNames = [];
   for (const a of ((body && body.ask_choices) || [])) for (const o of (a.choices || [])) choiceNames.push(String(o.name_ar || ''));
   for (const l of lines) {
@@ -246,6 +250,8 @@ for (const l of wrongs) wrongByCat[l.category] = (wrongByCat[l.category] || 0) +
 const byStyle = {};
 for (const l of lines) { byStyle[l.style] = byStyle[l.style] || { n: 0, wrong: 0, asked: 0 }; byStyle[l.style].n++; if (l.verdict === 'wrong') byStyle[l.style].wrong++; if (l.verdict === 'asked') byStyle[l.style].asked++; }
 const errors = results.filter((r) => r && r.err);
+const suggests = results.reduce((n, r) => n + ((r && r.suggests) || 0), 0);
+const suggestSamples = results.flatMap((r) => (r && r.suggestSamples) || []).slice(0, 5);
 
 const summary = {
   arm: process.env.LEGACY === '1' ? 'legacy' : 'new', slice: process.env.SLICE || 'all',
@@ -254,6 +260,7 @@ const summary = {
   latency_ms: { avg, p50: p(0.5), p95: p(0.95), max: ms[ms.length - 1] || 0 },
   wrong_by_category: Object.entries(wrongByCat).sort((a, b) => b[1] - a[1]).slice(0, 15),
   by_style: byStyle, errors: errors.slice(0, 5).map((e) => e.err),
+  suggests, suggest_samples: suggestSamples,
   asked_reasons: Object.entries(lines.filter((l) => l.verdict === 'asked').reduce((a2, l) => { a2[l.reason || 'none'] = (a2[l.reason || 'none'] || 0) + 1; return a2; }, {})).sort((x, y) => y[1] - x[1]),
   lost_reasons: Object.entries(lines.filter((l) => l.verdict === 'lost').reduce((a2, l) => { a2[l.reason || 'none'] = (a2[l.reason || 'none'] || 0) + 1; return a2; }, {})).sort((x, y) => y[1] - x[1]),
   lost_samples: lines.filter((l) => l.verdict === 'lost').slice(0, 12).map((l) => ({ line: l.line, why: l.reason })),
