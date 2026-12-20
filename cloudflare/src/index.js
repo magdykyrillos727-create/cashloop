@@ -2644,15 +2644,27 @@ async function symptomRows(env, sym, limit = 6) {
                   }
                   const ph2b = allToks.map(() => '?').join(',');
                   const pq = await env.DB.prepare(
-                    `SELECT product_id, field, tf FROM postings WHERE token IN (${ph2b}) AND field IN ('name','name_en','ingredient','skel') LIMIT 6000`).bind(...allToks).all();
+                    `SELECT product_id, field, tf, token FROM postings WHERE token IN (${ph2b}) AND field IN ('name','name_en','ingredient','skel') LIMIT 6000`).bind(...allToks).all();
                   const AB = new Set(String(env.ABLATE || '').split(',').map((x) => x.trim()).filter(Boolean));
+                  // ترجيح idf: التوكنز الشائعة («مجم» ٢٩١٥ صف · «10» ٣٣٧٩ صف) كانت بتزحم الترتيب
+                  // فالصف الصح يقع برّه أول ٢٠٠.
+                  const rowsP = ((pq && pq.results) || []);
+                  const cov = new Map();
+                  const df = new Map();
+                  for (const r of rowsP) df.set(r.token, (df.get(r.token) || 0) + 1);
                   const sc = new Map();
-                  for (const r of ((pq && pq.results) || [])) {
-                    const w = r.field === 'name' ? 1.0 : r.field === 'name_en' ? (AB.has('name_en') ? 0 : 0.8)
+                  for (const r of rowsP) {
+                    const base = r.field === 'name' ? 1.0 : r.field === 'name_en' ? (AB.has('name_en') ? 0 : 0.8)
                       : r.field === 'skel' ? 0.7 : (AB.has('ingredient') ? 0 : 0.6);
-                    sc.set(Number(r.product_id), (sc.get(Number(r.product_id)) || 0) + w * Math.min(3, Number(r.tf) || 1));
+                    const idf = 1 / Math.log(2 + (df.get(r.token) || 1));
+                    sc.set(Number(r.product_id), (sc.get(Number(r.product_id)) || 0) + base * idf * Math.min(3, Number(r.tf) || 1));
+                    if (!cov.has(Number(r.product_id))) cov.set(Number(r.product_id), new Set());
+                    cov.get(Number(r.product_id)).add(r.token);
                   }
-                  const topIds = [...sc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 200).map((x) => x[0]);
+                  // الترتيب بتغطية التوكنز الأول (الصف اللي فيه كل كلمات البند)، وبعدها بالسكور.
+                  const topIds = [...sc.entries()]
+                    .sort((a, b) => ((cov.get(b[0]) || new Set()).size - (cov.get(a[0]) || new Set()).size) || (b[1] - a[1]))
+                    .slice(0, 300).map((x) => x[0]);
                   if (topIds.length) {
                     const ph3 = topIds.map(() => '?').join(',');
                     const q3 = await env.DB.prepare(
