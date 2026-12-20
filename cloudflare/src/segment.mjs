@@ -75,7 +75,7 @@ function clean(part) {
 const QUESTION_RE = /(?:^|\s)(?:ايه|إيه|كام|فين|امتى|إمتى|ليه|هل|ازاي|إزاي|مفيش|مش|ولا|لسه|بينفع|بينفعش|أعرف|اعرف)(?:\s|\?|$)/u;
 
 export function segmentSentence(sentence, isProduct, isTok) {
-  let s = String(sentence || '').trim().replace(REQUEST_VERBS, '');
+  let s = String(sentence || '').trim().replace(REQUEST_VERBS, '').replace(/ولو\s+سمحت/gu, ' ');
   if (!s) return [];
   // العربي بيلزق الواو في الكلمة («وشيبسي»)، فالفصل لازم يكون على الكلمة اللي بتبدأ بـ«و»
   // مش على مسافة بعد واو منفصلة.
@@ -83,6 +83,8 @@ export function segmentSentence(sentence, isProduct, isTok) {
   const raw = [];
   for (const t of toks) {
     // عطف صريح: «وكمان» و«ومع» و«وبرضه» بتفصل، والكلمة نفسها مش بند
+    // «و3 علبة اوكتانيت» = بداية بند جديد بكمية، مش تكملة اسم البند اللي قبله.
+    if (/^و[0-9٠-٩]+$/u.test(t) && raw.length) { raw.push(t.slice(1)); continue; }
     const CONJ = new Set(['وكمان','ومع','وبرضه','وكذلك','وكل']);
     if (CONJ.has(t) && raw.length) { raw.push(''); continue; }
     const rest = t.slice(1);
