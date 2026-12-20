@@ -1,0 +1,172 @@
+{
+ "version": "fixes-v1",
+ "note": "اسم العَرَض ×٣ + BM25 k1=1.2 b=0.75 + قاعدة subset",
+ "runs": {
+  "w2.0_m0.1_full1": {
+   "correct": 91.2,
+   "clarify": 5.8,
+   "wrong_confident": 2.0,
+   "none": 1.0
+  },
+  "w2.0_m0.1_full0": {
+   "correct": 91.2,
+   "wrong_confident": 6.0,
+   "none": 1.0,
+   "clarify": 1.8
+  },
+  "w2.0_m0.2_full1": {
+   "correct": 91.2,
+   "clarify": 6.2,
+   "wrong_confident": 1.5,
+   "none": 1.0
+  },
+  "w2.0_m0.2_full0": {
+   "correct": 91.2,
+   "wrong_confident": 3.8,
+   "none": 1.0,
+   "clarify": 4.0
+  },
+  "w2.0_m0.35_full1": {
+   "correct": 91.2,
+   "clarify": 6.8,
+   "wrong_confident": 1.0,
+   "none": 1.0
+  },
+  "w2.0_m0.35_full0": {
+   "correct": 91.2,
+   "clarify": 5.5,
+   "wrong_confident": 2.2,
+   "none": 1.0
+  },
+  "w3.0_m0.1_full1": {
+   "correct": 91.0,
+   "clarify": 6.0,
+   "wrong_confident": 2.0,
+   "none": 1.0
+  },
+  "w3.0_m0.1_full0": {
+   "correct": 91.0,
+   "wrong_confident": 6.0,
+   "none": 1.0,
+   "clarify": 2.0
+  },
+  "w3.0_m0.2_full1": {
+   "correct": 91.0,
+   "clarify": 6.2,
+   "wrong_confident": 1.8,
+   "none": 1.0
+  },
+  "w3.0_m0.2_full0": {
+   "correct": 91.0,
+   "wrong_confident": 4.0,
+   "none": 1.0,
+   "clarify": 4.0
+  },
+  "w3.0_m0.35_full1": {
+   "correct": 91.0,
+   "clarify": 6.2,
+   "wrong_confident": 1.8,
+   "none": 1.0
+  },
+  "w3.0_m0.35_full0": {
+   "correct": 91.0,
+   "clarify": 5.0,
+   "wrong_confident": 3.0,
+   "none": 1.0
+  },
+  "w5.0_m0.1_full1": {
+   "correct": 90.8,
+   "clarify": 5.8,
+   "wrong_confident": 2.5,
+   "none": 1.0
+  },
+  "w5.0_m0.1_full0": {
+   "correct": 90.8,
+   "wrong_confident": 6.5,
+   "none": 1.0,
+   "clarify": 1.8
+  },
+  "w5.0_m0.2_full1": {
+   "correct": 90.8,
+   "clarify": 6.0,
+   "wrong_confident": 2.2,
+   "none": 1.0
+  },
+  "w5.0_m0.2_full0": {
+   "correct": 90.8,
+   "wrong_confident": 4.5,
+   "none": 1.0,
+   "clarify": 3.8
+  },
+  "w5.0_m0.35_full1": {
+   "correct": 90.8,
+   "clarify": 6.2,
+   "wrong_confident": 2.0,
+   "none": 1.0
+  },
+  "w5.0_m0.35_full0": {
+   "correct": 90.8,
+   "clarify": 4.8,
+   "wrong_confident": 3.5,
+   "none": 1.0
+  }
+ },
+ "clarify_examples": [
+  {
+   "q": "لو سحمت عندي حسسيه الانف",
+   "exp": "حساسية الأنف",
+   "got": "نزيف من الأنف",
+   "namecov": 0.67,
+   "margin": 0.27
+  },
+  {
+   "q": "عايز اتخن ومش جادر",
+   "exp": "عايز أتخن",
+   "got": "الاختناق بالطعام",
+   "namecov": 0.0,
+   "margin": 0.51
+  },
+  {
+   "q": "عايز دوا لـامل",
+   "exp": "حامل",
+   "got": "الاكتئاب",
+   "namecov": 0.0,
+   "margin": 0.49
+  },
+  {
+   "q": "بواسرتعبني",
+   "exp": "بواسير",
+   "got": "الندبات",
+   "namecov": 0.0,
+   "margin": 0.08
+  },
+  {
+   "q": "حساسيه اللاكوز ومش قادر",
+   "exp": "حساسية اللاكتوز",
+   "got": "حساسية من الشمس",
+   "namecov": 0.33,
+   "margin": 0.11
+  },
+  {
+   "q": "عندي جدم اليراضي",
+   "exp": "قدم الرياضي",
+   "got": "مسمار القدم",
+   "namecov": 0.33,
+   "margin": 0.1
+  },
+  {
+   "q": "التهاب المتحمه من امبارح",
+   "exp": "التهاب الملتحمة",
+   "got": "التهاب في اللثة",
+   "namecov": 0.67,
+   "margin": 0.16
+  },
+  {
+   "q": "عايز دوا لالتهاب الاذنالخارجيه",
+   "exp": "التهاب الأذن الخارجية",
+   "got": "التهاب في اللثة",
+   "namecov": 0.33,
+   "margin": 0.08
+  }
+ ]
+}
