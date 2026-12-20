@@ -32,7 +32,15 @@ function trimClause(q) {
   x = x.replace(/\s+(?:الكبيرة|الصغيرة|الكبير|الصغير|الوسط|الوسطاني)$/u, '');
   return x.trim();
 }
-function undialect(q) { let x = q; for (const [a, b] of DIALECT) x = x.split(a).join(b); return x; }
+function undialect(q) {
+  // بالكلمة الكاملة بس: «اولازوريكس» اسم براند فيه «زور» — مش «زور» اللي معناه الحلق.
+  let x = String(q || '');
+  for (const [a, b] of DIALECT) {
+    const re = new RegExp('(^|\\s)' + a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)', 'gu');
+    x = x.replace(re, (m, p1) => p1 + b);
+  }
+  return x;
+}
 
 function stripQty(part) {
   const m = QTY_RE.exec(part);
