@@ -45,6 +45,12 @@ function stripQty(part) {
     : WORD_NUM[raw];
   // رقم كبير من غير وحدة ومش في أول البند = جزء من اسم المنتج («بنادول ٥٠٠»، «ايبوبروفين ٤٠٠»)
   if (!hasUnit && !atStart && n > 99) return { q: part.trim(), qty: null };
+  // الرقم اللي جزء من الاسم مش كمية: ملزوق بحروف («25مجم»)، أو بعده وحدة قياس/جرعة
+  // («500 جم»، «10 مل»، «2 مجم/مل»)، أو رقم+وحدة في آخر البند (حجم العلبة مش عدد).
+  const after = part.slice(m.index + m[0].length);
+  const atEnd = !after.replace(/[\s\-–—.|]+/gu, '').length;
+  if (/^[\p{L}]/u.test(after) || /^(مجم|مج|مل|جم|جرام|وحده|وحدة|iu)/iu.test(after.trim())
+      || (hasUnit && atEnd)) return { q: part.trim(), qty: null };
   const q = (part.slice(0, m.index) + ' ' + part.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
   // الوحدة تتحفظ كنص: «2 كيلو» مش 2
   const U = { 'علب': 'علبة', 'اكياس': 'كيس', 'أكياس': 'كيس', 'شرايط': 'شريط', 'اقراص': 'قرص', 'أقراص': 'قرص', 'زجاجات': 'زجاجة' };
