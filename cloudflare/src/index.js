@@ -11,7 +11,7 @@ import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from '.
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
-import { segmentSentence, matchItem, suggestOne, CATALOG_TOKENS, normName } from './segment.mjs';
+import { segmentSentence, matchItem, suggestOne, decidePick, CATALOG_TOKENS, normName } from './segment.mjs';
 import { pickThree } from './choices.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -2846,6 +2846,15 @@ async function symptomRows(env, sym, limit = 6) {
                   }
                   f._dbg = dbg;
                   if (best2) {
+                    // قرار الاختيار (قرار كيرلس ٢٠ ديسمبر): نسبة سكور ١.٥ + تغطية اسم ٦٠٪ + حارس العبوة.
+                    let dec = null;
+                    try { dec = decidePick(f.q, best2, cands); } catch (e) { dec = null; }
+                    f._pick = dec;
+                    if (dec && dec.pick && Number(dec.pick.id) !== Number(best2.id)) best2 = dec.pick;
+                    if (dec && dec.action === 'ask') {
+                      f._dbg.why = 'pick:' + dec.reason;
+                      mi = { match: false, missing: [], reason: dec.reason };
+                    } else {
                     price[Number(best2.id)] = best2;
                     row = best2;
                     if (fixes.size) f.q = String(f.q).split(' ').map((w) => fixes.get(w) || w).join(' ');
@@ -2853,6 +2862,7 @@ async function symptomRows(env, sym, limit = 6) {
                       name_ar: best2.name_ar, price_cents: Number(best2.price_cents), image_url: f.product ? f.product.image_url : '' };
                     f.exact = true;
                     mi = { match: true, missing: [], reason: 'ok' };
+                    }
                   }
                 } catch (e) {
                   // الكاتش الصامت ده هو اللي خبّى عطل FTS: ReferenceError كان بيوقع اللوب كله
@@ -2864,14 +2874,36 @@ async function symptomRows(env, sym, limit = 6) {
             }
             f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
             // براند لوحده بيدل على أكتر من صنف: «بنادول» = ٩ SKUs. اختيار من ٣، مش تخمين واحد منهم.
-            let ambig = false;
-            if (mi.match && toksOf(f.q).length === 1) {
-              try {
-                const c1 = await env.DB.prepare("SELECT count(*) c FROM postings WHERE token = ? AND field = 'name'").bind(toksOf(f.q)[0]).first();
-                if (c1 && Number(c1.c) > 1) { ambig = true; mi = { match: false, missing: [], reason: 'ambiguous_brand' }; }
-              } catch (e) {}
+            // الاسم المختصر بقى قرار داخل decidePick (نسبة سكور + تغطية اسم + حارس عبوة).
+            const ambig = false;
+            // **حارس واحد على المسارين**: البند ممكن يوصله مطابق من بحث assistant.js قبل
+            // ما الاسترجاع هنا يشتغل، فقرار الاختيار كان بيتخطى (نفس العطل: مسارين لسلوك واحد).
+            // كل بند بيدخل السلة بيعدّي decidePick، سواء جه من فوق أو من تحت.
+            let okAdd = !!(f.exact && mi.match && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0);
+            if (okAdd) {
+              let dec = f._pick || null;
+              if (!dec) {
+                const cs = [{ id: Number(row.id), merchant_id: Number(row.merchant_id),
+                  name_ar: row.name_ar || (f.product && f.product.name_ar), price_cents: Number(row.price_cents) }];
+                for (const r of (f.rows || [])) {
+                  const id = Number(r.product_id || r.id);
+                  if (id && !cs.some((x) => x.id === id)) cs.push({ id, merchant_id: Number(r.merchant_id),
+                    name_ar: r.name_ar, price_cents: Number(r.price_cents) });
+                }
+                try { dec = decidePick(f.q, cs[0], cs); } catch (e) { dec = null; }
+                f._pick = dec;
+              }
+              if (dec && dec.action === 'ask') { okAdd = false; f.match_reason = dec.reason; mi = { match: false, missing: [], reason: dec.reason }; }
+              else if (dec && dec.pick && Number(dec.pick.id) !== Number(row.id)) {
+                const pr = price[Number(dec.pick.id)];
+                if (pr && Number(pr.in_stock) !== 0 && Number(pr.price_cents) > 0) {
+                  row = pr;
+                  f.product = { product_id: Number(pr.id), merchant_id: Number(pr.merchant_id), name_ar: pr.name_ar,
+                    price_cents: Number(pr.price_cents), image_url: f.product ? f.product.image_url : '' };
+                } else { okAdd = false; f.match_reason = 'pack_unpriced'; mi = { match: false, missing: [], reason: 'pack_unpriced' }; }
+              }
             }
-            if (f.exact && mi.match && !ambig && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0) {
+            if (okAdd) {
               const qty = qtyOf(f.qty);
               cartItems.push({ merchant_id: Number(row.merchant_id), product_id: Number(row.id), qty });
               totalCents += Number(row.price_cents) * qty;
@@ -2992,7 +3024,9 @@ async function symptomRows(env, sym, limit = 6) {
                 cart_product: inCart ? { product_id: Number(row.id), name_ar: row.name_ar || f.product.name_ar,
                   price_cents: Number(row.price_cents), qty: inCart.qty } : null,
                 match: !!f.match, match_reason: f.match_reason || null, missing: f.missing || [],
-                ...(FTS_DEBUG ? { _fts: f._ftsIds || null, _q: f._ftsQ || null, _dbg: f._dbg || null } : {}) };
+                ...(FTS_DEBUG ? { _fts: f._ftsIds || null, _q: f._ftsQ || null, _dbg: f._dbg || null,
+                  _pick: f._pick ? { a: f._pick.action, r: f._pick.reason || null, ratio: f._pick.ratio === Infinity ? 999 : +(f._pick.ratio || 0).toFixed(2),
+                    cov: +(f._pick.nameCov || 0).toFixed(2) } : null } : {}) };
             }),
             ask_choices: askChoices,
             ...(FTS_DEBUG ? { _retr_err: RETR_ERR } : {}),

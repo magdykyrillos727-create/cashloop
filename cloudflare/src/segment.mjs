@@ -327,9 +327,15 @@ export function matchItem(q, productName, opts = {}) {
   }
   if (missing.length) return { match: false, missing, reason: 'missing_words' };
   // أي رقم في البند لازم يكون في اسم المنتج: «باريكتوماب 4» مش «باريكتوماب 2 مجم».
+  // **بالعدد مش بالعضوية**: «كوفابريندو 10/10» كان بيقبل «10/5 مجم» لأن ١٠ موجودة مرة واحدة
+  // في الاسم (Set). الرقم اللي البند قاله لازم يتكرر في الاسم بنفس العدد.
   const reqNums = (normName(q).match(/\d+([.,]\d+)?/gu) || []);
-  const gotNums = new Set((normName(productName).match(/\d+([.,]\d+)?/gu) || []));
-  const numMissing = reqNums.filter((n) => !gotNums.has(n));
+  const gotCount = new Map();
+  for (const n of (normName(productName).match(/\d+([.,]\d+)?/gu) || [])) gotCount.set(n, (gotCount.get(n) || 0) + 1);
+  const numMissing = [];
+  const need = new Map();
+  for (const n of reqNums) need.set(n, (need.get(n) || 0) + 1);
+  for (const [n, k] of need) if ((gotCount.get(n) || 0) < k) numMissing.push(n);
   if (numMissing.length) return { match: false, missing: numMissing, reason: 'number_mismatch' };
   // كل توكن مميّز في اسم المنتج لازم يكون مطلوب: «بيتاكلوتري **بلس**» و«اسود و**فضي**» مش اللي اتطلب.
   // كلمات وصفية مقفولة: مش بتغيّر هوية المنتج، فمسموح تزيد في اسم المنتج من غير ما يتطلبها البند.
@@ -374,6 +380,89 @@ export function matchItem(q, productName, opts = {}) {
 const HARD_IDENTITY = new Set(['اكسترا','فورت','ماكس','جونيور','بلص','بلس','كافيين','سودوافيدرين','سودوإيفيدرين','اطفال','رضع','ادفانس'].map((t) => normName(t)));
 const COSMETIC = new Set(['ريحه','رائحه','عطر','لافندر','ياسمين','روز','ورد','ليمون','برتقال','تفاح','فانيلا','فانيليا','شوكولاته','كراميل','عسل','نعناع','بابونج','صندل','مسك','فواكه','خوخ','فراوله','مانجا','جوز','هند','بندق','لوز','زيتون','مدخن','حار','حلو','مالح'].map((t) => normName(t)));
 const COSMETIC_SECTORS = /صابون|شامبو|منظف|معطر|مزيل|كريم|لوشن|جل|شاي|عصير|بسكويت|شيبسي|جبن|لبن|زبادي|مكرونه|ارز|سكر|زيت|معلب|مجمّد|مجمد/u;
+
+// ── قرار الاختيار: نسبة السكور + تغطية الاسم + حارس العبوة ────────────────────
+// قرار كيرلس (٢٠ ديسمبر): المختصر مش تخمين. البند يدخل السلة بس لو
+// (أ) سكوره ≥ ١.٥ × سكور التالي، و(ب) كلمات البند تغطي ≥ ٦٠٪ من كلمات اسم المرشح.
+// إلا لو أول ٣ نفس المنتج بعبوة مختلفة وحجمهم معروف → أرخص سعر وحدة، من غير سؤال.
+const FORM_WORDS = new Set(['قرص','اقراص','كبسوله','كبسولات','فيال','امبول','امبولات','شراب','مرهم',
+  'قطره','قطرات','لبوس','كريم','جيل','بخاخ','سبراي','ساشيه','اكياس','شيكاره','امبوله']);
+const SIZE_UNIT = { 'مجم':'mg','مج':'mg','mg':'mg','جم':'g','جرام':'g','g':'g','مل':'ml','مليلتر':'ml','ml':'ml',
+  'قرص':'count','اقراص':'count','كبسوله':'count','كبسولات':'count','فيال':'count','امبول':'count',
+  'قطعه':'count','قطع':'count','شريط':'count','شرايط':'count' };
+export function sizeOf(name) {
+  // الحجم من الاسم نفسه بس. مفيش حجم → null، والقرار سؤال مش تخمين.
+  const t = arDigits(normName(name));
+  const R = /(\d+(?:\.\d+)?)\s*(مجم|مج|mg|جم|جرام|g|مل|مليلتر|ml|قرص|اقراص|كبسوله|كبسولات|فيال|امبول|قطعه|قطع|شريط|شرايط)/giu;
+  const got = {};
+  let m;
+  while ((m = R.exec(t))) {
+    const cls = SIZE_UNIT[m[2].toLowerCase()] || SIZE_UNIT[m[2]] || null;
+    if (!cls) continue;
+    const n = Number(m[1]);
+    if (!(n > 0)) continue;
+    if (!got[cls] || n > got[cls]) got[cls] = n;
+  }
+  // العدّ (عدد الأقراص) أدقّ من الجرعة في مقارنة العبوة، وبعده الحجم، وبعده الوزن.
+  for (const cls of ['count', 'ml', 'g', 'mg']) if (got[cls]) return { cls, n: got[cls] };
+  return null;
+}
+const unitPrice = (c, sz) => Math.round(Number(c.price_cents) / sz.n);
+export function decidePick(q, matched, cands, opts = {}) {
+  const RATIO = Number(opts.ratio || 1.5);
+  const COVER = Number(opts.cover || 0.6);
+  const qn = normName(q);
+  const qt = qn.split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
+  if (!qt.length) return { action: 'add', reason: 'empty_q' };
+  const list = (cands && cands.length ? cands : [matched]).map((c) => {
+    const nm = normName(c.name_ar);
+    const nt = nm.split(' ').filter(Boolean);
+    let hit = 0;
+    for (const t of qt) { const alts = SYN[t] || [t]; if (alts.some((a) => nm.includes(a))) hit++; }
+    const cov = hit / qt.length;
+    const extra = Math.max(0, nt.length - hit);
+    return { c, nt, hit, cov, extra, score: cov / (1 + 0.35 * extra) };
+  });
+  list.sort((a, b) => (b.score - a.score) || (Number(a.c.price_cents) - Number(b.c.price_cents)));
+  const s0 = list[0].score;
+  const s1 = list[1] ? list[1].score : 0;
+  const ratio = s1 > 0 ? s0 / s1 : Infinity;
+  const nameCov = list[0].hit / Math.max(1, list[0].nt.length);
+  const top = list.find((x) => Number(x.c.id) === Number(matched.id)) || list[0];
+  // صف عام بنفس الاسم بالظبط وفوقه نسخ بأوصاف: «فستان نسائي» موجود كصف، والكاتالوج فيه
+  // «فستان نسائي كم قصير - أخضر». الاسم المطابق حرفيًا مش دليل كفاية → سؤال.
+  const isPrefixOf = (a, b) => b.nt.length > a.nt.length && a.nt.every((t, i) => b.nt[i] === t);
+  const generic = list.filter((y) => y !== top && isPrefixOf(top, y)).length;
+  if (ratio >= RATIO && nameCov >= COVER && generic < 2) return { action: 'add', pick: matched, ratio, nameCov };
+  if (ratio >= RATIO && nameCov >= COVER && generic >= 2) return { action: 'ask', reason: 'generic_variant', ratio, nameCov, generic };
+  // حارس العبوة: نفس المنتج بعبوات مختلفة → أرخص سعر وحدة، مش سؤال.
+  const baseOf = (x) => x.nt.filter((t) => !/^\d+(\.\d+)?$/.test(t) && !UNITWORDS.has(t)
+    && !FORM_WORDS.has(t) && !SIZE_UNIT[t]).join(' ');
+  const b0 = baseOf(top);
+  // الجرعة جزء من هوية المنتج: «٤٠ مجم» و«٢٠ مجم» منتجين مختلفين، مش عبوة مختلفة.
+  const doseKey = (name) => [...doseSig(name)].filter((x) => !/^(count|range:count)/.test(x)).sort().join('|');
+  // البند بيحدّد العبوة بس لو قال **عدد/وحدة** («٢٤ قرص»، «١٠ اقراص»). رقم جرعة لوحده
+  // («باوريكتا 10مجم») مش اختيار عبوة، والحارس لازم يشتغل أو يسأل.
+  const qHasCount = [...doseSig(q)].some((x) => /^(count|range:count)/.test(x));
+  const qDigits = /\d/.test(arDigits(normName(q)));
+  // الحارس بيشتغل على **كل** المرشحين بنفس الاسم الأساسي، مش أول ٣ بس: أول ٣ ممكن
+  // يكونوا عبوة واحدة والكاتالوج فيه جرعة تانية برّه أول ٣ — الاختيار ساعتها تخمين.
+  const group = b0 ? list.filter((x) => baseOf(x) === b0) : [];
+  if (group.length >= 2) {
+    const doses = new Set(group.map((x) => doseKey(x.c.name_ar)));
+    // لو العميل قال رقم (٥ مجم / ٢٤ قرص) يبقى اختار هو — الحارس مابيغيّرش اختياره.
+    if (qHasCount) return { action: 'add', pick: matched, reason: 'q_has_count', ratio, nameCov };
+    if (doses.size > 1) return { action: 'ask', reason: 'dose_ambiguous', ratio, nameCov, doses: doses.size };
+    const sized = group.filter((x) => sizeOf(x.c.name_ar));
+    if (sized.length !== group.length) return { action: 'ask', reason: 'pack_unknown', ratio, nameCov };
+    const cls = sizeOf(sized[0].c.name_ar).cls;
+    if (!sized.every((x) => sizeOf(x.c.name_ar).cls === cls)) return { action: 'ask', reason: 'pack_unknown', ratio, nameCov };
+    sized.sort((a, b) => unitPrice(a.c, sizeOf(a.c.name_ar)) - unitPrice(b.c, sizeOf(b.c.name_ar)));
+    return { action: 'add', pick: sized[0].c, reason: 'pack_cheapest', ratio, nameCov,
+      size_cls: cls, size_n: sizeOf(sized[0].c.name_ar).n, group: group.length };
+  }
+  return { action: 'ask', reason: nameCov < COVER ? 'name_coverage' : 'low_score_ratio', ratio, nameCov };
+}
 
 export function suggestOne(q, candidates, opts = {}) {
   const base = normName(q).split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
