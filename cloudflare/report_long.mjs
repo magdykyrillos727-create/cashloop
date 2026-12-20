@@ -1,0 +1,55 @@
+import fs from 'node:fs';
+const d = JSON.parse(fs.readFileSync('/tmp/long_matrix.json', 'utf8'));
+const s = d.summary;
+const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[^\p{L}\p{N} ]+/gu,' ').replace(/\s+/g,' ').trim();
+const toks = (x) => nm(x).split(' ').filter((t) => t.length > 1);
+const ov = (a, b) => { const w = toks(a), g = new Set(toks(b)); return w.filter((t) => g.has(t)).length / Math.max(1, Math.min(w.length, Math.max(1, g.size))); };
+const L = []; const A = (x) => L.push(x);
+A('# الجمل الطويلة — ٥٠ جملة · ٢٧٠ بند (قياس محلي)'); A('');
+A('مصفوفة جيمناي (٥ مجموعات × ١٠). الطول ثابت ٥ في ٤٠ جملة، و٧ في ١٠. كله محلي. **صفر طلبات D1.**'); A('');
+A('## ١) الأرقام'); A('');
+A('| المقياس | القيمة |'); A('|---|---|');
+A(`| جمل | ${s.sentences} |`);
+A(`| بنود | ${s.items} (${s.normal_items} عادية + ${s.vague_items} مبهمة) |`);
+A(`| مطابقة البند | **${s.item_match_pct}٪** |`);
+A(`| **جملة صح بالكامل** | **${s.full_sentences} (${s.full_pct}٪)** |`);
+A(`| نجاح جزئي | ${s.partial_sentences} (${+(100*s.partial_sentences/s.sentences).toFixed(0)}٪) |`);
+A(`| فشل كامل | **${s.failed_sentences}** |`); A('');
+A('## ٢) اختبار التجميع (الحاسم)'); A('');
+A(`- نجاح البند: **${(s.item_match_pct/100).toFixed(3)}**`);
+A(`- لو الفشل مستقل: P(٥ صح) = **${s.expected_if_independent_5}٪**`);
+A(`- اللي اتقاس فعلًا: **${s.full_pct}٪**`); A('');
+A(s.full_pct >= s.expected_if_independent_5
+  ? `**مفيش تعاقب سلبي.** الحقيقي (${s.full_pct}٪) **أعلى** من الاستقلال (${s.expected_if_independent_5}٪): الفشل مش بيتضاعف مع الطول، ومش بيتجمّع في آخر الجملة (جدول المواضع تحت).`
+  : '**فيه تعاقب سلبي** — الحقيقي أقل من الاستقلال.'); A('');
+A('## ٣) المجموعات'); A('');
+A('| المجموعة | جمل | صح بالكامل | جزئي | فشل | بنود | نجح |'); A('|---|---|---|---|---|---|---|');
+for (const [g, v] of Object.entries(s.by_group)) A(`| ${g} | ${v.sentences} | ${v.full} | ${v.partial} | ${v.fail} | ${v.items} | ${v.ok} (${+(100*v.ok/v.items).toFixed(0)}٪) |`);
+A(''); A('## ٤) المواضع'); A('');
+A('| الموضع | بنود | نجح | النسبة |'); A('|---|---|---|---|');
+for (const [p, v] of Object.entries(s.by_pos)) A(`| ${p} | ${v.n} | ${v.ok} | ${+(100*v.ok/v.n).toFixed(0)}٪ |`);
+A(''); A('## ٥) مصدر الفشل'); A('');
+A('| المصدر | بنود |'); A('|---|---|');
+for (const [k, v] of Object.entries(s.by_source)) A(`| ${k} | ${v} |`);
+A(`| **ترتيب (بند اتسند لمكان غلط)** | **${s.misplaced}** |`); A('');
+A(`الأحكام: ${Object.entries(s.verdicts).map(([k, v]) => `${k} ${v}`).join(' · ')}`); A('');
+A('## ٦) صفات اسم المنتج مقابل المطابقة'); A('');
+A('| الصفة | نسبة المطابقة |'); A('|---|---|');
+for (const [k, v] of Object.entries(s.catalog)) if (v !== null) A(`| ${k} | ${v}٪ |`);
+A(''); A('## ٧) الـ٣٢ بند المفقودين'); A('');
+const miss = d.results.flatMap((r) => r.lines).filter((l) => l.verdict === 'missing');
+let merged = 0, dropped = 0;
+for (const l of miss) {
+  const r = d.results.find((x) => x.lines.includes(l));
+  const qs = (r ? r.lines : []).map((x) => x.q).filter(Boolean);
+  if (qs.some((q) => ov(l.want, q) >= 0.4)) merged++; else dropped++;
+}
+A(`- **اتلزقوا ببند تاني (دمج): ${merged}**`); A(`- **اتشالوا خالص (إسقاط): ${dropped}**`); A('');
+A('| # | المجموعة | الموضع | المطلوب | البند اللي اتقال |'); A('|---|---|---|---|---|');
+miss.forEach((l, i) => A(`| ${i + 1} | ${l.group} | ${l.pos} | ${l.want} | ${l.line} |`));
+A(''); A('## ٨) اللي مش اتأكد'); A('');
+A('- الأرقام على **الكتالوج المحلي بعد تنضيف `name_search`**، مش على اللايف.');
+A('- `has_latin` على ٩ بنود بس — مؤشر مش حكم.');
+A('- المجموعة (ج) فيها ٢٠ بند مبهم مقصود، فمعدلها ٥٠٪ مش فشل.');
+fs.writeFileSync('/downloads/cashloop-long-sentences.md', L.join('\n'));
+console.log(JSON.stringify({ merged, dropped, full_pct: s.full_pct, expected: s.expected_if_independent_5 }));

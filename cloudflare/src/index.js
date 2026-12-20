@@ -2585,6 +2585,9 @@ async function symptomRows(env, sym, limit = 6) {
           let totalCents = 0;
           const askList = [];
           for (const f of found) {
+            // HAS_POSTINGS على مستوى الموديول: بند فشل بيحوّله false، والبند اللي بعده على نفس
+            // العزل بيشوف false فيتخطى الاسترجاع كله. التصفير لكل بند بيقفل التسريب بين البنود.
+            HAS_POSTINGS = null;
             let row = f.product ? price[Number(f.product.product_id)] : null;
             // حارس المطابقة بعد الإضافة (طلب كيرلس): المنتج اللي في السلة نفسه بيتطابق مع البند،
             // بالكلمات المهمة والمرادفات. مش مطابق → مايدخلش السلة، يروح «تقصد كذا؟».

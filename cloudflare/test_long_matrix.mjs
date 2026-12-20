@@ -1,0 +1,122 @@
+// مصفوفة الجمل الطويلة: ٥ مجموعات × ١٠. وين الفشل: تقطيع/مطابقة/ترتيب،
+// واختبار التجميع: P(الجملة كلها صح) مقابل (نجاح البند)^٥. كله محلي.
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import worker from './src/index.js';
+
+const DBFILE = process.env.CL_DB || '/tmp/bench.db';
+const CASES = process.env.CASES || 'bank/bench/long-matrix.json';
+const OUT = process.env.OUT || '/tmp/long_matrix.json';
+const db = new Database(DBFILE, { readonly: true });
+class Stmt {
+  constructor(d, sql, args = []) { this.d = d; this.sql = sql; this.args = args; }
+  bind(...a) { return new Stmt(this.d, this.sql, a.map((v) => (v === undefined ? null : v))); }
+  async first() { const r = this.d.prepare(this.sql).get(...this.args); return r === undefined ? null : r; }
+  async all() { return { results: this.d.prepare(this.sql).all(...this.args) }; }
+  async run() { const r = this.d.prepare(this.sql).run(...this.args); return { meta: { changes: r.changes, last_row_id: r.lastInsertRowid } }; }
+  _raw() { return this.d.prepare(this.sql).run(...this.args); }
+}
+const kv = () => ({ get: async () => null, put: async () => {}, delete: async () => {}, list: async () => ({ keys: [] }) });
+const env = { DB: { prepare: (s) => new Stmt(db, s), batch: async () => [], exec: async (s) => db.exec(s) },
+  SEARCH_CORE: '0', PHONE_REQUIRED: '0', GATE_MODE: 'off', MULTI_ITEMS: '1', FTS_DEBUG: '1' };
+for (const k of ['CACHE','KV','SESSIONS','CASHLOOP_BANK','BANK','BUCKET','R2','ASSETS']) env[k] = kv();
+
+const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
+  .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+const toks = (x) => nm(x).split(' ').filter((t) => t.length > 1);
+const overlap = (a, b) => {
+  const want = toks(a), got = new Set(toks(b));
+  const hit = want.filter((t) => got.has(t)).length;
+  return hit / Math.max(1, Math.min(want.length, Math.max(1, got.size)));
+};
+const info = new Map(db.prepare('SELECT id, name_ar, active_ingredient FROM products').all().map((r) => [Number(r.id), r]));
+
+const data = JSON.parse(fs.readFileSync(CASES, 'utf8'));
+const cases = data.cases;
+const results = [];
+let idx = 0;
+async function runOne(c) {
+  let body = null, err = null;
+  const t0 = Date.now();
+  try {
+    const req = new Request('https://x/assistant/voice', { method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://cashloop.pages.dev', 'user-agent': 'Mozilla/5.0 matrix' },
+      body: JSON.stringify({ text: c.text }) });
+    body = await (await worker.fetch(req, env, { waitUntil() {}, passThroughOnException() {} })).json();
+  } catch (e) { err = String((e && e.message) || e); }
+  const ms = Date.now() - t0;
+  const multi = (body && body.multi) || [];
+  const asks = (body && body.ask) || [];
+  const assign = new Map();
+  let j = 0;
+  for (let k = 0; k < c.items.length && j < multi.length; k++) {
+    const it = c.items[k];
+    if (it.transform === 'vague') continue;
+    if (overlap(it.name_ar, multi[j].q) >= 0.5) { assign.set(k, multi[j]); j++; }
+  }
+  const lines = c.items.map((it, k) => {
+    const m = assign.get(k) || null;
+    const cp = m && m.cart_product ? m.cart_product : null;
+    let verdict, why, ok = false;
+    if (it.transform === 'vague') {
+      if (cp) { verdict = 'unexpected_match'; why = 'vague_landed_in_cart'; }
+      else if (asks.some((a) => overlap(it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_as_expected'; ok = true; }
+      else { verdict = 'missing'; why = 'vague_dropped'; }
+    } else if (cp && Number(cp.product_id) === Number(it.id)) { verdict = 'match'; why = 'ok'; ok = true; }
+    else if (cp) { verdict = 'wrong'; why = (m && m.match_reason) || 'wrong_product'; }
+    else if (m) { verdict = 'asked'; why = m.match_reason || 'asked'; }
+    else if (asks.some((a) => overlap(it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_in_text'; }
+    else { verdict = 'missing'; why = 'not_in_reply'; }
+    const source = verdict === 'missing' ? 'تقطيع' : (verdict === 'wrong' || verdict === 'unexpected_match') ? 'مطابقة' : (verdict === 'asked' && !ok) ? 'مطابقة' : null;
+    const misplaced = !!(m && k + 1 < c.items.length && c.items[k + 1].transform !== 'vague' && overlap(c.items[k + 1].name_ar, m.q) > overlap(it.name_ar, m.q));
+    const p = it.id ? info.get(Number(it.id)) : null;
+    const name = p ? String(p.name_ar) : '';
+    return { pos: k + 1, group: c.group, want_id: it.id, want: it.name_ar, transform: it.transform,
+      got: cp ? cp.name_ar : null, verdict, why, ok, source, misplaced, line: it.line, q: m ? m.q : null,
+      fts_n: (m && m._fts) ? m._fts.length : 0,
+      cat: it.category, name_tokens: name ? name.split(/\s+/).length : null,
+      has_digits: name ? /\d/.test(name) : null, has_latin: name ? /[A-Za-z]/.test(name) : null,
+      has_punct: name ? /[+.\-_/()%]/.test(name) : null,
+      ingredient_empty: p ? !p.active_ingredient : null };
+  });
+  return { text: c.text, group: c.group, len: c.len, ms, err, lines, ok: lines.filter((l) => l.ok).length, total: lines.length };
+}
+const workers = Array.from({ length: 8 }, async () => { while (idx < cases.length) results.push(await runOne(cases[idx++])); });
+await Promise.all(workers);
+
+const all = results.flatMap((r) => r.lines);
+const normal = all.filter((l) => l.transform !== 'vague');
+const itemRate = normal.filter((l) => l.verdict === 'match').length / normal.length;
+const full = results.filter((r) => r.ok === r.total).length;
+const partial = results.filter((r) => r.ok > 0 && r.ok < r.total).length;
+const failed = results.filter((r) => r.ok === 0).length;
+const byGroup = {};
+for (const r of results) {
+  const g = byGroup[r.group] = byGroup[r.group] || { sentences: 0, full: 0, partial: 0, fail: 0, items: 0, ok: 0 };
+  g.sentences++; g.items += r.total; g.ok += r.ok;
+  if (r.ok === r.total) g.full++; else if (r.ok === 0) g.fail++; else g.partial++;
+}
+const byPos = {};
+for (const l of all) { const b = byPos[l.pos] = byPos[l.pos] || { n: 0, ok: 0 }; b.n++; if (l.ok) b.ok++; }
+const rate = (f) => { const a = normal.filter(f); return a.length ? +(100 * a.filter((l) => l.verdict === 'match').length / a.length).toFixed(1) : null; };
+const catalog = {
+  tokens_ge5: rate((l) => l.name_tokens >= 5), tokens_4: rate((l) => l.name_tokens === 4), tokens_le3: rate((l) => l.name_tokens <= 3),
+  has_digits: rate((l) => l.has_digits), no_digits: rate((l) => !l.has_digits),
+  has_latin: rate((l) => l.has_latin), no_latin: rate((l) => !l.has_latin),
+  has_punct: rate((l) => l.has_punct), no_punct: rate((l) => !l.has_punct),
+  short_name: rate((l) => l.name_tokens <= 2),
+  ingredient_empty: rate((l) => l.ingredient_empty), ingredient_present: rate((l) => !l.ingredient_empty),
+};
+const summary = {
+  sentences: results.length, items: all.length, normal_items: normal.length, vague_items: all.length - normal.length,
+  item_match_pct: +(100 * itemRate).toFixed(1),
+  full_sentences: full, partial_sentences: partial, failed_sentences: failed,
+  full_pct: +(100 * full / results.length).toFixed(1),
+  expected_if_independent_5: +(Math.pow(itemRate, 5) * 100).toFixed(1),
+  by_group: byGroup, by_pos: byPos, catalog,
+  by_source: all.filter((l) => l.source).reduce((a, l) => (a[l.source] = (a[l.source] || 0) + 1, a), {}),
+  misplaced: all.filter((l) => l.misplaced).length,
+  verdicts: all.reduce((a, l) => (a[l.verdict] = (a[l.verdict] || 0) + 1, a), {}),
+};
+fs.writeFileSync(OUT, JSON.stringify({ summary, results }, null, 1));
+console.log(JSON.stringify(summary, null, 1));
