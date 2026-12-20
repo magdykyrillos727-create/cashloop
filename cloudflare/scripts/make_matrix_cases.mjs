@@ -70,16 +70,21 @@ for (let n = 0; n < 10; n++) {
 }
 if (N200) {
   cases.length = 0;
-  const sizes = [5, 5, 6, 7, 8];
+  // ٥–٧ بنود بالظبط (طلب كيرلس ٢٠ ديسمبر: مصفوفة ١٠٠٠ جملة)، ومنتجات **مختلفة** في الجملة الواحدة.
+  const sizes = N200 >= 500 ? [5, 6, 7] : [5, 5, 6, 7, 8];
   for (let n = 0; n < N200; n++) {
     const len = sizes[n % sizes.length];
     const used = new Set();
+    const usedIds = new Set();
     const items = [];
     for (let k = 0; k < len; k++) {
       const fresh = cats.filter((c) => !used.has(c));
       const cat = (fresh.length && rnd() < 0.7) ? pick(fresh) : pick(cats);
       used.add(cat);
       let p = pick(byCat.get(cat));
+      // نفس المنتج مرتين في جملة واحدة بيخلي البند التاني بلا معنى — نستبدله بمنتج تاني من نفس القسم.
+      for (let tries = 0; tries < 40 && usedIds.has(Number(p.id)); tries++) p = pick(byCat.get(cat));
+      usedIds.add(Number(p.id));
       if (n % 5 === 0) { const cand = rows.filter((r) => /\d/.test(r.name_ar) && r.category === cat); if (cand.length) p = pick(cand); }
       if (n % 7 === 0) { const cand = rows.filter((r) => /[A-Za-z]/.test(r.name_ar) && r.category === cat); if (cand.length) p = pick(cand); }
       const r2 = rnd();
@@ -94,5 +99,6 @@ if (N200) {
     add(String.fromCharCode(65 + (n % 5)), items, n % 3 === 0 ? HEAVY : null);
   }
 }
-fs.writeFileSync('bank/bench/long-matrix.json', JSON.stringify({ seed: 771, n: cases.length, cases }, null, 1));
+const OUTC = process.env.OUT_CASES || 'bank/bench/long-matrix.json';
+fs.writeFileSync(OUTC, JSON.stringify({ seed: Number(process.env.SEED || 771), n: cases.length, cases }, null, 1));
 console.log(JSON.stringify({ cases: cases.length, byGroup: cases.reduce((a, c) => (a[c.group] = (a[c.group] || 0) + 1, a), {}), items: cases.reduce((n, c) => n + c.items.length, 0) }));

@@ -34,7 +34,12 @@ const overlap = (a, b) => {
 const info = new Map(db.prepare('SELECT id, name_ar, active_ingredient FROM products').all().map((r) => [Number(r.id), r]));
 
 const data = JSON.parse(fs.readFileSync(CASES, 'utf8'));
-const cases = data.cases;
+// شريحة من المصفوفة الكبيرة: SLICE=0:200 — القياس الكبير بيتقسم على كذا تشغيل، وبيتجمّع بعدين.
+let cases = data.cases;
+if (process.env.SLICE) {
+  const [a, b] = process.env.SLICE.split(':').map(Number);
+  cases = cases.slice(a || 0, b || cases.length);
+}
 const results = [];
 let idx = 0;
 async function runOne(c) {
