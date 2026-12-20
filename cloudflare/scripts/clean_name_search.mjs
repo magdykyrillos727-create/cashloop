@@ -12,9 +12,12 @@ const APPLY = process.argv.includes('--apply');
 const MAIN = import.meta.url === `file://${process.argv[1]}`;
 
 export function trimEdgePunct(x) {
-  // «+» في الأول/الآخر يتشال، وفي وسط الاسم يفضل (زي «بريميوم+»).
-  const EDGE = /^[.\-–—_/*#+\s]+|[.\-–—_/*#+\s]+$/gu;
-  return String(x || '').replace(EDGE, '');
+  const EDGE = /^[.\-–—_/*#+\s]+|[.\-–—_/*#\s]+$/gu;
+  let y = String(x || '').replace(EDGE, '');
+  // «+» في الآخر: يتشال بس لو مش ملزوق برقم — «صن سكرين 50+» الرقم جزء من الاسم،
+  // و«اسم+» علامة زيادة. ده فرق حقيقي مش تفصيلة.
+  y = y.replace(/(?<![0-9])\+\s*$/u, '');
+  return y.trim();
 }
 export function collapseSpaces(x) { return String(x || '').replace(/\s+/gu, ' ').trim(); }
 export function stripHidden(x) {

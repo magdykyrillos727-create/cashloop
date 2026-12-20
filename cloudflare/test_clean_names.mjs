@@ -10,6 +10,8 @@ assert.strictEqual(trimEdgePunct('#اسم#'), 'اسم');
 assert.strictEqual(trimEdgePunct('اسم-ثاني'), 'اسم-ثاني', 'a hyphen inside the name stays');
 assert.strictEqual(trimEdgePunct('سويسلاك بريميوم+ ايه آر'), 'سويسلاك بريميوم+ ايه آر', 'a + inside the name stays');
 assert.strictEqual(trimEdgePunct('محلول 0.9%'), 'محلول 0.9%', 'a percent sign stays');
+assert.strictEqual(trimEdgePunct('صن سكرين لوشن 50+'), 'صن سكرين لوشن 50+', 'SPF 50+ keeps its plus');
+assert.strictEqual(trimEdgePunct('اسم+'), 'اسم', 'a trailing plus after a letter goes');
 assert.strictEqual(collapseSpaces('روستيفو  غسول   فم'), 'روستيفو غسول فم');
 assert.strictEqual(stripHidden('اسم\u200B ثاني'), 'اسم ثاني');
 assert.strictEqual(stripHidden('اسم\u00A0ثاني'), 'اسمثاني');
