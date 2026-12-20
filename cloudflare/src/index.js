@@ -2511,7 +2511,7 @@ async function symptomRows(env, sym, limit = 6) {
         if (sym && !sym.negated && sym.say) { r.answer = sym.say; r.spoken = sym.say; r.symptom_say = true; }
         if (sym && !sym.negated && sym.product_note) r.product_note = sym.product_note;
         if (sym && !sym.negated && sym.shelf) r.shelf = { name: sym.shelf, nav_only: !!sym.shelf_nav_only };
-        if (sym && !sym.negated && !(r.items || []).length && !((r.suggestions || r.results || []).length)) {
+        if (sym && !sym.negated && (sym.category || (!(r.items || []).length && !((r.suggestions || r.results || []).length)))) {
           if (sym.category) {
             const rows = await symptomRows(env, sym, 6).catch(() => []);
             if (rows.length) {
