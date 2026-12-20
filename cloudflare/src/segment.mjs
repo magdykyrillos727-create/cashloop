@@ -68,7 +68,8 @@ function stripQty(part) {
   // الرقم جزء من الاسم لو قبله شرطة أو كلمة مقاس: «لمار كريمة طهي - 1 لتر»، «مقاس 5 - 58 قطعة».
   // من غير الحاجز ده «1 لتر» بيتشال ككمية، والبند يطابق عبوة تانية — منتج غلط مش سؤال.
   const before = part.slice(0, m.index);
-  const attrBefore = /(?:^|\s)(?:-|–|—|\||مقاس|رقم|حجم|وزن)\s*$/u.test(before);
+  // آخر كلمة قبل الرقم: «رقم التصميم 5»، «مقاس 5»، «كود 12» — الرقم خاصية مش كمية.
+  const attrBefore = /(?:^|\s)(?:-|–|—|\||مقاس|رقم|حجم|وزن|تصميم|التصميم|كود|الكود|موديل|الموديل|لون|اللون|شكل|الشكل|نمره|النمره)\s*$/u.test(before);
   if (attrBefore) return { q: part.trim(), qty: null };
   const after = part.slice(m.index + m[0].length);
   const tail = after.replace(/[\s\-–—.|]+/gu, '');
