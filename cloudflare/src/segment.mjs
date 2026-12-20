@@ -9,6 +9,10 @@
 //
 // اللي بيرجع: [{ q, qty }] بترتيب الجملة. مفيش تخمين منتج هنا — التقطيع بس.
 
+import { CATALOG_TOKENS } from './catalog-tokens.js';
+// كلمات الكتالوج نفسها، على مستوى الموديول: صفر استعلام في الطلب (الملف مبني من build_postings).
+// عضوية الكتالوج تغلب أي تخمين: «وريدي» و«ايه» كلمات منتجات، مش عطف ولا أداة سؤال.
+const CATALOG = new Set(CATALOG_TOKENS.split('\n'));
 const REQUEST_VERBS = /^(?:عايز|عاوز|عايزة|محتاج|محتاجة|هات|هاتي|أضف|اضف|ضيف|ضيفي|أريد|اريد|ابعت|ابعتلي)\s+/u;
 const SPLIT_RE = /\s*(?:و|مع|وكمان|وكل|وبرضه|وكذلك)\s+/u;
 // كلمات بتبدأ بـ«و» ومش عطف: قسم («والله»)، صفة («وحش»)، اسم منتج («ويفر»)، وأدوات.
@@ -114,7 +118,7 @@ export function segmentSentence(sentence, isProduct, isTok) {
     const BRAND_W = /^(وايت|ويفر|ويفي|وندز|وندر|ونجا|وول|واشنطن|وجبة|وسط|ورق|وزن|وجه|وقت|واحة|وادي|والد|وحدة|وحدات)/u;
     // كلمة موجودة في الكتالوج بنفس شكلها («وريدي»، «وحدة») مش عطف: كانت «وريـدي» بتتقسم
     // لـ«و» + «ريدي»، والبند الأول «محلول ملح» يطابق صنف تاني (٥٠٠ مل بدل ٥ مل) ويدخل السلة.
-    const wholeKnown = (isTok && isTok(t)) || (isProduct && isProduct(t));
+    const wholeKnown = (isTok && isTok(t)) || (isProduct && isProduct(t)) || CATALOG.has(normName(t));
     const shouldSplit = /^و/u.test(t) && t.length > 2 && !BRAND_W.test(t) && raw.length
       && !WAW_STOP.has(t)
       && !wholeKnown
@@ -136,7 +140,9 @@ export function segmentSentence(sentence, isProduct, isTok) {
       // **ايه** آر لبن اطفال» كان بيتحسب سؤال لأن «ايه» جزء من اسم المنتج (A.R)، فالبند كله يتشال
       // من غير أثر — العميل طلب ٥ حاجات والنظام رد على ٤.
       const qm = QUESTION_RE.exec(c.q);
-      if (qm && (qm.index === 0 || normName(c.q).split(' ').length <= 3)) return { q: c.q, qty: null, question: true };
+      // كلمة السؤال لو هي نفسها كلمة في الكتالوج («ايه» جوه «سويسلاك بريميوم ايه آر») → كلمة منتج.
+      const qIsProductWord = qm && CATALOG.has(normName(qm[0]));
+      if (qm && !qIsProductWord && (qm.index === 0 || normName(c.q).split(' ').length <= 3)) return { q: c.q, qty: null, question: true };
       const sq = stripQty(c.q);
       return { q: sq.q, qty: c.qty || sq.qty };
     })
