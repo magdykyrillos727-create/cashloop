@@ -11,18 +11,27 @@
 
 const REQUEST_VERBS = /^(?:عايز|عاوز|عايزة|محتاج|محتاجة|هات|هاتي|أضف|اضف|ضيف|ضيفي|أريد|اريد|ابعت|ابعتلي)\s+/u;
 const SPLIT_RE = /\s*(?:و|مع|وكمان|وكل|وبرضه|وكذلك)\s+/u;
-const QTY_RE = /(?:^|\s)(\d+|[٠-٩]+|اتنين|تلاتة|تلات|اربعة|أربعة|خمسة|خمس|ستة|ست|سبعة|سبع|تمان|تمانية|تسعة|تسع|عشرة|عشر)\s*(كيلو|كجم|جرام|جم|علبة|علب|كيس|اكياس|أكياس|شريط|شرايط|زجاجة|زجاجتين|برطمان|كرتونة|قرص|اقراص|أقراص)?/u;
+// كلمات بتبدأ بـ«و» ومش عطف: قسم («والله»)، صفة («وحش»)، اسم منتج («ويفر»)، وأدوات.
+const WAW_STOP = new Set(['واحد','ولو','والله','وجع','ورق','وش','ودن','واقف','وصل','وسخ','وقف','وحش','ولا','واخد','ومع','وبرضه','وكمان','وكل','وفيه','وكان','واحدة','ويفر','وصلت','وقت']);
+// الرقم كمية بس لو معاه وحدة، أو ≤ ٩٩، أو في أول البند. «بنادول ٥٠٠» رقمه جزء من الاسم مش كمية.
+const QTY_RE = /(?:^|\s)(\d+|[٠-٩]+|اتنين|تلاتة|تلات|اربعة|أربعة|خمسة|خمس|ستة|ست|سبعة|سبع|تمان|تمانية|تسعة|تسع|عشرة|عشر)(\s*(?:كيلو|كجم|جرام|جم|علبة|علب|كيس|اكياس|أكياس|شريط|شرايط|زجاجة|زجاجتين|برطمان|كرتونة|قرص|اقراص|أقراص))?/u;
+const UNIT_RE = /كيلو|كجم|جرام|جم|علبة|علب|كيس|اكياس|أكياس|شريط|شرايط|زجاجة|زجاجتين|برطمان|كرتونة|قرص|اقراص|أقراص/u;
 const WORD_NUM = { 'اتنين': 2, 'تلاتة': 3, 'تلات': 3, 'اربعة': 4, 'أربعة': 4, 'خمسة': 5, 'خمس': 5, 'ستة': 6, 'ست': 6, 'سبعة': 7, 'سبع': 7, 'تمان': 8, 'تمانية': 8, 'تسعة': 9, 'تسع': 9, 'عشرة': 10, 'عشر': 10 };
 
 function stripQty(part) {
   const m = QTY_RE.exec(part);
   if (!m) return { q: part.trim(), qty: null };
+  const atStart = m.index === 0;
+  const hasUnit = !!(m[2] && UNIT_RE.test(m[2]));
   const raw = m[1];
   const n = /^\d+$/.test(raw) ? Number(raw)
     : /^[٠-٩]+$/.test(raw) ? Number(raw.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))))
     : WORD_NUM[raw];
+  // رقم كبير من غير وحدة ومش في أول البند = جزء من اسم المنتج («بنادول ٥٠٠»، «ايبوبروفين ٤٠٠»)
+  if (!hasUnit && !atStart && n > 99) return { q: part.trim(), qty: null };
   const q = (part.slice(0, m.index) + ' ' + part.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
-  return { q: q || part.trim(), qty: n || null };
+  // الوحدة تتحفظ كنص: «2 كيلو» مش 2
+  return { q: q || part.trim(), qty: hasUnit ? (n + ' ' + String(m[2]).trim()) : String(n) };
 }
 
 // isProduct(text) بترجّع true لو النص اسم منتج موجود فعلًا في الكتالوج.
@@ -34,7 +43,11 @@ export function segmentSentence(sentence, isProduct) {
   const toks = s.split(/\s+/).filter(Boolean);
   const raw = [];
   for (const t of toks) {
-    if (/^و/u.test(t) && t.length > 2 && raw.length) { raw.push(t.slice(1)); continue; }
+    const shouldSplit = /^و/u.test(t) && t.length > 2 && raw.length
+      && !WAW_STOP.has(t)
+      && !(isProduct && isProduct(t))
+      && (!isProduct || isProduct(t.slice(1)) || isProduct('x'));
+    if (shouldSplit) { raw.push(t.slice(1)); continue; }
     if (raw.length) raw[raw.length - 1] += ' ' + t; else raw.push(t);
   }
   // لمّ الأجزاء اللي بتكوّن مع بعضها اسم منتج معروف (الثنائي المقدّس)
