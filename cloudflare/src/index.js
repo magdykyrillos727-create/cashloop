@@ -11,7 +11,7 @@ import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from '.
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
-import { segmentSentence, matchItem, suggestOne } from './segment.mjs';
+import { segmentSentence, matchItem, suggestOne, CATALOG_TOKENS, normName } from './segment.mjs';
 import { pickThree } from './choices.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -23,6 +23,7 @@ const ALLOWED = ['https://cashloop.pages.dev', 'https://cashloop-checkout.pages.
 // هل جدول postings موجود في القاعدة اللي بنتكلم معاها؟ علم على مستوى العزل عشان
 // ماندفعش تمن محاولة فاشلة في كل بند (ده اللي عمل 1102 على اللايف).
 let HAS_POSTINGS = null;
+const CATALOG_TOKENS_SET = new Set((CATALOG_TOKENS || '').split('\n'));
 
 const cors = (req) => {
   const o = req.headers.get('origin') || '';
@@ -615,6 +616,7 @@ const stripGeneric = (k) => {
 // keeps it. A database that has the rows instead - every test, and any local run - is read once the same way.
 let SKEL_IDX = null;
 let SKEL_LOADING = null;
+let SKEL_FAIL_AT = 0;
 // One line per product: [id, brand skeleton, whole-name skeleton, first letter, last letter of the brand]. The fuzzy
 // scan walks these 18k lines instead of the 600k keys: a name heard wrong is one edit from its own name, whichever
 // part of it was damaged.
@@ -1077,7 +1079,14 @@ function familyCardsFor(file, items) {
 async function loadSkelIndex(env) {
   if (SKEL_IDX) return SKEL_IDX;
   if (MODULE_INDEX && String((env && env.SKEL_FROM_DB) || '') !== '1') return adoptModuleIndex();
-  if (!SKEL_LOADING) SKEL_LOADING = buildSkelIndex(env).catch(() => null);
+  // فشل التحميل مايقفلش العزل للأبد: الوعد الفاشل كان بيفضل محفوظ فكل طلب بعد كده
+  // بياخد null على طول. بنصفّره عند الفشل، ومهلة دقيقة قبل إعادة المحاولة.
+  if (!SKEL_LOADING) {
+    SKEL_LOADING = buildSkelIndex(env)
+      .then((r) => { if (!r) { SKEL_LOADING = null; SKEL_FAIL_AT = Date.now(); } return r; })
+      .catch(() => { SKEL_LOADING = null; SKEL_FAIL_AT = Date.now(); return null; });
+  }
+  if (!SKEL_IDX && SKEL_FAIL_AT && Date.now() - SKEL_FAIL_AT < 60000) return null;
   return await SKEL_LOADING;
 }
 // Damerau-Levenshtein with an early cut: one transposition counts as one edit, because a transcriber swaps letters
@@ -2509,7 +2518,9 @@ async function symptomRows(env, sym, limit = 6) {
         // عدّاد على مستوى الجملة: تقدير مستقل لعدد البنود اللي العميل قالها (عدد أدوات العطف + ١)،
         // مش عدد الأجزاء الخارجة من التقطيع. الدمج بيخلّي ٢ داخل = ١ خارج، والعدّاد القديم ماكانش يشوفه.
         const CONJ_TOK = /^(?:و|وكمان|ومعاهم|ومعاها|ومعايا|وبرضه|وبعدين|وكذلك|وكل|وكذا)$/u;
-        const saidCount = 1 + gateSaid.split(/\s+/u).filter((t) => CONJ_TOK.test(t)).length;
+        // «ولبن» مش أداة عطف منفصلة، بس «لبن» كلمة كتالوج — فالتقدير بيعدّها بند كمان.
+        const saidCount = 1 + gateSaid.split(/\s+/u).filter((t) => CONJ_TOK.test(t)
+          || (/^و./u.test(t) && t.length > 2 && !/^وال/u.test(t) && CATALOG_TOKENS_SET.has(normName(t.slice(1))))).length;
         const tr = { in: segs.length, said: saidCount, out: 0, drop: [] };
         const items = segs.filter((x) => x && x.q && !x.question && !x.dropped);
         for (const s of segs) {
@@ -2939,9 +2950,21 @@ async function symptomRows(env, sym, limit = 6) {
             askList.push({ q: d.text || '؟', qty: null, match_reason: d.why === 'question' ? 'question' : 'not_understood', product: null });
           }
           tr.out = found.length + tr.drop.length;
-          tr.missing = Math.max(0, tr.said - tr.out);
-          if (tr.in !== tr.out || tr.missing > 0) {
-            try { console.log(JSON.stringify({ e: 'drop', n: tr.missing || (tr.in - tr.out), said: tr.said, out: tr.out })); } catch (x) {}
+          // مقارنة **محتوى** مش أعداد: بصمة = أول توكنين مطبّعين. بند في الجملة مش في الرد = مفقود،
+          // وبند في الرد مش من أي بند = مقسوم زيادة. الاتنين بيتسجلوا.
+          const fp = (x) => toksOf(x).slice(0, 2).join(' ');
+          const itemFps = items.map((it) => fp(it.q));
+          const replyFps = found.map((f) => fp(f.q));
+          const near = (a, b) => !!a && !!b && (a === b || a.startsWith(b) || b.startsWith(a));
+          const missing = itemFps.filter((a) => !replyFps.some((b) => near(a, b)));
+          const extra = replyFps.filter((b) => !itemFps.some((a) => near(a, b)));
+          tr.missing = missing.length + tr.drop.length;
+          tr.extra = extra.length;
+          // تقدير العميل (عدد أدوات العطف + ١) مقابل الأجزاء: فرق هنا = دمج في التقطيع،
+          // وهو الحالة اللي مقارنة البصمات مش بتشوفها (بندان بقوا بند واحد قبل الرد).
+          tr.merged = Math.max(0, tr.said - tr.in);
+          if (tr.missing || tr.extra || tr.merged) {
+            try { console.log(JSON.stringify({ e: 'drop', missing: tr.missing, extra: tr.extra, merged: tr.merged, said: tr.said, segs: tr.in, out: tr.out })); } catch (x) {}
           }
           const askChoices = [];
           for (const f of askList) {
