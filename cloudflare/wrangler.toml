@@ -11,9 +11,9 @@ database_id = "afba0d2c-0e03-4a5e-ac9c-9e137ff162ca"
 # بنك الأسماء على Workers KV: ٢٦٠ مفتاح (manifest · bloom · hot · dict · s000..s255) — ٧٨ ميجا.
 # بيتفعّل بس لما الصلاحية تيجي: `npx wrangler kv:namespace create CASHLOOP_BANK` وبعدها
 # شيل التعليق وحط الـid. من غير الربط ده المساعد بيشتغل عادي، و/live/bank بيرجّع bound:false.
-# [[kv_namespaces]]
-# binding = "BANK"
-# id = "<namespace id>"
+[[kv_namespaces]]
+binding = "BANK"
+id = "7e35ef1fc062437393fd7d51b33d2078"
 
 [observability]
 enabled = true
