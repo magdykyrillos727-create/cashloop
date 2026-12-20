@@ -127,14 +127,20 @@ export function segmentSentence(sentence, isProduct, isTok) {
     // «وايتوال»: BRAND_W شافتها «وايت…» فمقسمتهاش، والاسم الحقيقي «ايتوال» والواو عطف —
     // فبندين اتلزقوا في بند واحد وواحد منهم اختفى. عضوية الكتالوج تغلب قايمة البراندات.
     const restIsCat = CATALOG.has(normName(rest)) && !CATALOG.has(normName(t));
+    // «ولبن» نفسها ممكن تكون توكن في الكتالوج (من اسم مركّب)، فـrestIsCat بتفشل.
+    const restKnown = CATALOG.has(normName(rest));
     // «و» جوه اسم طويل مش عطف: «سعودي دبوس دجاج متبل بالبيض **والبقسماط**» اسم واحد،
     // و«لوريال … للشعر العادي **والجاف**» كمان. القطع لما الجزء الحالي قصير (≤٢ كلمة) أو الكلمة أداة عطف صريحة.
-    const curWords = raw.length ? String(raw[raw.length - 1]).split(/\s+/u).filter(Boolean).length : 0;
+    const cur = raw.length ? String(raw[raw.length - 1]) : '';
+    const curWords = cur.split(/\s+/u).filter(Boolean).length;
+    // الجزء الحالي «خلص» لو فيه حجم/عدد أو شرطة: «…بالقشطة - 240 جم» خلص، فـ«ولبن» بند جديد.
+    // «سعودي دبوس دجاج متبل بالبيض» لسه مكمّل، فـ«والبقسماط» جزء من الاسم.
+    const curDone = /(\d+\s*(?:جم|مل|مجم|مج|كجم|كيلو|لتر|قرص|كبسول|قطعه|قطعة|شريط|كيس|اكياس|فيال|امبول|عبوه|علبه)|[-|])/u.test(cur);
     const shouldSplit = /^و/u.test(t) && t.length > 2 && (!BRAND_W.test(t) || restIsCat) && raw.length
       && !WAW_STOP.has(t)
-      && !wholeKnown
-      && (CONJ.has(t) || !/^وال/u.test(t) || curWords <= 2)
-      && (restIsCat || knownRest || !isProduct);
+      && (!wholeKnown || (curDone && restKnown))
+      && (CONJ.has(t) || curDone || !/^وال/u.test(t) || curWords <= 2)
+      && (restIsCat || restKnown || knownRest || !isProduct);
     if (shouldSplit) { raw.push(rest); continue; }
     if (raw.length) raw[raw.length - 1] += ' ' + t; else raw.push(t);
   }

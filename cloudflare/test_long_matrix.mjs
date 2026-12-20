@@ -51,7 +51,9 @@ async function runOne(c) {
   let j = 0;
   for (let k = 0; k < c.items.length && j < multi.length; k++) {
     const it = c.items[k];
-    if (it.transform === 'vague') continue;
+    // البند المبهم بياخد سطره في الرد برضه: من غير ما نستهلكه، j بيفضل واقف
+    // وكل البنود اللي بعده تتحسب مفقودة غلط.
+    if (it.transform === 'vague') { if (multi[j] && overlap(it.name_ar, multi[j].q) >= 0.5) j++; continue; }
     if (overlap(it.name_ar, multi[j].q) >= 0.5) { assign.set(k, multi[j]); j++; }
   }
   const lines = c.items.map((it, k) => {
