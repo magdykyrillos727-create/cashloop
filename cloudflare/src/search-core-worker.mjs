@@ -11,6 +11,7 @@
 // against new data. Nothing is installed in a global and nothing depends on when a module was imported.
 import { init } from './search-core-8f564d13.mjs';
 import { matchSymptom } from './symptom-index.mjs';
+import { buildIndex, matchV2 } from './symptom-match-v2.mjs';
 import { makeClassifier, NEED } from './classify.mjs';
 
 const CACHE = { origin: '', fp: '', files: new Map() };
@@ -170,7 +171,7 @@ export async function escalationFor(env, q) {
 
 
 // جدول الأعراض (٤٠٠ عَرَض · ١٧٩٦ صياغة) منشور على نفس أصل الموقع، وبيتكاش ٦٠ ثانية زي جدول الحاجز.
-const SYM = { table: null, at: 0 };
+const SYM = { table: null, at: 0, index: null };
 async function symptomTable(env) {
   if (SYM.table && Date.now() - SYM.at < 60000) return SYM.table;
   try {
@@ -178,7 +179,7 @@ async function symptomTable(env) {
     const r = await fetch(origin + '/data/symptoms.json');
     // فشل التحميل مايتكاشش: أول نداء بعد النشر بياخد 404 والملف لسه بينتشر، ولو كاتشيناه
     // العَرَض بيغيب دقيقة كاملة («عندي صداع نصفي» رجعت لبن مبخر بعد النشر).
-    if (r && r.ok) { SYM.table = await r.json(); SYM.at = Date.now(); }
+    if (r && r.ok) { SYM.table = await r.json(); SYM.index = buildIndex(SYM.table); SYM.at = Date.now(); }
     else { SYM.table = null; SYM.at = 0; }
   } catch (e) { SYM.table = null; }
   return SYM.table;
@@ -186,7 +187,7 @@ async function symptomTable(env) {
 export async function symptomFor(env, text) {
   const t = await symptomTable(env);
   if (!t) return null;
-  try { return matchSymptom(t, text); } catch (e) { return null; }
+  try { return SYM.index ? matchV2(SYM.index, text) : matchSymptom(t, text); } catch (e) { return null; }
 }
 
 export async function classifyQuery(env, q) {

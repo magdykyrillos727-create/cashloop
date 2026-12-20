@@ -1650,6 +1650,7 @@ async function handle(req, env, url) {
     // الحاجز الطبي وحده، من غير تسجيل دخول ومن غير منتجات: الصفحة الرئيسية بتدور على المنتجات
     // جوه المتصفح (site/static-api.js)، فمستحيل الحاجز اللي في /live/search يشتغل عليها. المسار ده
     // بيرجّع القرار بس (escalate + الجملة)، وكل مسار بيرد على العميل بينده عليه قبل أي مطابقة.
+
     if (path === '/live/gate' && req.method === 'GET') {
       const said = String(url.searchParams.get('raw') || url.searchParams.get('q') || '').trim().slice(0, 200);
       if (!said) return json({ escalate: false, say: '', empty: true });
@@ -2508,7 +2509,11 @@ async function symptomRows(env, sym, limit = 6) {
         const said = String(b.audio ? (r.transcript || '') : (b.text || b.q || '')).trim();
         const sym = said ? await symptomFor(env, said).catch(() => null) : null;
         // say = السطر اللي يتقال (Gemini)، وproduct_note سطر صغير فوق المنتجات — مش منع.
-        if (sym && !sym.negated && sym.say) { r.answer = sym.say; r.spoken = sym.say; r.symptom_say = true; }
+        // قرار كيرلس: المساعد لازم يقول جملة تحنّن واحدة في أول كلامه عن عَرَض أو مرض.
+        // مرة واحدة في الجلسة: الصفحة بترجّع greeted:true مع الطلب اللي بعده.
+        const greet = (sym && !sym.negated && b.greeted !== true) ? 'ألف سلامة عليك. ' : '';
+        if (greet) r.greeted = true;
+        if (sym && !sym.negated && sym.say) { r.answer = greet + sym.say; r.spoken = greet + sym.say; r.symptom_say = true; }
         if (sym && !sym.negated && sym.product_note) r.product_note = sym.product_note;
         if (sym && !sym.negated && sym.shelf) r.shelf = { name: sym.shelf, nav_only: !!sym.shelf_nav_only };
         if (sym && !sym.negated && (sym.category || (!(r.items || []).length && !((r.suggestions || r.results || []).length)))) {
@@ -2517,7 +2522,7 @@ async function symptomRows(env, sym, limit = 6) {
             if (rows.length) {
               r.suggestions = rows; r.results = rows;
               const names = rows.slice(0, 3).map((x) => x.name_ar).filter(Boolean).join('، ');
-              r.answer = `في قسم ${sym.category} عندنا: ${names}. تحب أضيفلك حاجة؟`;
+              r.answer = `${greet}في قسم ${sym.category} عندنا: ${names}. تحب أضيفلك حاجة؟`;
               r.spoken = r.answer;
               r.symptom = { sid: sym.sid, category: sym.category };
             }
@@ -2525,7 +2530,7 @@ async function symptomRows(env, sym, limit = 6) {
             // العَرَض مالوش قسم في البنك: الجملة تبقى عن الحالة، مش «مفيش عندنا الاسم ده» (دي جملة منتج).
             const said2 = 'مفيش قسم محدد للحالة دي، دي أقرب حاجات عندنا.';
             const generic = /مفيش عندنا الاسم ده/.test(String(r.answer || '') + String(r.spoken || ''));
-            if (sym.say) { /* say موجودة: هي اللي بتتقال */ } else if (generic || !r.answer) { r.answer = said2; } else { r.answer = r.answer + ' ' + said2; }
+            if (sym.say) { /* say موجودة: هي اللي بتتقال */ } else if (generic || !r.answer) { r.answer = greet + said2; } else { r.answer = r.answer + ' ' + said2; }
             if (!r.spoken || generic) r.spoken = r.answer; else r.spoken = r.spoken + ' ' + said2;
             r.symptom = { sid: sym.sid, category: null };
           }
