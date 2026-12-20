@@ -154,9 +154,15 @@ export async function escalationFor(env, q) {
   // نفس اللي بيتشال وقت بناء الجدول: علامات الشخص + حروف الجر اللي بتدخل في الصياغة («التهاب في العين»
   // و«التهاب العين» نفس الحاجة). القائمة واحدة في الاتنين، وإلا المفتاح مش هيتطابق.
   const filler = markers.concat(['من', 'في', 'علي', 'على', 'عن', 'مع', 'منذ']);
-  // كلمة الحالة نفسها علامة («بترضع» · «حامل»): لو شيل العلامات ساب حاجة فاضية، الجملة كلها هي المفتاح.
-  const k = (folded.split(' ').filter((w) => w && !filler.includes(w)).join(' ')) || folded;
-  const hit = t.enforced[k];
+  // المفتاح بيتجرب بأكتر من شكل، لأن العميل بيقول «عندي صداع نصفي» والجدول مكتوب «الصداع النصفي»:
+  // الجملة من غير علامات الشخص · نفسها من غير «ال» · الجملة زي ما هي · الكلمة اللي هي نفسها علامة.
+  // المطابقة لسه بالحرف/الـskel — مفيش تقريب.
+  const noMarker = folded.split(' ').filter((w) => w && !filler.includes(w)).join(' ') || folded;
+  const bare = (x) => x.split(' ').map((w) => w.replace(/^ال/, '')).join(' ');
+  const keys = [noMarker, bare(noMarker), folded, bare(folded),
+    ...folded.split(' ').filter((w) => markers.includes(w))].filter(Boolean);
+  const k = keys.find((x) => t.enforced[x]);
+  const hit = k ? t.enforced[k] : null;
   if (!hit) return null;
   return { sid: hit.sid, symptom: hit.symptom, red_flag: hit.red_flag, targets: hit.targets || [], q: hit.q };
 }
