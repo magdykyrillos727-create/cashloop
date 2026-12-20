@@ -11,7 +11,7 @@ import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from '.
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
-import { segmentSentence } from './segment.mjs';
+import { segmentSentence, matchItem } from './segment.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -2521,7 +2521,7 @@ async function symptomRows(env, sym, limit = 6) {
                 exact = all && (toks.length >= 2 || name.startsWith(toks[0]));
               }
             }
-            return { q: it.q, qty: it.qty || null, exact,
+            return { q: it.q, qty: it.qty || null, exact, rows: (rows || []).slice(0, 3),
               product: top ? { product_id: top.product_id || top.id, merchant_id: top.merchant_id,
                 name_ar: top.name_ar || top.name, price_cents: top.price_cents, image_url: top.image_url || '' } : null };
           }));
@@ -2529,13 +2529,17 @@ async function symptomRows(env, sym, limit = 6) {
           const exact = found.filter((f) => f.exact);
           // السلة من D1 مش من صف البحث: السعر بيتقرا من products وقت الرد، والقلم اللي مش موجود
           // أو مش متاح بيتشال ويروح «تقصد كذا؟».
-          const ids = exact.map((f) => Number(f.product.product_id)).filter((x) => x > 0);
+          const ids = [...new Set([
+            ...exact.map((f) => Number(f.product.product_id)).filter((x) => x > 0),
+            // صفوف الاختيار من ٣ للبنود اللي هتتسأل: أسعارها بتتقرا من D1 زي أي بند
+            ...found.filter((f) => !f.exact).flatMap((f) => (f.rows || []).map((r) => Number(r.product_id || r.id))).filter((x) => x > 0),
+          ])];
           const price = {};
           if (ids.length) {
             try {
               const ph = ids.map(() => '?').join(',');
               const q = await env.DB.prepare(
-                `SELECT id, merchant_id, price_cents, in_stock FROM products WHERE id IN (${ph})`).bind(...ids).all();
+                `SELECT id, merchant_id, price_cents, in_stock, name_ar FROM products WHERE id IN (${ph})`).bind(...ids).all();
               for (const row of ((q && q.results) || [])) price[row.id] = row;
             } catch (e) {}
           }
@@ -2545,7 +2549,11 @@ async function symptomRows(env, sym, limit = 6) {
           const askList = [];
           for (const f of found) {
             const row = f.product ? price[Number(f.product.product_id)] : null;
-            if (f.exact && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0) {
+            // حارس المطابقة بعد الإضافة (طلب كيرلس): المنتج اللي في السلة نفسه بيتطابق مع البند،
+            // بالكلمات المهمة والمرادفات. مش مطابق → مايدخلش السلة، يروح «تقصد كذا؟».
+            const mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar) : { match: false, missing: [], reason: 'no_row' };
+            f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
+            if (f.exact && mi.match && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0) {
               const qty = qtyOf(f.qty);
               cartItems.push({ merchant_id: Number(row.merchant_id), product_id: Number(row.id), qty });
               totalCents += Number(row.price_cents) * qty;
@@ -2562,8 +2570,35 @@ async function symptomRows(env, sym, limit = 6) {
               + (askList.length ? ` وفي ${askList.length} محتاجين تأكيد: ` + askList.map((f) => f.q).join('، ') + '.' : '')
               + (got.length < items.length ? ' والباقي مش لاقيه، قوللي اسمه تاني.' : '')
             : 'مش لاقي حاجة من دول بالظبط. قوللي الأسماء تاني.';
+          // الاختيار من ٣ مع الأسعار للسؤال: البند اللي ماوصلش للسلة بياخد ٣ منتجات
+          // بأسعارهم من D1، ومفيش منتج غلط بيتعرض كاقتراح.
+          const choicesOf = (f) => {
+            const out = [];
+            for (const r of (f.rows || [])) {
+              const row = price[Number(r.product_id || r.id)];
+              if (!row || Number(row.in_stock) === 0 || Number(row.price_cents) <= 0) continue;
+              const m = matchItem(f.q, row.name_ar || r.name_ar || r.name);
+              if (!m.match) continue;
+              out.push({ product_id: Number(row.id), merchant_id: Number(row.merchant_id),
+                name_ar: row.name_ar || r.name_ar || r.name, price_cents: Number(row.price_cents),
+                image_url: r.image_url || '' });
+              if (out.length === 3) break;
+            }
+            return out;
+          };
+          const askChoices = askList.map((f) => ({ q: f.q, qty: f.qty || null, why: f.match_reason || 'no_match',
+            choices: choicesOf(f) }));
           return json({
-            mode: 'multi', spoken, answer: spoken, multi: found,
+            mode: 'multi', spoken, answer: spoken,
+            multi: found.map((f) => {
+              const row = f.product ? price[Number(f.product.product_id)] : null;
+              const inCart = cartItems.find((c) => Number(c.product_id) === Number(f.product && f.product.product_id));
+              return { q: f.q, qty: f.qty || null,
+                cart_product: inCart ? { product_id: Number(row.id), name_ar: row.name_ar || f.product.name_ar,
+                  price_cents: Number(row.price_cents), qty: inCart.qty } : null,
+                match: !!f.match, match_reason: f.match_reason || null, missing: f.missing || [] };
+            }),
+            ask_choices: askChoices,
             matched: got.length, exact: exact.length, wanted: items.length,
             cart_lines: cartItems.length, ask: askList.map((f) => f.q), total_cents: totalCents,
             suggestions: askList.map((f) => f.product), results: [], items: [], held: [],

@@ -106,3 +106,46 @@ export function segmentSentence(sentence, isProduct, isTok) {
 }
 
 export default segmentSentence;
+
+// ── مطابقة البند اللي العميل قاله بالمنتج اللي دخل السلة ─────────────────────────
+// طلب كيرلس (٢٠ ديسمبر): الحارس ده **دايم في الكود**، مش قياس لمرة واحدة. أي منتج مش
+// مطابق للبند مايدخلش السلة مهما كان سكوره عالي، ويروح «تقصد كذا؟» بالاختيار من ٣.
+const SYN = {
+  'بيبسي': ['بيبسي','بيبسى','كولا','كوكاكولا','ببسي'],
+  'كولا': ['كولا','كوكاكولا','بيبسي','بيبسى'],
+  'جبنه': ['جبنه','جبن','جبنة'], 'جبن': ['جبن','جبنه'],
+  'لبن': ['لبن','حليب'], 'حليب': ['حليب','لبن'],
+  'مكرونه': ['مكرونه','معكرونه','مكرونة'], 'معكرونه': ['معكرونه','مكرونه'],
+  'شاي': ['شاي','شاى','شاى'], 'سكر': ['سكر','سكّر'],
+  'زيت': ['زيت','زيوت'], 'ارز': ['ارز','رز'], 'رز': ['رز','ارز'],
+  'صابون': ['صابون','صابن'], 'شامبو': ['شامبو','شامبوو'],
+  'تونة': ['تونة','تونة','تونه'], 'تونه': ['تونه','تونة'],
+  'سردين': ['سردين','سردينة'], 'نسكافيه': ['نسكافيه','نسكافية','نسكافي'],
+  'شيبسي': ['شيبسي','شيبسى','شيبس'], 'مياه': ['مياه','ميه','ماء','مياه معدنية'],
+  'ميه': ['ميه','مياه','ماء'],
+};
+const UNITWORDS = new Set(['علبه','علب','كيس','اكياس','شريط','شرايط','زجاجه','زجاجتين','برطمان',
+  'كرتونه','قرص','اقراص','كيلو','كجم','جرام','جم','لتر','ليتر','قطعه','قطع','نص','ربع','نصف']);
+
+export function normName(x) {
+  return String(x || '').toLowerCase()
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// كل كلمة مهمة في البند لازم تكون في اسم المنتج أو في مرادفاتها من القاموس.
+export function matchItem(q, productName) {
+  const name = normName(productName);
+  const toks = normName(q).split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
+  if (!toks.length) return { match: false, missing: [], reason: 'empty' };
+  const missing = toks.filter((t) => {
+    const alts = SYN[t] || [t];
+    return !alts.some((a) => name.includes(a));
+  });
+  // كلمة واحدة عامة («بيض») لازم تكون بداية الاسم، مش أي حتة فيه.
+  if (toks.length === 1 && !missing.length && !name.startsWith(toks[0])) {
+    const alts = SYN[toks[0]] || [toks[0]];
+    if (!alts.some((a) => name.startsWith(a))) return { match: false, missing: [toks[0]], reason: 'generic_word' };
+  }
+  return { match: missing.length === 0, missing, reason: missing.length ? 'missing_words' : 'ok' };
+}
