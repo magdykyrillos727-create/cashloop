@@ -18,7 +18,7 @@ for r in rows:
     it['shelf_nav_only'] = bool(r.get('shelf_nav_only'))
     it['product_note'] = r.get('product_note') or None
     it['referral'] = True
-sym['shelf_batches'] = sorted(set((sym.get('shelf_batches') or []) + [d.get('batch') or os.path.basename(src)]))
+sym['shelf_batches'] = sorted({str(x) for x in ((sym.get('shelf_batches') or []) + [d.get('batch') or os.path.basename(src)])})
 sym['with_say'] = sum(1 for i in sym['items'] if i.get('say'))
 json.dump(sym, open(p, 'w'), ensure_ascii=False)
 print(f"{os.path.basename(src)}: merged {n} rows · with say {sym['with_say']} · batches {sym['shelf_batches']}")
