@@ -275,11 +275,12 @@ async function ai2Say(text, pick, typed, audio) {
     // A brand the spelling list resolved comes back as one offered row, not as a basket line: it is drawn in the
     // panel marked «مقترح» and the basket stays exactly as it was until he says yes.
     AI2.suggested = Array.isArray(r.suggested) ? r.suggested.slice(0, 2) : [];
-    // every product the assistant names comes back as a card, from the database row it was found in
-    // الرد الفاضي مايمسحش كروت اتعرّضت قبل كده: نداء تاني لنفس الجملة كان بيوصل من غير suggestions
-    // ويمسح الصف، فالعميل ميشوفش كارت خالص. الكروت بتتغير بس لما الرد فيه اقتراحات فعلًا.
+    // كل منتج المساعد بيسميه بيرجع كارت من صف قاعدة البيانات اللي اتلاقى فيه.
+    // الكروت مربوطة بالرد بتاعها: رد مالوش اقتراحات بيمسح كروت الرد اللي قبله.
+    // كان فيه حاجز بيمنع المسح (عشان نداء تاني لنفس الجملة ما يمسحش الصف)، بس ده خلّى العميل
+    // يشوف «مش لاقي الصنف ده» وتحتها ٦ أدوية من سؤال قديم. الرد بيملك كروته.
     const _sug = (r.suggestions || r.results || []);
-    if (_sug.length) AI2.sug = _sug.slice(0, 12);
+    AI2.sug = Array.isArray(_sug) ? _sug.slice(0, 12) : [];
     // only the cards he has not seen yet animate in: re-rendering the panel must not replay the row
     AI2.newIds = AI2.sug.map(p => p.product_id).filter(id => !AI2.seen.has(id));
     AI2.sug.forEach(p => AI2.seen.add(p.product_id));
