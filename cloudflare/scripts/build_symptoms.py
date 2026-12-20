@@ -28,6 +28,14 @@ for s in bank['symptoms_final']:
         c = d.get('cat')
         p = c if c in CATS else cmap.get(c, {}).get('primary')
         if p: prim = p; break
+    # عَرَض مفيش له differential: القسم بيتاخد من المادة اللي في البنك نفسه (otc_class/rx_class)
+    # عن طريق الليبل اللي بيعرّفها، وبعدين primary بتاعه من نفس الخريطة المراجَعة — مفيش تخمين قسم.
+    if not prim:
+        for a in (m.get('otc_class') or []) + (m.get('rx_class') or []):
+            for label, v in cmap.items():
+                if a in (v.get('predicate', {}).get('actives') or []):
+                    prim = v.get('primary'); break
+            if prim: break
     items.append({
         'sid': s['sid'],
         'symptom': s['symptom'],

@@ -10,6 +10,7 @@
 // by the manifest's fingerprint - a new build changes it, and the old build's files are dropped rather than served
 // against new data. Nothing is installed in a global and nothing depends on when a module was imported.
 import { init } from './search-core-8f564d13.mjs';
+import { matchSymptom } from './symptom-index.mjs';
 import { makeClassifier, NEED } from './classify.mjs';
 
 const CACHE = { origin: '', fp: '', files: new Map() };
@@ -165,6 +166,25 @@ export async function escalationFor(env, q) {
   const hit = k ? t.enforced[k] : null;
   if (!hit) return null;
   return { sid: hit.sid, symptom: hit.symptom, red_flag: hit.red_flag, targets: hit.targets || [], q: hit.q };
+}
+
+
+// جدول الأعراض (٤٠٠ عَرَض · ١٧٩٦ صياغة) منشور على نفس أصل الموقع، وبيتكاش ٦٠ ثانية زي جدول الحاجز.
+const SYM = { table: null, at: 0 };
+async function symptomTable(env) {
+  if (SYM.table && Date.now() - SYM.at < 60000) return SYM.table;
+  try {
+    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+    const r = await fetch(origin + '/data/symptoms.json');
+    SYM.table = r && r.ok ? await r.json() : null;
+    SYM.at = Date.now();
+  } catch (e) { SYM.table = null; }
+  return SYM.table;
+}
+export async function symptomFor(env, text) {
+  const t = await symptomTable(env);
+  if (!t) return null;
+  try { return matchSymptom(t, text); } catch (e) { return null; }
 }
 
 export async function classifyQuery(env, q) {

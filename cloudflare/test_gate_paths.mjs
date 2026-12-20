@@ -59,5 +59,12 @@ ok('worker: warn بيضيف سطر مش بيمنع', /gateWarn && r && !r\.error
 // ٦) جملة مفيهاش اسم منتج: الرد مايقولش «لقيت». القاعدة حتمية في الـworker، مش في الـprompt.
 ok('worker: قاعدة «مفيش اسم = مفيش لقيت»', /reason === 'name' \|\| h\.reason === 'not_available'/.test(wrk));
 ok('worker: الصفوف بتتشال في الحالة دي', /r\.held = \[\];/.test(wrk));
+
+// ٧) طبقة الأعراض متوصلة بمسار المساعد: العَرَض بيرشح من قسمه، واللي مالوش قسم مايخترعش قسم.
+ok('worker: symptomFor متوصلة', /symptomFor\(env, said\)/.test(wrk));
+ok('worker: صفوف القسم من الكتالوج', /async function symptomRows/.test(wrk));
+ok('worker: قسم الأعراض = ?1', /WHERE category = \?1 AND in_stock = 1/.test(wrk));
+ok('worker: «مفيش قسم محدد» موجودة', /مفيش قسم محدد للحالة دي/.test(wrk));
+ok('worker: سطر التحذير للأربع بس', /const FOUR = new Set\(\['S037', 'S039', 'S043', 'S044'\]\)/.test(wrk));
 if (bad.length) { console.log(bad.length + ' فشل'); for (const b of bad) console.log('  ' + b); process.exit(1); }
 console.log(pass + ' فحص نجحوا — ALL PASS');

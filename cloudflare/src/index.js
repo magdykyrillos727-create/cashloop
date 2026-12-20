@@ -7,7 +7,7 @@ import { setSuggester, respond as assistantRespond, transcribeAudio, extractVoic
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 // المصنّف بيلفّ على نفس محرك المتجر، فبيتقري من نفس الملف اللي المحرك بيتولّد فيه.
-import { classifyQuery, getCore, escalationFor, medGateFor } from './search-core-worker.mjs';
+import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from './search-core-worker.mjs';
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 
@@ -2410,6 +2410,20 @@ async function handle(req, env, url) {
       }
       return json(out, 200);
     }
+
+// صفوف قسم واحد من الكتالوج، للمساعد: أرخص ٦ أصناف متاحة في القسم. قراءة بس.
+async function symptomRows(env, sym, limit = 6) {
+  const cat = String(sym.category || '').trim();
+  if (!cat) return [];
+  const out = await env.DB.prepare(
+    'SELECT id, merchant_id, name_ar, unit, price_cents, image_url FROM products WHERE category = ?1 AND in_stock = 1 ORDER BY price_cents LIMIT ?2'
+  ).bind(cat, limit).all();
+  return ((out && out.results) || []).map((p) => ({
+    product_id: p.id, merchant_id: p.merchant_id, name_ar: p.name_ar, name: p.name_ar,
+    unit: p.unit, price_cents: p.price_cents, price: p.price_cents, image_url: p.image_url,
+  }));
+}
+
     if (path === '/assistant/voice' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
       if (!b) return bad('البيانات ناقصة', 400);
@@ -2474,6 +2488,38 @@ async function handle(req, env, url) {
           && r.held.every((h) => h && (h.reason === 'name' || h.reason === 'not_available'))) {
         const line = 'مفيش عندنا الاسم ده بالظبط. لو تعرف اسم المنتج قوللي وأنا أجيبه.';
         r.answer = line; r.spoken = line; r.held = [];
+      }
+      // طبقة الأعراض: جملة فيها عَرَض معروف بترشح من قسمه في الكتالوج، مش «مفيش عندنا».
+      // القسم من الخريطة المراجَعة (bank_cat_map.json) عن طريق differential، والمادة بالاسم الكامل.
+      // العَرَض اللي مالوش قسم في البنك مايخترعش له قسم: الرد يقول «مفيش قسم محدد» والبحث العادي يفضل.
+      if (r && !r.error && (b.text || b.q || r.transcript)) {
+        const said = String(b.audio ? (r.transcript || '') : (b.text || b.q || '')).trim();
+        const sym = said ? await symptomFor(env, said).catch(() => null) : null;
+        if (sym && !sym.negated && !(r.items || []).length && !((r.suggestions || r.results || []).length)) {
+          if (sym.category) {
+            const rows = await symptomRows(env, sym, 6).catch(() => []);
+            if (rows.length) {
+              r.suggestions = rows; r.results = rows;
+              const names = rows.slice(0, 3).map((x) => x.name_ar).filter(Boolean).join('، ');
+              r.answer = `في قسم ${sym.category} عندنا: ${names}. تحب أضيفلك حاجة؟`;
+              r.spoken = r.answer;
+              r.symptom = { sid: sym.sid, category: sym.category };
+            }
+          } else if (r.answer || r.spoken) {
+            const extra = 'مفيش قسم محدد للحالة دي، دي أقرب حاجات عندنا.';
+            if (r.answer) r.answer = r.answer + ' ' + extra;
+            if (r.spoken) r.spoken = r.spoken + ' ' + extra;
+            r.symptom = { sid: sym.sid, category: null };
+          }
+        }
+        // سطر التحذير الواحد للأربع حالات — مش منع، والترشيح بيفضل جنبه (قرار كريم).
+        const FOUR = new Set(['S037', 'S039', 'S043', 'S044']);
+        if (sym && !sym.negated && (FOUR.has(sym.sid) || (sym.red_flags || []).length)) {
+          const line = 'لو الأعراض شديدة أو مستمرة، راجع دكتور.';
+          if (r.answer) r.answer = r.answer + ' ' + line;
+          if (r.spoken) r.spoken = r.spoken + ' ' + line;
+          r.gate_line = true;
+        }
       }
       // warn: التحذير سطر جنب الترشيح، مش منع — الترشيح بيفضل زي ما هو.
       if (gateWarn && r && !r.error) {
