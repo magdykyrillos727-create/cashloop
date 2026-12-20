@@ -268,6 +268,12 @@ async function ai2Say(text, pick, typed, audio) {
     // applied here. Without this the assistant said "شلت اللبن" and the app kept showing it, and the customer
     // confirmed an order that still held what he had just removed by voice.
     if (!r.cart && r.mode === 'cart') { cart = { m: null, i: {} }; saveCart(); if (typeof cartBar === 'function') cartBar(); } else ai2SetCart(r.cart);
+    // سلة فيها أكتر من متجر = فاتورة واحدة وتوصيل واحد (قاعدة كيرلس). تثبيت cart.m على أول متجر
+    // كان بيخلي الطلب يتبعت بـmerchant_id واحد، وorders.js بتقصّ سطور المتجر التاني في الحالة دي.
+    if (r.mode === 'multi') {
+      const mids = new Set(Object.keys(cart.i || {}).map((k) => parseKey(k).merchant_id));
+      if (mids.size > 1) { cart.m = null; saveCart(); if (typeof cartBar === 'function') cartBar(); }
+    }
     AI2.token = r.confirm_token; AI2.lastInvoice = r.invoice || null; AI2.consult = r.consult || null;
     // The order the assistant prepared: a read-back with a token, not an order. It stays on screen until the
     // customer taps confirm or goes back, and any change to the basket on the server expires it.
