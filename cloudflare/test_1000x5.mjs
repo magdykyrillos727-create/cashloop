@@ -6,6 +6,7 @@ import worker from './src/index.js';
 import { segmentSentence } from './src/segment.mjs';
 
 const DBFILE = process.env.CL_DB || '/tmp/assist_full2.db';
+if (process.env.FTSLOG) globalThis.__FTS_LOG = [];
 const N = Number(process.env.N_Q || 1000);
 const CONC = Number(process.env.CONC || 4);
 const SEED = Number(process.env.SEED || 20261220);
@@ -65,6 +66,9 @@ const env = makeEnv(db);
 if (process.env.LEGACY === '1') env.LEGACY_MATCH = '1';
 if (process.env.ABLATE) env.ABLATE = process.env.ABLATE;
 if (process.env.SQL_RETR) env.SQL_RETR = process.env.SQL_RETR;
+if (process.env.FTS_DEBUG) env.FTS_DEBUG = process.env.FTS_DEBUG;
+if (process.env.FTS_LIM) env.FTS_LIM = process.env.FTS_LIM;
+if (process.env.FTS_W) env.FTS_W = process.env.FTS_W;
 const all = db.prepare("SELECT id, merchant_id, name_ar, category, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND name_ar IS NOT NULL AND length(name_ar)>=6").all();
 const byCat = new Map();
 for (const r of all) { const c = r.category || 'عام'; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(r); }
@@ -187,7 +191,8 @@ async function one(c) {
     if (verdict === 'lost') var lost_why = lostReason(c, it);
     return { want_id: it.id, want_name: it.name_ar, want_price: it.price_cents, category: it.category, style: it.style, line: it.line,
       got_id: cp ? Number(cp.product_id) : null, got_name: cp ? cp.name_ar : null, got_price: cp ? cp.price_cents : null,
-      brand: it.brand || null, qty: cp ? cp.qty : null, verdict, reason: m ? (m.match_reason || null) : (typeof lost_why === 'string' ? lost_why : 'not_segmented'), q: m ? m.q : null };
+      brand: it.brand || null, qty: cp ? cp.qty : null, verdict, reason: m ? (m.match_reason || null) : (typeof lost_why === 'string' ? lost_why : 'not_segmented'), q: m ? m.q : null,
+      fts_ids: (m && m._fts) || null, fts_q: (m && m._q) || null, dbg: (m && m._dbg) || null, text: c.text };
   });
   const choiceNames = [];
   for (const a of ((body && body.ask_choices) || [])) for (const o of (a.choices || [])) choiceNames.push(String(o.name_ar || ''));
@@ -238,5 +243,6 @@ const summary = {
   sample_asked: lines.filter((l) => l.verdict === 'asked').slice(0, 5),
   top_wrong: wrongs.slice(0, 20).map((l) => ({ asked: l.line, want: l.want_name, got: l.got_name, want_id: l.want_id, got_id: l.got_id, category: l.category, style: l.style })),
 };
+if (process.env.FTSLOG && globalThis.__FTS_LOG) fs.writeFileSync(process.env.FTSLOG, JSON.stringify(globalThis.__FTS_LOG));
 fs.writeFileSync(OUT, JSON.stringify({ summary, results }, null, 0));
 console.log(JSON.stringify(summary, null, 2));

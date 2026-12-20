@@ -1,0 +1,12 @@
+406175a4 bench: SQL_RETR flag passthrough
+9bad01c2 search core: stop loading the 8.5 MB r.json in every isolate
+5a621c06 revert the single-SQL retrieval rewrite: it broke the match path, and the measured cost is recorded
+7362b890 retrieval: one query per token (200 rows each) instead of one query with LIMIT 6000
+7d16d8da retrieval: rank candidates by token coverage first, then by idf-weighted score
+132b19c6 dialect: replace whole words only - «اولازوريكس» was becoming «اولاحلقيكس»
+e3128077 retrieval: SymSpell deletion index for spelling, and a closed descriptive-word list
+469f94f6 normalisation: one deterministic mapping for index and query - and the aggressive half measured and rejected
+ff4fb260 segment: percentages and .5 stay in the name, «ومعاهم» splits, and choices come from the pre-filter set
+2df43b24 bench: three arms measured the same way, and a choose that contains the right product counts as answered
+15522aa0 choices: code-side reply resolution, availability and branch on every option, and a data-error list
+7561b9c1 choices: three options by contrast, with unit price, and a brand alone is never guessed

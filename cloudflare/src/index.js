@@ -2512,6 +2512,9 @@ async function symptomRows(env, sym, limit = 6) {
             .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ئ/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه')
             .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
           const UNIT = new Set(['علبه','علب','كيس','اكياس','شريط','شرايط','زجاجه','زجاجتين','برطمان','كرتونه','قرص','اقراص','كيلو','كجم','جرام','جم','لتر','ليتر','قطعه','قطع']);
+          // عدّاد أخطاء الاسترجاع: الفشل الصامت هو اللي خلّى الأعطال تتخبى. الرقم بيطلع في الرد لو x-d1-debug.
+          const RETR_ERR = { fts: 0, post: 0 };
+          const FTS_DEBUG = String(env.FTS_DEBUG || '0') === '1';
           const toksOf = (x) => norm(x).split(' ').filter((t) => t.length > 1 && !UNIT.has(t));
           const found = await Promise.all(items.map(async (it) => {
             let rows = [];
@@ -2588,6 +2591,77 @@ async function symptomRows(env, sym, limit = 6) {
                   let cands = [];
                   // مسار الاستعلام الواحد (SQL_RETR=1): كل الحساب في D1 — التغطية والسكور بـidf —
                   // والـWorker بيستقبل ٤٠ صف بس. مفتاح للمقارنة على نفس المجموعة قبل ما يبقى الأساسي.
+                  // FTS5 (SQL_RETR=2): الجدول موجود في D1 أصلًا (products_fts على name_search)،
+                  // فمفيش جداول جديدة ولا كتابات — والاستعلام بيرجّع ٤٠ صف.
+                  // FTS5 (SQL_RETR=2): الجدول موجود في D1 أصلًا (products_fts على name_search،
+                  // migration 0008 + 0010)، فمفيش جداول جديدة ولا كتابات — والاستعلام بيرجّع ٤٠ صف.
+                  // ترتيب المحاولات: AND على كل التوكنز ← AND من غير الأرقام ← AND بأطول ٣ توكنز ← OR.
+                  if (String(env.SQL_RETR || '0') === '2') {
+                    const FILL = new Set(['عايز','محتاج','لو','سمحت','من','فضلك','بص','يا','عم','والله','انا',
+                      'واقف','عند','الفرع','ممكن','هات','ليا','كمان','معايا','دلوقتي','بعدين','و','او']);
+                    const FLIM = Number(env.FTS_LIM || 40);
+                    const base = toksOf(f.q).filter((t) => t.length > 1 && !FILL.has(t));
+                    const uniq = [...new Set(base)];
+                    // الفهرس (migration 0010) شايل الكلمة **من غير «ال»**: «الشاي» اتخزنت «شاي».
+                    // فلو الاستعلام جه بـ«الشاي» الـMATCH مابيلاقيش حاجة. كل توكن بقى مجموعة بدائل:
+                    // ("الشاي"* OR "شاي"*). نفس الحكاية للواو في أول الكلمة.
+                    const variantsOf = (t) => {
+                      const v = [t];
+                      if (t.length > 4 && t.startsWith('ال')) v.push(t.slice(2));
+                      if (t.length > 4 && t.startsWith('و') && !t.startsWith('وال')) v.push(t.slice(1));
+                      if (t.length > 5 && t.startsWith('وال')) v.push(t.slice(3));
+                      return [...new Set(v.filter((x) => x.length > 1))];
+                    };
+                    const qq = (t) => '"' + t.replace(/"/g, '') + '"' + (t.length >= 3 ? '*' : '');
+                    const grp = (t) => { const v = variantsOf(t); return v.length > 1 ? '(' + v.map(qq).join(' OR ') + ')' : qq(t); };
+                    const tries = [];
+                    if (uniq.length) tries.push(uniq);
+                    const nodig = uniq.filter((t) => !/^\d+$/.test(t));
+                    if (nodig.length && nodig.length !== uniq.length) tries.push(nodig);
+                    const long3 = [...uniq].sort((a, b) => b.length - a.length).slice(0, 3);
+                    if (long3.length && long3.length !== uniq.length) tries.push(long3);
+                    let ids = [];
+                    let mqUsed = '';
+                    for (const set of tries) {
+                      const mq = set.map(grp).join(' AND ');
+                      try {
+                        const fr = await env.DB.prepare(
+                          'SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? ORDER BY rank LIMIT ' + FLIM).bind(mq).all();
+                        const got = ((fr && fr.results) || []).map((r) => Number(r.id));
+                        if (got.length) { ids = got; mqUsed = mq; break; }
+                      } catch (e) { RETR_ERR.fts++; }
+                    }
+                    if (!ids.length && uniq.length > 1) {
+                      const mq = uniq.map(grp).join(' OR ');
+                      try {
+                        const fr = await env.DB.prepare(
+                          'SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? ORDER BY rank LIMIT ' + Math.min(FLIM, 20)).bind(mq).all();
+                        ids = ((fr && fr.results) || []).map((r) => Number(r.id));
+                        if (ids.length) mqUsed = mq + ' [OR]';
+                      } catch (e) { RETR_ERR.fts++; }
+                    }
+                    if (ids.length) {
+                      const phI = ids.map(() => '?').join(',');
+                      const pr = await env.DB.prepare(
+                        `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE id IN (${phI})`).bind(...ids).all();
+                      const byId = new Map(((pr && pr.results) || []).map((r) => [Number(r.id), r]));
+                      cands = ids.map((id) => byId.get(id)).filter(Boolean);
+                      HAS_POSTINGS = true;
+                    }
+                    f._ftsIds = ids;
+                    f._ftsQ = mqUsed;
+                    if (globalThis.__FTS_LOG) {
+                      const miss = [];
+                      for (const t of uniq.slice(0, 5)) {
+                        try {
+                          const c = await env.DB.prepare('SELECT count(*) c FROM products_fts WHERE products_fts MATCH ?').bind(qq(t)).first();
+                          if (!c || !Number(c.c)) miss.push(t);
+                        } catch (e) { RETR_ERR.fts++; }
+                      }
+                      globalThis.__FTS_LOG.push({ q: f.q, mq: mqUsed, n: ids.length, miss,
+                        top3: cands.slice(0, 3).map((c) => c.name_ar), ids });
+                    }
+                  }
                   if (String(env.SQL_RETR || '0') === '1') {
                     try {
                       const rt = [...new Set(toksOf(f.q))].slice(0, 8);
@@ -2612,6 +2686,13 @@ async function symptomRows(env, sym, limit = 6) {
                       }
                     } catch (e) { cands = []; }
                   }
+                  // في وضع FTS المرشحين جايين من الجدول نفسه — مسار postings بيتقفل خالص
+                  // (كان بيكتب فوق cands ويخلّي رقم FTS رقم postings بالغلط).
+                  const fixes = new Map();
+                  // ABLATE لازم يكون بره الغلاف: كان متعرّف جوه مسار postings، ووضع FTS كان بيضرب
+                  // ReferenceError عند AB.has('form') → اللوب يقع كله والعنصر يروح سؤال. ده كان سبب ٥٥.٥٪.
+                  const AB = new Set(String(env.ABLATE || '').split(',').map((x) => x.trim()).filter(Boolean));
+                  if (String(env.SQL_RETR || '0') !== '2') {
                   const allToks = toksOf(f.q);
                   const ph2 = allToks.map(() => '?').join(',');
                   // تسامح الغلطة الإملائية: توكن مش في الفهرس → أقرب توكن بمسافة حرف واحد.
@@ -2643,7 +2724,6 @@ async function symptomRows(env, sym, limit = 6) {
                     }
                     return d + (a.length - i) + (b.length - j) <= 1;
                   };
-                  const fixes = new Map();
                   const skelOf2 = (t) => t.replace(/[اأإآوويىهة]/gu, '').replace(/(.)\1+/gu, '$1');
                   for (const t of allToks.slice()) {
                     const k = skelOf2(t);
@@ -2684,7 +2764,6 @@ async function symptomRows(env, sym, limit = 6) {
                     if (rowsP.length) HAS_POSTINGS = true;
                   } catch (e) { HAS_POSTINGS = false; }
                   const pq = { results: rowsP };
-                  const AB = new Set(String(env.ABLATE || '').split(',').map((x) => x.trim()).filter(Boolean));
                   // ترجيح idf: التوكنز الشائعة («مجم» ٢٩١٥ صف · «10» ٣٣٧٩ صف) كانت بتزحم الترتيب
                   // فالصف الصح يقع برّه أول ٢٠٠.
                   const cov = new Map();
@@ -2717,17 +2796,22 @@ async function symptomRows(env, sym, limit = 6) {
                       `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND ${where} LIMIT 40`).bind(...args).all();
                     cands = ((q2 && q2.results) || []);
                   }
+                  } // نهاية مسار postings (مش شغال في وضع FTS)
                   let best2 = null;
                   // فلتر الشكل الصلب: شكل الدوا اللي في البند لازم يكون في المنتج (قرص/كبسولة/فيال/شراب…).
                   const FORMS = ['قرص','كبسوله','فيال','امبول','شراب','مرهم','قطره','لبوس','شريط','كبسولات','اقراص'];
                   const qForm = FORMS.find((x) => norm(f.q).split(' ').some((t) => t.startsWith(x.slice(0, 4))));
+                  const dbg = { cands: cands.length, num: 0, form: 0, seen: 0, why: null };
                   for (const c of cands) {
-                    if (nums.length && !nums.every((n) => norm(c.name_ar).includes(n))) continue;
-                    if (qForm && !AB.has('form') && !norm(c.name_ar).includes(qForm.slice(0, 4))) continue;
+                    dbg.seen++;
+                    if (nums.length && !nums.every((n) => norm(c.name_ar).includes(n))) { dbg.num++; continue; }
+                    if (qForm && !AB.has('form') && !norm(c.name_ar).includes(qForm.slice(0, 4))) { dbg.form++; continue; }
                     const qm = fixes.size ? String(f.q).split(' ').map((w) => fixes.get(w) || w).join(' ') : f.q;
                     const m2 = matchItem(qm, c.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' || AB.has('dose') });
-                    if (m2.match) { best2 = c; break; }
+                    if (m2.match) { best2 = c; dbg.why = 'ok'; break; }
+                    if (!dbg.why) dbg.why = m2.reason + ':' + String((m2.missing || []).slice(0, 2).join(','));
                   }
+                  f._dbg = dbg;
                   if (best2) {
                     price[Number(best2.id)] = best2;
                     row = best2;
@@ -2737,7 +2821,12 @@ async function symptomRows(env, sym, limit = 6) {
                     f.exact = true;
                     mi = { match: true, missing: [], reason: 'ok' };
                   }
-                } catch (e) {}
+                } catch (e) {
+                  // الكاتش الصامت ده هو اللي خبّى عطل FTS: ReferenceError كان بيوقع اللوب كله
+                  // والعنصر يروح سؤال، والرقم يبان ٥٥٪ من غير سبب. العدّاد + الرسالة (من غير stack).
+                  RETR_ERR.post++;
+                  try { console.error('[retr]', String((e && e.message) || e).slice(0, 200)); } catch (x) {}
+                }
               }
             }
             f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
@@ -2839,9 +2928,11 @@ async function symptomRows(env, sym, limit = 6) {
               return { q: f.q, qty: f.qty || null,
                 cart_product: inCart ? { product_id: Number(row.id), name_ar: row.name_ar || f.product.name_ar,
                   price_cents: Number(row.price_cents), qty: inCart.qty } : null,
-                match: !!f.match, match_reason: f.match_reason || null, missing: f.missing || [] };
+                match: !!f.match, match_reason: f.match_reason || null, missing: f.missing || [],
+                ...(FTS_DEBUG ? { _fts: f._ftsIds || null, _q: f._ftsQ || null, _dbg: f._dbg || null } : {}) };
             }),
             ask_choices: askChoices,
+            ...(FTS_DEBUG ? { _retr_err: RETR_ERR } : {}),
             matched: got.length, exact: exact.length, wanted: items.length,
             cart_lines: cartItems.length, ask: askList.map((f) => f.q), total_cents: totalCents,
             suggestions: askList.map((f) => f.product), results: [], items: [], held: [],

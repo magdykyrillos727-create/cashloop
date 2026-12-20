@@ -7,7 +7,8 @@ const norm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').rep
 let idx = 0; const out = [];
 async function one(c) {
   const t0 = Date.now();
-  const res = await fetch('https://cashloop-api.cashloop.workers.dev/assistant/voice', {
+  const BASE = process.env.BASE || 'https://cashloop-api.cashloop.workers.dev';
+  const res = await fetch(BASE + '/assistant/voice', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: 'https://cashloop.pages.dev', 'user-agent': 'Mozilla/5.0 live-bench' },
     body: JSON.stringify({ text: c.text }),
@@ -34,7 +35,7 @@ const lines = out.flatMap((r) => r.lines);
 const t = {}; for (const l of lines) t[l.verdict] = (t[l.verdict] || 0) + 1;
 const ms = out.map((r) => r.ms).sort((a, b) => a - b);
 const p = (q) => ms[Math.min(ms.length - 1, Math.floor(q * ms.length))];
-console.log(JSON.stringify({ live: true, questions: out.length, items: lines.length, tally: t,
+console.log(JSON.stringify({ base: process.env.BASE || 'prod', live: true, questions: out.length, items: lines.length, tally: t,
   pct: Object.fromEntries(Object.entries(t).map(([k, v]) => [k, +(100 * v / lines.length).toFixed(1)])),
   latency_ms: { avg: Math.round(ms.reduce((a, b) => a + b, 0) / ms.length), p50: p(0.5), p95: p(0.95) },
   errors: out.filter((r) => r.err).slice(0, 3).map((r) => r.err) }, null, 1));
