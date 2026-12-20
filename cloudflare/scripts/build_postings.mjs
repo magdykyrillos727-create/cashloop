@@ -57,6 +57,13 @@ db.transaction(() => {
   }
 })();
 db.exec('CREATE INDEX IF NOT EXISTS del_keys_key ON del_keys(del_key)');
+// جدول tokens: df وidf محسوبين مرة واحدة وقت البناء، فالترتيب يحصل في SQL مش في الـWorker.
+db.exec('CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, df INTEGER NOT NULL, idf REAL NOT NULL) WITHOUT ROWID');
+db.exec('DELETE FROM tokens');
+db.exec(`INSERT INTO tokens (token, df, idf)
+  SELECT token, count(DISTINCT product_id), 1.0 / (log(2.0 + count(DISTINCT product_id)))
+  FROM postings GROUP BY token`);
+const tcount = db.prepare('SELECT count(*) c FROM tokens').get().c;
 const cnt = db.prepare('SELECT count(*) c FROM postings').get().c;
 const tok = db.prepare('SELECT count(DISTINCT token) c FROM postings').get().c;
-console.log(JSON.stringify({ db: DB, products: n, postings: cnt, tokens: tok }));
+console.log(JSON.stringify({ db: DB, products: n, postings: cnt, tokens: tok, token_table: tcount }));
