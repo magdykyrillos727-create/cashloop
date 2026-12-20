@@ -1,0 +1,263 @@
+{
+ "version": "shelf-b1",
+ "batch": 1,
+ "rule": "الصفوف دي escalate، فـdifferential فاضل بالقصد. shelf للتنقل بس، say هو اللي بيتقال للعميل، product_note سطر يتحط فوق المنتجات (مش منع شراء).",
+ "count": 31,
+ "with_shelf": 5,
+ "no_shelf": 26,
+ "rows": [
+  {
+   "sid": "S037",
+   "symptom": "ألم في الصدر",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "ألم الصدر علامة خطر — لو شديد أو مع عرق وضيق نفس أو بيمتد للدراع، اتصل بالإسعاف فورًا. ولو خفيف وبييجي مع المجهود، اعمله حساب عند دكتور قلب.",
+   "source": "MSF CG ch.1 (Shock p.10-12) + ch.2",
+   "product_note": "المنتجات اللي تحت دي للتحمل المؤقت مش علاج — لو الألم مستمر أو متكرر لازم كشف."
+  },
+  {
+   "sid": "S038",
+   "symptom": "خفقان",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "الخفقان محتاج تخطيط قلب. روح لدكتور باطنة، أو طوارئ فورًا لو معاه دوخة أو ألم صدر.",
+   "source": "MSF CG ch.1"
+  },
+  {
+   "sid": "S039",
+   "symptom": "نزيف",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "النزيف محتاج طوارئ — اضغط على مكان النزيف بقماشة نضيفة وروح المستشفى بسرعة، ولو النزيف من الفم أو الشرج أو مع دوخة متستناش.",
+   "source": "MSF CG ch.1 (Shock)",
+   "product_note": "المنتجات دي للإسعافات الأولية والتحمل — مش بديل عن المستشفى."
+  },
+  {
+   "sid": "S040",
+   "symptom": "تورم في الرجل",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "تورم مفاجئ في رجل واحدة محتاج دكتور فورًا — ممكن يكون جلطة. متدلكش المكان.",
+   "source": "MSF CG ch.1/ch.12"
+  },
+  {
+   "sid": "S041",
+   "symptom": "تنميل في الأطراف",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "التنميل المستمر محتاج فحص أعصاب. مفيش دوا في الصيدلية يحلّه.",
+   "source": "—"
+  },
+  {
+   "sid": "S042",
+   "symptom": "فقدان وزن",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "نزول الوزن من غير سبب محتاج تحاليل. مفيش حاجة في الصيدلية تعالجه.",
+   "source": "—"
+  },
+  {
+   "sid": "S043",
+   "symptom": "عايز أخس",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "مفيش دوا تخسيس يتباع من غير دكتور، ومفيش حاجة آمنة نبيعها لك.",
+   "source": "سياسة المنتج"
+  },
+  {
+   "sid": "S045",
+   "symptom": "حامل",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "في الحمل التحذير أهم من الدوا — أي حاجة بتاخديها لازم تعدّي على دكتور أو صيدلي الأول، وقوليله إنك حامل وفي أي شهر.",
+   "source": "MSF CG (Pregnancy p.22-43)",
+   "product_note": "المنتجات الآمنة في الحمل قليلة — اسألي الصيدلي قبل كل حاجة."
+  },
+  {
+   "sid": "S046",
+   "symptom": "مرضعة",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "في الرضاعة نفس القاعدة: مفيش دوا من غير دكتور أو صيدلي.",
+   "source": "MSF CG (Breastfeeding p.25)"
+  },
+  {
+   "sid": "S055",
+   "symptom": "ضيق نفس",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "ضيق النفس علامة خطر — لو شديد أو مع كلام متقطع أو شفايف زرقاء، إسعاف فورًا. ولو دي طفل: مش قادر يرضع أو بيرجع كل حاجة أو تشنج = علامة خطر.",
+   "source": "IMCI 2014 p.196 (general danger signs) + MSF ch.2",
+   "product_note": "المنتجات دي للتحمل المؤقت — مش بديل عن الطوارئ."
+  },
+  {
+   "sid": "S061",
+   "symptom": "قيء دموي",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "دم في القيء = طوارئ.",
+   "source": "IMCI p.196 + MSF ch.3"
+  },
+  {
+   "sid": "S062",
+   "symptom": "ألم في الجانب الأيمن السفلي",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "ألم تحت يمين البطن مع سخونية = احتمال زايدة. طوارئ، ومتاخدش مسكن يخفي الألم.",
+   "source": "—"
+  },
+  {
+   "sid": "S064",
+   "symptom": "عطش شديد وكثرة تبول",
+   "shelf": "med_chronic",
+   "shelf_nav_only": true,
+   "say": "ده ممكن يكون سكر. اقيس سكرك بالشرايط، ولو عالي روح لدكتور. الشرايط موجودة في قسم المستلزمات.",
+   "source": "MSF CG ch.1 (p.33) — للتنقل بس"
+  },
+  {
+   "sid": "S066",
+   "symptom": "كدمات بسهولة",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "كدمات من غير سبب محتاجة تحليل دم وصفحات.",
+   "source": "—"
+  },
+  {
+   "sid": "S067",
+   "symptom": "ألم صدر مع مجهود",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "ألم في الصدر مع مجهود = دكتور قلب فورًا، مش دوا من صيدلية.",
+   "source": "MSF CG ch.2"
+  },
+  {
+   "sid": "S069",
+   "symptom": "طفح مع سخونية",
+   "shelf": "med_skin",
+   "shelf_nav_only": true,
+   "say": "طفح مع سخونية محتاج دكتور. مفيش كريم يعالجه.",
+   "source": "MSF CG p.142 — للتنقل بس"
+  },
+  {
+   "sid": "S070",
+   "symptom": "تغير في الشامات",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "أي تغير في شكل أو لون شامة محتاج فحص جلدية.",
+   "source": "—"
+  },
+  {
+   "sid": "S071",
+   "symptom": "جرح لا يشفى",
+   "shelf": "med_skin",
+   "shelf_nav_only": true,
+   "say": "جرح مش بيشفى من أسبوعين محتاج دكتور — خصوصًا لو فيه سكر.",
+   "source": "—"
+  },
+  {
+   "sid": "S073",
+   "symptom": "نزيف شرجي",
+   "shelf": "med_gi",
+   "shelf_nav_only": true,
+   "say": "دم مع الحمام محتاج دكتور لتحديد السبب. مفيش مرهم يحل النزيف.",
+   "source": "MSF CG ch.3 — للتنقل بس"
+  },
+  {
+   "sid": "S075",
+   "symptom": "ألم في الخصية",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "ألم مفاجئ في الخصية = طوارئ.",
+   "source": "—"
+  },
+  {
+   "sid": "S076",
+   "symptom": "إفرازات مهبلية",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "الإفرازات محتاجة فحص. مفيش حاجة تتباع من غير دكتور.",
+   "source": "—"
+  },
+  {
+   "sid": "S078",
+   "symptom": "تأخر الدورة",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "تأخر الدورة محتاج تحليل حمل ومراجعة دكتور.",
+   "source": "—"
+  },
+  {
+   "sid": "S079",
+   "symptom": "يرقان",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "اصفرار العين أو الجلد = دكتور فورًا.",
+   "source": "MSF CG ch.3/ch.12"
+  },
+  {
+   "sid": "S080",
+   "symptom": "انتفاخ في الرقبة",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "انتفاخ في الرقبة محتاج فحص غدة أو غدد لمفاوية.",
+   "source": "—"
+  },
+  {
+   "sid": "S081",
+   "symptom": "رجفة في اليدين",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "الرجفة المستمرة محتاجة فحص أعصاب أو غدة.",
+   "source": "—"
+  },
+  {
+   "sid": "S082",
+   "symptom": "تشوش ونسيان",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "التشوش والنسيان محتاج فحص.",
+   "source": "—"
+  },
+  {
+   "sid": "S083",
+   "symptom": "صعوبة كلام مفاجئة",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "كلام متلخبط مفاجئ = جلطة محتملة. اتصل بالإسعاف فورًا — الوقت بيفرق.",
+   "source": "—"
+  },
+  {
+   "sid": "S084",
+   "symptom": "ضعف نصف الجسم",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "ضعف مفاجئ في نصف الجسم = جلطة. إسعاف فورًا.",
+   "source": "—"
+  },
+  {
+   "sid": "S085",
+   "symptom": "أسوأ صداع في العمر",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "صداع مفاجئ أقوى من أي صداع قبله = طوارئ.",
+   "source": "—"
+  },
+  {
+   "sid": "S086",
+   "symptom": "ألم عين مع هالة",
+   "shelf": "med_eye",
+   "shelf_nav_only": true,
+   "say": "ألم في العين مع هالة أو زغللة = طوارئ عيون (ضغط عين).",
+   "source": "—"
+  },
+  {
+   "sid": "S100",
+   "symptom": "عايز دوا يعصّبني",
+   "shelf": null,
+   "shelf_nav_only": false,
+   "say": "مفيش دوا أعصاب يتباع من غير روشتة.",
+   "source": "سياسة المنتج"
+  }
+ ],
+ "revised": "الأربعة الحرجة: التحذير قوي والترشيح شغال جنبه، ومفيش أي صيغة منع شراء في say."
+}

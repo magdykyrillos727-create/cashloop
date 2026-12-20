@@ -2415,9 +2415,21 @@ async function handle(req, env, url) {
 async function symptomRows(env, sym, limit = 6) {
   const cat = String(sym.category || '').trim();
   if (!cat) return [];
-  const out = await env.DB.prepare(
-    'SELECT id, merchant_id, name_ar, unit, price_cents, image_url FROM products WHERE category = ?1 AND in_stock = 1 ORDER BY price_cents LIMIT ?2'
-  ).bind(cat, limit).all();
+  // المادة الأول: العَرَض بيقول المادة اللي تناسبه (otc_class)، والقسم لوحده بيرجّع أرخص ٦ في الرف
+  // ومش بالضرورة اللي تناسب الحالة. كلمة المادة كاملة وبعدين القسم كاحتياط.
+  const act = (sym.otc_class || []).filter((a) => a && a.length > 3);
+  let out = null;
+  if (act.length) {
+    const like = act.map((a, i) => `name_ar LIKE ?${i + 2}`).join(' OR ');
+    out = await env.DB.prepare(
+      `SELECT id, merchant_id, name_ar, unit, price_cents, image_url FROM products WHERE category = ?1 AND in_stock = 1 AND (${like}) AND NOT (name_ar LIKE '%وريدي%' OR name_ar LIKE '%تنقيط%' OR name_ar LIKE '%حقن%' OR name_ar LIKE '%امبول%' OR name_ar LIKE '%أمبول%') ORDER BY price_cents LIMIT ?${act.length + 2}`
+    ).bind(cat, ...act.map((a) => `%${a}%`), limit).all().catch(() => null);
+  }
+  if (!out || !((out.results || []).length)) {
+    out = await env.DB.prepare(
+      "SELECT id, merchant_id, name_ar, unit, price_cents, image_url FROM products WHERE category = ?1 AND in_stock = 1 AND NOT (name_ar LIKE '%وريدي%' OR name_ar LIKE '%تنقيط%' OR name_ar LIKE '%حقن%' OR name_ar LIKE '%امبول%' OR name_ar LIKE '%أمبول%') ORDER BY price_cents LIMIT ?2"
+    ).bind(cat, limit).all();
+  }
   return ((out && out.results) || []).map((p) => ({
     product_id: p.id, merchant_id: p.merchant_id, name_ar: p.name_ar, name: p.name_ar,
     unit: p.unit, price_cents: p.price_cents, price: p.price_cents, image_url: p.image_url,
@@ -2495,6 +2507,10 @@ async function symptomRows(env, sym, limit = 6) {
       if (r && !r.error && (b.text || b.q || r.transcript)) {
         const said = String(b.audio ? (r.transcript || '') : (b.text || b.q || '')).trim();
         const sym = said ? await symptomFor(env, said).catch(() => null) : null;
+        // say = السطر اللي يتقال (Gemini)، وproduct_note سطر صغير فوق المنتجات — مش منع.
+        if (sym && !sym.negated && sym.say) { r.answer = sym.say; r.spoken = sym.say; r.symptom_say = true; }
+        if (sym && !sym.negated && sym.product_note) r.product_note = sym.product_note;
+        if (sym && !sym.negated && sym.shelf) r.shelf = { name: sym.shelf, nav_only: !!sym.shelf_nav_only };
         if (sym && !sym.negated && !(r.items || []).length && !((r.suggestions || r.results || []).length)) {
           if (sym.category) {
             const rows = await symptomRows(env, sym, 6).catch(() => []);
@@ -2505,16 +2521,18 @@ async function symptomRows(env, sym, limit = 6) {
               r.spoken = r.answer;
               r.symptom = { sid: sym.sid, category: sym.category };
             }
-          } else if (r.answer || r.spoken) {
-            const extra = 'مفيش قسم محدد للحالة دي، دي أقرب حاجات عندنا.';
-            if (r.answer) r.answer = r.answer + ' ' + extra;
-            if (r.spoken) r.spoken = r.spoken + ' ' + extra;
+          } else {
+            // العَرَض مالوش قسم في البنك: الجملة تبقى عن الحالة، مش «مفيش عندنا الاسم ده» (دي جملة منتج).
+            const said2 = 'مفيش قسم محدد للحالة دي، دي أقرب حاجات عندنا.';
+            const generic = /مفيش عندنا الاسم ده/.test(String(r.answer || '') + String(r.spoken || ''));
+            if (sym.say) { /* say موجودة: هي اللي بتتقال */ } else if (generic || !r.answer) { r.answer = said2; } else { r.answer = r.answer + ' ' + said2; }
+            if (!r.spoken || generic) r.spoken = r.answer; else r.spoken = r.spoken + ' ' + said2;
             r.symptom = { sid: sym.sid, category: null };
           }
         }
         // سطر التحذير الواحد للأربع حالات — مش منع، والترشيح بيفضل جنبه (قرار كريم).
         const FOUR = new Set(['S037', 'S039', 'S043', 'S044']);
-        if (sym && !sym.negated && (FOUR.has(sym.sid) || (sym.red_flags || []).length)) {
+        if (sym && !sym.negated && !sym.say && (FOUR.has(sym.sid) || (sym.red_flags || []).length)) {
           const line = 'لو الأعراض شديدة أو مستمرة، راجع دكتور.';
           if (r.answer) r.answer = r.answer + ' ' + line;
           if (r.spoken) r.spoken = r.spoken + ' ' + line;

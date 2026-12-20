@@ -38,5 +38,5 @@ export function matchSymptom(index, text) {
       if (pads.some((pad) => pad.includes(p)) && ph.length > bestLen) { best = it; bestLen = ph.length; }
     }
   }
-  return best ? { sid: best.sid, symptom: best.symptom, category: best.category, otc_class: best.otc_class, rx_class: best.rx_class, red_flags: best.red_flags, escalate: best.escalate, matched_len: bestLen } : null;
+  return best ? { sid: best.sid, symptom: best.symptom, category: best.category, otc_class: best.otc_class, rx_class: best.rx_class, red_flags: best.red_flags, escalate: best.escalate, say: best.say || null, shelf: best.shelf || null, shelf_nav_only: !!best.shelf_nav_only, product_note: best.product_note || null, matched_len: bestLen } : null;
 }
