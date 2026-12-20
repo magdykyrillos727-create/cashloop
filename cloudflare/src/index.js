@@ -1666,24 +1666,6 @@ async function handle(req, env, url) {
 
     // مؤقت: توليد متجهات على دفعات (بيتشال بعد ما المتجهات تتولد).
     // بيرجّع int8 base64 لكل اسم، والعميل بيحوّله لشاردات.
-    // مؤقت للتجربة: توليد متجهات قسم الصيدلية. بيتشال تاني بعد القياس.
-    if (path === '/live/embed-batch' && req.method === 'POST') {
-      const b = await req.json().catch(() => null);
-      const texts = (b && Array.isArray(b.texts)) ? b.texts.slice(0, 100).map((t) => String(t).slice(0, 200)) : [];
-      if (!texts.length) return bad('مفيش نصوص', 400);
-      const t0 = Date.now();
-      try {
-        const out = await env.AI.run('@cf/baai/bge-m3', { text: texts });
-        const vecs = (out && out.data) || [];
-        const rows = vecs.map((v) => {
-          const q = new Int8Array(v.length);
-          for (let i = 0; i < v.length; i++) q[i] = Math.max(-127, Math.min(127, Math.round(v[i] * 127)));
-          let s = ''; for (let i = 0; i < q.length; i++) s += String.fromCharCode(q[i] & 0xff);
-          return btoa(s);
-        });
-        return json({ ok: true, n: rows.length, dims: (vecs[0] || []).length, ms: Date.now() - t0, rows });
-      } catch (e) { return json({ ok: false, err: String(e).slice(0, 200), ms: Date.now() - t0 }); }
-    }
     // /live/bank: قراءة واحدة من بنك الأسماء على KV، بزمن كل مفتاح. الراوت ده للقياس بس:
     // بيقول هل الربط موجود والشارد والقاموس بيتقروا في كام مللي، ومابيلمسش مسار المساعد.
     if (path === '/live/bank' && req.method === 'GET') {
