@@ -985,7 +985,7 @@
       lastModelQuery = requestQuery;
       // الجملة اللي هتتبعت للحاجز الطبي: كلام العميل زي ما هو. لو الترجمة فاضية (كتابة على الكيبورد)
       // بناخد اقتباس الموديل لكلامه — الاتنين أقرب للجملة الأصلية من النص المستخرج.
-      const rawSaid = String(a.heard || '').trim().slice(0,200) || cleanMarkers(heard).trim().slice(0,200);
+      const rawSaid = String(a.heard || '').trim().slice(0,200) || cleanMarkers(heard).trim().slice(0,200) || String(window.__ai2Said || '').trim().slice(0,200);
       traceEvent('search.q', [requestQuery.slice(0,40), (rawSaid || '').slice(0,40)]);
       if (!query) return { items: [] };
       if (explicit || spokenTypo) displaySearchStarted = true;

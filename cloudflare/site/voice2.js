@@ -201,6 +201,9 @@ async function ai2Say(text, pick, typed, audio) {
   const said = audio ? '…' : ai2Norm(text); if (!said) return;
   const name = ai2Norm(AI2.name);
   const clean = audio ? '…' : ai2StripWake(said, AI2.name);
+  // جملة العميل زي ما اتكتبت أو اتقالت. الحاجز الطبي في live.js بيقراها في raw، لأن اللي بيتبعت
+  // للبحث هو نص الموديل المستخرج (بيسقط «عندي»)، وبقاعدة «كلمة عرض لوحدها = بحث عادي» الحالة بتفلت.
+  try { window.__ai2Said = audio ? '' : clean; } catch (e) {}
   const woke = clean !== said;
   // Only the hands-free mode waits for her name, and that mode is off unless someone turns it on.
   if (AI2.handsFree && !AI2.awake && !woke && !typed) return;
