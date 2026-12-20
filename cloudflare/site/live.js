@@ -91,7 +91,15 @@
       ringTimer = setInterval(() => {
         try { ringNode?.port.postMessage({ ask: 1 }); } catch (e) { return; }
         if (trace) {
-          trace.pcm.ringDepth = ringDepth; trace.pcm.ringUnder = (trace.pcm.ringUnder || 0) + ringUnder; ringUnder = 0;
+          trace.pcm.ringDepth = ringDepth; trace.pcm.ringUnder = (trace.pcm.ringUnder || 0) + ringUnder;
+          // underrun ضخم = الـring بيقرا أسرع مما بنكتب (معدل العيّنة مش مطابق)، فالصوت بيطلع صمت.
+          // حصل على تليفون كريم: ١٤٢٥٩٠٤ عيّنة underrun مقابل ٨ ثواني صوت مكتوبة. لو عدّى ثانية
+          // كاملة، الـring بيتقفل والباقي يمشي على مسار الـbuffer اللي بيحدد معدل كل قطعة بنفسه.
+          if (ringUnder > 24000 && ringNode) {
+            traceEvent('ring.off', [ringUnder, ringDepth]);
+            try { ringNode.disconnect(); } catch (e) {}
+            ringNode = null; ringUnder = 0;
+          } else { ringUnder = 0; }
           const delta = Math.max(0, ringPlayed - ringPlayedSeen); ringPlayedSeen = ringPlayed;
           trace.pcm.ringPlayedMs = Math.round((trace.pcm.ringPlayedMs || 0) + (delta / (ringRate || 24000)) * 1000);
         }
