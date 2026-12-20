@@ -2486,7 +2486,8 @@ async function symptomRows(env, sym, limit = 6) {
       //   warn  = ترشيح عادي + سطر تحذير جنبه (للأربع حالات لو كريم وافق)
       //   block = صفر اقتراحات و«استشير دكتور» (السلوك القديم، محفوظ للرجوع في ثانية)
       const GATE_MODE = String(env.GATE_MODE || 'off').toLowerCase();
-      const gateSaid = String(b.text || b.q || '').trim().slice(0, 200);
+      // ٢٠٠ حرف كانت بتقص الجملة الطويلة فيسقط آخر بندين من غير ما حد يقول. الحد بقى ١٠٠٠.
+      const gateSaid = String(b.text || b.q || '').trim().slice(0, 1000);
       let gateWarn = null;
       if (GATE_MODE !== 'off' && !b.audio && gateSaid) {
         const g = await escalationFor(env, gateSaid).catch(() => null);
