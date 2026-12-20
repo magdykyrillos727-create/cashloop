@@ -11,6 +11,7 @@ import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from '.
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
+import { segmentSentence } from './segment.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -2491,6 +2492,52 @@ async function symptomRows(env, sym, limit = 6) {
         const g = await escalationFor(env, gateSaid).catch(() => null);
         if (g && GATE_MODE === 'block') return json(gateAnswer(g.sid, g.red_flag || null));
         if (g) gateWarn = { sid: g.sid, red_flag: g.red_flag || null };
+      }
+      // جملة فيها أكتر من منتج: تتقطّع لبنود، وكل بند ياخد بحثه بالتوازي.
+      // مفيش كتابة في السلة هنا: المطابقة التامة بس هي اللي تدخل، والباقي «تقصد كذا؟».
+      if (!b.audio && String(env.MULTI_ITEMS || '1') === '1' && gateSaid) {
+        const segs = segmentSentence(gateSaid, null, null);
+        const items = segs.filter((x) => x && x.q && !x.question);
+        if (items.length >= 2) {
+          const t0 = Date.now();
+          // تطبيع بسيط: ة→ه · أإآ→ا · ى→ي، وكلمات الوحدة بتتشال («علبة بيض» = «بيض»).
+          const norm = (x) => String(x || '').toLowerCase()
+            .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+            .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+          const UNIT = new Set(['علبه','علب','كيس','اكياس','شريط','شرايط','زجاجه','زجاجتين','برطمان','كرتونه','قرص','اقراص','كيلو','كجم','جرام','جم','لتر','ليتر','قطعه','قطع']);
+          const toksOf = (x) => norm(x).split(' ').filter((t) => t.length > 1 && !UNIT.has(t));
+          const found = await Promise.all(items.map(async (it) => {
+            let rows = [];
+            try { rows = await searchProducts(env, it.q, 3); } catch (e) { rows = []; }
+            const top = (rows && rows[0]) || null;
+            // مطابقة تامة = كل كلمات البند موجودة في اسم المنتج، ولو البند كلمة واحدة يبقى لازم
+            // الاسم يبدأ بيها (كلمة عامة زي «بيض» مش مطابقة لـ«زمرا نودلز بيض»).
+            let exact = false;
+            if (top) {
+              const name = norm(top.name_ar || top.name);
+              const toks = toksOf(it.q);
+              if (toks.length) {
+                const all = toks.every((t) => name.includes(t));
+                exact = all && (toks.length >= 2 || name.startsWith(toks[0]));
+              }
+            }
+            return { q: it.q, qty: it.qty || null, exact,
+              product: top ? { product_id: top.product_id || top.id, merchant_id: top.merchant_id,
+                name_ar: top.name_ar || top.name, price_cents: top.price_cents, image_url: top.image_url || '' } : null };
+          }));
+          const got = found.filter((f) => f.product);
+          const exact = found.filter((f) => f.exact);
+          const spoken = got.length
+            ? `لقيت ${got.length} من ${items.length}: ` + got.map((f) => f.product.name_ar).join('، ')
+              + (got.length < items.length ? '. الباقي مش لاقيه، قوللي اسمه تاني.' : '.')
+            : 'مش لاقي حاجة من دول. قوللي الأسماء تاني.';
+          return json({
+            mode: 'multi', spoken, answer: spoken, multi: found,
+            matched: got.length, exact: exact.length, wanted: items.length,
+            suggestions: got.map((f) => f.product), results: [], items: [], held: [],
+            recommendations: [], cart: null, ms: Date.now() - t0,
+          });
+        }
       }
       let r;
       if (b.audio) {
