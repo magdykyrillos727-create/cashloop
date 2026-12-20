@@ -215,6 +215,11 @@ async function ai2Say(text, pick, typed, audio) {
     AI2.log.push({ me: true, t: clean }, { me: false, t: 'رجعت اللي قبله.' }); ai2Render();
     ai2Speak('رجعت اللي قبله يا فندم.'); return;
   }
+  // نفس الجملة مرتين ورا بعض (زرار + تلقائي) = نداء واحد. النداء التاني كان بيرجع من غير اقتراحات
+  // ويمسح كروت الرد الأول.
+  const _sig = String(clean || '').trim() + '|' + JSON.stringify(cart);
+  if (AI2._inflight === _sig) return;
+  AI2._inflight = _sig;
   const before = JSON.stringify(cart);
   AI2.busy = true; AI2.opts = []; orbSet('thinking');
   // say she is working the moment he sends: a 12 second wait with a frozen screen reads as broken
@@ -271,7 +276,10 @@ async function ai2Say(text, pick, typed, audio) {
     // panel marked «مقترح» and the basket stays exactly as it was until he says yes.
     AI2.suggested = Array.isArray(r.suggested) ? r.suggested.slice(0, 2) : [];
     // every product the assistant names comes back as a card, from the database row it was found in
-    AI2.sug = (r.suggestions || r.results || []).slice(0, 12);
+    // الرد الفاضي مايمسحش كروت اتعرّضت قبل كده: نداء تاني لنفس الجملة كان بيوصل من غير suggestions
+    // ويمسح الصف، فالعميل ميشوفش كارت خالص. الكروت بتتغير بس لما الرد فيه اقتراحات فعلًا.
+    const _sug = (r.suggestions || r.results || []);
+    if (_sug.length) AI2.sug = _sug.slice(0, 12);
     // only the cards he has not seen yet animate in: re-rendering the panel must not replay the row
     AI2.newIds = AI2.sug.map(p => p.product_id).filter(id => !AI2.seen.has(id));
     AI2.sug.forEach(p => AI2.seen.add(p.product_id));
@@ -283,6 +291,7 @@ async function ai2Say(text, pick, typed, audio) {
     if (r.placed) { cart = { m: null, i: {} }; saveCart(); AI2.token = null; AI2.lastInvoice = null; }
     // the assistant set a delivery address by voice: the phone keeps it too, so checkout shows it
     if (r.address) { addr = r.address; localStorage.addr = r.address; }
+    AI2._inflight = null;
     ai2Render(); ai2Speak(ai2SpeakLine(AI2.lastVoice || r.spoken));
     // the assistant can open the screen its answer is about (wallet, orders, the pass)
     if (r.route) setTimeout(() => { try { location.hash = r.route; } catch (e) {} }, 1500);   // the reply stays on screen long enough to read before the screen changes
