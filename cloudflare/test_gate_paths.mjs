@@ -1,0 +1,47 @@
+// node cloudflare/test_gate_paths.mjs — كل مسار بيرد على العميل باقتراح منتج لازم يعدّي على الحاجز الطبي.
+//
+// الحاجة اللي ده بيمنعها: الحاجز كان في /live/search وlive.js بس، والصفحة الرئيسية بتدور جوه المتصفح
+// (site/static-api.js)، فالحالة الخطرة كانت بترجع «لقيت ابو قوس لبن مبخر عدني» — صفر حاجز.
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const site = path.join(root, 'site');
+let pass = 0; const bad = [];
+const ok = (n, c, x = '') => { if (c) pass++; else bad.push(n + (x ? ' :: ' + x : '')); };
+const src = (f) => readFileSync(path.join(site, f), 'utf8');
+
+// ١) المسارات اللي بترد على العميل بمنتج: لازم كلها تنادي الحاجز
+// المسارات اللي بتعرّف بحث وترجّع صفوف منتج. الملفات القديمة (static-api-light/nofold/v111) مش محمّلة
+// في index.html، وstaff.js شيت التاجر مش بيرد على عميل، فبيتسجلوا مستثنيين بالسبب مش بالسكوت.
+const OLD = /^static-api-(light|nofold|v111)\.js$/;
+const NOT_CUSTOMER = { 'staff.js': 'شيت التاجر — مش بيرد على عميل' };
+const responders = readdirSync(site).filter((f) => /\.(js|html)$/.test(f)).filter((f) => {
+  if (OLD.test(f) || NOT_CUSTOMER[f]) return false;
+  const s = src(f);
+  return /async function doSearch|function searchOnce|live\/search/.test(s) && /products\s*:|items\s*:|\.products\b/.test(s);
+});
+ok('فيه مسارات رد على الأقل', responders.length > 0, responders.join(','));
+for (const f of responders) ok(`${f} بيعدّي على الحاجز`, /escalate/.test(src(f)));
+
+// ٢) صفحة المساعد الرئيسية: الحاجز قبل أول مطابقة
+const sa = src('static-api.js');
+ok('static-api.js: gateCheck معرّفة', /async function gateCheck/.test(sa));
+ok('static-api.js: gateCheck بتسأل /live/gate', /\/live\/gate\?raw=/.test(sa));
+const ds = sa.indexOf('async function doSearch');
+const call = sa.indexOf('await gateCheck(qRaw)', ds);
+const firstMatch = sa.indexOf('searchIds(', ds);
+ok('static-api.js: الحاجز جوه doSearch', ds > 0 && call > ds, `doSearch=${ds} call=${call}`);
+ok('static-api.js: الحاجز قبل أول مطابقة', call > 0 && firstMatch > 0 && call < firstMatch, `call=${call} firstMatch=${firstMatch}`);
+ok('static-api.js: الحاجز بيرجع صفر منتجات', /_gate && _gate\.escalate\) return \{products: \[\]/.test(sa));
+ok('static-api.js: تعذّر الشبكة = صفر أدوية', /_gate\.unknown/.test(sa));
+
+// ٣) الـworker: مسار الحاجز العام موجود وبيقرا الجملة
+const wrk = readFileSync(path.join(root, 'src/index.js'), 'utf8');
+ok('worker: /live/gate موجود', wrk.includes("path === '/live/gate'"));
+ok('worker: /live/gate بيقرا raw الأول', /live\/gate[\s\S]{0,400}searchParams\.get\('raw'\)\s*\|\|/.test(wrk));
+ok('worker: /live/gate مابيرجّعش منتجات', /live\/gate[\s\S]{0,900}items/.test(wrk) === false);
+
+if (bad.length) { console.log(bad.length + ' فشل'); for (const b of bad) console.log('  ' + b); process.exit(1); }
+console.log(pass + ' فحص نجحوا — ALL PASS');

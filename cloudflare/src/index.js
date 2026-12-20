@@ -1647,6 +1647,22 @@ async function handle(req, env, url) {
       await countLive(env, 'live-warm');
       return json({ ok: !!map, ms: Date.now() - t0, tokens: SKEL_TOK ? SKEL_TOK.size : 0, families: fam ? Object.keys(fam).length : 0 });
     }
+    // الحاجز الطبي وحده، من غير تسجيل دخول ومن غير منتجات: الصفحة الرئيسية بتدور على المنتجات
+    // جوه المتصفح (site/static-api.js)، فمستحيل الحاجز اللي في /live/search يشتغل عليها. المسار ده
+    // بيرجّع القرار بس (escalate + الجملة)، وكل مسار بيرد على العميل بينده عليه قبل أي مطابقة.
+    if (path === '/live/gate' && req.method === 'GET') {
+      const said = String(url.searchParams.get('raw') || url.searchParams.get('q') || '').trim().slice(0, 200);
+      if (!said) return json({ escalate: false, say: '', empty: true });
+      const hit = await escalationFor(env, said).catch(() => null);
+      if (hit) return json({ escalate: true, sid: hit.sid, red_flag: hit.red_flag || null,
+        say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.' });
+      if (env.MED_GATE === '1') {
+        const med = await medGateFor(env, said).catch(() => null);
+        if (med && med.kind === 'hard') return json({ escalate: true, sid: med.sid, red_flag: (med.red_flags || [])[0] || null,
+          say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.' });
+      }
+      return json({ escalate: false, say: '' });
+    }
     if (path === '/live/search' && req.method === 'GET') {
       if (env.LIVE_TEST !== '1') return bad('مش موجود', 404);
       // The tool the live session calls. It takes the same rule as /live/token: any signed-in customer, and an

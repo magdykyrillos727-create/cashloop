@@ -1239,7 +1239,38 @@ function stripCourtesy(q){
   return s;
 }
 
+// كل مسار بيرد على العميل بيعدّي على الحاجز الطبي. البحث هنا جوه المتصفح، فالحاجز اللي في
+// /live/search عمره ما بيتنادى منه — البوابة دي بتسأل /live/gate بقرار واحد وبس (مفيش منتجات).
+let GATE_CACHE = new Map();
+async function gateCheck(raw){
+  const said = String(raw || '').trim().slice(0, 200);
+  if (!said) return null;
+  if (GATE_CACHE.has(said)) return GATE_CACHE.get(said);
+  let out = null;
+  try {
+    const r = await fetch(API_BASE + '/live/gate?raw=' + encodeURIComponent(said), { method: 'GET' });
+    const j = await r.json();
+    out = (j && j.escalate) ? { escalate: true, say: j.say || 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.', sid: j.sid || null } : null;
+  } catch (e) { return { unknown: true }; }   // مش بنكاشي التعذّر: أول ما الشبكة ترجع، الجملة تتسأل تاني
+  if (GATE_CACHE.size > 200) GATE_CACHE.clear();
+  GATE_CACHE.set(said, out);
+  return out;
+}
+
 async function doSearch(qRaw, mid){
+  // قبل أي مطابقة: الحالة الخطرة بترد «استشير دكتور» بصفر اقتراحات، مهما كان الفهرس قريب.
+  const _gate = await gateCheck(qRaw);
+  if (_gate && _gate.escalate) return {products: [], escalate: true, note: _gate.say, found: 0, gate_sid: _gate.sid};
+  const _out = await doSearchInner(qRaw, mid);
+  // الحاجز مش راجع (شبكة واقعة): البحث بيكمل، بس من غير صفوف أدوية. الافتراضي آمن، مش مفتوح.
+  if (_gate && _gate.unknown && _out && (_out.products || []).length) {
+    const _keep = _out.products.filter(p => !/أدوية|ادويه|دواء/.test(String((p && p.category) || '')));
+    if (_keep.length !== _out.products.length) { _out.products = _keep; _out.found = _keep.length; _out.gate_unknown = true; }
+  }
+  return _out;
+}
+
+async function doSearchInner(qRaw, mid){
   LAST_RAW = String(qRaw || '');
   const q = stripCourtesy(qRaw);
   // A shape is not a product: «بخاخ» alone asks which spray, it does not ask for a hundred and thirteen of them. The

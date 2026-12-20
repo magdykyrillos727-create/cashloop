@@ -18,7 +18,7 @@ ok('فيه قارئ واحد على الأقل لـ/live/search', readers.length
 for (const f of readers) {
   const src = readFileSync(path.join(site, f), 'utf8');
   ok(`${f} بيقرا escalate من الرد`, /escalate/.test(src));
-  ok(`${f} بيفضّي الصفوف لما escalate`, /escalate\s*\?\s*\[\]/.test(src) || /if\s*\(\s*(?:result|j)\.escalate\s*\)/.test(src));
+  ok(`${f} بيفضّي الصفوف لما escalate`, /escalate\s*\?\s*\[\]/.test(src) || /if\s*\(\s*(?:result|j)\.escalate\s*\)/.test(src) || /_gate\.escalate\)\s*return\s*\{products:\s*\[\]/.test(src));
 }
 
 const live = readFileSync(path.join(site, 'live.js'), 'utf8');
