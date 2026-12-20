@@ -12,6 +12,7 @@ import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
 import { segmentSentence, matchItem } from './segment.mjs';
+import { pickThree } from './choices.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -2627,7 +2628,15 @@ async function symptomRows(env, sym, limit = 6) {
               }
             }
             f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
-            if (f.exact && mi.match && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0) {
+            // براند لوحده بيدل على أكتر من صنف: «بنادول» = ٩ SKUs. اختيار من ٣، مش تخمين واحد منهم.
+            let ambig = false;
+            if (mi.match && toksOf(f.q).length === 1) {
+              try {
+                const c1 = await env.DB.prepare("SELECT count(*) c FROM postings WHERE token = ? AND field = 'name'").bind(toksOf(f.q)[0]).first();
+                if (c1 && Number(c1.c) > 1) { ambig = true; mi = { match: false, missing: [], reason: 'ambiguous_brand' }; }
+              } catch (e) {}
+            }
+            if (f.exact && mi.match && !ambig && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0) {
               const qty = qtyOf(f.qty);
               cartItems.push({ merchant_id: Number(row.merchant_id), product_id: Number(row.id), qty });
               totalCents += Number(row.price_cents) * qty;
@@ -2683,23 +2692,28 @@ async function symptomRows(env, sym, limit = 6) {
                 `SELECT product_id FROM postings WHERE token IN (${ph4}) AND field='name' LIMIT 2000`).bind(...toks2).all();
               const cnt = new Map();
               for (const r of ((pq2 && pq2.results) || [])) cnt.set(Number(r.product_id), (cnt.get(Number(r.product_id)) || 0) + 1);
-              const ids4 = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40).map((x) => x[0]);
+              const ids4 = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 60).map((x) => x[0]);
               if (ids4.length) {
                 const ph5 = ids4.map(() => '?').join(',');
                 const q4 = await env.DB.prepare(
                   `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND id IN (${ph5})`).bind(...ids4).all();
                 for (const r of ((q4 && q4.results) || [])) {
                   const m3 = matchItem(f.q, r.name_ar, { ignoreExtra: true });
-                  if (m3.match) push(r);
+                  if (m3.match) { push(r); out[out.length - 1].score = cnt.get(Number(r.id)) || 0; }
                 }
               }
             } catch (e) {}
             return out;
           };
+          // كل سؤال بيطلع بالشكل اللي المواصفة طلبته: choose | none — مش مصفوفة فاضية أبدًا.
           const askChoices = [];
           for (const f of askList) {
-            const ch = await nearChoices(f);
-            askChoices.push({ q: f.q, qty: f.qty || null, why: f.match_reason || 'no_match', choices: ch });
+            const cands = await nearChoices(f);
+            const pick = pickThree(f.q, cands);
+            askChoices.push({ q: f.q, qty: f.qty || null, why: f.match_reason || 'no_match',
+              kind: pick.kind, axis: pick.axis || null, more: pick.more || 0,
+              choices: pick.kind === 'choose' ? pick.options : [],
+              nearest: pick.kind === 'none' ? (pick.nearest || []) : [] });
           }
           return json({
             mode: 'multi', spoken, answer: spoken,
