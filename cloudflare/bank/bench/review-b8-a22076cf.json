@@ -1,0 +1,441 @@
+{
+ "version": "review-b8",
+ "range": "S351–S400",
+ "count": 46,
+ "method": "نفس الطريقة: قراءة كل صف ضد نص MSF CG/IMCI + WFM، والتركيز على الخطر.",
+ "rows": [
+  {
+   "sid": "S342",
+   "symptom": "هبوط السكر",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "نفس التناقض: escalate=true مع توصية جلوكوز.",
+   "fix": "escalate=false + rf «فقدان وعي» → escalate.",
+   "source": "MSF p.42"
+  },
+  {
+   "sid": "S351",
+   "symptom": "الدوالي الوريدية",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "**مكرر مع S162 «الدوالي»** — نفس المنتج (جوارب ضاغطة).",
+   "fix": "يتدمجوا.",
+   "source": "—"
+  },
+  {
+   "sid": "S352",
+   "symptom": "التهاب الوريد",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S353",
+   "symptom": "حصوة الكلى",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "«حصوة الكلى» متسجلة «طوارئ» — معظم الحصوات مش طوارئ، والطوارئ هي الألم الشديد مع سخونية أو احتباس بول. وكمان الصف مكرر مع S164.",
+   "fix": "يتدمج مع S164، والنص «كشف مسالك» مش «طوارئ».",
+   "source": "MSF p.298"
+  },
+  {
+   "sid": "S354",
+   "symptom": "التهاب الكلى",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S355",
+   "symptom": "الفشل الكلوي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S356",
+   "symptom": "التهاب البروستاتا",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S357",
+   "symptom": "تضخم البروستاتا",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S358",
+   "symptom": "الضعف الجنسي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S359",
+   "symptom": "العقم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S360",
+   "symptom": "فقر الدم المنجلي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S361",
+   "symptom": "الحصبة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "الحصبة متسجلة «طوارئ» — الحصبة نفسها مش طوارئ، الطوارئ هي علامات الخطر (ضيق نفس، تشنج، جفاف).",
+   "fix": "escalate=true بس النص «كشف أطفال + عزل»، وrf يبقى علامات الخطر مش الطفح نفسه.",
+   "source": "MSF p.252 + IMCI p.196"
+  },
+  {
+   "sid": "S362",
+   "symptom": "الجديري المائي",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "**تناقض مع توصية الترشيح:** الصف escalate=true (يعني صفر منتجات)، وأنا رشحت كالامين وخافض حرارة في shelf-b8. لازم يتحدد: إما escalate=false مع rf للطفح الصديدي، أو يفضل escalate=true ونشيل الترشيح.",
+   "fix": "escalate=false + rf «طفح صديدي أو سخونية راجعة أو جفاف» → ده اللي بيسمح بالكالامين وخافض الحرارة.",
+   "source": "MSF p.158"
+  },
+  {
+   "sid": "S363",
+   "symptom": "الحمى القلاعية",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "نفس التناقض: escalate=true مع توصية سوائل وباراسيتامول.",
+   "fix": "escalate=false + rf «مش قادر يبلع ريقه أو مش بيشرب» → escalate.",
+   "source": "—"
+  },
+  {
+   "sid": "S364",
+   "symptom": "الالتهاب السحائي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S367",
+   "symptom": "الالتهاب المعوي عند الطفل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S368",
+   "symptom": "التسنين مع سخونية",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**«التسنين مع سخونية» بيطبّع فكرة إن التسنين بيعمل سخونية عالية.** التسنين بيعمل سخونية خفيفة (أقل من ٣٨) بس؛ أي سخونية أعلى معناها عدوى، والصياغة دي بتأخر التشخيص.",
+   "fix": "غيّر الاسم لـ«التسنين» وشيل «مع سخونية»، وضيف rf: «سخونية فوق ٣٨ أو إسهال أو طفح» → escalate.",
+   "source": "MSF p.36 (Fever) + IMCI p.196"
+  },
+  {
+   "sid": "S369",
+   "symptom": "القلاع عند الرضع",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**جل فم لرضيع من سن ٠.** جل الفم اللي فيه بنزوكايين/ليدوكايين ممنوع تحت سنتين (خطر ميثيموغلوبينية)، وممكن يسبب شرقة واختناق في الرضيع.",
+   "fix": "age_min=24، أو المنتج يبقى محلول ملح/مطهر فموي بس. وضيف rf «مش بيرضع أو رافض الرضاعة» → escalate.",
+   "source": "—"
+  },
+  {
+   "sid": "S371",
+   "symptom": "نقص وزن الرضيع",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S372",
+   "symptom": "التهاب السرة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S373",
+   "symptom": "تشنجات الحمى",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "نفس التناقض: escalate=true مع توصية خافض حرارة بعد التشنج.",
+   "fix": "escalate=false + rf «تشنج أكتر من ٥ دقايق أو متكرر» → escalate.",
+   "source": "MSF p.22-27"
+  },
+  {
+   "sid": "S376",
+   "symptom": "لسعة عقرب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S377",
+   "symptom": "عضة كلب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S378",
+   "symptom": "عضة أفعى",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S379",
+   "symptom": "صعقة كهربائية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S380",
+   "symptom": "الغرق",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S381",
+   "symptom": "الاختناق بالدخان",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S382",
+   "symptom": "حروق كيميائية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S383",
+   "symptom": "ابتلاع مادة كاوية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S384",
+   "symptom": "جرعة زائدة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S385",
+   "symptom": "انسداد مجرى التنفس",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S386",
+   "symptom": "الجلطة الدماغية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S387",
+   "symptom": "النزيف الداخلي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S388",
+   "symptom": "الالتهاب المناعي الذاتي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S389",
+   "symptom": "فقر الدم الحاد",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "فقر الدم الحاد escalate ✓، بس مفيش منتج آمن يتقال. سيبها زي ما هي وضيف say بس.",
+   "fix": "—",
+   "source": "MSF p.45"
+  },
+  {
+   "sid": "S390",
+   "symptom": "التهاب النخاع",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S391",
+   "symptom": "التهاب المفصل الصديدي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S392",
+   "symptom": "الغرغرينا",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S393",
+   "symptom": "قدم السكري",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "قدم السكري متسجلة «طوارئ» — محتاجة كشف عاجل (٢٤ ساعة) مش إسعاف.",
+   "fix": "النص «كشف فورًا في نفس اليوم».",
+   "source": "—"
+  },
+  {
+   "sid": "S394",
+   "symptom": "الصدمة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S395",
+   "symptom": "انخفاض حرارة الجسم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S396",
+   "symptom": "ضربة الحر الشديدة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S397",
+   "symptom": "التهاب السحايا عند الطفل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S398",
+   "symptom": "التسمم الدوائي عند الطفل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S399",
+   "symptom": "الحمى الشوكية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S400",
+   "symptom": "الوفاة المفاجئة / إنعاش",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  }
+ ],
+ "counts": {
+  "risk": 2,
+  "fix": 9,
+  "ok": 35
+ },
+ "systemic_escalate_vs_product": {
+  "issue": "صفوف escalate=true معاها توصية منتج في shelf-*. لو escalate=true بيرجّع صفر منتجات، الترشيح مش هيظهر أبدًا.",
+  "sids": [
+   "S342",
+   "S362",
+   "S363",
+   "S373",
+   "S158",
+   "S161",
+   "S182",
+   "S329"
+  ],
+  "fix": "الحالة اللي فيها منتج آمن: escalate=false + red_flags تحمي. الحالة اللي مفيش فيها منتج: escalate=true ونشيل الترشيح من الـsay."
+ }
+}

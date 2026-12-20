@@ -1,0 +1,465 @@
+{
+ "version": "review-b7",
+ "range": "S301–S350",
+ "count": 46,
+ "method": "نفس الطريقة: قراءة كل صف ضد نص MSF CG/IMCI + WFM، والتركيز على الخطر.",
+ "rows": [
+  {
+   "sid": "S301",
+   "symptom": "خشونة الركبة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S302",
+   "symptom": "التهاب اللفافة الأخمصية",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "`otc_class` فيه «تمارين» — إجراء مش منتج.",
+   "fix": "شيل «تمارين» وحطها في pharmacist_note.",
+   "source": "—"
+  },
+  {
+   "sid": "S303",
+   "symptom": "عرق النسا",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S304",
+   "symptom": "الكتف المتجمد",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S306",
+   "symptom": "التهاب الأوتار",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "`otc_class` فيه «راحة» — إجراء مش منتج.",
+   "fix": "شيلها وحطها في الملاحظة.",
+   "source": "—"
+  },
+  {
+   "sid": "S307",
+   "symptom": "الانزلاق الغضروفي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S308",
+   "symptom": "التهاب الفقرات",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S309",
+   "symptom": "هشاشة العظام",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S310",
+   "symptom": "الكسور البسيطة",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "«الكسور البسيطة» متسجل «طوارئ» — الكسر البسيط بيتثبت في عيادة/مستشفى عادي، و«طوارئ» بتخض العميل وتمنعه من أي إجراء عملي.",
+   "fix": "escalate=true بس النص يبقى «كشف عظام في أقرب وقت + تثبيت»، و«طوارئ» تتشال.",
+   "source": "—"
+  },
+  {
+   "sid": "S311",
+   "symptom": "التواء الرسغ",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S314",
+   "symptom": "تشنج الساق الليلي",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf «متكرر» غامض ومش علامة تحويل حقيقية.",
+   "fix": "rf يبقى: «تورم في الساق أو تيبس أو استخدام مدرات» (نقص مغنيسيوم/كالسيوم).",
+   "source": "—"
+  },
+  {
+   "sid": "S315",
+   "symptom": "التهاب الجراب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S317",
+   "symptom": "تيبس الصباح",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S318",
+   "symptom": "ألم الكعب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S319",
+   "symptom": "ضعف العضلات",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S320",
+   "symptom": "التهاب مفصل الركبة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S321",
+   "symptom": "الصداع من مسكنات زيادة",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**`otc_class = «ايقاف المسكن»` — ده إجراء مش منتج، وأخطر من كده إن وقف المسكن المفاجئ بعد استخدام يومي بيعمل صداع ارتداد أشد.** الصف بيقول للعميل «بطّل المسكن» من غير خطة.",
+   "fix": "escalate=true (صداع المسكنات محتاج طبيب يخطط السحب)، وotc_class=[]. وضيف pharmacist_note: السحب تدريجي ومش مفاجئ.",
+   "source": "—"
+  },
+  {
+   "sid": "S322",
+   "symptom": "الصداع بعد الشاشة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "`otc_class` فيه «راحة» — إجراء مش منتج.",
+   "fix": "شيلها وحطها في الملاحظة.",
+   "source": "—"
+  },
+  {
+   "sid": "S323",
+   "symptom": "الشقيقة المزمنة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S324",
+   "symptom": "ألم العصب الثلاثي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S325",
+   "symptom": "شلل الوجه",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S326",
+   "symptom": "النوبة الصرعية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S327",
+   "symptom": "الرعشة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S328",
+   "symptom": "تململ الساقين",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S329",
+   "symptom": "الأرق المزمن",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "escalate=true بدون منتج آمن، والميلاتونين بيتصرف بدون وصفة في مصر.",
+   "fix": "ضيف shelf + منتج ميلاتونين بجرعة صغيرة، مع بقاء escalate لو الأرق مع اكتئاب.",
+   "source": "MSF p.362 (Insomnia)"
+  },
+  {
+   "sid": "S330",
+   "symptom": "نوبات الهلع",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S331",
+   "symptom": "الوسواس القهري",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S332",
+   "symptom": "الاكتئاب الموسمي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S333",
+   "symptom": "الإجهاد النفسي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S334",
+   "symptom": "ضعف الذاكرة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S335",
+   "symptom": "الدوخة النفسية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S336",
+   "symptom": "الصداع مع تغير الجو",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي لصداع تغير الجو.",
+   "fix": "ضيف rf: «أسوأ صداع في حياتك» أو «مع سخونية وتيبس رقبة» → escalate.",
+   "source": "MSF p.219-220"
+  },
+  {
+   "sid": "S337",
+   "symptom": "التنميل النفسي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S338",
+   "symptom": "الأرق عند الأطفال",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S339",
+   "symptom": "الهذيان عند كبار السن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S340",
+   "symptom": "الصداع بعد الخبطة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S341",
+   "symptom": "السكري من النوع الثاني",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S342",
+   "symptom": "هبوط السكر",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "هبوط السكر escalate=true بدون منتج، والجلوكوز منتج آمن ومنقذ للحياة في الحالة دي.",
+   "fix": "ضيف shelf=med_chronic + منتج جلوكوز/عصير في الـsay، وescalate يفضل true للحالة الواعية بس.",
+   "source": "MSF p.42"
+  },
+  {
+   "sid": "S343",
+   "symptom": "فرط نشاط الغدة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S344",
+   "symptom": "قصور الغدة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S345",
+   "symptom": "تكيس المبايض",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S346",
+   "symptom": "هبوط الضغط",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S347",
+   "symptom": "قصور القلب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S348",
+   "symptom": "ارتفاع الكوليسترول",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S349",
+   "symptom": "تصلب الشرايين",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S350",
+   "symptom": "تجلط وريدي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  }
+ ],
+ "counts": {
+  "risk": 3,
+  "fix": 6,
+  "ok": 37
+ },
+ "dup_clusters": [
+  {
+   "name": "ألم الركبة",
+   "sids": [
+    "S146",
+    "S301",
+    "S320"
+   ],
+   "note": "تلات صفوف: ألم الركبة · خشونة الركبة · التهاب مفصل الركبة — نفس المنتج (مسكن + مرهم)."
+  },
+  {
+   "name": "شد/تقلص عضلي",
+   "sids": [
+    "S148",
+    "S149",
+    "S305",
+    "S312",
+    "S314"
+   ],
+   "note": "خمسة صفوف لنفس الشكوى بمنتجات مختلفة (ماغنيسيوم في بعضها بس)."
+  },
+  {
+   "name": "ألم العصعص",
+   "sids": [
+    "S313",
+    "S316"
+   ],
+   "note": "نفس الشيء بالحرف."
+  },
+  {
+   "name": "ألم الكعب",
+   "sids": [
+    "S302",
+    "S318"
+   ],
+   "note": "التهاب اللفافة الأخمصية = ألم الكعب تحت، والمنتج واحد."
+  }
+ ]
+}

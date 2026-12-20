@@ -1,0 +1,463 @@
+{
+ "version": "review-b5",
+ "range": "S201–S250",
+ "count": 50,
+ "method": "نفس الطريقة: قراءة كل صف ضد نص MSF CG/IMCI + WFM، والتركيز على الخطر.",
+ "rows": [
+  {
+   "sid": "S201",
+   "symptom": "حساسية الصدر عند الطفل",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "ربو عند طفل من سن ٢ وrf «نهجان» بس. النهجان متأخر، والعلامة المبكرة إن البخاخ مش بيفتح النفس. وكمان الطفل محتاج سبيسر مش بخاخ لوحده.",
+   "fix": "ضيف rf: «البخاخ مش بيفتح النفس» · «الكلام متقطع أو شفايف زرقا» · «بيصحى بالليل». وضيف pharmacist_note: سبيسر إجباري تحت سن ٥.",
+   "source": "MSF p.90-91 + IMCI p.196"
+  },
+  {
+   "sid": "S202",
+   "symptom": "السعال الديكي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S203",
+   "symptom": "الخناق عند الأطفال",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S204",
+   "symptom": "التهاب القصيبات",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S205",
+   "symptom": "كحة المدخن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S206",
+   "symptom": "الانسداد الرئوي المزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S207",
+   "symptom": "الربو التحسسي",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "rf «نوبة ربو» = نفس العَرَض. يعني إما الصف بيبقى escalate دايمًا (فالبخاخ مش بيتصرف لمريض ربو معروف محتاج تجديد)، أو بيدي بخاخ في نص نوبة.",
+   "fix": "افصل: الصف ده لتجديد البخاخ لمريض مستقر (rf: «البخاخ مش بيفتح النفس» أو «الكلام متقطع»)، والنوبة تبقى صف/مسار طوارئ لوحده.",
+   "source": "MSF p.90-91"
+  },
+  {
+   "sid": "S208",
+   "symptom": "التهاب الأنف التحسسي المزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S209",
+   "symptom": "نزلة برد في الصيف",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "مضاد احتقان بدون تحذير ضغط/قلب (نفس ملاحظة S053).",
+   "fix": "ضيف rf: «ضغط عالي أو قلب أو بروستاتا» → escalate.",
+   "source": "—"
+  },
+  {
+   "sid": "S210",
+   "symptom": "التهاب الحلق الفيروسي",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "عنقود تكرار في التهاب الحلق: S056 · S103 · S187 · S210 · S212 — خمس صفوف لنفس العَرَض بمنتجات وred flags مختلفة.",
+   "fix": "يتدمجوا في صف واحد (فيروسي) + صف بكتيري محتاج مضاد، وrf موحد.",
+   "source": "MSF p.68-69"
+  },
+  {
+   "sid": "S211",
+   "symptom": "تضخم اللوز",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S212",
+   "symptom": "التهاب البلعوم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S213",
+   "symptom": "جفاف الأنف",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S214",
+   "symptom": "نزيف الأنف المتكرر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S215",
+   "symptom": "التهاب الأذن عند الطفل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S216",
+   "symptom": "انسداد شمع الأذن",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**القسم غلط:** انسداد شمع الأذن متسجل تحت `عيون` — العميل هيتودّي لقسم العين.",
+   "fix": "يتنقل لقسم الأنف والأذن.",
+   "source": "—"
+  },
+  {
+   "sid": "S217",
+   "symptom": "طنين الأذن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S218",
+   "symptom": "دوخة الحركة",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**القسم غلط:** دوخة الحركة تحت `جهاز هضمي`. الدوار مش هضمي، والعميل هيدوّر في المكان الغلط.",
+   "fix": "يتنقل لأعصاب/أنف وأذن.",
+   "source": "—"
+  },
+  {
+   "sid": "S219",
+   "symptom": "التهاب الجيوب المزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S220",
+   "symptom": "نزول إفرازات خلف الأنف",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S221",
+   "symptom": "التهاب الحبال الصوتية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S222",
+   "symptom": "كحة بعد البرد",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "«عسل» في المنتجات من سن ٢ — آمن من سن ٢، بس لازم قيد واضح إنه ممنوع تحت سنة.",
+   "fix": "ضيف pharmacist_note: ممنوع عسل تحت سنة (خطر تسمم سجقي).",
+   "source": "—"
+  },
+  {
+   "sid": "S223",
+   "symptom": "التهاب شعبي حاد",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S224",
+   "symptom": "انتفاخ الرئة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S225",
+   "symptom": "توقف التنفس أثناء النوم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S226",
+   "symptom": "عسر الهضم",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي تمامًا لعسر الهضم. علامات الإنذار هي اللي بتفرّق بين عسر هضم بسيط وسرطان معدة.",
+   "fix": "ضيف rf: «نزول وزن» · «قيء دم أو براز أسود» · «أول ظهور بعد ٤٥» · «صعوبة بلع» → escalate.",
+   "source": "MSF p.124 (Dyspepsia — alarm features)"
+  },
+  {
+   "sid": "S227",
+   "symptom": "انتفاخ بعد الأكل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S228",
+   "symptom": "التهاب المعدة المزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S229",
+   "symptom": "نزلة معوية",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "«مطهر معوي» فئة مشكوك في فايدتها، ومحلول الجفاف هو اللي بيفرق.",
+   "fix": "سيب محلول الجفاف أساسي، والمطهر المعوي اختياري أو يتشال.",
+   "source": "MSF p.113 (Acute diarrhoea)"
+  },
+  {
+   "sid": "S230",
+   "symptom": "إمساك مزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S231",
+   "symptom": "القولون التشنجي",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي للقولون التشنجي — وده نفس الخطأ اللي في S109.",
+   "fix": "ضيف نفس علامات الإنذار: دم في البراز · نزول وزن · أول ظهور بعد ٥٠.",
+   "source": "MSF p.197"
+  },
+  {
+   "sid": "S232",
+   "symptom": "جرثومة المعدة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S233",
+   "symptom": "ارتجاع صفراوي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S234",
+   "symptom": "التهاب الاثني عشر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S235",
+   "symptom": "الإسهال المزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S236",
+   "symptom": "الإمساك عند الأطفال",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**ملين لطفل من سن ٠:** الإمساك عند الرضيع تحت ٦ شهور مش بياخد ملين من غير كشف.",
+   "fix": "age_min=6، وضيف rf: «رضيع تحت ٦ شهور» و«إمساك مع قيء أو انتفاخ شديد» → escalate.",
+   "source": "—"
+  },
+  {
+   "sid": "S237",
+   "symptom": "الغازات عند الرضع",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي لغازات الرضع.",
+   "fix": "ضيف rf: «دم في البراز أو قيء متكرر أو نقص وزن» → escalate.",
+   "source": "IMCI p.196"
+  },
+  {
+   "sid": "S238",
+   "symptom": "القيء المتكرر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S239",
+   "symptom": "حرقة المعدة في الليل",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي لحرقة ليلية — ناقص علامات الإنذار.",
+   "fix": "ضيف rf: «نزول وزن» · «صعوبة بلع» · «قيء دم» → escalate.",
+   "source": "MSF p.120-121"
+  },
+  {
+   "sid": "S240",
+   "symptom": "عسر البلع",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S241",
+   "symptom": "التهاب القولون التقرحي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S242",
+   "symptom": "القولون التهيجي مع إسهال",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي + صف تالت لنفس فكرة القولون العصبي (S109 · S231 · S242) بمنتجات مختلفة.",
+   "fix": "يتدمجوا في صف واحد بمنتجات موحدة، وrf موحد.",
+   "source": "—"
+  },
+  {
+   "sid": "S243",
+   "symptom": "الحموضة مع بلع صعب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S244",
+   "symptom": "الدودة الدبوسية",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "مضاد طفيليات بدون تعليمات البيت، والدودة الدبوسية بترجع لو المخالطين ما اتعالجوش.",
+   "fix": "ضيف pharmacist_note: علاج كل المخالطين + غسل الملابس والملاءات + قص الأظافر.",
+   "source": "MSF p.208-211 (Helminths)"
+  },
+  {
+   "sid": "S245",
+   "symptom": "الديدان الشريطية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S246",
+   "symptom": "الإسهال الدهني",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S247",
+   "symptom": "الانتفاخ المزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S248",
+   "symptom": "الحازوقة المستمرة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S249",
+   "symptom": "الغثيان",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S250",
+   "symptom": "الحموضة عند الأطفال",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  }
+ ],
+ "counts": {
+  "risk": 5,
+  "fix": 10,
+  "ok": 35
+ }
+}

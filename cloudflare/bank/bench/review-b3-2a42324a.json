@@ -1,0 +1,454 @@
+{
+ "version": "review-b3",
+ "range": "S101–S150",
+ "count": 49,
+ "method": "نفس طريقة الدفعة السابقة: قراءة كل صف ضد نص MSF CG/IMCI، والتركيز على الخطر (قسم غلط، منتج ممنوع، rf بيلغي الترشيح، عمر غلط).",
+ "rows": [
+  {
+   "sid": "S101",
+   "symptom": "حساسية الصدر والربو",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "ربو بـescalate=false وrf واحد بس. نوبة الربو بتتدهور بسرعة، و«البخاخ مش بيفتح النفس» أخطر علامة.",
+   "fix": "ضيف rf: «البخاخ مش بيفتح النفس» و«الكلام متقطع» و«بيصحى بالليل» → escalate. وسيب البخاخ الموسع للكبار اللي عندهم تشخيص.",
+   "source": "MSF p.90-91 (Asthma) + IMCI p.196"
+  },
+  {
+   "sid": "S102",
+   "symptom": "التهاب الجيوب الأنفية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S103",
+   "symptom": "التهاب اللوز",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S104",
+   "symptom": "التهاب الحنجرة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S105",
+   "symptom": "التهاب الشعب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S106",
+   "symptom": "الأنفلونزا",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S107",
+   "symptom": "التهاب المعدة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "مفيش rf لنزول الوزن أو لعمر فوق ٤٥ مع عَرَض جديد — دي علامات إنذار في عسر الهضم.",
+   "fix": "ضيف rf: «نزول وزن أو قيء دم أو أول مرة بعد سن ٤٥» → escalate.",
+   "source": "MSF p.124 (Dyspepsia — alarm features)"
+  },
+  {
+   "sid": "S108",
+   "symptom": "قرحة المعدة",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "قرحة مع escalate=false وأوميبرازول OTC بس. القرحة تشخيص، وعلاجها الحقيقي استئصال جرثومة المعدة — الأوميبرازول لوحده بيخفي ويرجّع.",
+   "fix": "escalate=true، أو خلي الصف «حرقان معدة» وضيف rf للقرحة.",
+   "source": "MSF p.122-124 (Gastric ulcer + H. pylori)"
+  },
+  {
+   "sid": "S109",
+   "symptom": "القولون العصبي",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي تمامًا. القولون العصبي تشخيص استبعاد — لازم علامات إنذار.",
+   "fix": "ضيف rf: «دم في البراز أو نزول وزن أو أول ظهور بعد سن ٥٠» → escalate.",
+   "source": "MSF p.197 (Chronic diarrhoea — red flags)"
+  },
+  {
+   "sid": "S110",
+   "symptom": "بواسير",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S111",
+   "symptom": "شرخ شرجي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S112",
+   "symptom": "ديدان الأمعاء",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S113",
+   "symptom": "تسمم غذائي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S114",
+   "symptom": "حساسية اللاكتوز",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S115",
+   "symptom": "ارتجاع المريء",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S116",
+   "symptom": "الأكزيما",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "كريم كورتيزون خفيف لطفل من سن ٢ من غير قيد على المكان والمدة.",
+   "fix": "ضيف pharmacist_note: مش على الوش، ومش أكتر من أسبوع من غير مراجعة.",
+   "source": "MSF p.160 (Eczema)"
+  },
+  {
+   "sid": "S117",
+   "symptom": "الصدفية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S118",
+   "symptom": "حب الشباب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S119",
+   "symptom": "الوردية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S120",
+   "symptom": "القوباء الحلقية",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "«القوباء الحلقية» ملتبس وخطير: القوباء = impetigo بكتيري (محتاج مضاد حيوي)، والحلقية = تنيا فطرية (مضاد فطري). الصف بيدي مضاد فطري — لو المستخدم يقصد القوباء يبقى الدوا غلط تمامًا.",
+   "fix": "يتقسم صفين: «قوباء (impetigo)» بمضاد حيوي موضعي، و«تنيا حلقية» بمضاد فطري. لحد ما يتقسموا، escalate.",
+   "source": "MSF p.142 (Impetigo) + p.140 (Tinea)"
+  },
+  {
+   "sid": "S121",
+   "symptom": "قدم الرياضي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S122",
+   "symptom": "فطريات الأظافر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S123",
+   "symptom": "الجرب",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "مضاد الجرب لازم يتعالج بيه كل أفراد البيت في نفس اليوم، وإلا بيرجع.",
+   "fix": "ضيف pharmacist_note: علاج كل المخالطين + غسل الملابس والملاءات على ٦٠°.",
+   "source": "MSF p.133 (Scabies)"
+  },
+  {
+   "sid": "S124",
+   "symptom": "القمل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S125",
+   "symptom": "الثآليل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S126",
+   "symptom": "هربس الشفايف",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S127",
+   "symptom": "الأرتيكاريا",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S128",
+   "symptom": "البهاق",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S129",
+   "symptom": "الثعلبة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S130",
+   "symptom": "حروق الشمس",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S131",
+   "symptom": "لسعة نحلة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "lsعة نحلة: لازم خطوة شيل الإبرة قبل أي كريم.",
+   "fix": "ضيف pharmacist_note: اشيل الإبرة بحركة كشط (مش بعصر)، وكمادات باردة.",
+   "source": "—"
+  },
+  {
+   "sid": "S132",
+   "symptom": "التهاب الملتحمة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S133",
+   "symptom": "شعيرة العين",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "`otc_class` فيه «كمادات دافية» — دي إجراء مش منتج.",
+   "fix": "حط [] في otc_class، وخلي الكمادات في pharmacist_note.",
+   "source": "—"
+  },
+  {
+   "sid": "S134",
+   "symptom": "التهاب الجفن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S135",
+   "symptom": "التهاب الأذن الخارجية",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**القسم غلط:** التهاب الأذن الخارجية متسجل تحت `عيون`. ده بيودي العميل لقسم العين.",
+   "fix": "يتنقل لقسم الأنف والأذن.",
+   "source": "MSF p.81 (Otitis externa)"
+  },
+  {
+   "sid": "S136",
+   "symptom": "الدوار الدهليزي",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**القسم غلط + المنتج مش منتج:** الدوار الدهليزي تحت `جهاز هضمي`، و`otc_class = «دوار»` (ده عَرَض مش دوا).",
+   "fix": "يتنقل لقسم أعصاب/أنف وأذن، وotc_class يبقى مادة فعلية (مثل دايمين هيدرينات) أو فاضي.",
+   "source": "—"
+  },
+  {
+   "sid": "S137",
+   "symptom": "قرح الفم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S138",
+   "symptom": "التهاب اللثة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "صف مكرر: S095 «التهاب في اللثة» وS138 «التهاب اللثة» بنفس المعنى وبمنتجات مختلفة. الصفين هيظهروا لنفس السؤال بردود مختلفة.",
+   "fix": "يتدمجوا في صف واحد.",
+   "source": "—"
+  },
+  {
+   "sid": "S139",
+   "symptom": "حساسية الأسنان",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S140",
+   "symptom": "جفاف الفم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S141",
+   "symptom": "بحة الصوت المزمنة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S142",
+   "symptom": "الشخير",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S144",
+   "symptom": "ألم أسفل الظهر المزمن",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "ألم ضهر مزمن بدون علامة ذيل الفرس (cauda equina) — أخطر مضاعفة وبتتفوت.",
+   "fix": "ضيف rf: «ضعف في الرجلين أو مش قادر تتحكم في البول أو تنميل في المقعدة» → طوارئ.",
+   "source": "—"
+  },
+  {
+   "sid": "S145",
+   "symptom": "ألم الكتف",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S146",
+   "symptom": "ألم الركبة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S147",
+   "symptom": "التواء الكاحل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S148",
+   "symptom": "شد عضلي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S149",
+   "symptom": "تقلصات الساق",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S150",
+   "symptom": "النقرس",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf «ألم شديد مع احمرار» هو نفسه العَرَض (النقرس = مفصل أحمر سخن) — فالصف بيبقى escalate دايمًا أو بيدي مسكن لحالة محتاجة علاج.",
+   "fix": "شيل الrf المطابق للعَرَض، وسيب «سخونية» أو «مفصل واحد بس أول مرة» كعلامة تحويل.",
+   "source": "MSF p.286 (Gout)"
+  }
+ ],
+ "counts": {
+  "risk": 5,
+  "fix": 9,
+  "ok": 35
+ }
+}

@@ -1,0 +1,488 @@
+{
+ "version": "review-b4",
+ "range": "S151–S200",
+ "count": 50,
+ "method": "نفس طريقة الدفعات السابقة: قراءة كل صف ضد نص MSF CG/IMCI + WFM، والتركيز على الخطر.",
+ "rows": [
+  {
+   "sid": "S151",
+   "symptom": "التهاب المفاصل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S152",
+   "symptom": "الصداع التوتري",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S153",
+   "symptom": "الصداع العنقودي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S154",
+   "symptom": "ألم الأعصاب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S155",
+   "symptom": "الاكتئاب",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S156",
+   "symptom": "القلق",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S157",
+   "symptom": "نقص سكر الدم",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "diff «فيتامينات» لنقص سكر — تصنيف غلط، والمنتج («سكر سريع») اسم مش فئة.",
+   "fix": "diff يبقى «سكر وطاقة»، وotc_class تبقى «جلوكوز» (مادة).",
+   "source": "MSF p.42 (Hypoglycaemia)"
+  },
+  {
+   "sid": "S158",
+   "symptom": "أعراض السكر",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «تحليل سكر» (تحليل مش دوا)، وescalate=true بدون منتج آمن مع إن الشرائط منتج.",
+   "fix": "rx_class=[]، وضيف shelf=med_chronic + say «اقيس سكرك بالشرايط».",
+   "source": "MSF p.390"
+  },
+  {
+   "sid": "S159",
+   "symptom": "الغدة الدرقية",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «تحليل — بروشتة» — تحليل مش دوا.",
+   "fix": "rx_class=[]، والتحليل في pharmacist_note.",
+   "source": "—"
+  },
+  {
+   "sid": "S160",
+   "symptom": "السمنة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf «أي طلب دوا تخسيس» = الطلب نفسه، فالصف بيبقى escalate دايمًا (وده مقصود) — بس rx_class «دوا تخسيس» مش اسم مادة.",
+   "fix": "سيب escalate=true، وحط rx_class فاضي أو اسم المادة (أورليستات) لو هيتكتب.",
+   "source": "MSF p.270"
+  },
+  {
+   "sid": "S161",
+   "symptom": "ضغط الدم المرتفع",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "escalate=true بدون منتج، والجهاز منتج آمن بيتباع ومهم للمتابعة.",
+   "fix": "ضيف shelf=med_chronic + say «اقيس ضغطك وسجّله».",
+   "source": "MSF p.394"
+  },
+  {
+   "sid": "S162",
+   "symptom": "الدوالي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S163",
+   "symptom": "فقر الدم",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «تحليل» مش دوا، وrf «تعب مع شحوب مستمر» هو نفسه العَرَض.",
+   "fix": "rx_class=[]، والrf يتحول لـ«دم في البراز أو نزول وزن».",
+   "source": "MSF p.45"
+  },
+  {
+   "sid": "S164",
+   "symptom": "حصوات الكلى",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf «ألم شديد في الجانب» هو نفسه العَرَض — بيبقى escalate دايمًا (مقبول هنا) بس بيخلي الـrf بلا وظيفة.",
+   "fix": "يفضل rf محدد: «دم في البول أو سخونية» بدل الألم نفسه.",
+   "source": "MSF p.298"
+  },
+  {
+   "sid": "S165",
+   "symptom": "التهاب المسالك",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf «حرقان بول أو سخونية» هو نفسه العَرَض.",
+   "fix": "rf يبقى «سخونية أو ألم في الجانب» (علامة صعود للكلى).",
+   "source": "MSF p.299-301"
+  },
+  {
+   "sid": "S166",
+   "symptom": "التهاب المهبل الفطري",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf «إفرازات مع حكة» هو نفسه العَرَض.",
+   "fix": "rf يبقى «رائحة كريهة أو دم أو ألم في الحوض».",
+   "source": "—"
+  },
+  {
+   "sid": "S167",
+   "symptom": "ألم الدورة الشهرية",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**صف مكرر مع S077 «ألم الدورة»** — نفس المعنى بمنتجات مختلفة (S167 فيها rx «مسكن قوي»)، فهيظهر للسؤال الواحد ردّين. وكمان pregnancy=caution مع مسكن.",
+   "fix": "يتدمج مع S077، والـpregnancy يبقى refer (WFM Appendix 2).",
+   "source": "WFM 2008 App.2 + S077"
+  },
+  {
+   "sid": "S168",
+   "symptom": "متلازمة ما قبل الدورة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S169",
+   "symptom": "سن اليأس",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S170",
+   "symptom": "حبوب منع الحمل",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي تمامًا لحبوب منع الحمل. مينفعش تتباع من غير فرز عوامل الخطر.",
+   "fix": "ضيف rf: «صداع شقيقة مع هالة» · «تدخين فوق ٣٥» · «تاريخ جلطات أو تخثر» · «ضغط غير متحكم».",
+   "source": "—"
+  },
+  {
+   "sid": "S171",
+   "symptom": "الحمل والرضاعة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S172",
+   "symptom": "التبول اللاإرادي عند الأطفال",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «دكتور» — مش دوا.",
+   "fix": "rx_class=[]، والتحويل يبقى في pharmacist_note.",
+   "source": "—"
+  },
+  {
+   "sid": "S173",
+   "symptom": "سلس البول",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «دكتور» — مش دوا.",
+   "fix": "rx_class=[]، والتحويل في pharmacist_note.",
+   "source": "—"
+  },
+  {
+   "sid": "S174",
+   "symptom": "الإسهال عند الأطفال",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**rf ناقص أخطر حالة:** إسهال عند رضيع تحت ٦ شهور = خطر جفاف سريع ومحتاج كشف. الصف age_min=0 وبيدي محلول جفاف بس.",
+   "fix": "ضيف rf: «رضيع تحت ٦ شهور» و«مش بيرضع أو قلة بول» → escalate. وضيف الزنك للـotc (موصى بيه مع محلول الجفاف).",
+   "source": "IMCI p.196 + MSF p.51/58"
+  },
+  {
+   "sid": "S175",
+   "symptom": "القيء عند الأطفال",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**rf ناقص:** قيء أخضر (صفراوي) أو رضيع تحت ٣ شهور = انسداد أمعاء محتمل، طوارئ.",
+   "fix": "ضيف rf: «قيء أخضر» و«رضيع تحت ٣ شهور» و«قيء متواصل مش قادر يحتفظ بسوايل» → escalate.",
+   "source": "IMCI p.196"
+  },
+  {
+   "sid": "S176",
+   "symptom": "الجفاف",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S177",
+   "symptom": "الطفح الحراري",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**بودرة تالك لطفل من سن ٠** — خطر استنشاق وتأثير على الرئة عند الرضع.",
+   "fix": "شيل البودرة للرضع، وسيب كريم مرطب أو أكسيد الزنك. وسيب «بودرة» لسن ٢+ بس.",
+   "source": "—"
+  },
+  {
+   "sid": "S178",
+   "symptom": "الالتهاب الرئوي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S179",
+   "symptom": "السل",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S180",
+   "symptom": "الالتهاب الكبدي",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «تحليل» مش دوا.",
+   "fix": "rx_class=[]، والتحليل في pharmacist_note.",
+   "source": "—"
+  },
+  {
+   "sid": "S181",
+   "symptom": "حصوة المرارة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S182",
+   "symptom": "الحموضة في الحمل",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "escalate=true بدون منتج، والحموضة في الحمل ليها منتجات آمنة (أنتاسيد/ألجينات) بيتحكم فيها الصيدلي.",
+   "fix": "ضيف shelf=med_gi + say اللي كتبته في shelf-b2، ويفضل يفضل escalate لو مش متأكد من الشهر.",
+   "source": "MSF p.120 + فصل الحمل"
+  },
+  {
+   "sid": "S183",
+   "symptom": "الحساسية الغذائية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S184",
+   "symptom": "الحساسية من الدواء",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «دكتور» مش دوا.",
+   "fix": "rx_class=[] (الأدرينالين لو محتاج يبقى في rx).",
+   "source": "—"
+  },
+  {
+   "sid": "S185",
+   "symptom": "حساسية الأنف الموسمية",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي لحساسية الأنف الموسمية — ناقص علامات التحسس الخطير.",
+   "fix": "ضيف rf: «أزيز في الصدر أو ضيق نفس» → escalate.",
+   "source": "MSF p.162 (Urticaria/angioedema)"
+  },
+  {
+   "sid": "S186",
+   "symptom": "التهاب الأذن الوسطى",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S187",
+   "symptom": "التهاب الحلق البكتيري",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S188",
+   "symptom": "قرحة الضغط",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S189",
+   "symptom": "التهاب النسيج الخلوي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S190",
+   "symptom": "التهاب الأظافر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S191",
+   "symptom": "تسمم الدم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S192",
+   "symptom": "الصدمة التحسسية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S193",
+   "symptom": "إصابة الرأس",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S194",
+   "symptom": "الكسور",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S195",
+   "symptom": "الحروق الكبيرة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S196",
+   "symptom": "الاختناق",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S197",
+   "symptom": "التسمم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S198",
+   "symptom": "ضربة الحر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S199",
+   "symptom": "التهاب الزائدة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S200",
+   "symptom": "التهاب السحايا",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  }
+ ],
+ "counts": {
+  "risk": 4,
+  "fix": 16,
+  "ok": 30
+ },
+ "systemic": {
+  "issue": "rx_class مستخدم لإجراءات وأشخاص مش أدوية: «طوارئ» · «دكتور» · «تحليل» · «خلع» · «إيقاف النزيف».",
+  "sids": [
+   "S159",
+   "S163",
+   "S172",
+   "S173",
+   "S180",
+   "S184",
+   "S191",
+   "S193",
+   "S194",
+   "S195",
+   "S196",
+   "S197",
+   "S198",
+   "S199",
+   "S200",
+   "S059",
+   "S064",
+   "S078",
+   "S088"
+  ],
+  "fix": "rx_class يبقى فاضي أو اسم مادة/INN. الإجراء أو التحويل يتحط في pharmacist_note أو في حقل escalate_reason."
+ }
+}

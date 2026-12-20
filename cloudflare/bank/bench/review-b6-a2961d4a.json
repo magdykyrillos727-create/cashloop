@@ -1,0 +1,472 @@
+{
+ "version": "review-b6",
+ "range": "S251–S300",
+ "count": 49,
+ "method": "نفس الطريقة: قراءة كل صف ضد نص MSF CG/IMCI + WFM، والتركيز على الخطر.",
+ "rows": [
+  {
+   "sid": "S251",
+   "symptom": "التهاب الجلد التلامسي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S252",
+   "symptom": "التهاب الجلد الدهني",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S253",
+   "symptom": "الفقاعات الجلدية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S254",
+   "symptom": "الدمامل",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "`otc_class` فيه «كمادات» — إجراء مش منتج.",
+   "fix": "حط [] أو «مطهر» بس، والكمادات في pharmacist_note.",
+   "source": "—"
+  },
+  {
+   "sid": "S255",
+   "symptom": "الالتهاب الجريبي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S256",
+   "symptom": "التصبغات",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "«كريم تفتيح» فئة خطرة في السوق المصري: كريمات فيها هيدروكينون أو زئبق أو ستيرويد بتتباع بدون ترخيص، وبتضر الجلد والكلى. الصف بيديها كأنها عادية.",
+   "fix": "شيل «كريم تفتيح» من otc_class، وسيب واقي شمس + مرطب. وأي تفتيح يبقى بوصفة دكتور جلدية.",
+   "source": "—"
+  },
+  {
+   "sid": "S257",
+   "symptom": "الكلف",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S258",
+   "symptom": "الخطوط البيضاء",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S259",
+   "symptom": "الندبات",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S260",
+   "symptom": "الجدرة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S261",
+   "symptom": "الشعرانية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S262",
+   "symptom": "تعريق القدمين",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S263",
+   "symptom": "رائحة الجسم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S264",
+   "symptom": "مسمار القدم",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**لاصق مسمار القدم = حمض ساليسيليك مركّز. ممنوع تمامًا لمريض سكر أو نقص دورة دموية** — بيسبب قرحة وغرغرينا. الصف مالوش أي rf لده.",
+   "fix": "ضيف rf: «سكر أو نقص دورة دموية في الرجل» → escalate. وضيف ملاحظة: ممنوع على الجلد المكسور.",
+   "source": "—"
+  },
+  {
+   "sid": "S265",
+   "symptom": "الظفر النامي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S266",
+   "symptom": "تشقق القدمين",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S267",
+   "symptom": "الطفح الحفاضي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S268",
+   "symptom": "قشرة الرأس عند الرضع",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S269",
+   "symptom": "العدوى الفطرية المختلطة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S270",
+   "symptom": "الأكزيما عند الأطفال",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "كريم كورتيزون خفيف لطفل من سن ٠ بدون قيد مدة أو مكان.",
+   "fix": "ضيف: مش على الوش، مش أكتر من ٥-٧ أيام، ولو مش بيتحسن = دكتور.",
+   "source": "MSF p.160 (Eczema)"
+  },
+  {
+   "sid": "S271",
+   "symptom": "حساسية الجلد من الدواء",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S272",
+   "symptom": "البهاق المنتشر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S273",
+   "symptom": "الشعر الزائد عند النساء",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S274",
+   "symptom": "حساسية الشمس",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S275",
+   "symptom": "جرح ملوث",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S276",
+   "symptom": "جفاف العين المزمن",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "**صف مكرر مع S280 «جفاف الملتحمة»** — نفس المنتج (دموع صناعية) ونفس الفكرة.",
+   "fix": "يتدمجوا.",
+   "source": "—"
+  },
+  {
+   "sid": "S277",
+   "symptom": "حساسية العين",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي لحساسية العين — ناقص علامات إن العين نفسها اتأثرت.",
+   "fix": "ضيف rf: «ألم في العين أو تأثر النظر أو حساسية للنور» → escalate.",
+   "source": "MSF p.167"
+  },
+  {
+   "sid": "S278",
+   "symptom": "التهاب القرنية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S279",
+   "symptom": "الجفن المتورم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S281",
+   "symptom": "ضغط العين",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S282",
+   "symptom": "عوائم العين",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S283",
+   "symptom": "التهاب ملتحمة فيروسي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S284",
+   "symptom": "جسم غريب في العين",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S285",
+   "symptom": "قرحة الفم المتكررة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S286",
+   "symptom": "التهاب دواعم السن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S287",
+   "symptom": "رائحة النفس الكريهة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "**صف مكرر مع S096 «رائحة فم كريهة»** — نفس المعنى ونفس المنتجات.",
+   "fix": "يتدمجوا.",
+   "source": "—"
+  },
+  {
+   "sid": "S288",
+   "symptom": "جفاف الشفايف المزمن",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "**صف مكرر مع S097 «تشقق الشفايف»** — نفس المعنى ونفس المنتج.",
+   "fix": "يتدمجوا.",
+   "source": "—"
+  },
+  {
+   "sid": "S289",
+   "symptom": "تقرحات الشفايف",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S290",
+   "symptom": "تضخم اللوز المزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S291",
+   "symptom": "التهاب اللوز القيحي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S292",
+   "symptom": "التهاب الأذن الوسطى المزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S293",
+   "symptom": "ثقب طبلة الأذن",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "«ثقب طبلة الأذن» متسجل كـ«طوارئ» — الثقب مش طوارئ، محتاج دكتور أنف وأذن في أيام. تصنيف «طوارئ» بيخلي العميل يروح مستشفى من غير داعي أو يتخض.",
+   "fix": "escalate=true بس pharmacist_note تبقى «كشف أنف وأذن في أقرب وقت» مش «طوارئ».",
+   "source": "MSF p.84"
+  },
+  {
+   "sid": "S294",
+   "symptom": "التهاب الحلق المتكرر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S295",
+   "symptom": "تضخم الغدة النكفية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S296",
+   "symptom": "ألم الرقبة المزمن",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "**مسكن مع pregnancy=caution** — نفس مشكلة S077 وS167. ده بيخلي الحامل تاخد NSAID.",
+   "fix": "pregnancy=refer (WFM App.2)، والباراسيتامول بس في الحمل.",
+   "source": "WFM 2008 App.2"
+  },
+  {
+   "sid": "S297",
+   "symptom": "ألم المرفق",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي لألم المرفق.",
+   "fix": "ضيف rf: «تورم أو مش قادر تحرك المرفق أو تنميل في الصوابع».",
+   "source": "—"
+  },
+  {
+   "sid": "S298",
+   "symptom": "ألم الرسغ",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "مسكن مع pregnancy=caution (نفس المشكلة)، و«جبيرة» في otc_class إجراء مش منتج.",
+   "fix": "pregnancy=refer، وشيل «جبيرة» من otc_class وحطها في الملاحظة.",
+   "source": "WFM 2008 App.2"
+  },
+  {
+   "sid": "S299",
+   "symptom": "ألم الإبهام",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf فاضي لألم الإبهام.",
+   "fix": "ضيف rf: «تورم في قاعدة الإبهام أو مش قادر تمسك حاجة».",
+   "source": "—"
+  },
+  {
+   "sid": "S300",
+   "symptom": "ألم الورك",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  }
+ ],
+ "counts": {
+  "risk": 3,
+  "fix": 10,
+  "ok": 36
+ },
+ "systemic_pregnancy": {
+  "issue": "مسكن (NSAID) مع pregnancy=caution بدل refer في صفوف كتير.",
+  "sids": [
+   "S077",
+   "S144",
+   "S145",
+   "S146",
+   "S147",
+   "S148",
+   "S167",
+   "S296",
+   "S297",
+   "S298",
+   "S299",
+   "S152(باراسيتامول — سليم)"
+  ],
+  "fix": "أي صف فيه مسكن غير باراسيتامول: pregnancy=refer. باراسيتامول بس هو اللي يفضل caution/safe."
+ }
+}

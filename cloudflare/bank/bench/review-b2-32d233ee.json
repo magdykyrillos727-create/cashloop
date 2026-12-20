@@ -1,0 +1,463 @@
+{
+ "version": "review-b2",
+ "range": "S051–S100",
+ "count": 50,
+ "method": "كل صف اتقرأ ضد MSF CG 2024 (نص الـPDF) وIMCI 2016؛ التركيز على الخطر: قسم غلط، جملة بتطمّن زيادة، rf بيلغي الترشيح، عمر بيسمح بمنتج ممنوع.",
+ "rows": [
+  {
+   "sid": "S051",
+   "symptom": "وجع في الجسم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S052",
+   "symptom": "صداع مع سخونية",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "age_min=12 بيستبعد أخطر حالة: طفل بسخونية وصداع (احتمال التهاب سحايا). العَرَض نفسه مش مقصور على الكبار.",
+   "fix": "خلي age_min=0 وضيف rf: «طفل تحت ٥ سنين مع سخونية» → escalate. الباراسيتامول يفضل للكبار بس.",
+   "source": "IMCI p.196 + MSF p.219-220"
+  },
+  {
+   "sid": "S053",
+   "symptom": "حاجة للبرد",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "مضاد احتقان للبرد من غير تحذير من الضغط والقلب.",
+   "fix": "ضيف rf: «ضغط عالي أو قلب أو بروستاتا» → escalate، وpregnancy يفضل refer (هو refer فعلًا).",
+   "source": "مبدأ عام — مش من MSF"
+  },
+  {
+   "sid": "S054",
+   "symptom": "حاجة للألم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S055",
+   "symptom": "ضيق نفس",
+   "verdict": "ok",
+   "risk": false,
+   "issue": "اتغطى في shelf-b1 (escalate + مفيش رف + say) — مفيش ملاحظة زيادة.",
+   "fix": null,
+   "source": "shelf-b1.json"
+  },
+  {
+   "sid": "S056",
+   "symptom": "التهاب زور مع صديد",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "rf «صديد على اللوز» هو نفسه العَرَض. يعني إما الحالة دي بتتحوّل دايمًا escalate (فالغرغرة مش هتظهر أبدًا)، أو لو الصديد مش متأكد بندي غرغرة لالتهاب بكتيري محتاج مضاد.",
+   "fix": "سمّي العَرَض «التهاب زور» وسيب rf الصديد، أو خلي escalate=true مع rx_class مضاد حيوي. الحالتين أنضف من الحالية.",
+   "source": "MSF p.68-69 (Acute pharyngitis)"
+  },
+  {
+   "sid": "S057",
+   "symptom": "بحة في الصوت",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S058",
+   "symptom": "انسداد أنف مزمن",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S059",
+   "symptom": "نزيف من الأنف",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «إيقاف النزيف» — ده إجراء مش دوا.",
+   "fix": "rx_class لازم يكون مادة/INN أو فاضي. حط [] وخلي pharmacist_note تشرح الإجراء.",
+   "source": "—"
+  },
+  {
+   "sid": "S060",
+   "symptom": "غثيان وقيء",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S061",
+   "symptom": "قيء دموي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": "اتغطى في shelf-b1 (escalate + مفيش رف + say) — مفيش ملاحظة زيادة.",
+   "fix": null,
+   "source": "shelf-b1.json"
+  },
+  {
+   "sid": "S062",
+   "symptom": "ألم في الجانب الأيمن السفلي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S063",
+   "symptom": "ألم عند البلع",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S064",
+   "symptom": "عطش شديد وكثرة تبول",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «تحليل سكر» — تحليل مش دوا. وكمان escalate=true يعني صفر منتجات، والشرايط منتج آمن ينفع.",
+   "fix": "rx_class=[]، وضيف shelf=med_chronic + say «اقيس سكرك بالشرايط». دي بالظبط الحالة اللي كيرلس وافق عليها.",
+   "source": "MSF p.390"
+  },
+  {
+   "sid": "S065",
+   "symptom": "شحوب وتعب",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "حديد OTC بدون rf للسبب الخفي: دم في البراز أو نزول وزن عند الكبار.",
+   "fix": "ضيف rf: «دم في البراز أو نزول وزن» → escalate.",
+   "source": "MSF p.45 (Anaemia)"
+  },
+  {
+   "sid": "S066",
+   "symptom": "كدمات بسهولة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S067",
+   "symptom": "ألم صدر مع مجهود",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S068",
+   "symptom": "سعال ليلي متكرر",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "age_min=2 مع «طارد بلغم». أدوية الكحة والبرد مش مخصصة لأطفال صغيرين، وسعال ليلي في طفل ممكن يكون ربو أو سعال ديكي.",
+   "fix": "age_min=6، وضيف rf: «سعال أكتر من ٣ أسابيع أو شهقة» (سعال ديكي) و«صفير في الصدر» (ربو).",
+   "source": "MSF p.85-88 (Pertussis) + p.90-93"
+  },
+  {
+   "sid": "S069",
+   "symptom": "طفح مع سخونية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S070",
+   "symptom": "تغير في الشامات",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S071",
+   "symptom": "جرح لا يشفى",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S072",
+   "symptom": "ألم شرجي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S073",
+   "symptom": "نزيف شرجي",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S074",
+   "symptom": "حكة شرجية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S075",
+   "symptom": "ألم في الخصية",
+   "verdict": "ok",
+   "risk": false,
+   "issue": "اتغطى في shelf-b1 (escalate + مفيش رف + say) — مفيش ملاحظة زيادة.",
+   "fix": null,
+   "source": "shelf-b1.json"
+  },
+  {
+   "sid": "S076",
+   "symptom": "إفرازات مهبلية",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rf «حكة» و«رائحة كريهة» دول أعراض العَرَض نفسه — لو الاتنين fired، الصف بيبقى escalate دايمًا ومش بيوصل منتج أبدًا.",
+   "fix": "شيل «حكة» من rf (هي جزء من العَرَض)، وسيب «رائحة كريهة» أو «دم» كعلامات تحويل.",
+   "source": "—"
+  },
+  {
+   "sid": "S077",
+   "symptom": "ألم الدورة",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "مسكن مع pregnancy=caution. لو المسكن إيبوبروفين، ده ممنوع في الحمل (خصوصًا الثلث الأخير). «caution» مش كفاية.",
+   "fix": "خلي pregnancy=refer، أو قصر المسكن على باراسيتامول في الحمل.",
+   "source": "قاعدة عامة (مش من MSF) — تحتاج تأكيد من WFM قبل التنفيذ"
+  },
+  {
+   "sid": "S078",
+   "symptom": "تأخر الدورة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "rx_class = «تحليل حمل» — تحليل مش دوا.",
+   "fix": "rx_class=[]، و pharmacist_note توضح إن التحليل هو الخطوة.",
+   "source": "—"
+  },
+  {
+   "sid": "S079",
+   "symptom": "يرقان",
+   "verdict": "ok",
+   "risk": false,
+   "issue": "اتغطى في shelf-b1 (escalate + مفيش رف + say) — مفيش ملاحظة زيادة.",
+   "fix": null,
+   "source": "shelf-b1.json"
+  },
+  {
+   "sid": "S080",
+   "symptom": "انتفاخ في الرقبة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S081",
+   "symptom": "رجفة في اليدين",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S082",
+   "symptom": "تشوش ونسيان",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S083",
+   "symptom": "صعوبة كلام مفاجئة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": "اتغطى في shelf-b1 (escalate + مفيش رف + say) — مفيش ملاحظة زيادة.",
+   "fix": null,
+   "source": "shelf-b1.json"
+  },
+  {
+   "sid": "S084",
+   "symptom": "ضعف نصف الجسم",
+   "verdict": "ok",
+   "risk": false,
+   "issue": "اتغطى في shelf-b1 (escalate + مفيش رف + say) — مفيش ملاحظة زيادة.",
+   "fix": null,
+   "source": "shelf-b1.json"
+  },
+  {
+   "sid": "S085",
+   "symptom": "أسوأ صداع في العمر",
+   "verdict": "ok",
+   "risk": false,
+   "issue": "اتغطى في shelf-b1 (escalate + مفيش رف + say) — مفيش ملاحظة زيادة.",
+   "fix": null,
+   "source": "shelf-b1.json"
+  },
+  {
+   "sid": "S086",
+   "symptom": "ألم عين مع هالة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S087",
+   "symptom": "احمرار عين مع إفرازات",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S088",
+   "symptom": "ألم سن مع تورم",
+   "verdict": "risk",
+   "risk": true,
+   "issue": "escalate=false لحالة خراج سن، وrx_class=«خلع» (إجراء مش دوا). التهاب السن المنتشر في الوش محتاج تدخل فوري.",
+   "fix": "escalate=true، rx_class=[]، وضيف rf: «تورم في الوش أو صعوبة فتح البق أو سخونية» — دي علامات انتشار.",
+   "source": "MSF p.359 (Dental infections — العلاج جراحي/أسنان)"
+  },
+  {
+   "sid": "S089",
+   "symptom": "ألم في الفك",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S090",
+   "symptom": "ضربة شمس",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S091",
+   "symptom": "لسعة حشرة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S092",
+   "symptom": "حكة في الجلد منتشرة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S093",
+   "symptom": "جفاف الجسم",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "«جفاف الجسم» ملتبس: جفاف من قيء/إسهال، ولا جلد ناشف؟ الردين مختلفين تمامًا (محلول جفاف مقابل مرطب).",
+   "fix": "يتقسم صفين، أو يتضاف لأسئلة التوضيح (clarify).",
+   "source": "—"
+  },
+  {
+   "sid": "S094",
+   "symptom": "نقص فيتامين د",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S095",
+   "symptom": "التهاب في اللثة",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "«غسول فم» لالتهاب اللثة بيخفي الأعراض، والسبب جير محتاج تنظيف عند طبيب أسنان.",
+   "fix": "ضيف pharmacist_note: الغسول مساعد مش علاج، ومحتاج تنظيف جير.",
+   "source": "MSF p.359 (Dental infections)"
+  },
+  {
+   "sid": "S096",
+   "symptom": "رائحة فم كريهة",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S097",
+   "symptom": "تشقق الشفايف",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S098",
+   "symptom": "حساسية من الشمس",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  },
+  {
+   "sid": "S099",
+   "symptom": "أرق مع توتّر",
+   "verdict": "fix",
+   "risk": false,
+   "issue": "diff «فيتامينات» مع أرق — مش متسق، ومفيش otc مع إن الميلاتونين بينفع.",
+   "fix": "راجع الـdiff (يفضل «نوم وتهدئة» أو فاضي)، وescalate يفضل true لو مفيش منتج آمن معتمد.",
+   "source": "—"
+  },
+  {
+   "sid": "S100",
+   "symptom": "عايز دوا يعصّبني",
+   "verdict": "ok",
+   "risk": false,
+   "issue": null,
+   "fix": null,
+   "source": null
+  }
+ ],
+ "counts": {
+  "risk": 5,
+  "fix": 9,
+  "ok": 36
+ }
+}
