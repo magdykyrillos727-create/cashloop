@@ -983,7 +983,10 @@
       // What was searched and what the model says he said, side by side: a name the shelf does not have is either
       // the transcriber's or the model's, and this is the pair that settles which.
       lastModelQuery = requestQuery;
-      traceEvent('search.q', [requestQuery.slice(0,40), cleanMarkers(heard).slice(0,40)]);
+      // الجملة اللي هتتبعت للحاجز الطبي: كلام العميل زي ما هو. لو الترجمة فاضية (كتابة على الكيبورد)
+      // بناخد اقتباس الموديل لكلامه — الاتنين أقرب للجملة الأصلية من النص المستخرج.
+      const rawSaid = String(a.heard || '').trim().slice(0,200) || cleanMarkers(heard).trim().slice(0,200);
+      traceEvent('search.q', [requestQuery.slice(0,40), (rawSaid || '').slice(0,40)]);
       if (!query) return { items: [] };
       if (explicit || spokenTypo) displaySearchStarted = true;
       if (liveState.invoice) closeInvoice();
@@ -1002,7 +1005,7 @@
             return hit ? String(hit.sector) : '';
           } catch (e) { return ''; }
         })();
-        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (heard ? '&raw=' + encodeURIComponent(heard) : '') + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
+        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (rawSaid ? '&raw=' + encodeURIComponent(rawSaid) : '') + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
         result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count, families: j.families || null, didYouMean: j.did_you_mean || null, semanticIds: j.semantic_ids || null, semanticSection: j.semantic_section || null, escalate: !!j.escalate, say: j.say || null} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
