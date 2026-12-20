@@ -20,10 +20,15 @@ const formOf = (name) => { const n = norm(name); for (const [w, f] of FORMS) if 
 
 const ins = db.prepare('INSERT OR REPLACE INTO postings (token, field, product_id, tf) VALUES (?,?,?,?)');
 const rows = db.prepare('SELECT id, name_ar, name_en, category, subcategory, active_ingredient FROM products WHERE in_stock=1').all();
+// هيكل الكلمة: نشيل حروف العلة ونضغط الحروف المكررة، فـ«بنادول» و«بانادول» يبقوا واحد.
+const skel = (t) => t.replace(/[اأإآوويىهة]/gu, '').replace(/(.)\1+/gu, '$1');
 const add = (text, field, id) => {
   const seen = new Map();
   for (const t of norm(text).split(' ')) if (t.length > 1) seen.set(t, (seen.get(t) || 0) + 1);
-  for (const [t, tf] of seen) ins.run(t, field, id, tf);
+  for (const [t, tf] of seen) {
+    ins.run(t, field, id, tf);
+    if (field === 'name' && t.length >= 3) { const k = skel(t); if (k.length >= 2) ins.run(k, 'skel', id, tf); }
+  }
 };
 let n = 0;
 db.transaction(() => {

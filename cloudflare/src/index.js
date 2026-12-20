@@ -2603,8 +2603,21 @@ async function symptomRows(env, sym, limit = 6) {
                     return d + (a.length - i) + (b.length - j) <= 1;
                   };
                   const fixes = new Map();
+                  const skelOf2 = (t) => t.replace(/[اأإآوويىهة]/gu, '').replace(/(.)\1+/gu, '$1');
+                  for (const t of allToks.slice()) {
+                    const k = skelOf2(t);
+                    if (k.length >= 3 && !allToks.includes(k)) allToks.push(k);
+                  }
                   for (const t of allToks.slice()) {
                     if (known.has(t) || t.length < 4) continue;
+                    try {
+                      const k2 = skelOf2(t);
+                      if (k2.length >= 3) {
+                        const sq2 = await env.DB.prepare(
+                          `SELECT DISTINCT token FROM postings WHERE token = ? AND field = 'skel' LIMIT 5`).bind(k2).all();
+                        if (sq2 && (sq2.results || []).length) { known.add(t); continue; }
+                      }
+                    } catch (e) {}
                     try {
                       const nq = await env.DB.prepare(
                         `SELECT DISTINCT token FROM postings WHERE length(token) BETWEEN ? AND ? AND substr(token,1,1) = ? LIMIT 800`)
@@ -2615,11 +2628,12 @@ async function symptomRows(env, sym, limit = 6) {
                   }
                   const ph2b = allToks.map(() => '?').join(',');
                   const pq = await env.DB.prepare(
-                    `SELECT product_id, field, tf FROM postings WHERE token IN (${ph2b}) AND field IN ('name','name_en','ingredient') LIMIT 4000`).bind(...allToks).all();
+                    `SELECT product_id, field, tf FROM postings WHERE token IN (${ph2b}) AND field IN ('name','name_en','ingredient','skel') LIMIT 6000`).bind(...allToks).all();
                   const AB = new Set(String(env.ABLATE || '').split(',').map((x) => x.trim()).filter(Boolean));
                   const sc = new Map();
                   for (const r of ((pq && pq.results) || [])) {
-                    const w = r.field === 'name' ? 1.0 : r.field === 'name_en' ? (AB.has('name_en') ? 0 : 0.8) : (AB.has('ingredient') ? 0 : 0.6);
+                    const w = r.field === 'name' ? 1.0 : r.field === 'name_en' ? (AB.has('name_en') ? 0 : 0.8)
+                      : r.field === 'skel' ? 0.7 : (AB.has('ingredient') ? 0 : 0.6);
                     sc.set(Number(r.product_id), (sc.get(Number(r.product_id)) || 0) + w * Math.min(3, Number(r.tf) || 1));
                   }
                   const topIds = [...sc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 200).map((x) => x[0]);
@@ -2732,7 +2746,9 @@ async function symptomRows(env, sym, limit = 6) {
                 const q4 = await env.DB.prepare(
                   `SELECT p.id, p.merchant_id, p.name_ar, p.price_cents, p.in_stock, m.name AS merchant_name FROM products p LEFT JOIN merchants m ON m.id = p.merchant_id WHERE p.in_stock=1 AND p.price_cents>0 AND p.id IN (${ph5})`).bind(...ids4).all();
                 for (const r of ((q4 && q4.results) || [])) {
-                  const m3 = matchItem(f.q, r.name_ar, { ignoreExtra: true });
+                  // الاختيارات بتتبني من مجموعة مطابقة الاسم قبل فلتر الجرعة والشكل،
+                  // والفلاتر بس بترتبها — عشان البند ماينزلش من «اختار» لـ«مفيش».
+                  const m3 = matchItem(f.q, r.name_ar, { ignoreExtra: true, noDose: true });
                   if (m3.match) { push(r); out[out.length - 1].score = cnt.get(Number(r.id)) || 0; }
                 }
               }
