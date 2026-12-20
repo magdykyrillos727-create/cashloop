@@ -2577,11 +2577,33 @@ async function symptomRows(env, sym, limit = 6) {
               const nums = (norm(f.q).match(/\d+([.,]\d+)?/gu) || []).slice(0, 3);
               if (words.length) {
                 try {
-                  const where = words.map(() => 'name_ar LIKE ?').join(' AND ');
-                  const args = words.map((w) => '%' + w + '%');
-                  const q2 = await env.DB.prepare(
-                    `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND ${where} LIMIT 40`).bind(...args).all();
-                  const cands = ((q2 && q2.results) || []);
+                  // الفهرس المقلوب: تقاطع قوايم (name ١.٠ · name_en ٠.٨ · ingredient ٠.٦) بدل مسح LIKE.
+                  // القسم والقسم الفرعي مش بيسترجعوا — ترجيح بس.
+                  let cands = [];
+                  const allToks = toksOf(f.q);
+                  const ph2 = allToks.map(() => '?').join(',');
+                  const pq = await env.DB.prepare(
+                    `SELECT product_id, field, tf FROM postings WHERE token IN (${ph2}) AND field IN ('name','name_en','ingredient') LIMIT 4000`).bind(...allToks).all();
+                  const sc = new Map();
+                  for (const r of ((pq && pq.results) || [])) {
+                    const w = r.field === 'name' ? 1.0 : r.field === 'name_en' ? 0.8 : 0.6;
+                    sc.set(Number(r.product_id), (sc.get(Number(r.product_id)) || 0) + w * Math.min(3, Number(r.tf) || 1));
+                  }
+                  const topIds = [...sc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 200).map((x) => x[0]);
+                  if (topIds.length) {
+                    const ph3 = topIds.map(() => '?').join(',');
+                    const q3 = await env.DB.prepare(
+                      `SELECT id, merchant_id, name_ar, price_cents, in_stock, category FROM products WHERE in_stock=1 AND price_cents>0 AND id IN (${ph3})`).bind(...topIds).all();
+                    const byId = new Map(((q3 && q3.results) || []).map((r) => [Number(r.id), r]));
+                    cands = topIds.map((id) => byId.get(id)).filter(Boolean).map((r) => ({ ...r, score: sc.get(Number(r.id)) || 0 }));
+                  }
+                  if (!cands.length) {
+                    const where = words.map(() => 'name_ar LIKE ?').join(' AND ');
+                    const args = words.map((w) => '%' + w + '%');
+                    const q2 = await env.DB.prepare(
+                      `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND ${where} LIMIT 40`).bind(...args).all();
+                    cands = ((q2 && q2.results) || []);
+                  }
                   let best2 = null;
                   for (const c of cands) {
                     if (nums.length && !nums.every((n) => norm(c.name_ar).includes(n))) continue;
