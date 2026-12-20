@@ -176,8 +176,10 @@ async function symptomTable(env) {
   try {
     const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
     const r = await fetch(origin + '/data/symptoms.json');
-    SYM.table = r && r.ok ? await r.json() : null;
-    SYM.at = Date.now();
+    // فشل التحميل مايتكاشش: أول نداء بعد النشر بياخد 404 والملف لسه بينتشر، ولو كاتشيناه
+    // العَرَض بيغيب دقيقة كاملة («عندي صداع نصفي» رجعت لبن مبخر بعد النشر).
+    if (r && r.ok) { SYM.table = await r.json(); SYM.at = Date.now(); }
+    else { SYM.table = null; SYM.at = 0; }
   } catch (e) { SYM.table = null; }
   return SYM.table;
 }
