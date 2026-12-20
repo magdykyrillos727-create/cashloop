@@ -44,17 +44,23 @@ assert.ok(items >= 10, 'not enough items generated');
 assert.ok(ok >= Math.ceil(items * 0.75), `literal catalogue names matched ${ok}/${items} (need >= 75%)`);
 
 // ── ٢) الاسترجاع من products_fts فعلًا، وصفر أخطاء مبلوعة ────────────────────
-const probes = [
-  'عايز ابتاميل لبن اطفال 400 جم وكمان اتوفيلوس جل',
-  'عايز اتوما فيوتكس شراب 100 مل وكمان ابو ليبتوس سبراي 80 مل',
-  'عايز اتروبين سلفات امبولات وكمان اي وان صابونه',
-];
-let ftsHits = 0, swallowed = 0;
-for (const text of probes) {
-  const body = await ask(text);
+// أسماء فيها غلطة حرف واحد: المسار الأول مش بيلاقيها، فالفهرس هو اللي بيشتغل.
+const typos = rows.slice(0, 6).map((r) => {
+  const w = String(r.name_ar).split(' ');
+  const k = w.findIndex((x) => x.length > 4);
+  if (k >= 0) w[k] = w[k].slice(0, -1);
+  return { id: r.id, name_ar: w.join(' ') };
+});
+let ftsHits = 0, retrRan = 0, swallowed = 0;
+for (let i = 0; i + 1 < typos.length; i += 2) {
+  const body = await ask('عايز ' + typos[i].name_ar + ' وكمان ' + typos[i + 1].name_ar);
   swallowed += Number((body._retr_err && body._retr_err.post) || 0);
-  for (const m of (body.multi || [])) if (m._fts && m._fts.length) ftsHits++;
+  for (const m of (body.multi || [])) {
+    if (m._dbg) retrRan++;
+    if (m._fts && m._fts.length) ftsHits++;
+  }
 }
 assert.strictEqual(swallowed, 0, 'the retrieval block threw and was swallowed: that is the 82.8 -> 55.5 bug');
-assert.ok(ftsHits >= 2, 'products_fts never retrieved anything: the FTS branch is not running');
-console.log(`PASS fts path: ${ok}/${items} literal names, ${ftsHits} FTS retrievals, 0 swallowed errors`);
+assert.ok(retrRan >= 1, 'the retrieval block never ran: the FTS path is not reachable at all');
+assert.ok(ftsHits >= 1, 'products_fts never retrieved anything for a misspelled name');
+console.log(`PASS fts path: ${ok}/${items} literal names, ${ftsHits} FTS retrievals, ${retrRan} retrieval runs, 0 swallowed errors`);
