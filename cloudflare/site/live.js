@@ -1004,7 +1004,7 @@
         })();
         const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
-        result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count, families: j.families || null, didYouMean: j.did_you_mean || null, semanticIds: j.semantic_ids || null, semanticSection: j.semantic_section || null} : {items:[],error:'search_failed',status:r.status};
+        result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count, families: j.families || null, didYouMean: j.did_you_mean || null, semanticIds: j.semantic_ids || null, semanticSection: j.semantic_section || null, escalate: !!j.escalate, say: j.say || null} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
       // A Latin-only query that found nothing is the transcriber's spelling of an Arabic name, not a product he asked for
@@ -1018,6 +1018,14 @@
         traceEvent('tool.refused', ['search_products', 'latin_no_match', requestQuery.slice(0, 40), latinAsks]);
         if (latinAsks > 2) return { status: 'latin_query_rejected', say: 'متعيدش السؤال ده تاني في الجلسة دي. قول له مرة واحدة: «مش لاقي الاسم ده، اكتبه في الشات أو قوله تاني» وخلاص.' };
         return { status: 'latin_query_rejected', ask_repeat: latinAsks, say: 'الاسم وصلني بحروف إنجليزي ومفيش صنف بالحروف دي. اسأله يعيد الاسم بالعربي أو يتهجاه حرف حرف، ومتقولش إن الصنف مش موجود.' };
+      }
+      // الحاجز الطبي: الـAPI بيرجّع escalate بصفر صفوف. الصفحة كانت بتاخد الصفوف بس وترمي escalate،
+      // فكانت بتكمل بحث وتوري منتجات لحالة خطرة. دلوقتي الجملة بتوصل زي ما هي ومفيش صف ولا «أقرب حاجة».
+      if (result.escalate) {
+        liveState.hits = []; lastHits.clear();
+        liveState.family = null;
+        return { status: 'escalated', escalate: true, items: [],
+          say: result.say || 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.' };
       }
       liveState.hits = result.items.filter(it => !it.approximate); lastHits.clear();
       // كارت العيلة: الـWorker بيرجّعه في نفس رد البحث (`families`)، فمفيش طلب زيادة لكل كلمة اتقالت. الكارت
