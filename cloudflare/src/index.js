@@ -2420,6 +2420,20 @@ async function handle(req, env, url) {
         address: b.address || null, phone: b.phone || null };
       // A recording goes through the voice flow: hear it once, decide every spoken item in code. Text keeps the
       // text path. A failed hearing is an error the app can show, never a guessed order.
+      // الحاجز الطبي على **جملة العميل زي ما قالها**، قبل أي بحث أو أداة. ده المسار اللي صفحة المساعد
+      // بتسأله فعلاً (`/assistant/voice` من voice2.js)، وكان الحاجز في /live/search عمره ما بيتنادى منه،
+      // فـ«عندي صداع نصفي» رجعت «لقيت ابو قوس لبن مبخر». escalate = صفر اقتراحات وصفر بنود، مهما كان الفهرس قريب.
+      const gateAnswer = (sid, flag) => ({
+        spoken: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.',
+        answer: 'الحالة دي محتاجة دكتور — متاخدش دوا لوحدك. تحب أوريك حاجة تانية؟',
+        escalate: true, escalate_sid: sid || null, escalate_red_flag: flag || null,
+        suggestions: [], results: [], items: [], held: [], recommendations: [], cart: null,
+      });
+      const gateSaid = String(b.text || b.q || '').trim().slice(0, 200);
+      if (!b.audio && gateSaid) {
+        const g = await escalationFor(env, gateSaid).catch(() => null);
+        if (g) return json(gateAnswer(g.sid, g.red_flag || null));
+      }
       let r;
       if (b.audio) {
         const ex = await extractVoice(env, { data: String(b.audio), mime: b.mime || 'audio/mpeg' }, voiceCallerOf(env));
@@ -2430,7 +2444,10 @@ async function handle(req, env, url) {
         // The words the customer said go through the same assistant the text path uses, so a spoken sentence
         // reaches the tools: the search, the cart, the invoice, the alternatives and the shop's own facts. The
         // deterministic spoken flow stays as the fallback if the assistant cannot answer.
-        r = await assistantRespond(env, ex.transcript, b.pending, who2, b.cart);
+        // نفس الحاجز على نص التسجيل: العميل قالها بصوته، فالحاجز بيقرا اللي اتسمع.
+        const gv = await escalationFor(env, String(ex.transcript || '')).catch(() => null);
+        if (gv) { r = gateAnswer(gv.sid, gv.red_flag || null); r.transcript = ex.transcript; }
+        else r = await assistantRespond(env, ex.transcript, b.pending, who2, b.cart);
         if (!r || r.error) r = await voiceOrder(env, ex, who2, env.__voiceSearch);
         if (r && !r.error) { r.transcript = ex.transcript; r.store_hint = ex.store_hint; r.decisions = r.decisions || ex.items; }
       } else {

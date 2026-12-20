@@ -43,5 +43,10 @@ ok('worker: /live/gate موجود', wrk.includes("path === '/live/gate'"));
 ok('worker: /live/gate بيقرا raw الأول', /live\/gate[\s\S]{0,400}searchParams\.get\('raw'\)\s*\|\|/.test(wrk));
 ok('worker: /live/gate مابيرجّعش منتجات', /live\/gate[\s\S]{0,900}items/.test(wrk) === false);
 
+
+// ٤) مسار المساعد الصوتي: /assistant/voice هو اللي صفحة voice2.js بتسأله فعلاً، والحاجز لازم يقف قبله.
+ok('worker: /assistant/voice فيه الحاجز', /assistant\/voice[\s\S]{0,2500}escalationFor\(env, gateSaid\)/.test(wrk));
+ok('worker: حاجز الصوت على نص التسجيل', /escalationFor\(env, String\(ex\.transcript/.test(wrk));
+ok('worker: رد الحاجز صفر اقتراحات', /suggestions: \[\], results: \[\], items: \[\], held: \[\], recommendations: \[\]/.test(wrk));
 if (bad.length) { console.log(bad.length + ' فشل'); for (const b of bad) console.log('  ' + b); process.exit(1); }
 console.log(pass + ' فحص نجحوا — ALL PASS');
