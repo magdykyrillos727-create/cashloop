@@ -2527,15 +2527,45 @@ async function symptomRows(env, sym, limit = 6) {
           }));
           const got = found.filter((f) => f.product);
           const exact = found.filter((f) => f.exact);
-          const spoken = got.length
-            ? `لقيت ${got.length} من ${items.length}: ` + got.map((f) => f.product.name_ar).join('، ')
-              + (got.length < items.length ? '. الباقي مش لاقيه، قوللي اسمه تاني.' : '.')
-            : 'مش لاقي حاجة من دول. قوللي الأسماء تاني.';
+          // السلة من D1 مش من صف البحث: السعر بيتقرا من products وقت الرد، والقلم اللي مش موجود
+          // أو مش متاح بيتشال ويروح «تقصد كذا؟».
+          const ids = exact.map((f) => Number(f.product.product_id)).filter((x) => x > 0);
+          const price = {};
+          if (ids.length) {
+            try {
+              const ph = ids.map(() => '?').join(',');
+              const q = await env.DB.prepare(
+                `SELECT id, merchant_id, price_cents, in_stock FROM products WHERE id IN (${ph})`).bind(...ids).all();
+              for (const row of ((q && q.results) || [])) price[row.id] = row;
+            } catch (e) {}
+          }
+          const qtyOf = (x) => { const m = /(\d+)/.exec(String(x || '')); return m ? Math.max(1, Math.min(20, Number(m[1]))) : 1; };
+          const cartItems = [];
+          let totalCents = 0;
+          const askList = [];
+          for (const f of found) {
+            const row = f.product ? price[Number(f.product.product_id)] : null;
+            if (f.exact && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0) {
+              const qty = qtyOf(f.qty);
+              cartItems.push({ merchant_id: Number(row.merchant_id), product_id: Number(row.id), qty });
+              totalCents += Number(row.price_cents) * qty;
+            } else if (f.product) {
+              askList.push(f);           // «تقصد كذا؟» — اسم عام أو سعر مش متاح
+            }
+          }
+          const cartOut = cartItems.length
+            ? { merchant_id: cartItems[0].merchant_id, items: cartItems } : null;
+          const spoken = cartItems.length
+            ? `حطيت ${cartItems.length} في السلة من ${items.length}، الإجمالي ${(totalCents / 100).toFixed(2)} جنيه.`
+              + (askList.length ? ` وفي ${askList.length} محتاجين تأكيد: ` + askList.map((f) => f.q).join('، ') + '.' : '')
+              + (got.length < items.length ? ' والباقي مش لاقيه، قوللي اسمه تاني.' : '')
+            : 'مش لاقي حاجة من دول بالظبط. قوللي الأسماء تاني.';
           return json({
             mode: 'multi', spoken, answer: spoken, multi: found,
             matched: got.length, exact: exact.length, wanted: items.length,
-            suggestions: got.map((f) => f.product), results: [], items: [], held: [],
-            recommendations: [], cart: null, ms: Date.now() - t0,
+            cart_lines: cartItems.length, ask: askList.map((f) => f.q), total_cents: totalCents,
+            suggestions: askList.map((f) => f.product), results: [], items: [], held: [],
+            recommendations: [], cart: cartOut, ms: Date.now() - t0,
           });
         }
       }
