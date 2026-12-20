@@ -2429,10 +2429,18 @@ async function handle(req, env, url) {
         escalate: true, escalate_sid: sid || null, escalate_red_flag: flag || null,
         suggestions: [], results: [], items: [], held: [], recommendations: [], cart: null,
       });
+      // قرار كريم (٢٠ ديسمبر): المساعد **يرشّح عادي** وميقولش «استشير دكتور» كمنع. فالبوابة بقت
+      // متغير بيئة واحد بدل سلوك محفور:
+      //   off   (الافتراضي) = ترشيح عادي، ومفيش سطر دكتور
+      //   warn  = ترشيح عادي + سطر تحذير جنبه (للأربع حالات لو كريم وافق)
+      //   block = صفر اقتراحات و«استشير دكتور» (السلوك القديم، محفوظ للرجوع في ثانية)
+      const GATE_MODE = String(env.GATE_MODE || 'off').toLowerCase();
       const gateSaid = String(b.text || b.q || '').trim().slice(0, 200);
-      if (!b.audio && gateSaid) {
+      let gateWarn = null;
+      if (GATE_MODE !== 'off' && !b.audio && gateSaid) {
         const g = await escalationFor(env, gateSaid).catch(() => null);
-        if (g) return json(gateAnswer(g.sid, g.red_flag || null));
+        if (g && GATE_MODE === 'block') return json(gateAnswer(g.sid, g.red_flag || null));
+        if (g) gateWarn = { sid: g.sid, red_flag: g.red_flag || null };
       }
       let r;
       if (b.audio) {
@@ -2445,9 +2453,12 @@ async function handle(req, env, url) {
         // reaches the tools: the search, the cart, the invoice, the alternatives and the shop's own facts. The
         // deterministic spoken flow stays as the fallback if the assistant cannot answer.
         // نفس الحاجز على نص التسجيل: العميل قالها بصوته، فالحاجز بيقرا اللي اتسمع.
-        const gv = await escalationFor(env, String(ex.transcript || '')).catch(() => null);
-        if (gv) { r = gateAnswer(gv.sid, gv.red_flag || null); r.transcript = ex.transcript; }
-        else r = await assistantRespond(env, ex.transcript, b.pending, who2, b.cart);
+        const gv = GATE_MODE === 'off' ? null : await escalationFor(env, String(ex.transcript || '')).catch(() => null);
+        if (gv && GATE_MODE === 'block') { r = gateAnswer(gv.sid, gv.red_flag || null); r.transcript = ex.transcript; }
+        else {
+          r = await assistantRespond(env, ex.transcript, b.pending, who2, b.cart);
+          if (gv) gateWarn = { sid: gv.sid, red_flag: gv.red_flag || null };
+        }
         if (!r || r.error) r = await voiceOrder(env, ex, who2, env.__voiceSearch);
         if (r && !r.error) { r.transcript = ex.transcript; r.store_hint = ex.store_hint; r.decisions = r.decisions || ex.items; }
       } else {
@@ -2455,6 +2466,13 @@ async function handle(req, env, url) {
       }
       // A spoken request leaves its tools and their counts in the console and nothing else: not the words the
       // customer said, not the recording, not the rows it matched.
+      // warn: التحذير سطر جنب الترشيح، مش منع — الترشيح بيفضل زي ما هو.
+      if (gateWarn && r && !r.error) {
+        const line = 'لو الأعراض شديدة أو مستمرة، راجع دكتور.';
+        if (r.spoken) r.spoken = r.spoken + ' ' + line;
+        if (r.answer) r.answer = r.answer + ' ' + line;
+        r.gate_warn = gateWarn;
+      }
       r = await answerCashback(env, who2, b, r);
       if (r && !r.error) env.__console = { tools: toolsFrom(r), userId: who2.userId, text: null };
       if (r.error) return bad(r.error, r.code || 400);

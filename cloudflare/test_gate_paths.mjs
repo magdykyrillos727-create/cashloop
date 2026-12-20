@@ -48,5 +48,12 @@ ok('worker: /live/gate مابيرجّعش منتجات', /live\/gate[\s\S]{0,900
 ok('worker: /assistant/voice فيه الحاجز', /assistant\/voice[\s\S]{0,2500}escalationFor\(env, gateSaid\)/.test(wrk));
 ok('worker: حاجز الصوت على نص التسجيل', /escalationFor\(env, String\(ex\.transcript/.test(wrk));
 ok('worker: رد الحاجز صفر اقتراحات', /suggestions: \[\], results: \[\], items: \[\], held: \[\], recommendations: \[\]/.test(wrk));
+
+// ٥) قرار كريم (٢٠ ديسمبر): المساعد يرشّح عادي وميقولش «استشير دكتور» كمنع. البوابة متغير بيئة:
+//    off (افتراضي) = ترشيح عادي · warn = ترشيح + سطر · block = صفر اقتراحات.
+ok('worker: GATE_MODE موجود', /GATE_MODE\s*=\s*String\(env\.GATE_MODE/.test(wrk));
+ok('worker: الافتراضي off (ترشيح عادي)', /env\.GATE_MODE \|\| 'off'/.test(wrk));
+ok('worker: block لسه متاح', /GATE_MODE === 'block'/.test(wrk));
+ok('worker: warn بيضيف سطر مش بيمنع', /gateWarn && r && !r\.error/.test(wrk));
 if (bad.length) { console.log(bad.length + ' فشل'); for (const b of bad) console.log('  ' + b); process.exit(1); }
 console.log(pass + ' فحص نجحوا — ALL PASS');
