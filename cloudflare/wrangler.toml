@@ -14,6 +14,9 @@ enabled = true
 # The AI's candidate ids come from the static search index the storefront ships, not from D1's FTS table,
 # when this is "1". The index is rebuilt by the repo's build on every deploy, so the AI sees a change after
 # the next build, not instantly. SITE_ORIGIN is where that index is served from.
+[ai]
+binding = "AI"
+
 [vars]
 # The assistant asks the storefront's own engine first (src/search-core-<bundle sha>.mjs). Off means the engine
 # it had before answers, and that fallback is kept either way.

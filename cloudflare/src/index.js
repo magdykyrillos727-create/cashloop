@@ -1651,6 +1651,17 @@ async function handle(req, env, url) {
     // جوه المتصفح (site/static-api.js)، فمستحيل الحاجز اللي في /live/search يشتغل عليها. المسار ده
     // بيرجّع القرار بس (escalate + الجملة)، وكل مسار بيرد على العميل بينده عليه قبل أي مطابقة.
 
+
+    // مؤقت: فحص تفعيل Workers AI (بيتشال بعد ما المتجهات تتولد).
+    if (path === '/live/embed' && req.method === 'GET') {
+      const q = String(url.searchParams.get('q') || 'بنادول').slice(0, 80);
+      const t0 = Date.now();
+      try {
+        const out = await env.AI.run('@cf/baai/bge-m3', { text: [q] });
+        const v = (out && out.data && out.data[0]) || [];
+        return json({ ok: true, model: '@cf/baai/bge-m3', dims: v.length, ms: Date.now() - t0, sample: v.slice(0, 3) });
+      } catch (e) { return json({ ok: false, err: String(e).slice(0, 200), ms: Date.now() - t0 }); }
+    }
     if (path === '/live/gate' && req.method === 'GET') {
       const said = String(url.searchParams.get('raw') || url.searchParams.get('q') || '').trim().slice(0, 200);
       if (!said) return json({ escalate: false, say: '', empty: true });
