@@ -19,20 +19,31 @@
   // صمت تام والـring بيقول إنه كتب ولعب. بنسجّل حالته، بنجرّب play()، وبعد ٤٠٠ مللي بنحوّل
   // للمسار المباشر ونعيد التوصيل — وبنكتب sink.dead_fallback في الـtrace.
   let sinkChecked = false;
-  function armSinkCheck() {
+  // الفحص بيتعاد كل دور: العنصر بيموت في نص الجلسة (مكالمة، تغيير audio session) فمرة واحدة مش كفاية.
+  function armSinkCheck(reset) {
+    if (reset) sinkChecked = false;
     if (sinkChecked) return;
     sinkChecked = true;
     if (trace) traceEvent('sink.state', sinkEl ? [!!sinkEl.paused, sinkEl.readyState, !!sinkEl.muted, sinkEl.volume, route] : ['no-el']);
     setTimeout(() => {
       if (route !== 'element' || !sinkEl) return;
       try { void sinkEl.play()?.catch?.(() => {}); } catch (e) {}
+      // paused:false مش دليل إن فيه صوت: العنصر ممكن يكون "شغال" والساعة واقفة. القياس هو تقدّم
+      // currentTime، مش الحالة.
+      const t0 = sinkEl.currentTime;
       setTimeout(() => {
-        if (route !== 'element' || !sinkEl || !sinkEl.paused) return;
-        if (trace) traceEvent('sink.dead_fallback', [!!sinkEl.paused, sinkEl.readyState, outCtx ? outCtx.state : 'no-ctx']);
+        if (route !== 'element' || !sinkEl) return;
+        const advanced = sinkEl.currentTime - t0;
+        const alive = !sinkEl.paused && advanced > 0.2;
+        if (trace) traceEvent('sink.probe', [alive, Math.round(advanced * 1000) / 1000, sinkEl.readyState, route]);
+        if (alive) return;
+        if (trace) traceEvent('sink.dead_fallback', [!!sinkEl.paused, Math.round(advanced * 1000) / 1000, sinkEl.readyState]);
         route = 'direct';
+        // على iOS مسار التشغيل جوه play-and-record محتاج audioSession نوعه playback، وإلا الصوت بيفضل صامت.
+        try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; if (trace) traceEvent('sink.audiosession', [navigator.audioSession.type]); } } catch (e) {}
         try { ringNode?.disconnect(); } catch (e) {}
         try { if (ringNode && outCtx) ringNode.connect(outCtx.destination); } catch (e) {}
-      }, 400);
+      }, 450);
     }, 60);
   }
 
@@ -125,6 +136,10 @@
             ringNode = null; ringUnder = 0;
           } else { ringUnder = 0; }
           const delta = Math.max(0, ringPlayed - ringPlayedSeen); ringPlayedSeen = ringPlayed;
+          // كاشف صمت: الـring بيقول إنه لعب نص ثانية، والميك مش سامع أي صدى من صوتنا.
+          if (!trace.pcm.silentFlag && (trace.pcm.ringPlayedMs || 0) > 500 && echoRms < 0.0005) {
+            trace.pcm.silentFlag = 1; traceEvent('audio.silent', [Math.round(trace.pcm.ringPlayedMs || 0), Math.round(echoRms * 10000) / 10000, route]);
+          }
           trace.pcm.ringPlayedMs = Math.round((trace.pcm.ringPlayedMs || 0) + (delta / (ringRate || 24000)) * 1000);
         }
       }, 500);
@@ -1882,6 +1897,8 @@
       const p=t.pcm;
       if (++p.received === 1) { traceEvent('pcm.first', [outCtx.state, rate, /rate=/.test(mime || ''), outCtx.sampleRate]); armSinkCheck(); }
       if (t.lastPcm) p.maxGapMs=Math.max(p.maxGapMs,Math.round(now-t.lastPcm));
+      // فراغ كبير بين حِزم = رد جديد، فالفحص بيتعاد من أول وجديد (العنصر ممكن يكون مات بين الردين).
+      if (t.lastPcm && (now - t.lastPcm) > 2000) armSinkCheck(true);
       t.lastPcm=now;
     }
     if (t && t.pcm.received === 1) traceEvent('pcm.shape', [typeof data, (data || '').length, rate, String(mime || '').slice(0, 24)]);
@@ -1902,7 +1919,7 @@
         // نفس المحاسبة اللي على مسار الـAudioBuffer: الحمولة بتتقرا هنا كمان، وكان العدّاد ناقص
         // فالـtrace بيقول bytes 0 وrates {} وكأن مفيش بايت وصل — وده اللي ضلّل التشخيص.
         p.bytes += bin.length;
-        p.ringWrittenMs = (p.ringWrittenMs || 0) + ms(f32.length / rate);
+        // ringWrittenMs بيتحسب في ringWrite() جوّه المسار ده؛ لو زوّدناه هنا كمان يبقى الضعف.
         const format = /rate=/.test(mime || '') ? String(rate) : rate + 'd';
         const rateKey = format in p.rates || Object.keys(p.rates).length < 5 ? format : 'other';
         p.rates[rateKey] = (p.rates[rateKey] || 0) + 1;
