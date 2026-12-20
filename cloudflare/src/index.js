@@ -2584,9 +2584,10 @@ async function symptomRows(env, sym, limit = 6) {
                   const ph2 = allToks.map(() => '?').join(',');
                   const pq = await env.DB.prepare(
                     `SELECT product_id, field, tf FROM postings WHERE token IN (${ph2}) AND field IN ('name','name_en','ingredient') LIMIT 4000`).bind(...allToks).all();
+                  const AB = new Set(String(env.ABLATE || '').split(',').map((x) => x.trim()).filter(Boolean));
                   const sc = new Map();
                   for (const r of ((pq && pq.results) || [])) {
-                    const w = r.field === 'name' ? 1.0 : r.field === 'name_en' ? 0.8 : 0.6;
+                    const w = r.field === 'name' ? 1.0 : r.field === 'name_en' ? (AB.has('name_en') ? 0 : 0.8) : (AB.has('ingredient') ? 0 : 0.6);
                     sc.set(Number(r.product_id), (sc.get(Number(r.product_id)) || 0) + w * Math.min(3, Number(r.tf) || 1));
                   }
                   const topIds = [...sc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 200).map((x) => x[0]);
@@ -2605,9 +2606,13 @@ async function symptomRows(env, sym, limit = 6) {
                     cands = ((q2 && q2.results) || []);
                   }
                   let best2 = null;
+                  // فلتر الشكل الصلب: شكل الدوا اللي في البند لازم يكون في المنتج (قرص/كبسولة/فيال/شراب…).
+                  const FORMS = ['قرص','كبسوله','فيال','امبول','شراب','مرهم','قطره','لبوس','شريط','كبسولات','اقراص'];
+                  const qForm = FORMS.find((x) => norm(f.q).split(' ').some((t) => t.startsWith(x.slice(0, 4))));
                   for (const c of cands) {
                     if (nums.length && !nums.every((n) => norm(c.name_ar).includes(n))) continue;
-                    const m2 = matchItem(f.q, c.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' });
+                    if (qForm && !AB.has('form') && !norm(c.name_ar).includes(qForm.slice(0, 4))) continue;
+                    const m2 = matchItem(f.q, c.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' || AB.has('dose') });
                     if (m2.match) { best2 = c; break; }
                   }
                   if (best2) {
