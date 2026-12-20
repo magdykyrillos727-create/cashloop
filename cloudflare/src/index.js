@@ -1662,6 +1662,27 @@ async function handle(req, env, url) {
         return json({ ok: true, model: '@cf/baai/bge-m3', dims: v.length, ms: Date.now() - t0, sample: v.slice(0, 3) });
       } catch (e) { return json({ ok: false, err: String(e).slice(0, 200), ms: Date.now() - t0 }); }
     }
+
+    // مؤقت: توليد متجهات على دفعات (بيتشال بعد ما المتجهات تتولد).
+    // بيرجّع int8 base64 لكل اسم، والعميل بيحوّله لشاردات.
+    if (path === '/live/embed-batch' && req.method === 'POST') {
+      const b = await req.json().catch(() => null);
+      const texts = (b && Array.isArray(b.texts)) ? b.texts.slice(0, 100).map((t) => String(t).slice(0, 200)) : [];
+      if (!texts.length) return bad('مفيش نصوص', 400);
+      const t0 = Date.now();
+      try {
+        const out = await env.AI.run('@cf/baai/bge-m3', { text: texts });
+        const vecs = (out && out.data) || [];
+        const rows = vecs.map((v) => {
+          const q = new Int8Array(v.length);
+          for (let i = 0; i < v.length; i++) q[i] = Math.max(-127, Math.min(127, Math.round(v[i] * 127)));
+          let s = ''; for (let i = 0; i < q.length; i++) s += String.fromCharCode(q[i] & 0xff);
+          return btoa(s);
+        });
+        return json({ ok: true, model: '@cf/baai/bge-m3', n: rows.length, dims: (vecs[0] || []).length,
+          ms: Date.now() - t0, usage: (out && out.usage) || null, rows });
+      } catch (e) { return json({ ok: false, err: String(e).slice(0, 200), ms: Date.now() - t0 }); }
+    }
     if (path === '/live/gate' && req.method === 'GET') {
       const said = String(url.searchParams.get('raw') || url.searchParams.get('q') || '').trim().slice(0, 200);
       if (!said) return json({ escalate: false, say: '', empty: true });
