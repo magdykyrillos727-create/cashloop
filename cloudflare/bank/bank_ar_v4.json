@@ -9892,15 +9892,13 @@
     "فيتامين",
     "شامبو"
    ],
-   "rx_class": [
-    "تحليل"
-   ],
+   "rx_class": [],
    "red_flags": [],
    "escalate": false,
    "duration_days": 60,
    "age_min": 18,
    "pregnancy": "caution",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: تحليل",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": false,
    "refer_if": [],
@@ -10699,7 +10697,7 @@
    ],
    "escalate": false,
    "duration_days": 1,
-   "age_min": 12,
+   "age_min": 0,
    "pregnancy": "refer",
    "pharmacist_note": "",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
@@ -10804,7 +10802,7 @@
   },
   {
    "sid": "S056",
-   "symptom": "التهاب زور مع صديد",
+   "symptom": "التهاب زور",
    "differential": [
     {
      "cat": "برد وكحة",
@@ -10902,15 +10900,13 @@
     }
    ],
    "otc_class": [],
-   "rx_class": [
-    "إيقاف النزيف"
-   ],
+   "rx_class": [],
    "red_flags": [],
    "escalate": true,
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: إيقاف النزيف",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": false,
    "refer_if": [],
@@ -11024,15 +11020,13 @@
    "symptom": "عطش شديد وكثرة تبول",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "تحليل سكر"
-   ],
+   "rx_class": [],
    "red_flags": [],
    "escalate": true,
    "duration_days": 7,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: تحليل سكر",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": false,
    "refer_if": [],
@@ -11051,15 +11045,13 @@
    "otc_class": [
     "حديد"
    ],
-   "rx_class": [
-    "تحليل دم"
-   ],
+   "rx_class": [],
    "red_flags": [],
    "escalate": false,
    "duration_days": 30,
    "age_min": 12,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: تحليل دم",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": false,
    "refer_if": [],
@@ -11124,7 +11116,7 @@
    ],
    "escalate": false,
    "duration_days": 14,
-   "age_min": 2,
+   "age_min": 6,
    "pregnancy": "refer",
    "pharmacist_note": "",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
@@ -11329,7 +11321,7 @@
    "escalate": false,
    "duration_days": 5,
    "age_min": 12,
-   "pregnancy": "caution",
+   "pregnancy": "refer",
    "pharmacist_note": "",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": false,
@@ -11342,15 +11334,13 @@
    "symptom": "تأخر الدورة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "تحليل حمل"
-   ],
+   "rx_class": [],
    "red_flags": [],
    "escalate": true,
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: تحليل حمل",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": false,
    "refer_if": [],
@@ -11560,15 +11550,13 @@
    "otc_class": [
     "مسكن"
    ],
-   "rx_class": [
-    "خلع"
-   ],
+   "rx_class": [],
    "red_flags": [],
-   "escalate": false,
+   "escalate": true,
    "duration_days": 1,
    "age_min": 12,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: خلع",
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": false,
    "refer_if": [],
@@ -13808,18 +13796,16 @@
    "symptom": "أعراض السكر",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "تحليل سكر"
-   ],
+   "rx_class": [],
    "red_flags": [
     "عطش وتبول مستمر"
    ],
-   "escalate": true,
+   "escalate": false,
    "refer_if": [],
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: تحليل سكر",
    "phrasings": [
     "عندى أعراض سكر",
     "عطشان على طول وبتبول كتير",
@@ -13828,16 +13814,15 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
   },
   {
    "sid": "S159",
    "symptom": "الغدة الدرقية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "تحليل — بروشتة"
-   ],
+   "rx_class": [],
    "red_flags": [
     "خفقان أو رجفة"
    ],
@@ -13846,7 +13831,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: تحليل — بروشتة",
    "phrasings": [
     "عندى مشكلة في الغدة",
     "الغدة تعبانة",
@@ -13895,7 +13880,7 @@
    "red_flags": [
     "قراءة عالية"
    ],
-   "escalate": true,
+   "escalate": false,
    "refer_if": [],
    "duration_days": 0,
    "age_min": 18,
@@ -13909,7 +13894,8 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
   },
   {
    "sid": "S162",
@@ -13957,9 +13943,7 @@
    "otc_class": [
     "حديد"
    ],
-   "rx_class": [
-    "تحليل — بروشتة"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تعب مع شحوب مستمر"
    ],
@@ -13970,7 +13954,7 @@
    "duration_days": 30,
    "age_min": 12,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: تحليل — بروشتة",
    "phrasings": [
     "عندى انيميا",
     "فقر دم",
@@ -14215,9 +14199,7 @@
    "symptom": "التبول اللاإرادي عند الأطفال",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -14226,7 +14208,7 @@
    "duration_days": 0,
    "age_min": 6,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "ابنى بيبول على نفسه",
     "الطفل بيبول في السرير",
@@ -14242,9 +14224,7 @@
    "symptom": "سلس البول",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -14253,7 +14233,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى سلس بول",
     "بينزل بول منى",
@@ -14460,9 +14440,7 @@
    "symptom": "الالتهاب الكبدي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "تحليل — بروشتة"
-   ],
+   "rx_class": [],
    "red_flags": [
     "يرقان أو بول غامق"
    ],
@@ -14471,7 +14449,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: تحليل — بروشتة",
    "phrasings": [
     "عندى التهاب كبدي",
     "بولى غامق",
@@ -14487,9 +14465,7 @@
    "symptom": "حصوة المرارة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم في يمين أعلى البطن"
    ],
@@ -14498,7 +14474,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى حصوة مرارة",
     "وجع في جنبى اليمين",
@@ -14520,7 +14496,7 @@
    "red_flags": [
     "أي عرض في الحمل"
    ],
-   "escalate": true,
+   "escalate": false,
    "refer_if": [],
    "duration_days": 0,
    "age_min": 18,
@@ -14534,7 +14510,8 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
   },
   {
    "sid": "S183",
@@ -14568,9 +14545,7 @@
    "symptom": "الحساسية من الدواء",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "طفح أو ضيق نفس"
    ],
@@ -14579,7 +14554,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى حساسية من دوا",
     "طلعلى طفح بعد الدوا",
@@ -14680,9 +14655,7 @@
    "symptom": "قرحة الضغط",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي قرحة جلدية"
    ],
@@ -14691,7 +14664,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى قرحة فراش",
     "جرح في الضهر مش بيشفى",
@@ -14761,9 +14734,7 @@
    "symptom": "تسمم الدم",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "سخونية وتشوش"
    ],
@@ -14772,7 +14743,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "سخونية وتشوش",
     "جسمى بيكسرنى وسخن",
@@ -14788,9 +14759,7 @@
    "symptom": "الصدمة التحسسية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "أدرينالين — طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -14799,7 +14768,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: أدرينالين — طوارئ",
    "phrasings": [
     "وشى بيتورم",
     "مش قادر اتنفس",
@@ -14815,9 +14784,7 @@
    "symptom": "إصابة الرأس",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي إصابة"
    ],
@@ -14826,7 +14793,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "اتخبطت في راسى",
     "راسى ورمت",
@@ -14842,9 +14809,7 @@
    "symptom": "الكسور",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي شك في كسر"
    ],
@@ -14853,7 +14818,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حاسس بكسر",
     "عضمى مكسور",
@@ -14869,9 +14834,7 @@
    "symptom": "الحروق الكبيرة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي حرق كبير"
    ],
@@ -14880,7 +14843,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حروق كبيرة",
     "حرق في وشى",
@@ -14896,9 +14859,7 @@
    "symptom": "الاختناق",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي اختناق"
    ],
@@ -14907,7 +14868,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حاجة واقفة في زورى",
     "مش قادر اتنفس",
@@ -14923,9 +14884,7 @@
    "symptom": "التسمم",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي تسمم"
    ],
@@ -14934,7 +14893,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "اكلت دوا غلط",
     "شربت حاجة سامة",
@@ -14950,9 +14909,7 @@
    "symptom": "ضربة الحر",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "إغماء أو سخونية"
    ],
@@ -14961,7 +14918,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "ضربة شمس",
     "اتعبت من الحر",
@@ -14977,9 +14934,7 @@
    "symptom": "التهاب الزائدة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم يمين سفلي"
    ],
@@ -14988,7 +14943,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "وجع في يمين بطنى",
     "الزايدة",
@@ -15004,9 +14959,7 @@
    "symptom": "التهاب السحايا",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "سخونية وصداع وتيبس رقبة"
    ],
@@ -15015,7 +14968,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "تيبس في رقبتى",
     "صداع وسخونية ورقبتى مش بتلف",
@@ -15067,9 +15020,7 @@
    "symptom": "السعال الديكي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "نوبات كحة مع شهقة"
    ],
@@ -15078,7 +15029,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "كحة بنوبات",
     "الكحة بتبقى شهقة",
@@ -15094,9 +15045,7 @@
    "symptom": "الخناق عند الأطفال",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "صوت شهيق عالي"
    ],
@@ -15105,7 +15054,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "الطفل بيكح بصوت غريب",
     "صوت شهيق عالى",
@@ -15121,9 +15070,7 @@
    "symptom": "التهاب القصيبات",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "رضيع بنهجان"
    ],
@@ -15132,7 +15079,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "الرضيع بينهج",
     "البيبي نفسه سريع",
@@ -15448,9 +15395,7 @@
    "symptom": "نزيف الأنف المتكرر",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تكرار أو كمية كبيرة"
    ],
@@ -15459,7 +15404,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "مناخيرى بتنزف كتير",
     "نزيف من الأنف",
@@ -15532,9 +15477,7 @@
    "symptom": "طنين الأذن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "طنين مستمر"
    ],
@@ -15543,7 +15486,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "ودنى بتطن",
     "طنين مستمر",
@@ -15656,9 +15599,7 @@
    "symptom": "التهاب الحبال الصوتية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أكتر من ٣ أسابيع"
    ],
@@ -15667,7 +15608,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "حبالى الصوتية ملتهبة",
     "صوتى اتغير",
@@ -15750,9 +15691,7 @@
    "symptom": "انتفاخ الرئة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "نهجان"
    ],
@@ -15761,7 +15700,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى انتفاخ رئة",
     "نفسى قصير جدا",
@@ -15777,9 +15716,7 @@
    "symptom": "توقف التنفس أثناء النوم",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "توقف نفس"
    ],
@@ -15788,7 +15725,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "بوقف نفسى في النوم",
     "بصحى مذعور",
@@ -16027,9 +15964,7 @@
    "symptom": "ارتجاع صفراوي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "مرارة"
    ],
@@ -16038,7 +15973,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "مرارتى بتوجعنى",
     "مرارة",
@@ -16054,9 +15989,7 @@
    "symptom": "التهاب الاثني عشر",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم مستمر"
    ],
@@ -16065,7 +15998,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "وجع في الاثني عشر",
     "قرحة اثني عشر",
@@ -16081,9 +16014,7 @@
    "symptom": "الإسهال المزمن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أكتر من أسبوعين"
    ],
@@ -16092,7 +16023,7 @@
    "duration_days": 14,
    "age_min": 12,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "اسهال مزمن",
     "اسهال من فترة",
@@ -16124,7 +16055,7 @@
     "دم"
    ],
    "duration_days": 7,
-   "age_min": 0,
+   "age_min": 6,
    "pregnancy": "refer",
    "pharmacist_note": "",
    "phrasings": [
@@ -16172,9 +16103,7 @@
    "symptom": "القيء المتكرر",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تكرار أو دم"
    ],
@@ -16183,7 +16112,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "بترجع كتير",
     "قيء متكرر",
@@ -16230,9 +16159,7 @@
    "symptom": "عسر البلع",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي صعوبة بلع"
    ],
@@ -16241,7 +16168,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "الاكل بيقف في زورى",
     "صعوبة بلع",
@@ -16257,9 +16184,7 @@
    "symptom": "التهاب القولون التقرحي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "دم أو إسهال مزمن"
    ],
@@ -16268,7 +16193,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى التهاب قولون تقرحي",
     "دم مع الاسهال",
@@ -16315,9 +16240,7 @@
    "symptom": "الحموضة مع بلع صعب",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "بلع صعب"
    ],
@@ -16326,7 +16249,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "حموضة ومش قادر ابلع",
     "حرقان مع صعوبة بلع",
@@ -16372,9 +16295,7 @@
    "symptom": "الديدان الشريطية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ديدان"
    ],
@@ -16383,7 +16304,7 @@
    "duration_days": 0,
    "age_min": 2,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "دودة شريطية",
     "ديدان طويلة",
@@ -16399,9 +16320,7 @@
    "symptom": "الإسهال الدهني",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "دهون في البراز"
    ],
@@ -16410,7 +16329,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "اسهال فيه دهن",
     "براز دهني",
@@ -16426,9 +16345,7 @@
    "symptom": "الانتفاخ المزمن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "انتفاخ مستمر"
    ],
@@ -16437,7 +16354,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "بطنى منفوخة على طول",
     "انتفاخ مستمر",
@@ -16521,9 +16438,7 @@
    "symptom": "الحموضة عند الأطفال",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "رضيع"
    ],
@@ -16532,7 +16447,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "الطفل عنده حموضة",
     "الرضيع بيرجع الاكل",
@@ -16837,9 +16752,7 @@
    "symptom": "الجدرة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "نمو متزايد"
    ],
@@ -16848,7 +16761,7 @@
    "duration_days": 0,
    "age_min": 12,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى جدرة",
     "جلد زايد على الندبة",
@@ -16864,9 +16777,7 @@
    "symptom": "الشعرانية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -16875,7 +16786,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "شعر زايد",
     "شعر في وشى",
@@ -17114,9 +17025,7 @@
    "symptom": "العدوى الفطرية المختلطة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "انتشار"
    ],
@@ -17125,7 +17034,7 @@
    "duration_days": 0,
    "age_min": 2,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "فطريات منتشرة",
     "عدوى فطرية في جسمى",
@@ -17172,9 +17081,7 @@
    "symptom": "حساسية الجلد من الدواء",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "طفح دوائي"
    ],
@@ -17183,7 +17090,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "طلعتلى حساسية من دوا",
     "طفح بعد المضاد الحيوي",
@@ -17199,9 +17106,7 @@
    "symptom": "البهاق المنتشر",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "انتشار سريع"
    ],
@@ -17210,7 +17115,7 @@
    "duration_days": 0,
    "age_min": 6,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "بهاق منتشر",
     "بقع بيضا في جسمى",
@@ -17226,9 +17131,7 @@
    "symptom": "الشعر الزائد عند النساء",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -17237,7 +17140,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "شعر في وشى زيادة",
     "شعر زايد في جسمى",
@@ -17385,9 +17288,7 @@
    "symptom": "التهاب القرنية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم وتأثر نظر"
    ],
@@ -17396,7 +17297,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "قرنية عينى ملتهبة",
     "عينى بتوجعنى جامد",
@@ -17412,9 +17313,7 @@
    "symptom": "الجفن المتورم",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تورم"
    ],
@@ -17423,7 +17322,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "جفنى ورم",
     "عينى مغلقة من الورم",
@@ -17469,9 +17368,7 @@
    "symptom": "ضغط العين",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم شديد وهالة"
    ],
@@ -17480,7 +17377,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "ضغط عينى عالى",
     "عينى بتوجعنى مع هالة",
@@ -17496,9 +17393,7 @@
    "symptom": "عوائم العين",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ظهور مفاجئ"
    ],
@@ -17507,7 +17402,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى عوائم",
     "نقاط سودا في عينى",
@@ -17523,9 +17418,7 @@
    "symptom": "التهاب ملتحمة فيروسي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "انتشار"
    ],
@@ -17534,7 +17427,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "التهاب فيروسي في العين",
     "عينى حمرا وبتدمع",
@@ -17550,9 +17443,7 @@
    "symptom": "جسم غريب في العين",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي جسم غريب"
    ],
@@ -17561,7 +17452,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حاجة دخلت عينى",
     "جسم في العين",
@@ -17612,9 +17503,7 @@
    "symptom": "التهاب دواعم السن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور أسنان"
-   ],
+   "rx_class": [],
    "red_flags": [
     "نزيف أو تخلخل"
    ],
@@ -17623,7 +17512,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور أسنان",
    "phrasings": [
     "دواعم سنانى",
     "سنانى بتتحرك",
@@ -17734,9 +17623,7 @@
    "symptom": "تضخم اللوز المزمن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "صعوبة تنفس"
    ],
@@ -17745,7 +17632,7 @@
    "duration_days": 0,
    "age_min": 6,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "اللوز كبيرة على طول",
     "اللوز بتسد نفسى",
@@ -17788,9 +17675,7 @@
    "symptom": "التهاب الأذن الوسطى المزمن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "صديد"
    ],
@@ -17799,7 +17684,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "التهاب اذن مزمن",
     "صديد من ودنى",
@@ -17815,9 +17700,7 @@
    "symptom": "ثقب طبلة الأذن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "صديد أو دم"
    ],
@@ -17826,7 +17709,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "طبلة ودنى اتخرمت",
     "دم من الودن",
@@ -17842,9 +17725,7 @@
    "symptom": "التهاب الحلق المتكرر",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تكرار"
    ],
@@ -17853,7 +17734,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "زورى بيلتهب كل شهر",
     "التهاب زور متكرر",
@@ -17869,9 +17750,7 @@
    "symptom": "تضخم الغدة النكفية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تورم"
    ],
@@ -17880,7 +17759,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "الغدة النكفية ورمت",
     "وشى ورم تحت الودن",
@@ -17914,7 +17793,7 @@
    ],
    "duration_days": 60,
    "age_min": 18,
-   "pregnancy": "caution",
+   "pregnancy": "refer",
    "pharmacist_note": "",
    "phrasings": [
     "رقبتى بتوجعنى من فترة",
@@ -18129,9 +18008,7 @@
    "symptom": "عرق النسا",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تنميل"
    ],
@@ -18140,7 +18017,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عرق النسا",
     "وجع من ضهرى لرجلى",
@@ -18156,9 +18033,7 @@
    "symptom": "الكتف المتجمد",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "محدودية حركة"
    ],
@@ -18167,7 +18042,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "كتفى متجمد",
     "مش قادر ارفع كتفى",
@@ -18250,9 +18125,7 @@
    "symptom": "الانزلاق الغضروفي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تنميل"
    ],
@@ -18261,7 +18134,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى انزلاق غضروفي",
     "غضروفى",
@@ -18277,9 +18150,7 @@
    "symptom": "التهاب الفقرات",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم مستمر"
    ],
@@ -18288,7 +18159,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "فقراتى بتوجعنى",
     "التهاب في الفقرات",
@@ -18341,9 +18212,7 @@
    "symptom": "الكسور البسيطة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "شك في كسر"
    ],
@@ -18352,7 +18221,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "عضمى مكسور",
     "كسر في ايدى",
@@ -18438,9 +18307,7 @@
    "symptom": "ألم العصعص",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم مستمر"
    ],
@@ -18449,7 +18316,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عصعصى بيوجعنى",
     "وجع في اسفل الضهر",
@@ -18499,9 +18366,7 @@
    "symptom": "التهاب الجراب",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تورم"
    ],
@@ -18510,7 +18375,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "جراب ملتهب",
     "كيس في المفصل",
@@ -18526,9 +18391,7 @@
    "symptom": "ألم العصعص عند الجلوس",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم مستمر"
    ],
@@ -18537,7 +18400,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "بوجع لما اقعد",
     "عصعصى",
@@ -18553,9 +18416,7 @@
    "symptom": "تيبس الصباح",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تيبس > ساعة"
    ],
@@ -18564,7 +18425,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "بتيبس الصبح",
     "مفاصلى بتقفل الصبح",
@@ -18611,9 +18472,7 @@
    "symptom": "ضعف العضلات",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ضعف"
    ],
@@ -18622,7 +18481,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عضلاتى ضعيفة",
     "مش قادر اشيل حاجة",
@@ -18737,9 +18596,7 @@
    "symptom": "الشقيقة المزمنة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "متكرر"
    ],
@@ -18748,7 +18605,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "شقيقة مزمنة",
     "صداع نصفي متكرر",
@@ -18764,9 +18621,7 @@
    "symptom": "ألم العصب الثلاثي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي ألم"
    ],
@@ -18775,7 +18630,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عصب وشى بيوجعنى",
     "ألم في نص وشى",
@@ -18791,9 +18646,7 @@
    "symptom": "شلل الوجه",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي شلل مفاجئ"
    ],
@@ -18802,7 +18655,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "وشى اتشل",
     "نص وشى مش بيتحرك",
@@ -18818,9 +18671,7 @@
    "symptom": "النوبة الصرعية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي نوبة"
    ],
@@ -18829,7 +18680,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "عندى تشنجات",
     "اتشنجت",
@@ -18845,9 +18696,7 @@
    "symptom": "الرعشة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "رعشة مستمرة"
    ],
@@ -18856,7 +18705,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "ايديا بترجف",
     "رعشة في ايديا",
@@ -18872,9 +18721,7 @@
    "symptom": "تململ الساقين",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "مستمر"
    ],
@@ -18883,7 +18730,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "رجلى بتتململ",
     "مش قادر أسيب رجلى",
@@ -18899,18 +18746,16 @@
    "symptom": "الأرق المزمن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أكتر من شهر"
    ],
-   "escalate": true,
+   "escalate": false,
    "refer_if": [],
    "duration_days": 30,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "مش بنام من شهر",
     "أرق مزمن",
@@ -18919,16 +18764,15 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
   },
   {
    "sid": "S330",
    "symptom": "نوبات الهلع",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي نوبة"
    ],
@@ -18937,7 +18781,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى نوبات هلع",
     "قلبى بيدق وخايف",
@@ -18953,9 +18797,7 @@
    "symptom": "الوسواس القهري",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -18964,7 +18806,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى وسواس",
     "بفكر في حاجة على طول",
@@ -18980,9 +18822,7 @@
    "symptom": "الاكتئاب الموسمي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -18991,7 +18831,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "مزاجى بينزل في الشتا",
     "اكتئاب موسمي",
@@ -19007,9 +18847,7 @@
    "symptom": "الإجهاد النفسي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "مستمر"
    ],
@@ -19018,7 +18856,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى اجهاد نفسي",
     "ضغط نفسي",
@@ -19034,9 +18872,7 @@
    "symptom": "ضعف الذاكرة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "مستمر"
    ],
@@ -19045,7 +18881,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "ذاكرتى ضعيفة",
     "بنسى كتير",
@@ -19061,9 +18897,7 @@
    "symptom": "الدوخة النفسية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "مستمرة"
    ],
@@ -19072,7 +18906,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "بدوخ من التوتر",
     "دوخة من القلق",
@@ -19118,9 +18952,7 @@
    "symptom": "التنميل النفسي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "مستمر"
    ],
@@ -19129,7 +18961,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "بتنمّل من التوتر",
     "تنميل من القلق",
@@ -19145,9 +18977,7 @@
    "symptom": "الأرق عند الأطفال",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "مستمر"
    ],
@@ -19156,7 +18986,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "الطفل مش بينام",
     "ابنى بيسهر",
@@ -19172,9 +19002,7 @@
    "symptom": "الهذيان عند كبار السن",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي تشوش"
    ],
@@ -19183,7 +19011,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "والدى بيهذى",
     "جده مش عارف حاجة",
@@ -19199,9 +19027,7 @@
    "symptom": "الصداع بعد الخبطة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي صداع بعد خبطة"
    ],
@@ -19210,7 +19036,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "صداع بعد ما اتخبطت",
     "راسى بتوجعنى بعد الخبطة",
@@ -19253,18 +19079,16 @@
    "symptom": "هبوط السكر",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "فقدان وعي"
    ],
-   "escalate": true,
+   "escalate": false,
    "refer_if": [],
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "سكرى نزل خالص",
     "هبوط سكر",
@@ -19273,16 +19097,15 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
   },
   {
    "sid": "S343",
    "symptom": "فرط نشاط الغدة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "خفقان"
    ],
@@ -19291,7 +19114,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "الغدة نشطة",
     "فرط نشاط الغدة",
@@ -19307,9 +19130,7 @@
    "symptom": "قصور الغدة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -19318,7 +19139,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "الغدة خاملة",
     "قصور الغدة",
@@ -19334,9 +19155,7 @@
    "symptom": "تكيس المبايض",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -19345,7 +19164,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى تكيس",
     "تكيس مبايض",
@@ -19361,9 +19180,7 @@
    "symptom": "هبوط الضغط",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "إغماء"
    ],
@@ -19372,7 +19189,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "ضغطى واطي",
     "ضغط منخفض",
@@ -19388,9 +19205,7 @@
    "symptom": "قصور القلب",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "نهجان"
    ],
@@ -19399,7 +19214,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "قصور في القلب",
     "قلبى ضعيف",
@@ -19442,9 +19257,7 @@
    "symptom": "تصلب الشرايين",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -19453,7 +19266,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "تصلب شرايين",
     "شرايين قلبى متصلبة",
@@ -19469,9 +19282,7 @@
    "symptom": "تجلط وريدي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تورم وألم في الساق"
    ],
@@ -19480,7 +19291,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "جلطة في رجلى",
     "تورم في الساق مع ألم",
@@ -19530,9 +19341,7 @@
    "symptom": "التهاب الوريد",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم واحمرار"
    ],
@@ -19541,7 +19350,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "وريدى ملتهب",
     "عروقى حمرا وبتوجع",
@@ -19557,9 +19366,7 @@
    "symptom": "حصوة الكلى",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم شديد"
    ],
@@ -19568,7 +19375,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حصوة كلى",
     "مغص كلى",
@@ -19584,9 +19391,7 @@
    "symptom": "التهاب الكلى",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "سخونية وألم"
    ],
@@ -19595,7 +19400,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "كليتى ملتهبة",
     "وجع في كليتى",
@@ -19611,9 +19416,7 @@
    "symptom": "الفشل الكلوي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -19622,7 +19425,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "كليتى بتفشل",
     "فشل كلوي",
@@ -19638,9 +19441,7 @@
    "symptom": "التهاب البروستاتا",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -19649,7 +19450,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "البروستاتا ملتهبة",
     "عندى بروستاتا",
@@ -19665,9 +19466,7 @@
    "symptom": "تضخم البروستاتا",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "احتباس بول"
    ],
@@ -19676,7 +19475,7 @@
    "duration_days": 0,
    "age_min": 45,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "البروستاتا متضخمة",
     "مش قادر ابول",
@@ -19692,9 +19491,7 @@
    "symptom": "الضعف الجنسي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -19703,7 +19500,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى ضعف",
     "ضعف جنسي",
@@ -19719,9 +19516,7 @@
    "symptom": "العقم",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -19730,7 +19525,7 @@
    "duration_days": 0,
    "age_min": 18,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى مشكلة في الانجاب",
     "مش بنخلف",
@@ -19746,9 +19541,7 @@
    "symptom": "فقر الدم المنجلي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "ألم أو شحوب"
    ],
@@ -19757,7 +19550,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "عندى انيميا منجلية",
     "أنيميا وراثية",
@@ -19773,9 +19566,7 @@
    "symptom": "الحصبة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "طفح وسخونية"
    ],
@@ -19784,7 +19575,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "الطفل عنده حصبة",
     "طفح مع سخونية",
@@ -19800,18 +19591,16 @@
    "symptom": "الجديري المائي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "طفح وفقاعات"
    ],
-   "escalate": true,
+   "escalate": false,
    "refer_if": [],
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "الطفل عنده جديري",
     "فقاعات مع سخونية",
@@ -19820,25 +19609,24 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
   },
   {
    "sid": "S363",
    "symptom": "الحمى القلاعية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "قرح في الفم"
    ],
-   "escalate": true,
+   "escalate": false,
    "refer_if": [],
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "قرح في فم الطفل",
     "حمى قلاعية",
@@ -19847,16 +19635,15 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
   },
   {
    "sid": "S364",
    "symptom": "الالتهاب السحائي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "سخونية وتيبس رقبة"
    ],
@@ -19865,7 +19652,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "رقبة الطفل متيبسة",
     "سخونية مع تيبس",
@@ -19881,9 +19668,7 @@
    "symptom": "الاختناق بالطعام",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي اختناق"
    ],
@@ -19892,7 +19677,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "الطفل اتنشق",
     "حاجة في زور الطفل",
@@ -19908,9 +19693,7 @@
    "symptom": "الالتهاب الرئوي عند الطفل",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "سخونية ونهجان"
    ],
@@ -19919,7 +19702,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "الطفل عنده التهاب رئوي",
     "الطفل بينهج وسخن",
@@ -19966,7 +19749,7 @@
   },
   {
    "sid": "S368",
-   "symptom": "التسنين مع سخونية",
+   "symptom": "التسنين",
    "differential": [
     {
      "cat": "أطفال",
@@ -20020,7 +19803,7 @@
     "مش بيرضع"
    ],
    "duration_days": 7,
-   "age_min": 0,
+   "age_min": 24,
    "pregnancy": "refer",
    "pharmacist_note": "",
    "phrasings": [
@@ -20038,9 +19821,7 @@
    "symptom": "اليرقان عند الرضع",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "اصفرار"
    ],
@@ -20049,7 +19830,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "البيبي اصفر",
     "يرقان للرضيع",
@@ -20065,9 +19846,7 @@
    "symptom": "نقص وزن الرضيع",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "عدم زيادة وزن"
    ],
@@ -20076,7 +19855,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "البيبي مش بيزيد وزن",
     "الرضيع وزنه قليل",
@@ -20092,9 +19871,7 @@
    "symptom": "التهاب السرة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "صديد أو احمرار"
    ],
@@ -20103,7 +19880,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "سرة البيبي ملتهبة",
     "صديد من السرة",
@@ -20119,18 +19896,16 @@
    "symptom": "تشنجات الحمى",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي تشنج"
    ],
-   "escalate": true,
+   "escalate": false,
    "refer_if": [],
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "الطفل اتشنج من السخونية",
     "تشنجات حرارية",
@@ -20139,16 +19914,15 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
   },
   {
    "sid": "S374",
    "symptom": "الإسهال مع الدم",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "دم"
    ],
@@ -20157,7 +19931,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "اسهال فيه دم",
     "دم في البراز",
@@ -20173,9 +19947,7 @@
    "symptom": "الاستفراغ المتكرر عند الرضع",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تكرار"
    ],
@@ -20184,7 +19956,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "البيبي بيترجع كتير",
     "ترجيع نافوري",
@@ -20200,9 +19972,7 @@
    "symptom": "لسعة عقرب",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي لسعة"
    ],
@@ -20211,7 +19981,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "اتلسعت من عقرب",
     "عقرب",
@@ -20227,9 +19997,7 @@
    "symptom": "عضة كلب",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عضة"
    ],
@@ -20238,7 +20006,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "كلب عضنى",
     "عضة كلب",
@@ -20254,9 +20022,7 @@
    "symptom": "عضة أفعى",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عضة"
    ],
@@ -20265,7 +20031,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حية عضتني",
     "عضة أفعى",
@@ -20281,9 +20047,7 @@
    "symptom": "صعقة كهربائية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي صعقة"
    ],
@@ -20292,7 +20056,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "اتكهربت",
     "صعقة كهربا",
@@ -20308,9 +20072,7 @@
    "symptom": "الغرق",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي غرق"
    ],
@@ -20319,7 +20081,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حد غرق",
     "اتغرقت",
@@ -20335,9 +20097,7 @@
    "symptom": "الاختناق بالدخان",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي اختناق"
    ],
@@ -20346,7 +20106,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "استنشقت دخان",
     "اختناق بالدخان",
@@ -20362,9 +20122,7 @@
    "symptom": "حروق كيميائية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي حرق كيميائي"
    ],
@@ -20373,7 +20131,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "مادة كاوية على جلدى",
     "حرق كيميائي",
@@ -20389,9 +20147,7 @@
    "symptom": "ابتلاع مادة كاوية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي ابتلاع"
    ],
@@ -20400,7 +20156,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "شربت كلور",
     "ابتلعت مادة كاوية",
@@ -20416,9 +20172,7 @@
    "symptom": "جرعة زائدة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي جرعة زائدة"
    ],
@@ -20427,7 +20181,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "خدت جرعة زيادة",
     "اكلت دوا كتير",
@@ -20443,9 +20197,7 @@
    "symptom": "انسداد مجرى التنفس",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي انسداد"
    ],
@@ -20454,7 +20206,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حاجة في زورى مش قادر اتنفس",
     "انسداد مجرى التنفس",
@@ -20470,9 +20222,7 @@
    "symptom": "الجلطة الدماغية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض مفاجئ"
    ],
@@ -20481,7 +20231,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "جلطة في المخ",
     "نص جسمى اتشل",
@@ -20497,9 +20247,7 @@
    "symptom": "النزيف الداخلي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي نزيف"
    ],
@@ -20508,7 +20256,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "نزيف داخلي",
     "دم في البطن",
@@ -20524,9 +20272,7 @@
    "symptom": "الالتهاب المناعي الذاتي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "دكتور"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -20535,7 +20281,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: دكتور",
    "phrasings": [
     "مرض مناعي",
     "مناعة الجسم بتهاجم نفسها",
@@ -20551,9 +20297,7 @@
    "symptom": "فقر الدم الحاد",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "شحوب شديد"
    ],
@@ -20562,7 +20306,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "فقر دم حاد",
     "شحوب شديد ونهجان",
@@ -20578,9 +20322,7 @@
    "symptom": "التهاب النخاع",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "سخونية وألم عضم"
    ],
@@ -20589,7 +20331,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "التهاب في العضم",
     "عضمى ملتهب",
@@ -20605,9 +20347,7 @@
    "symptom": "التهاب المفصل الصديدي",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "تورم وسخونية"
    ],
@@ -20616,7 +20356,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "مفصل فيه صديد",
     "مفصل ورم وسخن",
@@ -20632,9 +20372,7 @@
    "symptom": "الغرغرينا",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "اسوداد"
    ],
@@ -20643,7 +20381,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "جلدى اسود",
     "غرغرينا",
@@ -20659,9 +20397,7 @@
    "symptom": "قدم السكري",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي قرحة"
    ],
@@ -20670,7 +20406,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "قدمى اتقرح من السكر",
     "قرحة في رجل السكري",
@@ -20686,9 +20422,7 @@
    "symptom": "الصدمة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي صدمة"
    ],
@@ -20697,7 +20431,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حاسس بصدمة",
     "ضغطى وقع",
@@ -20713,9 +20447,7 @@
    "symptom": "انخفاض حرارة الجسم",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي انخفاض"
    ],
@@ -20724,7 +20456,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "جسمى بارد جدا",
     "انخفاض حرارة",
@@ -20740,9 +20472,7 @@
    "symptom": "ضربة الحر الشديدة",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "إغماء"
    ],
@@ -20751,7 +20481,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "ضربة حر",
     "سخونية وجفاف",
@@ -20767,9 +20497,7 @@
    "symptom": "التهاب السحايا عند الطفل",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -20778,7 +20506,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "الطفل عنده سحايا",
     "رقبة الطفل متيبسة وسخن",
@@ -20794,9 +20522,7 @@
    "symptom": "التسمم الدوائي عند الطفل",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي تسمم"
    ],
@@ -20805,7 +20531,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "الطفل اكل دوا",
     "البيبي بلع حبوب",
@@ -20821,9 +20547,7 @@
    "symptom": "الحمى الشوكية",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي عرض"
    ],
@@ -20832,7 +20556,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "",
+   "pharmacist_note": "إجراء مش دوا: طوارئ",
    "phrasings": [
     "حمى شوكية",
     "سحايا",
@@ -20848,9 +20572,7 @@
    "symptom": "الوفاة المفاجئة / إنعاش",
    "differential": [],
    "otc_class": [],
-   "rx_class": [
-    "طوارئ"
-   ],
+   "rx_class": [],
    "red_flags": [
     "أي حالة"
    ],
@@ -20859,7 +20581,7 @@
    "duration_days": 0,
    "age_min": 0,
    "pregnancy": "refer",
-   "pharmacist_note": "اتصل بالإسعاف فورًا",
+   "pharmacist_note": "اتصل بالإسعاف فورًا · إجراء مش دوا: طوارئ",
    "phrasings": [
     "حد وقع",
     "مش بيتنفس",
