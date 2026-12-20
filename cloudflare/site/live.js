@@ -24,6 +24,16 @@
     if (reset) sinkChecked = false;
     if (sinkChecked) return;
     sinkChecked = true;
+    // العنصر ممكن ميكونش اتعمل لسه: نعمله هنا، ولو فشل التحويل للمسار المباشر على طول بدل ما نرجع
+    // من غير أي حاجة (كان بيحصل: route='element' وsinkEl=null فالدالة بتخرج صامتة).
+    if (route === 'element' && !sinkEl) { try { outputNode(); } catch (e) {} }
+    if (route === 'element' && !sinkEl) {
+      route = 'direct';
+      if (trace) traceEvent('sink.no_element', ['direct']);
+      try { ringNode?.disconnect(); } catch (e) {}
+      try { if (ringNode && outCtx) ringNode.connect(outCtx.destination); } catch (e) {}
+      return;
+    }
     if (trace) traceEvent('sink.state', sinkEl ? [!!sinkEl.paused, sinkEl.readyState, !!sinkEl.muted, sinkEl.volume, route] : ['no-el']);
     setTimeout(() => {
       if (route !== 'element' || !sinkEl) return;
@@ -34,7 +44,9 @@
       setTimeout(() => {
         if (route !== 'element' || !sinkEl) return;
         const advanced = sinkEl.currentTime - t0;
-        const alive = !sinkEl.paused && advanced > 0.2;
+        // readyState>=2 معناها العنصر عنده بيانات فعلًا. بعض المتصفحات بتسيب currentTime صفر
+        // وهي شغالة، فتقدّم الساعة لوحده كان هيحوّل لـdirect على iOS = السماعة الداخلية = صمت.
+        const alive = !sinkEl.paused && (advanced > 0.2 || sinkEl.readyState >= 2);
         if (trace) traceEvent('sink.probe', [alive, Math.round(advanced * 1000) / 1000, sinkEl.readyState, route]);
         if (alive) return;
         if (trace) traceEvent('sink.dead_fallback', [!!sinkEl.paused, Math.round(advanced * 1000) / 1000, sinkEl.readyState]);
@@ -80,6 +92,8 @@
   const RING_WORKLET = "class Ring extends AudioWorkletProcessor{constructor(){super();this.ring=new Float32Array(0);this.r=0;this.w=0;this.under=0;this.played=0;this.port.onmessage=(e)=>{const d=e.data||{};if(d.ring){this.ring=new Float32Array(d.ring);this.r=0;this.w=0;}else if(d.write&&this.ring.length){const a=d.write;for(let i=0;i<a.length;i++){this.ring[this.w]=a[i];this.w=(this.w+1)%this.ring.length;}if(this.w===this.r)this.r=(this.r+1)%this.ring.length;}else if(d.clear){this.r=this.w;this.under=0;}else if(d.ask){this.port.postMessage({depth:(this.w-this.r+this.ring.length)%this.ring.length,under:this.under,played:this.played});this.under=0;}};}process(i,o){const out=o[0]&&o[0][0];if(!out)return true;if(!this.ring.length){out.fill(0);return true;}let avail=(this.w-this.r+this.ring.length)%this.ring.length;for(let i2=0;i2<out.length;i2++){if(avail>0){out[i2]=this.ring[this.r];this.r=(this.r+1)%this.ring.length;avail--;this.played++;}else{out[i2]=0;this.under++;}}return true;}}registerProcessor('ring',Ring);";
   const RING_SECONDS = 8;
   let ringNode = null, ringRate = 0, ringDepth = 0, ringUnder = 0, ringTimer = null;
+  // قياس مخرج الـring: analyser على فرع من الـring نفسه، عشان نعرف الصمت من البيانات مش من الميك.
+  let outAn = null, outAnBuf = null;
   // What the ring has been given and what it has actually played, in frames and in ms: the old counters only ever spoke
   // about the BufferSource path, so a trace could show silence on a ring that was playing the whole time.
   let ringPlayed = 0, ringPlayedSeen = 0, ringPlayedUntil = 0;
@@ -115,6 +129,11 @@
       if (!node.port || typeof node.port.postMessage !== 'function') return null;
       ringNode = node;
       ringRate = outCtx.sampleRate;
+      try {
+        outAn = outCtx.createAnalyser(); outAn.fftSize = 1024;
+        outAnBuf = new Float32Array(outAn.fftSize);
+        ringNode.connect(outAn);
+      } catch (e) { outAn = null; outAnBuf = null; }
       ringNode.port.onmessage = (e) => { const d = e.data || {}; ringDepth = d.depth || 0; ringUnder = d.under || 0; ringPlayed = d.played || 0; };
       ringNode.port.postMessage({ ring: Math.max(1, Math.round(ringRate * RING_SECONDS)) });
       connectRing();
@@ -136,9 +155,15 @@
             ringNode = null; ringUnder = 0;
           } else { ringUnder = 0; }
           const delta = Math.max(0, ringPlayed - ringPlayedSeen); ringPlayedSeen = ringPlayed;
-          // كاشف صمت: الـring بيقول إنه لعب نص ثانية، والميك مش سامع أي صدى من صوتنا.
-          if (!trace.pcm.silentFlag && (trace.pcm.ringPlayedMs || 0) > 500 && echoRms < 0.0005) {
-            trace.pcm.silentFlag = 1; traceEvent('audio.silent', [Math.round(trace.pcm.ringPlayedMs || 0), Math.round(echoRms * 10000) / 10000, route]);
+          // عطل البيانات بيتقاس من مخرج الـring نفسه (outRms) مش من الميك: الميك بيتصفّر لما
+          // بيتقفل أثناء كلام المساعد، فكان هيقول «صامت» في كل دور.
+          if (!trace.pcm.silentFlag && (trace.pcm.ringPlayedMs || 0) > 500 && outAn && outAnBuf) {
+            try {
+              outAn.getFloatTimeDomainData(outAnBuf);
+              let sq = 0; for (let i = 0; i < outAnBuf.length; i++) sq += outAnBuf[i] * outAnBuf[i];
+              const outRms = Math.sqrt(sq / outAnBuf.length);
+              if (outRms < 0.001) { trace.pcm.silentFlag = 1; traceEvent('out.silent', [Math.round(outRms * 10000) / 10000, route]); }
+            } catch (e) {}
           }
           trace.pcm.ringPlayedMs = Math.round((trace.pcm.ringPlayedMs || 0) + (delta / (ringRate || 24000)) * 1000);
         }
