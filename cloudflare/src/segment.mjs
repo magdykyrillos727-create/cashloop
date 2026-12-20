@@ -12,13 +12,13 @@
 const REQUEST_VERBS = /^(?:عايز|عاوز|عايزة|محتاج|محتاجة|هات|هاتي|أضف|اضف|ضيف|ضيفي|أريد|اريد|ابعت|ابعتلي)\s+/u;
 const SPLIT_RE = /\s*(?:و|مع|وكمان|وكل|وبرضه|وكذلك)\s+/u;
 // كلمات بتبدأ بـ«و» ومش عطف: قسم («والله»)، صفة («وحش»)، اسم منتج («ويفر»)، وأدوات.
-const WAW_STOP = new Set(['واحد','ولو','والله','وجع','ورق','وش','ودن','واقف','وصل','وسخ','وقف','وحش','ولا','واخد','وفيه','وكان','واحدة','ويفر','وصلت','وقت']);
+const WAW_STOP = new Set(['واحد','ولو','والله','وجع','ورق','وش','ودن','واقف','وصل','وسخ','وقف','وحش','ولا','واخد','وفيه','وكان','واحدة','ويفر','وصلت','وقت','وسط','وزن','وضع','وجه','وسادة','وجبة','ويفي','وحدات','وحدة']);
 // الرقم كمية بس لو معاه وحدة، أو ≤ ٩٩، أو في أول البند. «بنادول ٥٠٠» رقمه جزء من الاسم مش كمية.
 const QTY_RE = /(?:^|\s)(\d+|[٠-٩]+|واحد|واحدة|اتنين|تلاتة|تلات|اربعة|أربعة|خمسة|خمس|ستة|ست|سبعة|سبع|تمان|تمانية|تسعة|تسع|عشرة|عشر|نص|نصف|ربع)(\s*(?:كيلو|كجم|جرام|جم|علبة|علب|كيس|اكياس|أكياس|شريط|شرايط|زجاجة|زجاجتين|برطمان|كرتونة|قرص|اقراص|أقراص))?/u;
 const UNIT_RE = /كيلو|كجم|جرام|جم|علبة|علب|كيس|اكياس|أكياس|شريط|شرايط|زجاجة|زجاجتين|برطمان|كرتونة|قرص|اقراص|أقراص/u;
 const WORD_NUM = { 'واحد': 1, 'واحدة': 1, 'اتنين': 2, 'تلاتة': 3, 'تلات': 3, 'اربعة': 4, 'أربعة': 4, 'خمسة': 5, 'خمس': 5, 'ستة': 6, 'ست': 6, 'سبعة': 7, 'سبع': 7, 'تمان': 8, 'تمانية': 8, 'تسعة': 9, 'تسع': 9, 'عشرة': 10, 'عشر': 10, 'نص': 0.5, 'نصف': 0.5, 'ربع': 0.25 };
 // كلمات حشو: قسم، مجاملة، فعل طلب، حرف جر
-const FILLER_HEAD = /^(?:والله|ولو|لو\s+سمحت|لو\s+سحمت|من\s+فضلك|أنا|انا|واقف|عند\s+الفرع|عايز|عاوز|عايزة|محتاج|محتاجة|هات|هاتي|أضف|اضف|ضيف|ضيفي|لي|بس|كام|كمان|عندك|عندكم|فيه|فيها)\s+/u;
+const FILLER_HEAD = /^(?:والله|ولو|لو\s+سمحت|لو\s+سحمت|من\s+فضلك|أنا|انا|واقف|عند\s+الفرع|عايز|عاوز|عايزة|محتاج|محتاجة|هات|هاتي|أضف|اضف|ضيف|ضيفي|لي|بس|كام|كمان|عندك|عندكم|فيه|فيها|معاهم|معايا|معاك|ومعاهم|وكمان|وبرضه|بعدين|برضه)\s+/u;
 const FILLER_BACK = /\s*(?:من\s+غير\s+\S+|بدون\s+\S+|بس|كده|لو\s+سمحت|هاته|هاتها|من\s+فضلك)$/u;
 const REPLACE_PREFIX = /^بدل\s+\S+\s+/u;
 // فروق كلام مصري بتغيّر اسم المنتج: الوش = الوجه، الشفايف = الشفاه، الزور = الحلق.
@@ -49,7 +49,7 @@ function stripQty(part) {
   // («500 جم»، «10 مل»، «2 مجم/مل»)، أو رقم+وحدة في آخر البند (حجم العلبة مش عدد).
   const after = part.slice(m.index + m[0].length);
   const atEnd = !after.replace(/[\s\-–—.|]+/gu, '').length;
-  if (/^[\p{L}]/u.test(after) || /^(مجم|مج|مل|جم|جرام|وحده|وحدة|iu)/iu.test(after.trim())
+  if (/^[\p{L}\/]/u.test(after) || /^(مجم|مج|مل|جم|جرام|وحده|وحدة|iu)/iu.test(after.trim())
       || (hasUnit && atEnd)) return { q: part.trim(), qty: null };
   const q = (part.slice(0, m.index) + ' ' + part.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
   // الوحدة تتحفظ كنص: «2 كيلو» مش 2
@@ -139,8 +139,36 @@ export function normName(x) {
     .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
+
+// ── توقيع الجرعة/الحجم/العدد ────────────────────────────────────────────────
+// قرار كيرلس (٢٠ ديسمبر): الجرعة مش كلمة بحث، الجرعة **شرط**. «دابسون ١٠٠ مجم» مش المفروض
+// تجيب «دابسون ٥٠ مجم» أصلًا؛ تجيبها كسؤال بس لو مفيش ١٠٠.
+const DOSE_CLASS = [
+  [/^(مجم|مج|مكجم|ميكروجرام|mg)$/u, 'mg'],
+  [/^(جم|جرام|جرامات|g)$/u, 'g'],
+  [/^(مل|مليلتر|ml)$/u, 'ml'],
+  [/^(وحدة|وحدات|iu)$/u, 'iu'],
+  [/^(قرص|اقراص|أقراص|كبسولة|كبسولات|فيال|امبول|امبولات|أمبول|قطعة|قطع|فلتر|باكو|سرنجة|سرنجه|شريط)$/u, 'count'],
+];
+const DOSE_WORDS = /(\d+(?:\.\d+)?)\s*(مجم|مج|مكجم|ميكروجرام|mg|جم|جرام|g|مل|مليلتر|ml|وحدة\s*دولية|iu|قرص|اقراص|أقراص|كبسولة|كبسولات|فيال|امبول|امبولات|أمبول|قطعة|قطع|فلتر|باكو|سرنجة|سرنجه|شريط)/giu;
+function arDigits(x) { return String(x).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))); }
+export function doseSig(text) {
+  const out = new Set();
+  const t = arDigits(text);
+  let m;
+  DOSE_WORDS.lastIndex = 0;
+  while ((m = DOSE_WORDS.exec(t))) {
+    const num = String(Number(m[1]));
+    const unit = m[2].replace(/\s+/g, ' ');
+    let cls = 'count';
+    for (const [re, c] of DOSE_CLASS) if (re.test(unit)) { cls = c; break; }
+    out.add(cls + ':' + num);
+  }
+  return out;
+}
+
 // كل كلمة مهمة في البند لازم تكون في اسم المنتج أو في مرادفاتها من القاموس.
-export function matchItem(q, productName) {
+export function matchItem(q, productName, opts = {}) {
   const name = normName(productName);
   const toks = normName(q).split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
   if (!toks.length) return { match: false, missing: [], reason: 'empty' };
@@ -152,6 +180,12 @@ export function matchItem(q, productName) {
   if (toks.length === 1 && !missing.length && !name.startsWith(toks[0])) {
     const alts = SYN[toks[0]] || [toks[0]];
     if (!alts.some((a) => name.startsWith(a))) return { match: false, missing: [toks[0]], reason: 'generic_word' };
+  }
+  // الجرعة/الحجم/العدد: لو اتقالوا لازم يتطابقوا بالحرف — مفيش استثناء.
+  if (!opts.noDose) {
+    const wantDose = doseSig(q), gotDose = doseSig(productName);
+    const doseMissing = [...wantDose].filter((d) => !gotDose.has(d));
+    if (doseMissing.length) return { match: false, missing: doseMissing, reason: 'dose_mismatch' };
   }
   return { match: missing.length === 0, missing, reason: missing.length ? 'missing_words' : 'ok' };
 }

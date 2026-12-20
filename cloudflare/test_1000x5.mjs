@@ -3,6 +3,7 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import worker from './src/index.js';
+import { segmentSentence } from './src/segment.mjs';
 
 const DBFILE = process.env.CL_DB || '/tmp/assist_full2.db';
 const N = Number(process.env.N_Q || 1000);
@@ -56,6 +57,7 @@ function buildQuestion(lines) {
 // ── التشغيل ──────────────────────────────────────────────────────────────────
 const db = new Database(DBFILE, { readonly: true });
 const env = makeEnv(db);
+if (process.env.LEGACY === '1') env.LEGACY_MATCH = '1';
 const all = db.prepare("SELECT id, merchant_id, name_ar, category, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND name_ar IS NOT NULL AND length(name_ar)>=6").all();
 const byCat = new Map();
 for (const r of all) { const c = r.category || 'عام'; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(r); }
@@ -66,7 +68,7 @@ console.log(`catalog: ${all.length} in-stock rows · ${cats.length} categories`)
 const prefixCount = new Map();
 for (const r of all) { const k = r.name_ar.split(' ').slice(0, 2).join(' '); prefixCount.set(k, (prefixCount.get(k) || 0) + 1); }
 const uniqPrefix = (p) => prefixCount.get(p.name_ar.split(' ').slice(0, 2).join(' ')) === 1;
-const cases = [];
+const gen = [];
 for (let i = 0; i < N; i++) {
   const cs = []; const used = new Set();
   while (cs.length < 5) { const c = pick(cats); if (used.has(c)) continue; used.add(c); cs.push(c); }
@@ -77,9 +79,28 @@ for (let i = 0; i < N; i++) {
     return { p, style };
   });
   const lines = items.map((it) => buildLine(it.p, it.style));
-  cases.push({ i, text: buildQuestion(lines), items: items.map((it) => ({ id: it.p.id, merchant_id: it.p.merchant_id, name_ar: it.p.name_ar, category: it.p.category, price_cents: it.p.price_cents, style: it.style, line: buildLine(it.p, it.style) })) });
+  gen.push({ i, text: buildQuestion(lines), items: items.map((it) => ({ id: it.p.id, merchant_id: it.p.merchant_id, name_ar: it.p.name_ar, category: it.p.category, price_cents: it.p.price_cents, style: it.style, line: buildLine(it.p, it.style) })) });
 }
 
+
+// سبب ضياع البند: التقطيع شاله؟ رجع بقيمة فاضية؟ اتعلّم كسؤال؟ ولا المحرك رجّع عدد أقل؟
+function lostReason(c, it) {
+  let segs = [];
+  try { segs = segmentSentence(c.text, null, null) || []; } catch (e) { return 'segment_error'; }
+  const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const want = nm(it.name_ar).split(' ').filter((t) => t.length > 1);
+  const best = segs.map((x) => ({ x, hit: want.filter((t) => nm(x && x.q).includes(t)).length })).sort((a, b) => b.hit - a.hit)[0];
+  if (!best || !best.hit) return 'segment_dropped';
+  if (!best.x.q) return 'segment_empty';
+  if (best.x.question) return 'segment_question';
+  return 'engine_dropped';
+}
+
+const cases = process.env.CASES ? JSON.parse(fs.readFileSync(process.env.CASES, 'utf8')).cases : gen;
+if (process.env.CASES_OUT) { fs.writeFileSync(process.env.CASES_OUT, JSON.stringify({ seed: SEED, n: cases.length, cases })); console.log('wrote ' + process.env.CASES_OUT + ' cases=' + cases.length); process.exit(0); }
+const [SL_A, SL_B] = (process.env.SLICE || '').split(':').map(Number);
+const runCases = (process.env.SLICE ? cases.slice(SL_A || 0, Number.isFinite(SL_B) ? SL_B : cases.length) : cases);
 const results = [];
 let idx = 0;
 async function one(c) {
@@ -102,7 +123,9 @@ async function one(c) {
   const toks = (x) => nm(x).split(' ').filter((t) => t.length > 1);
   const used = new Set();
   const assign = new Map();
-  for (let k = 0; k < c.items.length; k++) {
+  // المحرك بيرجّع البنود بنفس ترتيب السؤال — لو العدد متساوي، الترتيب هو المرجع.
+  if (multi.length === c.items.length) { multi.forEach((m, j) => assign.set(j, m)); }
+  for (let k = 0; k < c.items.length && multi.length !== c.items.length; k++) {
     const want = toks(c.items[k].name_ar);
     let best = -1, bestScore = 0;
     multi.forEach((m, j) => {
@@ -123,9 +146,10 @@ async function one(c) {
     else if (cartIds.has(Number(it.id))) verdict = 'match';
     else if (m) verdict = 'asked';
     else verdict = 'lost';
+    if (verdict === 'lost') var lost_why = lostReason(c, it);
     return { want_id: it.id, want_name: it.name_ar, want_price: it.price_cents, category: it.category, style: it.style, line: it.line,
       got_id: cp ? Number(cp.product_id) : null, got_name: cp ? cp.name_ar : null, got_price: cp ? cp.price_cents : null,
-      qty: cp ? cp.qty : null, verdict, reason: m ? (m.match_reason || null) : 'not_segmented', q: m ? m.q : null };
+      qty: cp ? cp.qty : null, verdict, reason: m ? (m.match_reason || null) : (typeof lost_why === 'string' ? lost_why : 'not_segmented'), q: m ? m.q : null };
   });
   return { i: c.i, text: c.text, ms, err, mode: body && body.mode, lines,
     cart_lines: body && body.cart_lines, ask: (body && body.ask) || [], total_cents: body && body.total_cents };
@@ -133,7 +157,7 @@ async function one(c) {
 
 const t0 = Date.now();
 const workers = Array.from({ length: CONC }, async () => {
-  while (idx < cases.length) { const c = cases[idx++]; results[c.i] = await one(c); }
+  while (idx < runCases.length) { const c = runCases[idx++]; results[c.i] = await one(c); }
 });
 await Promise.all(workers);
 const wall = Date.now() - t0;
@@ -153,13 +177,15 @@ for (const l of lines) { byStyle[l.style] = byStyle[l.style] || { n: 0, wrong: 0
 const errors = results.filter((r) => r && r.err);
 
 const summary = {
+  arm: process.env.LEGACY === '1' ? 'legacy' : 'new', slice: process.env.SLICE || 'all',
   questions: results.length, items: lines.length, wall_ms: wall, conc: CONC, db: DBFILE,
   tally, pct: Object.fromEntries(Object.entries(tally).map(([k, v]) => [k, +(100 * v / (lines.length || 1)).toFixed(1)])),
   latency_ms: { avg, p50: p(0.5), p95: p(0.95), max: ms[ms.length - 1] || 0 },
   wrong_by_category: Object.entries(wrongByCat).sort((a, b) => b[1] - a[1]).slice(0, 15),
   by_style: byStyle, errors: errors.slice(0, 5).map((e) => e.err),
   asked_reasons: Object.entries(lines.filter((l) => l.verdict === 'asked').reduce((a2, l) => { a2[l.reason || 'none'] = (a2[l.reason || 'none'] || 0) + 1; return a2; }, {})).sort((x, y) => y[1] - x[1]),
-  lost_samples: lines.filter((l) => l.verdict === 'lost').slice(0, 5).map((l) => l.line),
+  lost_reasons: Object.entries(lines.filter((l) => l.verdict === 'lost').reduce((a2, l) => { a2[l.reason || 'none'] = (a2[l.reason || 'none'] || 0) + 1; return a2; }, {})).sort((x, y) => y[1] - x[1]),
+  lost_samples: lines.filter((l) => l.verdict === 'lost').slice(0, 12).map((l) => ({ line: l.line, why: l.reason })),
   sample_asked: lines.filter((l) => l.verdict === 'asked').slice(0, 5),
   top_wrong: wrongs.slice(0, 20).map((l) => ({ asked: l.line, want: l.want_name, got: l.got_name, want_id: l.want_id, got_id: l.got_id, category: l.category, style: l.style })),
 };

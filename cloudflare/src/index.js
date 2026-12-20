@@ -2509,7 +2509,24 @@ async function symptomRows(env, sym, limit = 6) {
           const found = await Promise.all(items.map(async (it) => {
             let rows = [];
             try { rows = await searchProducts(env, it.q, 3); } catch (e) { rows = []; }
-            const top = (rows && rows[0]) || null;
+            // الصف اللي بيتحسب هو أقرب صف **مطابق** مش أول صف في البحث: «ذا ليف شاي مثلج طعم الخوخ»
+            // بيرجع أخوه «بدون سكر» الأول، والفرق كلمة زيادة. المطابق الأقل كلمات زيادة بيكسب.
+            const NEWMATCH = String(env.LEGACY_MATCH || '0') !== '1';
+            let top = (rows && rows[0]) || null;
+            if (NEWMATCH && rows && rows.length > 1) {
+              const base = toksOf(it.q);
+              let best = null, bestExtra = Infinity;
+              for (const r of rows) {
+                const nm2 = norm(r.name_ar || r.name);
+                if (!base.length) break;
+                const mt = matchItem(it.q, r.name_ar || r.name);
+                if (!mt.match) continue;
+                const nameToks = nm2.split(' ').filter((t) => t.length > 1 && !UNIT.has(t));
+                const extra = nameToks.filter((t) => !base.includes(t)).length;
+                if (extra < bestExtra) { bestExtra = extra; best = r; }
+              }
+              if (best) top = best;
+            }
             // مطابقة تامة = كل كلمات البند موجودة في اسم المنتج، ولو البند كلمة واحدة يبقى لازم
             // الاسم يبدأ بيها (كلمة عامة زي «بيض» مش مطابقة لـ«زمرا نودلز بيض»).
             let exact = false;
@@ -2551,7 +2568,7 @@ async function symptomRows(env, sym, limit = 6) {
             const row = f.product ? price[Number(f.product.product_id)] : null;
             // حارس المطابقة بعد الإضافة (طلب كيرلس): المنتج اللي في السلة نفسه بيتطابق مع البند،
             // بالكلمات المهمة والمرادفات. مش مطابق → مايدخلش السلة، يروح «تقصد كذا؟».
-            const mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar) : { match: false, missing: [], reason: 'no_row' };
+            const mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' }) : { match: false, missing: [], reason: 'no_row' };
             f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
             if (f.exact && mi.match && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0) {
               const qty = qtyOf(f.qty);
