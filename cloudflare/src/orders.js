@@ -178,6 +178,11 @@ export async function placeOrder(env, { userId, cartId, merchantId, address, pho
   // accepted for the single-store path and filters the basket to that store.
   let lines = priced.items;
   let leftOut = [];
+  // سلة فيها أكتر من متجر = فاتورة واحدة وتوصيل واحد. لو الطلب جه ومعاه merchant_id وسلته
+  // مختلطة، بنرفضه بخطأ واضح بدل ما نقصّ السطور بصمت ونقول للعميل «تم الطلب».
+  if (merchantId && new Set(priced.items.map((l) => l.merchant_id)).size > 1) {
+    return { error: 'السلة فيها أكتر من متجر — الطلب بيتبعت كامل، من غير تحديد متجر', code: 400, rule: 'multi_merchant' };
+  }
   if (merchantId) {
     lines = priced.items.filter(l => l.merchant_id === Number(merchantId));
     // A basket can hold lines from another store. They are not ordered here, and they are not thrown

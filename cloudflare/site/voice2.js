@@ -169,7 +169,13 @@ function ai2BargeIn() { if (AI2.speaking) { try { AI2.audio && AI2.audio.pause()
 // Every line goes up with its own store, so the assistant sees the same basket the screens show, even
 // when it holds items from more than one store.
 function ai2CartPayload() {
-  return { merchant_id: cart.m || null, items: Object.entries(cart.i).map(([k, qty]) => { const p = parseKey(k); return { merchant_id: p.merchant_id, product_id: p.product_id, variant_id: p.variant_id, qty }; }) };
+  const items = Object.entries(cart.i).map(([k, qty]) => { const p = parseKey(k); return { merchant_id: p.merchant_id, product_id: p.product_id, variant_id: p.variant_id, qty }; });
+  // المتجر بيتحدد من محتوى السلة وقت الإرسال، مش من آخر رد صوتي: سلة فيها أكتر من متجر
+  // بتبقى فاتورة واحدة وتوصيل واحد (قاعدة كيرلس)، فتتبعت بـnull ومفيش تقصيص.
+  const mids = new Set(items.map((i) => Number(i.merchant_id) || 0));
+  const one = mids.size === 1 ? Number([...mids][0]) || null : null;
+  if (one !== (cart.m || null)) { cart.m = one; saveCart(); }
+  return { merchant_id: one, items };
 }
 function ai2SetCart(c) {
   if (!c) return;

@@ -78,5 +78,16 @@ console.log('2) single-merchant basket (the old case)');
   ok('delivery 2000', o.delivery_fee_cents === 2000, String(o.delivery_fee_cents));
 }
 
+console.log('3) a mixed basket that still sends a merchant_id is refused, not split');
+{
+  const cartId = cartWith([[2017,3,1,2900],[901684,1,1,3995],[909130,1,1,5500],[915196,1,1,1500]]);
+  const r = await placeOrder(env, { userId: 'u1', cartId, merchantId: 3, address: 'شارع الجمهورية 12 - بني مزار', phone: '01012345678', idemKey: 'k-split-' + cartId });
+  console.log('   ->', JSON.stringify(r).slice(0, 140));
+  ok('refused with a clear rule', !!r.error && r.rule === 'multi_merchant', JSON.stringify(r).slice(0, 140));
+  ok('no order was written', !r.order, 'order present');
+  const rows = db.prepare("SELECT COUNT(*) AS n FROM orders WHERE idem_key = ?").get('k-split-' + cartId).n;
+  ok('no order row for that attempt', rows === 0, String(rows));
+}
+
 console.log(`\n${pass} passed · ${fail} failed`);
 process.exit(fail ? 1 : 0);
