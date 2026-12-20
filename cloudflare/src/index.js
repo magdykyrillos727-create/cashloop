@@ -2509,7 +2509,7 @@ async function symptomRows(env, sym, limit = 6) {
           const toksOf = (x) => norm(x).split(' ').filter((t) => t.length > 1 && !UNIT.has(t));
           const found = await Promise.all(items.map(async (it) => {
             let rows = [];
-            try { rows = await searchProducts(env, it.q, 3); } catch (e) { rows = []; }
+            try { rows = await searchProducts(env, it.q, 8); } catch (e) { rows = []; }
             // الصف اللي بيتحسب هو أقرب صف **مطابق** مش أول صف في البحث: «ذا ليف شاي مثلج طعم الخوخ»
             // بيرجع أخوه «بدون سكر» الأول، والفرق كلمة زيادة. المطابق الأقل كلمات زيادة بيكسب.
             const NEWMATCH = String(env.LEGACY_MATCH || '0') !== '1';
@@ -2539,7 +2539,7 @@ async function symptomRows(env, sym, limit = 6) {
                 exact = all && (toks.length >= 2 || name.startsWith(toks[0]));
               }
             }
-            return { q: it.q, qty: it.qty || null, exact, rows: (rows || []).slice(0, 3),
+            return { q: it.q, qty: it.qty || null, exact, rows: (rows || []).slice(0, 8),
               product: top ? { product_id: top.product_id || top.id, merchant_id: top.merchant_id,
                 name_ar: top.name_ar || top.name, price_cents: top.price_cents, image_url: top.image_url || '' } : null };
           }));

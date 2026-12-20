@@ -56,7 +56,8 @@ function stripQty(part) {
   const MEASURE = /^(كيلو|كجم|جرام|جم|مل|مجم|مج)$/u;
   if (hasUnit && MEASURE.test(String(m[2]).trim()) && !atStart) return { q: part.trim(), qty: null };
   // «عبوة من 52 قطعة»: رقم في آخر البند قبله اسم عبوة = حجم الباكو مش كمية.
-  if (atEnd && /(عبوة|علبة|كيس|قطعة|قطع|قرص|كرتونة|شريط|زجاجة|برطمان|فيال|امبول)\s*(من\s*)?$/u.test(part.slice(0, m.index))) {
+  const COUNT_UNIT = /^(قطعة|قطع|قرص|اقراص|أقراص|كبسولة|كبسولات|كيس|اكياس|أكياس|فيال|امبول|امبولات|شريط|علبة|عبوة)$/u;
+  if (atEnd && (COUNT_UNIT.test(tail) || (hasUnit && COUNT_UNIT.test(String(m[2]).trim())))) {
     return { q: part.trim(), qty: null };
   }
   const q = (part.slice(0, m.index) + ' ' + part.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
@@ -165,18 +166,60 @@ const DOSE_CLASS = [
 const DOSE_WORDS = /(\d+(?:\.\d+)?)\s*(مجم|مج|مكجم|ميكروجرام|mg|جم|جرام|g|مل|مليلتر|ml|وحدة\s*دولية|iu|قرص|اقراص|أقراص|كبسولة|كبسولات|فيال|امبول|امبولات|أمبول|قطعة|قطع|فلتر|باكو|سرنجة|سرنجه|شريط)/giu;
 function arDigits(x) { return String(x).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))); }
 export function doseSig(text) {
+  // توحيد الوحدات: الكتلة بالملليجرام، الحجم بالملليلتر، العدد كما هو. «100mg = 0.1g = 100000mcg».
+  const MASS = { 'مجم': 1, 'مج': 1, 'mg': 1, 'مكجم': 0.001, 'ميكروجرام': 0.001, 'جم': 1000, 'جرام': 1000, 'g': 1000 };
+  const VOL = { 'مل': 1, 'مليلتر': 1, 'ml': 1 };
   const out = new Set();
   const t = arDigits(text);
+  const RANGE = /(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(مجم|مج|mg|مكجم|ميكروجرام|جم|جرام|g|مل|مليلتر|ml)/giu;
   let m;
+  while ((m = RANGE.exec(t))) {
+    const lo = Number(m[1]), hi = Number(m[2]), u = m[3].toLowerCase();
+    const k = MASS[u] !== undefined ? 'mg' : VOL[u] !== undefined ? 'ml' : 'count';
+    const f = MASS[u] !== undefined ? MASS[u] : VOL[u] !== undefined ? VOL[u] : 1;
+    out.add('range:' + k + ':' + (lo * f) + '-' + (hi * f));
+  }
   DOSE_WORDS.lastIndex = 0;
   while ((m = DOSE_WORDS.exec(t))) {
-    const num = String(Number(m[1]));
-    const unit = m[2].replace(/\s+/g, ' ');
-    let cls = 'count';
-    for (const [re, c] of DOSE_CLASS) if (re.test(unit)) { cls = c; break; }
-    out.add(cls + ':' + num);
+    const num = Number(m[1]);
+    const unit = m[2].replace(/\s+/g, ' ').toLowerCase();
+    let cls = 'count', f = 1;
+    if (MASS[unit] !== undefined) { cls = 'mg'; f = MASS[unit]; }
+    else if (VOL[unit] !== undefined) { cls = 'ml'; f = VOL[unit]; }
+    out.add(cls + ':' + +(num * f).toFixed(6));
   }
   return out;
+}
+
+// هل توقيع المنتج بيغطي توقيع البند؟ (نفس الوحدة، والمدى بيقبل أي رقم جواه)
+function doseCovered(want, got) {
+  const missing = [];
+  for (const w of want) {
+    if (got.has(w)) continue;
+    const parts = w.split(':');
+    if (parts[0] === 'range') {
+      const cls = parts[1]; const [lo, hi] = parts[2].split('-').map(Number);
+      const hit = [...got].some((g) => {
+        const p = g.split(':');
+        if (p[0] === 'range') {
+          const [glo, ghi] = p[2].split('-').map(Number);
+          return p[1] === cls && glo <= hi && ghi >= lo;
+        }
+        return p[0] === cls && Number(p[1]) >= lo && Number(p[1]) <= hi;
+      });
+      if (!hit) missing.push(w);
+      continue;
+    }
+    const n = Number(parts[1]);
+    const hit = [...got].some((g) => {
+      const p = g.split(':');
+      if (p[0] !== parts[0]) return false;
+      if (p[0] === 'range') { const [glo, ghi] = p[2].split('-').map(Number); return n >= glo && n <= ghi; }
+      return Number(p[1]) === n;
+    });
+    if (!hit) missing.push(w);
+  }
+  return missing;
 }
 
 // كل كلمة مهمة في البند لازم تكون في اسم المنتج أو في مرادفاتها من القاموس.
@@ -193,11 +236,27 @@ export function matchItem(q, productName, opts = {}) {
     const alts = SYN[toks[0]] || [toks[0]];
     if (!alts.some((a) => name.startsWith(a))) return { match: false, missing: [toks[0]], reason: 'generic_word' };
   }
-  // الجرعة/الحجم/العدد: لو اتقالوا لازم يتطابقوا بالحرف — مفيش استثناء.
+  // خاصية سلبية: المنتج «بدون سكر» مش بديل عن اللي فيه سكر لو البند مالوش «بدون».
+  if (/(^|\s)بدون\s+\S+/u.test(name) && !/(^|\s)بدون/u.test(normName(q))) {
+    return { match: false, missing: ['بدون'], reason: 'negative_property' };
+  }
+  // الجرعة/الحجم/العدد: لو اتقالوا لازم يتطابقوا — بعد توحيد الوحدات. مفيش استثناء.
   if (!opts.noDose) {
     const wantDose = doseSig(q), gotDose = doseSig(productName);
-    const doseMissing = [...wantDose].filter((d) => !gotDose.has(d));
+    const doseMissing = doseCovered(wantDose, gotDose);
     if (doseMissing.length) return { match: false, missing: doseMissing, reason: 'dose_mismatch' };
   }
-  return { match: missing.length === 0, missing, reason: missing.length ? 'missing_words' : 'ok' };
+  if (missing.length) return { match: false, missing, reason: 'missing_words' };
+  // أي رقم في البند لازم يكون في اسم المنتج: «باريكتوماب 4» مش «باريكتوماب 2 مجم».
+  const reqNums = (normName(q).match(/\d+([.,]\d+)?/gu) || []);
+  const gotNums = new Set((normName(productName).match(/\d+([.,]\d+)?/gu) || []));
+  const numMissing = reqNums.filter((n) => !gotNums.has(n));
+  if (numMissing.length) return { match: false, missing: numMissing, reason: 'number_mismatch' };
+  // كل توكن مميّز في اسم المنتج لازم يكون مطلوب: «بيتاكلوتري **بلس**» و«اسود و**فضي**» مش اللي اتطلب.
+  const GENERIC = new Set(['كريم','شراب','اقراص','أقراص','معلق','بخاخ','جل','لوشن','سبراي','امبول','فيال','قطره','قطرة',
+    'بودره','بودرة','مرهم','كبسولات','كبسولة','اكياس','أكياس','كيس','قطع','قطعة','عبوه','عبوة','علبه','علبة','جم','مل','مجم','كجم','كيلو','جرام','لتر']);
+  const extra = name.split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t) && !GENERIC.has(t)
+    && !/^\d+([.,]\d+)?$/u.test(t) && !toks.some((w) => w === t || (SYN[w] || [w]).includes(t)));
+  if (extra.length) return { match: false, missing: extra.slice(0, 4), reason: 'extra_words' };
+  return { match: true, missing: [], reason: 'ok' };
 }
