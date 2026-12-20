@@ -10304,31 +10304,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S039",
-   "symptom": "نزيف",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "أي نزيف"
-   ],
-   "escalate": true,
-   "duration_days": 0,
-   "age_min": 0,
-   "pregnancy": "refer",
-   "pharmacist_note": "",
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": false,
-   "refer_if": [],
-   "phrasings": [
-    "عندى نزيف",
-    "بيطلع دم",
-    "نزيف من مناخيرى",
-    "دم مع البول"
-   ],
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S040",
    "symptom": "تورم في الرجل",
    "differential": [],
@@ -11798,36 +11773,6 @@
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": false,
    "refer_if": [],
-   "phrasings": [],
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S098",
-   "symptom": "حساسية من الشمس",
-   "differential": [
-    {
-     "cat": "جلد ومطهرات",
-     "rank": 1
-    }
-   ],
-   "otc_class": [
-    "واقي شمس",
-    "مرطب"
-   ],
-   "rx_class": [],
-   "red_flags": [
-    "فقاعات"
-   ],
-   "escalate": false,
-   "duration_days": 7,
-   "age_min": 0,
-   "pregnancy": "safe",
-   "pharmacist_note": "",
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": false,
-   "refer_if": [
-    "فقاعات"
-   ],
    "phrasings": [],
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
@@ -14366,33 +14311,6 @@
     "حبوب صغيرة من العرق",
     "جلدى بيحمر من الحر",
     "حمو النيل"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S178",
-   "symptom": "الالتهاب الرئوي",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [
-    "مضاد حيوي — بروشتة"
-   ],
-   "red_flags": [
-    "سخونية وكحة ونهجان"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 0,
-   "pregnancy": "refer",
-   "pharmacist_note": "",
-   "phrasings": [
-    "عندى التهاب رئوي",
-    "كحة مع سخونية ونهجان",
-    "صدرى بيصفّر",
-    "مش قادر اتنفس من الكحة"
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
@@ -17134,7 +17052,10 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S098"
+   ]
   },
   {
    "sid": "S275",
@@ -19550,7 +19471,8 @@
    "otc_class": [],
    "rx_class": [],
    "red_flags": [
-    "سخونية ونهجان"
+    "سخونية ونهجان",
+    "سخونية وكحة ونهجان"
    ],
    "escalate": true,
    "refer_if": [],
@@ -19566,7 +19488,10 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S178"
+   ]
   },
   {
    "sid": "S367",
@@ -20072,7 +19997,10 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S039"
+   ]
   },
   {
    "sid": "S388",
@@ -20856,19 +20784,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S039",
-   "symptom": "نزيف",
-   "phrasings": [
-    "عندى نزيف",
-    "بيطلع دم",
-    "نزيف من مناخيرى",
-    "دم مع البول"
-   ],
-   "escalate": true,
-   "reviewed": false,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S040",
    "symptom": "تورم في الرجل",
    "phrasings": [
@@ -21399,14 +21314,6 @@
   {
    "sid": "S096",
    "symptom": "رائحة فم كريهة",
-   "phrasings": [],
-   "escalate": false,
-   "reviewed": false,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S098",
-   "symptom": "حساسية من الشمس",
    "phrasings": [],
    "escalate": false,
    "reviewed": false,
@@ -22433,19 +22340,6 @@
     "حمو النيل"
    ],
    "escalate": false,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S178",
-   "symptom": "الالتهاب الرئوي",
-   "phrasings": [
-    "عندى التهاب رئوي",
-    "كحة مع سخونية ونهجان",
-    "صدرى بيصفّر",
-    "مش قادر اتنفس من الكحة"
-   ],
-   "escalate": true,
    "reviewed": true,
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
@@ -23688,7 +23582,8 @@
     "بتحسس من الشمس",
     "جلدى بيلتهب في الشمس",
     "طفح من الشمس",
-    "حساسية ضوئية"
+    "حساسية ضوئية",
+    "حساسية من الشمس"
    ],
    "escalate": false,
    "reviewed": true,
@@ -24836,7 +24731,12 @@
     "الطفل عنده التهاب رئوي",
     "الطفل بينهج وسخن",
     "كحة وسخونية عند الطفل",
-    "صدر الطفل"
+    "صدر الطفل",
+    "عندى التهاب رئوي",
+    "كحة مع سخونية ونهجان",
+    "صدرى بيصفّر",
+    "مش قادر اتنفس من الكحة",
+    "الالتهاب الرئوي"
    ],
    "escalate": true,
    "reviewed": true,
@@ -25083,7 +24983,12 @@
     "نزيف داخلي",
     "دم في البطن",
     "نزيف مش باين",
-    "بطنى مليانة دم"
+    "بطنى مليانة دم",
+    "عندى نزيف",
+    "بيطلع دم",
+    "نزيف من مناخيرى",
+    "دم مع البول",
+    "نزيف"
    ],
    "escalate": true,
    "reviewed": true,
