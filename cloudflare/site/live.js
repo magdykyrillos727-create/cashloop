@@ -15,6 +15,27 @@
   // own output: it goes to the earpiece, quiet, or nowhere, and there is no defaultToSpeaker switch on the web. A media
   // element fed by a MediaStream from the same context is routed as media, so everything we play goes out through it.
   let sinkEl = null, sinkDest = null;
+  // مخرج الصوت هو اللي بيتكلم: لو الـ<audio> المخفي فاضل paused بعد ما الصوت بدأ، العميل بيشوف
+  // صمت تام والـring بيقول إنه كتب ولعب. بنسجّل حالته، بنجرّب play()، وبعد ٤٠٠ مللي بنحوّل
+  // للمسار المباشر ونعيد التوصيل — وبنكتب sink.dead_fallback في الـtrace.
+  let sinkChecked = false;
+  function armSinkCheck() {
+    if (sinkChecked) return;
+    sinkChecked = true;
+    if (trace) traceEvent('sink.state', sinkEl ? [!!sinkEl.paused, sinkEl.readyState, !!sinkEl.muted, sinkEl.volume, route] : ['no-el']);
+    setTimeout(() => {
+      if (route !== 'element' || !sinkEl) return;
+      try { void sinkEl.play()?.catch?.(() => {}); } catch (e) {}
+      setTimeout(() => {
+        if (route !== 'element' || !sinkEl || !sinkEl.paused) return;
+        if (trace) traceEvent('sink.dead_fallback', [!!sinkEl.paused, sinkEl.readyState, outCtx ? outCtx.state : 'no-ctx']);
+        route = 'direct';
+        try { ringNode?.disconnect(); } catch (e) {}
+        try { if (ringNode && outCtx) ringNode.connect(outCtx.destination); } catch (e) {}
+      }, 400);
+    }, 60);
+  }
+
   function outputNode() {
     const ctx = outCtx;
     if (!ctx) return null;
@@ -91,11 +112,14 @@
       ringTimer = setInterval(() => {
         try { ringNode?.port.postMessage({ ask: 1 }); } catch (e) { return; }
         if (trace) {
-          trace.pcm.ringDepth = ringDepth; trace.pcm.ringUnder = (trace.pcm.ringUnder || 0) + ringUnder;
-          // underrun ضخم = الـring بيقرا أسرع مما بنكتب (معدل العيّنة مش مطابق)، فالصوت بيطلع صمت.
-          // حصل على تليفون كريم: ١٤٢٥٩٠٤ عيّنة underrun مقابل ٨ ثواني صوت مكتوبة. لو عدّى ثانية
-          // كاملة، الـring بيتقفل والباقي يمشي على مسار الـbuffer اللي بيحدد معدل كل قطعة بنفسه.
-          if (ringUnder > 24000 && ringNode) {
+          // الـworklet بيعدّ الـunderrun من أول ما اتخلق، فعدّاد الخمول كان بيتحسب كأنه عطل.
+          // بنجمّعه بس وهو جوّه رد (فيه بايتات وصلت في آخر ١.٥ ثانية).
+          const inTurn = trace.lastPcm && (wall() - trace.lastPcm) < 1500;
+          if (inTurn) trace.pcm.ringDepth = ringDepth;
+          trace.pcm.ringUnder = (trace.pcm.ringUnder || 0) + (inTurn ? ringUnder : 0);
+          // underrun جوّه الرد = الـring بيقرا أسرع مما بنكتب (معدل العيّنة مش مطابق) فالصوت بيطلع صمت.
+          // الحارس القديم (٢٤٠٠٠) كان مستحيل يشتغل لأن التيك ٥٠٠ مللي = ١٢٠٠٠ عيّنة كتير.
+          if (inTurn && ringUnder > 6000 && ringNode) {
             traceEvent('ring.off', [ringUnder, ringDepth]);
             try { ringNode.disconnect(); } catch (e) {}
             ringNode = null; ringUnder = 0;
@@ -1856,10 +1880,11 @@
     }
     if (t) {
       const p=t.pcm;
-      if (++p.received === 1) traceEvent('pcm.first', [outCtx.state, rate, /rate=/.test(mime || ''), outCtx.sampleRate]);
+      if (++p.received === 1) { traceEvent('pcm.first', [outCtx.state, rate, /rate=/.test(mime || ''), outCtx.sampleRate]); armSinkCheck(); }
       if (t.lastPcm) p.maxGapMs=Math.max(p.maxGapMs,Math.round(now-t.lastPcm));
       t.lastPcm=now;
     }
+    if (t && t.pcm.received === 1) traceEvent('pcm.shape', [typeof data, (data || '').length, rate, String(mime || '').slice(0, 24)]);
     const bin = atob(data);
     if (bin.length < 2 || bin.length % 2 || rate < 8000 || rate > 96000) { if (t) t.pcm.invalid++; return; }
     const u8 = new Uint8Array(bin.length);
@@ -1874,6 +1899,13 @@
         const p = t.pcm;
         if (p.scheduled === 0) traceEvent('pcm.schedule', [f32.length, ms(f32.length / rate), ringDepth, ms(outCtx.currentTime), 'ring:' + route, rate]);
         t.lastPacketInTurn = true; p.scheduled++; p.scheduledMs += ms(f32.length / rate);
+        // نفس المحاسبة اللي على مسار الـAudioBuffer: الحمولة بتتقرا هنا كمان، وكان العدّاد ناقص
+        // فالـtrace بيقول bytes 0 وrates {} وكأن مفيش بايت وصل — وده اللي ضلّل التشخيص.
+        p.bytes += bin.length;
+        p.ringWrittenMs = (p.ringWrittenMs || 0) + ms(f32.length / rate);
+        const format = /rate=/.test(mime || '') ? String(rate) : rate + 'd';
+        const rateKey = format in p.rates || Object.keys(p.rates).length < 5 ? format : 'other';
+        p.rates[rateKey] = (p.rates[rateKey] || 0) + 1;
       }
       return true;
     }
