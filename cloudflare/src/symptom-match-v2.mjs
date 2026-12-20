@@ -64,11 +64,87 @@ export function buildIndex(table) {
   return { docs, df, avg, N: docs.length, vocab, split: makeSplitter(vocab) };
 }
 
+
+// ── norm2.py بالحرف: تقسيم دايمًا · سوابق متعددة · أقل عدد كلمات · fuzzy ──
+const PRE2 = ['ال','ل','ب','و','ف','ا','ت','ي','ن','م'];
+function seg(s, vocab, maxl) {
+  const n = s.length;
+  const best = new Array(n + 1).fill(null);
+  best[0] = [];
+  for (let i = 0; i < n; i++) {
+    if (best[i] === null) continue;
+    for (let j = Math.min(n, i + maxl); j > i; j--) {
+      const w = s.slice(i, j);
+      if (vocab.has(w)) {
+        const c = best[i].concat([w]);
+        if (best[j] === null || c.length < best[j].length) best[j] = c;
+      }
+    }
+    if (best[i + 1] === null) best[i + 1] = best[i].concat([s[i]]);
+  }
+  return best[n] || [s];
+}
+export function tokens2(text, vocab, maxl) {
+  const x = loose(dropFiller(strict(text)));
+  const out = [];
+  for (const t of x.split(' ')) {
+    if (t.length <= 2) continue;
+    const forms = new Set([t]);
+    let cur = t;
+    for (let k = 0; k < 2; k++) {
+      for (const p of PRE2) {
+        if (cur.startsWith(p) && cur.length - p.length >= 3) {
+          const rest = cur.slice(p.length);
+          if (vocab.has(rest)) { forms.add(rest); cur = rest; break; }
+        }
+      }
+    }
+    const known = [...forms].some((f) => vocab.has(f));
+    if (!known && t.length >= 5) {
+      const pieces = seg(t, vocab, maxl);
+      if (pieces.length <= 3 && pieces.every((p) => vocab.has(p) || p.length === 1) && pieces.some((p) => vocab.has(p))) {
+        for (const p of pieces) if (p.length > 1) forms.add(p);
+      }
+    }
+    for (const f of forms) out.push(f);
+  }
+  return out;
+}
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  if (Math.abs(m - n) > 2) return 3;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+    dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  }
+  return dp[m][n];
+}
+function fuzzyForms(tok, vocab) {
+  const out = [];
+  const max = tok.length <= 5 ? 1 : 2;
+  for (const v of vocab.keys()) {
+    if (Math.abs(v.length - tok.length) > max) continue;
+    if (lev(tok, v) <= max) out.push(v);
+  }
+  return out;
+}
+
 const K1 = 1.2, B = 0.75;
 export function matchV2(index, text) {
   if (hasNegation(text)) return { negated: true, sid: null };
-  // التقسيم بيتعمل دايمًا قبل المطابقة، مش كحل أخير لما التوكنز تبقى ≤ ٢
-  const q = toks(text).flatMap((t) => index.split(t));
+  // الافتراضي: التوكنة القديمة + تقسيم الكلمة الملزوقة (المقيس: غلط واثق ١٫٣٪).
+  // tokens2 (norm2) بيتفعّل بـSYM_NORM2=1، وfuzzy بـSYM_FUZZY=1 — الاتنين اتقاسوا وطلعوا أسوأ على كتالوجنا.
+  const maxl = Math.max(...[...index.vocab.keys()].map((v) => v.length), 8);
+  let q = process.env.SYM_NORM2 === '1' ? tokens2(text, index.vocab, maxl) : toks(text).flatMap((t) => index.split(t));
+  // fuzzy مقفول افتراضيًا: على كتالوجنا حوّل «اليراضي» (كلمة مش موجودة) لعَرَض غلط،
+  // والغلط الواثق طلع من ١٫٣٪ لـ١٫٨٪. التقسيم لوحده أحسن.
+  if (process.env.SYM_FUZZY === '1') {
+    const extra = [];
+    for (const t of q) if (!index.vocab.has(t)) for (const f of fuzzyForms(t, index.vocab)) extra.push(f);
+    q = [...new Set(q.concat(extra))];
+  }
   if (!q.length) return null;
   const scored = [];
   for (const d of index.docs) {
