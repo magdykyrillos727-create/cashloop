@@ -1990,7 +1990,8 @@
       return;
     }
     if (!starting) { beginTrace(); if (typeof ai2WarmVoice === 'function') ai2WarmVoice(); }
-    line('bot', 'الصوت على ' + routeName() + '.');
+    // سطر تشخيص بيتكتب في الـtrace بس — العميل ميشوفش كلام تقني في الشاشة.
+    traceEvent('audio.route.start', route);
     setState('بجهز المايك…');
     micFailed = false;
     startedByTap = true;
