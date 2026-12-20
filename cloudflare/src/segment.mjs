@@ -342,3 +342,38 @@ export function matchItem(q, productName, opts = {}) {
   }
   return { match: true, missing: [], reason: 'ok' };
 }
+
+// ── اقتراح واحد بشرط ────────────────────────────────────────────────────────
+// البند اللي رجع «كلمة زيادة» مابيدخلش السلة أبدًا. بس لو فيه **مرشح واحد** والفرق شكلي
+// (ريحة/طعم/لون) في صابون/منظفات/أكل — نعرضه بالفرق مكتوب: «فيه «X» — بيختلف في الريحة. تحب ده؟».
+// سبعة شروط، وأي واحد يفشل = سؤال مفتوح بدون منتج معروض.
+const HARD_IDENTITY = new Set(['اكسترا','فورت','ماكس','جونيور','بلص','بلس','كافيين','سودوافيدرين','سودوإيفيدرين','اطفال','رضع','ادفانس'].map((t) => normName(t)));
+const COSMETIC = new Set(['ريحه','رائحه','عطر','لافندر','ياسمين','روز','ورد','ليمون','برتقال','تفاح','فانيلا','فانيليا','شوكولاته','كراميل','عسل','نعناع','بابونج','صندل','مسك','فواكه','خوخ','فراوله','مانجا','جوز','هند','بندق','لوز','زيتون','مدخن','حار','حلو','مالح'].map((t) => normName(t)));
+const COSMETIC_SECTORS = /صابون|شامبو|منظف|معطر|مزيل|كريم|لوشن|جل|شاي|عصير|بسكويت|شيبسي|جبن|لبن|زبادي|مكرونه|ارز|سكر|زيت|معلب|مجمّد|مجمد/u;
+
+export function suggestOne(q, candidates, opts = {}) {
+  const base = normName(q).split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
+  if (!base.length) return null;
+  const wantDose = JSON.stringify(doseSig(q));
+  const rows = (candidates || []).filter((c) => c && (c.name_ar || c.name));
+  const scored = [];
+  for (const c of rows) {
+    const name = String(c.name_ar || c.name);
+    const m = matchItem(q, name, { noDose: true });
+    // matchItem بيرجّع الزيادة في missing كمان — الشرط على السبب نفسه مش على missing.
+    if (m.match || m.reason !== 'extra_words') continue;    // كل كلمة في البند لازم تكون موجودة
+    const extra = (m.extra || []).filter((t) => !UNITWORDS.has(t)); // matchItem بيشيل المحايد أصلًا
+    if (!extra.length) continue;
+    if (extra.some((t) => HARD_IDENTITY.has(normName(t)))) continue;  // ماركة فرعية/مادة فعالة = ممنوع
+    if (JSON.stringify(doseSig(name)) !== wantDose) continue;        // الجرعة بالحرف
+    if (opts.merchantId && Number(c.merchant_id) !== Number(opts.merchantId)) continue;
+    scored.push({ c, extra, cosmetic: extra.every((t) => COSMETIC.has(normName(t))) });
+  }
+  if (scored.length !== 1) return null;                              // مرشح واحد بس
+  const pick = scored[0];
+  const sectorOk = COSMETIC_SECTORS.test(String(pick.c.name_ar || pick.c.name));
+  if (!pick.cosmetic && !sectorOk) return null;
+  return { product_id: Number(pick.c.product_id || pick.c.id), merchant_id: Number(pick.c.merchant_id),
+    name_ar: String(pick.c.name_ar || pick.c.name), price_cents: Number(pick.c.price_cents),
+    diff: pick.extra.slice(0, 2).join(' و') };
+}
