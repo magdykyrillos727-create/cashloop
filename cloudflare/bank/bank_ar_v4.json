@@ -10215,7 +10215,10 @@
     "عندى شمع",
     "ودنى تقيلة"
    ],
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S216"
+   ]
   },
   {
    "sid": "S036",
@@ -11799,31 +11802,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S097",
-   "symptom": "تشقق الشفايف",
-   "differential": [
-    {
-     "cat": "جلد ومطهرات",
-     "rank": 1
-    }
-   ],
-   "otc_class": [
-    "مرطب شفايف"
-   ],
-   "rx_class": [],
-   "red_flags": [],
-   "escalate": false,
-   "duration_days": 14,
-   "age_min": 0,
-   "pregnancy": "safe",
-   "pharmacist_note": "",
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": false,
-   "refer_if": [],
-   "phrasings": [],
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S098",
    "symptom": "حساسية من الشمس",
    "differential": [
@@ -13317,7 +13295,8 @@
    "otc_class": [],
    "rx_class": [],
    "red_flags": [
-    "توقف النفس أثناء النوم"
+    "توقف النفس أثناء النوم",
+    "توقف نفس"
    ],
    "escalate": true,
    "refer_if": [],
@@ -13333,7 +13312,10 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S225"
+   ]
   },
   {
    "sid": "S144",
@@ -13795,7 +13777,9 @@
    "sid": "S158",
    "symptom": "أعراض السكر",
    "differential": [],
-   "otc_class": [],
+   "otc_class": [
+    "شرائط سكر"
+   ],
    "rx_class": [],
    "red_flags": [
     "عطش وتبول مستمر"
@@ -13873,7 +13857,9 @@
    "sid": "S161",
    "symptom": "ضغط الدم المرتفع",
    "differential": [],
-   "otc_class": [],
+   "otc_class": [
+    "جهاز ضغط"
+   ],
    "rx_class": [
     "دوا ضغط — بروشتة"
    ],
@@ -13911,7 +13897,8 @@
    ],
    "rx_class": [],
    "red_flags": [
-    "تقرح أو نزيف"
+    "تقرح أو نزيف",
+    "نزيف أو تقرح"
    ],
    "escalate": false,
    "refer_if": [
@@ -13929,7 +13916,10 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S351"
+   ]
   },
   {
    "sid": "S163",
@@ -14489,7 +14479,9 @@
    "sid": "S182",
    "symptom": "الحموضة في الحمل",
    "differential": [],
-   "otc_class": [],
+   "otc_class": [
+    "أنثاسيد"
+   ],
    "rx_class": [
     "دوا — بروشتة"
    ],
@@ -14861,7 +14853,8 @@
    "otc_class": [],
    "rx_class": [],
    "red_flags": [
-    "أي اختناق"
+    "أي اختناق",
+    "أي انسداد"
    ],
    "escalate": true,
    "refer_if": [],
@@ -14877,7 +14870,12 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S365",
+    "S381",
+    "S385"
+   ]
   },
   {
    "sid": "S197",
@@ -14961,7 +14959,9 @@
    "otc_class": [],
    "rx_class": [],
    "red_flags": [
-    "سخونية وصداع وتيبس رقبة"
+    "سخونية وصداع وتيبس رقبة",
+    "سخونية وتيبس رقبة",
+    "أي عرض"
    ],
    "escalate": true,
    "refer_if": [],
@@ -14977,7 +14977,12 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S364",
+    "S397",
+    "S399"
+   ]
   },
   {
    "sid": "S201",
@@ -15443,36 +15448,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S216",
-   "symptom": "انسداد شمع الأذن",
-   "differential": [
-    {
-     "cat": "عيون",
-     "rank": 1
-    }
-   ],
-   "otc_class": [
-    "قطرة اذن"
-   ],
-   "rx_class": [],
-   "red_flags": [],
-   "escalate": false,
-   "refer_if": [],
-   "duration_days": 30,
-   "age_min": 2,
-   "pregnancy": "safe",
-   "pharmacist_note": "",
-   "phrasings": [
-    "ودنى مسدودة",
-    "شمع في الودن",
-    "سمعى ضعيف من الشمع",
-    "ودنى تقيلة"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S217",
    "symptom": "طنين الأذن",
    "differential": [],
@@ -15706,31 +15681,6 @@
     "نفسى قصير جدا",
     "صدرى واسع",
     "مش قادر اتنفس كويس"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S225",
-   "symptom": "توقف التنفس أثناء النوم",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "توقف نفس"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 18,
-   "pregnancy": "refer",
-   "pharmacist_note": "إجراء مش دوا: دكتور",
-   "phrasings": [
-    "بوقف نفسى في النوم",
-    "بصحى مذعور",
-    "الشخير مع توقف نفس",
-    "نفسى بيقف"
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
@@ -17582,7 +17532,10 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S097"
+   ]
   },
   {
    "sid": "S289",
@@ -18325,7 +18278,10 @@
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
+   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
+   "merged_from": [
+    "S316"
+   ]
   },
   {
    "sid": "S314",
@@ -18381,31 +18337,6 @@
     "كيس في المفصل",
     "تورم في المفصل",
     "جراب"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S316",
-   "symptom": "ألم العصعص عند الجلوس",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "ألم مستمر"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 18,
-   "pregnancy": "refer",
-   "pharmacist_note": "إجراء مش دوا: دكتور",
-   "phrasings": [
-    "بوجع لما اقعد",
-    "عصعصى",
-    "ألم في المؤخرة",
-    "وجع عند القعدة"
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
@@ -18745,7 +18676,9 @@
    "sid": "S329",
    "symptom": "الأرق المزمن",
    "differential": [],
-   "otc_class": [],
+   "otc_class": [
+    "ميلاتونين"
+   ],
    "rx_class": [],
    "red_flags": [
     "أكتر من شهر"
@@ -19078,7 +19011,9 @@
    "sid": "S342",
    "symptom": "هبوط السكر",
    "differential": [],
-   "otc_class": [],
+   "otc_class": [
+    "جلوكوز"
+   ],
    "rx_class": [],
    "red_flags": [
     "فقدان وعي"
@@ -19297,40 +19232,6 @@
     "تورم في الساق مع ألم",
     "تجلط وريدي",
     "رجل وارمة"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S351",
-   "symptom": "الدوالي الوريدية",
-   "differential": [
-    {
-     "cat": "مسكنات",
-     "rank": 1
-    }
-   ],
-   "otc_class": [
-    "جوارب ضاغطة"
-   ],
-   "rx_class": [],
-   "red_flags": [
-    "نزيف أو تقرح"
-   ],
-   "escalate": false,
-   "refer_if": [
-    "نزيف أو تقرح"
-   ],
-   "duration_days": 90,
-   "age_min": 18,
-   "pregnancy": "refer",
-   "pharmacist_note": "",
-   "phrasings": [
-    "عندى دوالى",
-    "عروق بارزة",
-    "الدوالي",
-    "رجل تقيلة"
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
@@ -19590,7 +19491,9 @@
    "sid": "S362",
    "symptom": "الجديري المائي",
    "differential": [],
-   "otc_class": [],
+   "otc_class": [
+    "كالامين"
+   ],
    "rx_class": [],
    "red_flags": [
     "طفح وفقاعات"
@@ -19616,7 +19519,9 @@
    "sid": "S363",
    "symptom": "الحمى القلاعية",
    "differential": [],
-   "otc_class": [],
+   "otc_class": [
+    "باراسيتامول"
+   ],
    "rx_class": [],
    "red_flags": [
     "قرح في الفم"
@@ -19637,56 +19542,6 @@
    "reviewed": true,
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص",
    "escalate_note": "فيه منتج آمن (مراجعة Gemini) — الترشيح شغال والـred_flags بتحمي."
-  },
-  {
-   "sid": "S364",
-   "symptom": "الالتهاب السحائي",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "سخونية وتيبس رقبة"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 0,
-   "pregnancy": "refer",
-   "pharmacist_note": "إجراء مش دوا: طوارئ",
-   "phrasings": [
-    "رقبة الطفل متيبسة",
-    "سخونية مع تيبس",
-    "التهاب سحائي",
-    "الطفل مش قادر يحرك رقبته"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S365",
-   "symptom": "الاختناق بالطعام",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "أي اختناق"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 0,
-   "pregnancy": "refer",
-   "pharmacist_note": "إجراء مش دوا: طوارئ",
-   "phrasings": [
-    "الطفل اتنشق",
-    "حاجة في زور الطفل",
-    "اتخنق بالاكل",
-    "الطفل مش قادر يتنفس"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
    "sid": "S366",
@@ -19895,7 +19750,9 @@
    "sid": "S373",
    "symptom": "تشنجات الحمى",
    "differential": [],
-   "otc_class": [],
+   "otc_class": [
+    "باراسيتامول"
+   ],
    "rx_class": [],
    "red_flags": [
     "أي تشنج"
@@ -20093,31 +19950,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S381",
-   "symptom": "الاختناق بالدخان",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "أي اختناق"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 0,
-   "pregnancy": "refer",
-   "pharmacist_note": "إجراء مش دوا: طوارئ",
-   "phrasings": [
-    "استنشقت دخان",
-    "اختناق بالدخان",
-    "دخان في صدرى",
-    "حرق استنشقت دخانه"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S382",
    "symptom": "حروق كيميائية",
    "differential": [],
@@ -20187,31 +20019,6 @@
     "اكلت دوا كتير",
     "جرعة زيادة",
     "خدت حبوب كتير"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S385",
-   "symptom": "انسداد مجرى التنفس",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "أي انسداد"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 0,
-   "pregnancy": "refer",
-   "pharmacist_note": "إجراء مش دوا: طوارئ",
-   "phrasings": [
-    "حاجة في زورى مش قادر اتنفس",
-    "انسداد مجرى التنفس",
-    "اتخنقت بحاجة",
-    "مش قادر اتنفس"
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
@@ -20493,31 +20300,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S397",
-   "symptom": "التهاب السحايا عند الطفل",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "أي عرض"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 0,
-   "pregnancy": "refer",
-   "pharmacist_note": "إجراء مش دوا: طوارئ",
-   "phrasings": [
-    "الطفل عنده سحايا",
-    "رقبة الطفل متيبسة وسخن",
-    "التهاب سحائي للطفل",
-    "طفل بيهذى"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S398",
    "symptom": "التسمم الدوائي عند الطفل",
    "differential": [],
@@ -20537,31 +20319,6 @@
     "البيبي بلع حبوب",
     "تسمم الطفل",
     "الطفل شرب دوا"
-   ],
-   "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S399",
-   "symptom": "الحمى الشوكية",
-   "differential": [],
-   "otc_class": [],
-   "rx_class": [],
-   "red_flags": [
-    "أي عرض"
-   ],
-   "escalate": true,
-   "refer_if": [],
-   "duration_days": 0,
-   "age_min": 0,
-   "pregnancy": "refer",
-   "pharmacist_note": "إجراء مش دوا: طوارئ",
-   "phrasings": [
-    "حمى شوكية",
-    "سحايا",
-    "سخونية وصداع شديد",
-    "تيبس في الرقبة"
    ],
    "source_ref": "standard pharmacy practice (Rutter; Blenkinsopp)",
    "reviewed": true,
@@ -21050,7 +20807,10 @@
     "شمع في ودنى",
     "ودنى مسدودة من الشمع",
     "عندى شمع",
-    "ودنى تقيلة"
+    "ودنى تقيلة",
+    "ودنى مسدودة",
+    "شمع في الودن",
+    "سمعى ضعيف من الشمع"
    ],
    "escalate": false,
    "reviewed": false,
@@ -21645,14 +21405,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S097",
-   "symptom": "تشقق الشفايف",
-   "phrasings": [],
-   "escalate": false,
-   "reviewed": false,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S098",
    "symptom": "حساسية من الشمس",
    "phrasings": [],
@@ -22229,7 +21981,11 @@
     "بوقف نفسى وأنا نايم",
     "بصحى مخنوق",
     "النفس بيقف أثناء النوم",
-    "بشخر وبوقف نفسى"
+    "بشخر وبوقف نفسى",
+    "بوقف نفسى في النوم",
+    "بصحى مذعور",
+    "الشخير مع توقف نفس",
+    "نفسى بيقف"
    ],
    "escalate": true,
    "reviewed": true,
@@ -22476,7 +22232,10 @@
     "عندى دوالى",
     "عروق رجلى بارزة",
     "رجلى تقيلة",
-    "دوالى في الساق"
+    "دوالى في الساق",
+    "عروق بارزة",
+    "الدوالي",
+    "رجل تقيلة"
    ],
    "escalate": false,
    "reviewed": true,
@@ -22918,7 +22677,18 @@
     "حاجة واقفة في زورى",
     "مش قادر اتنفس",
     "اتخنقت",
-    "حاجة في القصبة"
+    "حاجة في القصبة",
+    "الطفل اتنشق",
+    "حاجة في زور الطفل",
+    "اتخنق بالاكل",
+    "الطفل مش قادر يتنفس",
+    "استنشقت دخان",
+    "اختناق بالدخان",
+    "دخان في صدرى",
+    "حرق استنشقت دخانه",
+    "حاجة في زورى مش قادر اتنفس",
+    "انسداد مجرى التنفس",
+    "اتخنقت بحاجة"
    ],
    "escalate": true,
    "reviewed": true,
@@ -22970,7 +22740,19 @@
     "تيبس في رقبتى",
     "صداع وسخونية ورقبتى مش بتلف",
     "رقبتى متيبسة",
-    "صداع شديد مع رقبة"
+    "صداع شديد مع رقبة",
+    "رقبة الطفل متيبسة",
+    "سخونية مع تيبس",
+    "التهاب سحائي",
+    "الطفل مش قادر يحرك رقبته",
+    "الطفل عنده سحايا",
+    "رقبة الطفل متيبسة وسخن",
+    "التهاب سحائي للطفل",
+    "طفل بيهذى",
+    "حمى شوكية",
+    "سحايا",
+    "سخونية وصداع شديد",
+    "تيبس في الرقبة"
    ],
    "escalate": true,
    "reviewed": true,
@@ -23172,19 +22954,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S216",
-   "symptom": "انسداد شمع الأذن",
-   "phrasings": [
-    "ودنى مسدودة",
-    "شمع في الودن",
-    "سمعى ضعيف من الشمع",
-    "ودنى تقيلة"
-   ],
-   "escalate": false,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S217",
    "symptom": "طنين الأذن",
    "phrasings": [
@@ -23283,19 +23052,6 @@
     "نفسى قصير جدا",
     "صدرى واسع",
     "مش قادر اتنفس كويس"
-   ],
-   "escalate": true,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S225",
-   "symptom": "توقف التنفس أثناء النوم",
-   "phrasings": [
-    "بوقف نفسى في النوم",
-    "بصحى مذعور",
-    "الشخير مع توقف نفس",
-    "نفسى بيقف"
    ],
    "escalate": true,
    "reviewed": true,
@@ -24439,7 +24195,11 @@
     "عصعصى بيوجعنى",
     "وجع في اسفل الضهر",
     "عضم العصعص",
-    "ألم عند القعدة"
+    "ألم عند القعدة",
+    "بوجع لما اقعد",
+    "عصعصى",
+    "ألم في المؤخرة",
+    "وجع عند القعدة"
    ],
    "escalate": true,
    "reviewed": true,
@@ -24466,19 +24226,6 @@
     "كيس في المفصل",
     "تورم في المفصل",
     "جراب"
-   ],
-   "escalate": true,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S316",
-   "symptom": "ألم العصعص عند الجلوس",
-   "phrasings": [
-    "بوجع لما اقعد",
-    "عصعصى",
-    "ألم في المؤخرة",
-    "وجع عند القعدة"
    ],
    "escalate": true,
    "reviewed": true,
@@ -24927,19 +24674,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S351",
-   "symptom": "الدوالي الوريدية",
-   "phrasings": [
-    "عندى دوالى",
-    "عروق بارزة",
-    "الدوالي",
-    "رجل تقيلة"
-   ],
-   "escalate": false,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S352",
    "symptom": "التهاب الوريد",
    "phrasings": [
@@ -25090,32 +24824,6 @@
     "حمى قلاعية",
     "بثور في فم البيبي",
     "الطفل مش باكل من القرح"
-   ],
-   "escalate": true,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S364",
-   "symptom": "الالتهاب السحائي",
-   "phrasings": [
-    "رقبة الطفل متيبسة",
-    "سخونية مع تيبس",
-    "التهاب سحائي",
-    "الطفل مش قادر يحرك رقبته"
-   ],
-   "escalate": true,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S365",
-   "symptom": "الاختناق بالطعام",
-   "phrasings": [
-    "الطفل اتنشق",
-    "حاجة في زور الطفل",
-    "اتخنق بالاكل",
-    "الطفل مش قادر يتنفس"
    ],
    "escalate": true,
    "reviewed": true,
@@ -25317,19 +25025,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S381",
-   "symptom": "الاختناق بالدخان",
-   "phrasings": [
-    "استنشقت دخان",
-    "اختناق بالدخان",
-    "دخان في صدرى",
-    "حرق استنشقت دخانه"
-   ],
-   "escalate": true,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S382",
    "symptom": "حروق كيميائية",
    "phrasings": [
@@ -25363,19 +25058,6 @@
     "اكلت دوا كتير",
     "جرعة زيادة",
     "خدت حبوب كتير"
-   ],
-   "escalate": true,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S385",
-   "symptom": "انسداد مجرى التنفس",
-   "phrasings": [
-    "حاجة في زورى مش قادر اتنفس",
-    "انسداد مجرى التنفس",
-    "اتخنقت بحاجة",
-    "مش قادر اتنفس"
    ],
    "escalate": true,
    "reviewed": true,
@@ -25525,19 +25207,6 @@
    "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
   },
   {
-   "sid": "S397",
-   "symptom": "التهاب السحايا عند الطفل",
-   "phrasings": [
-    "الطفل عنده سحايا",
-    "رقبة الطفل متيبسة وسخن",
-    "التهاب سحائي للطفل",
-    "طفل بيهذى"
-   ],
-   "escalate": true,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
    "sid": "S398",
    "symptom": "التسمم الدوائي عند الطفل",
    "phrasings": [
@@ -25545,19 +25214,6 @@
     "البيبي بلع حبوب",
     "تسمم الطفل",
     "الطفل شرب دوا"
-   ],
-   "escalate": true,
-   "reviewed": true,
-   "reviewed_by": "Gemini (research advisor) — مش صيدلي مرخّص"
-  },
-  {
-   "sid": "S399",
-   "symptom": "الحمى الشوكية",
-   "phrasings": [
-    "حمى شوكية",
-    "سحايا",
-    "سخونية وصداع شديد",
-    "تيبس في الرقبة"
    ],
    "escalate": true,
    "reviewed": true,

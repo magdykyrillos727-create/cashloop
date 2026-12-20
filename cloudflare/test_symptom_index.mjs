@@ -9,7 +9,7 @@ const index = JSON.parse(readFileSync(path.join(root, 'site', 'data', 'symptoms.
 let pass = 0; const bad = [];
 const ok = (n, c, x = '') => { if (c) pass++; else bad.push(n + (x ? ' :: ' + x : '')); };
 
-ok('الجدول فيه ٤٠٠ عَرَض', index.items.length === 400, String(index.items.length));
+ok('الجدول فيه ٤٠٠ عَرَض بعد الدمج (٣٨٩)', index.items.length === index.symptoms && index.items.length >= 380, String(index.items.length));
 ok('فيه صياغات مطبَّعة', index.phrasings > 1000, String(index.phrasings));
 
 for (const [said, want] of [['عندي صداع نصفي','S002'],['حاسس بصداع نصفي','S002'],['صداع نصفي ومحتاج حاجة','S002'],['بقالي ٣ أيام عندي صداع','S001'],['عندي صداع','S001']]) {
