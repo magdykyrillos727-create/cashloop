@@ -20,6 +20,10 @@ import { pickThree } from './choices.mjs';
 
 const DELIVERY_FEE = 2000;   // the 20 EGP delivery line, same number the order charges
 const ALLOWED = ['https://cashloop.pages.dev', 'https://cashloop-checkout.pages.dev', 'http://localhost:8787', 'http://127.0.0.1:8787'];
+// هل جدول postings موجود في القاعدة اللي بنتكلم معاها؟ علم على مستوى العزل عشان
+// ماندفعش تمن محاولة فاشلة في كل بند (ده اللي عمل 1102 على اللايف).
+let HAS_POSTINGS = null;
+
 const cors = (req) => {
   const o = req.headers.get('origin') || '';
   const ok = ALLOWED.includes(o) || /^https:\/\/[a-z0-9-]+\.cashloop\.pages\.dev$/.test(o);
@@ -2574,7 +2578,7 @@ async function symptomRows(env, sym, limit = 6) {
             let mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' }) : { match: false, missing: [], reason: 'no_row' };
             // استرجاع بالحرف: البحث بيرجّع نسخ قريبة وساعات مايجيبش الصف المطابق أصلًا.
             // لو المرشح مش مطابق، بنسأل الكتالوج نفسه بالكلمات الطويلة + أرقام الجرعة.
-            if (!mi.match && String(env.MATCH_VERIFY || '1') !== '0') {
+            if (!mi.match && HAS_POSTINGS !== false && String(env.MATCH_VERIFY || '1') !== '0') {
               const words = toksOf(f.q).filter((t) => t.length >= 3).sort((a, b) => b.length - a.length).slice(0, 3);
               const nums = (norm(f.q).match(/\d+([.,]\d+)?/gu) || []).slice(0, 3);
               if (words.length) {
@@ -2643,12 +2647,20 @@ async function symptomRows(env, sym, limit = 6) {
                     } catch (e) {}
                   }
                   const ph2b = allToks.map(() => '?').join(',');
-                  const pq = await env.DB.prepare(
-                    `SELECT product_id, field, tf, token FROM postings WHERE token IN (${ph2b}) AND field IN ('name','name_en','ingredient','skel') LIMIT 6000`).bind(...allToks).all();
+                  // صفوف كل توكن على حدة بحد صغير: التوكنز النادرة مش بتتشبع، والشائعة بتجيب أفضل ٢٠٠.
+                  // الاستعلام الواحد بـLIMIT 6000 كان بيتشبع بـ«10» و«مجم» فيغرق الصف الصح.
+                  let rowsP = [];
+                  try {
+                    const perTok = await Promise.all(allToks.slice(0, 8).map((t) =>
+                      env.DB.prepare(`SELECT product_id, field, tf, token FROM postings WHERE token = ? AND field IN ('name','name_en','ingredient','skel') LIMIT 200`).bind(t).all()
+                        .catch(() => ({ results: [] }))));
+                    for (const r of perTok) rowsP.push(...((r && r.results) || []));
+                    if (rowsP.length) HAS_POSTINGS = true;
+                  } catch (e) { HAS_POSTINGS = false; }
+                  const pq = { results: rowsP };
                   const AB = new Set(String(env.ABLATE || '').split(',').map((x) => x.trim()).filter(Boolean));
                   // ترجيح idf: التوكنز الشائعة («مجم» ٢٩١٥ صف · «10» ٣٣٧٩ صف) كانت بتزحم الترتيب
                   // فالصف الصح يقع برّه أول ٢٠٠.
-                  const rowsP = ((pq && pq.results) || []);
                   const cov = new Map();
                   const df = new Map();
                   for (const r of rowsP) df.set(r.token, (df.get(r.token) || 0) + 1);
@@ -2672,7 +2684,7 @@ async function symptomRows(env, sym, limit = 6) {
                     const byId = new Map(((q3 && q3.results) || []).map((r) => [Number(r.id), r]));
                     cands = topIds.map((id) => byId.get(id)).filter(Boolean).map((r) => ({ ...r, score: sc.get(Number(r.id)) || 0 }));
                   }
-                  if (!cands.length) {
+                  if (!cands.length && HAS_POSTINGS === true) {
                     const where = words.map(() => 'name_ar LIKE ?').join(' AND ');
                     const args = words.map((w) => '%' + w + '%');
                     const q2 = await env.DB.prepare(
