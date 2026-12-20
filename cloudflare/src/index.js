@@ -2660,8 +2660,46 @@ async function symptomRows(env, sym, limit = 6) {
             }
             return out;
           };
-          const askChoices = askList.map((f) => ({ q: f.q, qty: f.qty || null, why: f.match_reason || 'no_match',
-            choices: choicesOf(f) }));
+          // «تقصد كذا؟» لازم تيجي باختيارات: ٣ منتجات قريبة بأسعارها، الأرجح الأول، وكل واحد
+          // بيوريك الحقل اللي بيختلف (جرعة/حجم/براند/شكل).
+          const nearChoices = async (f) => {
+            const out = [];
+            const seen = new Set();
+            const push = (r) => {
+              const id = Number(r.id);
+              if (seen.has(id) || out.length >= 3) return;
+              const row = price[id] || r;
+              if (!row || Number(row.price_cents) <= 0 || Number(row.in_stock) === 0) return;
+              seen.add(id);
+              out.push({ product_id: id, merchant_id: Number(row.merchant_id || r.merchant_id),
+                name_ar: row.name_ar || r.name_ar, price_cents: Number(row.price_cents),
+                image_url: r.image_url || '' });
+            };
+            const toks2 = toksOf(f.q);
+            const ph4 = toks2.map(() => '?').join(',');
+            try {
+              const pq2 = await env.DB.prepare(
+                `SELECT product_id FROM postings WHERE token IN (${ph4}) AND field='name' LIMIT 2000`).bind(...toks2).all();
+              const cnt = new Map();
+              for (const r of ((pq2 && pq2.results) || [])) cnt.set(Number(r.product_id), (cnt.get(Number(r.product_id)) || 0) + 1);
+              const ids4 = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40).map((x) => x[0]);
+              if (ids4.length) {
+                const ph5 = ids4.map(() => '?').join(',');
+                const q4 = await env.DB.prepare(
+                  `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND id IN (${ph5})`).bind(...ids4).all();
+                for (const r of ((q4 && q4.results) || [])) {
+                  const m3 = matchItem(f.q, r.name_ar, { ignoreExtra: true });
+                  if (m3.match) push(r);
+                }
+              }
+            } catch (e) {}
+            return out;
+          };
+          const askChoices = [];
+          for (const f of askList) {
+            const ch = await nearChoices(f);
+            askChoices.push({ q: f.q, qty: f.qty || null, why: f.match_reason || 'no_match', choices: ch });
+          }
           return json({
             mode: 'multi', spoken, answer: spoken,
             multi: found.map((f) => {

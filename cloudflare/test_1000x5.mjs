@@ -112,7 +112,28 @@ function lostReason(c, it) {
   return 'engine_dropped';
 }
 
-const cases = process.env.CASES ? JSON.parse(fs.readFileSync(process.env.CASES, 'utf8')).cases : gen;
+const ARM = process.env.ARM || 'A';
+function typo(w) {
+  const map = { 'ة': 'ه', 'ه': 'ة', 'أ': 'ا', 'ا': 'أ', 'ى': 'ي', 'ي': 'ى', 'ق': 'ج', 'ج': 'ق' };
+  const forms = [];
+  for (let i = 0; i < w.length; i++) if (map[w[i]]) forms.push(w.slice(0, i) + map[w[i]] + w.slice(i + 1));
+  if (w.length > 3) forms.push(w.slice(0, 2) + w[2] + w.slice(2));
+  if (w.length > 4) forms.push(w.slice(0, 2) + w.slice(3));
+  return forms[Math.floor(rnd() * forms.length)] || w;
+}
+function armCases(cs) {
+  if (ARM === 'A') return cs;
+  return cs.map((c) => {
+    const items = c.items.map((it) => {
+      const brand = it.name_ar.split(' ')[0];
+      const line = ARM === 'D' ? typo(brand) : brand;
+      return { ...it, brand, line, arm_line: line };
+    });
+    const text = items.map((x) => x.line).join(' و');
+    return { ...c, text, items, arm: ARM };
+  });
+}
+const cases = armCases(process.env.CASES ? JSON.parse(fs.readFileSync(process.env.CASES, 'utf8')).cases : gen);
 if (process.env.CASES_OUT) { fs.writeFileSync(process.env.CASES_OUT, JSON.stringify({ seed: SEED, n: cases.length, cases })); console.log('wrote ' + process.env.CASES_OUT + ' cases=' + cases.length); process.exit(0); }
 const [SL_A, SL_B] = (process.env.SLICE || '').split(':').map(Number);
 const runCases = (process.env.SLICE ? cases.slice(SL_A || 0, Number.isFinite(SL_B) ? SL_B : cases.length) : cases);
@@ -156,7 +177,8 @@ async function one(c) {
     const m = assign.get(k) || null;
     const cp = m && m.cart_product ? m.cart_product : null;
     let verdict;
-    if (cp && Number(cp.product_id) === Number(it.id)) verdict = 'match';
+    const brandOk = cp && it.brand && String(cp.name_ar || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').includes(String(it.brand).toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه'));
+    if (cp && (Number(cp.product_id) === Number(it.id) || (ARM !== 'A' && brandOk))) verdict = 'match';
     else if (cp) verdict = 'wrong';
     else if (cartIds.has(Number(it.id))) verdict = 'match';
     else if (m) verdict = 'asked';

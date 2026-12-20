@@ -257,6 +257,7 @@ export function matchItem(q, productName, opts = {}) {
     'بودره','بودرة','مرهم','كبسولات','كبسولة','اكياس','أكياس','كيس','قطع','قطعة','عبوه','عبوة','علبه','علبة','جم','مل','مجم','كجم','كيلو','جرام','لتر']);
   const extra = name.split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t) && !GENERIC.has(t)
     && !/^\d+([.,]\d+)?$/u.test(t) && !toks.some((w) => w === t || (SYN[w] || [w]).includes(t)));
-  if (extra.length) return { match: false, missing: extra.slice(0, 4), reason: 'extra_words' };
+  if (extra.length && opts.ignoreExtra) return { match: true, missing: [], reason: 'ok_extra', extra: extra.slice(0, 4) };
+  if (extra.length) return { match: false, missing: extra.slice(0, 4), reason: 'extra_words', extra: extra.slice(0, 4) };
   return { match: true, missing: [], reason: 'ok' };
 }
