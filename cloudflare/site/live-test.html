@@ -153,6 +153,9 @@
     if (m.goAway) { addRow('tool', 'تنبيه', 'السيرفر هيقفل الجلسة قريب'); return; }
   }
 
+  // الجملة زي ما اتقالت، مش اللي الموديل استخرجه: الحاجز الطبي بيقرا دي الأول.
+  let said = '';
+
   async function onToolCall(tc) {
     const responses = [];
     for (const fc of (tc.functionCalls || [])) {
@@ -161,7 +164,7 @@
       addRow('tool', 'أداة', 'بيدور على: ' + q);
       let items = [];
       try {
-        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(q), { headers: session ? { authorization: 'Bearer ' + session } : {} });
+        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(q) + (said ? '&raw=' + encodeURIComponent(said) : ''), { headers: session ? { authorization: 'Bearer ' + session } : {} });
         const j = await r.json();
         // الحاجز الطبي: escalate يعني صفر صفوف مهما كان الرد — الصفحة دي أداة فحص، وبتاخد نفس القاعدة.
         items = j.escalate ? [] : (j.items || []);
@@ -182,7 +185,7 @@
     // by turnComplete: a piece that follows its neighbour within a few seconds belongs to the same bubble.
     const now = Date.now();
     if (sc.inputTranscription && sc.inputTranscription.text) {
-      if (!userRow || now - userAt > 4000) { userRow = addRow('user', 'انت', ''); }
+      if (!userRow || now - userAt > 4000) { userRow = addRow('user', 'انت', ''); said = (said ? said + ' ' : '') + sc.inputTranscription.text; }
       userAt = now;
       appendTo(userRow, sc.inputTranscription.text);
     }

@@ -1002,7 +1002,7 @@
             return hit ? String(hit.sector) : '';
           } catch (e) { return ''; }
         })();
-        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
+        const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (heard ? '&raw=' + encodeURIComponent(heard) : '') + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
         result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count, families: j.families || null, didYouMean: j.did_you_mean || null, semanticIds: j.semantic_ids || null, semanticSection: j.semantic_section || null, escalate: !!j.escalate, say: j.say || null} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }

@@ -1671,7 +1671,10 @@ async function handle(req, env, url) {
       // طول: «flix» مش كلمة عربية مجهولة، دي اسم مكتوب بحروف إنجليزي والمحرك بيعرف يرد عليه.
       // الحاجز الطبي قبل أي بحث: صياغة عَرَض خطرة فيها علامة شخص بترد «استشير دكتور» بصفر صفوف.
       // كلمة عرض لوحدها من غير علامة شخص بتروح بحث عادي، والمطابقة بالحرف/الـskel مش تقريبية.
-      const esc = await escalationFor(env, q).catch(() => null);
+      // الحاجز بيقرا جملة العميل الأول (raw)، مش اللي الموديل استخرجه: الموديل بيسقط كلمات زي «عندي»،
+      // وبقاعدة «كلمة عرض لوحدها = بحث عادي» الحالة كانت بتفلت لما الكلمة تتجرد من علامتها.
+      const gateText = String(url.searchParams.get('raw') || '').trim().slice(0, 200) || q;
+      const esc = await escalationFor(env, gateText).catch(() => null);
       if (esc) {
         return json({ q, route: 'need', escalate: true, escalate_sid: esc.sid, escalate_red_flag: esc.red_flag || null,
           count: 0, items: [], on_request: false, qty_question: null, approximate: false,
@@ -1683,7 +1686,7 @@ async function handle(req, env, url) {
       let medRefer = null;
       let medRxInfo = null;
       if (env.MED_GATE === '1') {
-        const med = await medGateFor(env, q).catch(() => null);
+        const med = await medGateFor(env, gateText).catch(() => null);
         if (med && med.kind === 'hard') {
           return json({ q, route: 'need', escalate: true, escalate_sid: med.sid, escalate_red_flag: (med.red_flags || [])[0] || null,
             count: 0, items: [], on_request: false, qty_question: null, approximate: false,
