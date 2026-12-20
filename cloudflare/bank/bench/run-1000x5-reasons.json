@@ -1,0 +1,75 @@
+{
+ "reasons": {
+  "asked_reasons": [
+   [
+    "missing_words",
+    705
+   ],
+   [
+    "dose_mismatch",
+    669
+   ],
+   [
+    "extra_words",
+    550
+   ],
+   [
+    "no_row",
+    116
+   ],
+   [
+    "negative_property",
+    9
+   ],
+   [
+    "number_mismatch",
+    3
+   ],
+   [
+    "generic_word",
+    2
+   ]
+  ],
+  "lost_reasons": [
+   [
+    "engine_dropped",
+    25
+   ],
+   [
+    "segment_question",
+    9
+   ],
+   [
+    "segment_dropped",
+    1
+   ]
+  ],
+  "wrong_by_style": [
+   [
+    "brand",
+    12
+   ],
+   [
+    "digit_qty",
+    11
+   ],
+   [
+    "filler",
+    9
+   ],
+   [
+    "plain",
+    6
+   ],
+   [
+    "spoken_qty",
+    5
+   ],
+   [
+    "unit_qty",
+    1
+   ]
+  ]
+ },
+ "note": "كل بند انتهى في مكان: سلة (match) أو غلط (wrong) أو سؤال (asked) أو ضايع (lost). unassigned = قياس مش موثوق، مش غلط."
+}
