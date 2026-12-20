@@ -47,14 +47,19 @@ async function runOne(c) {
   const ms = Date.now() - t0;
   const multi = (body && body.multi) || [];
   const asks = (body && body.ask) || [];
+  // محاذاة بأفضل تطابق مش بالترتيب الأعمى: كل بند ياخد أفضل سطر متاح (overlap ≥0.5).
+  // سطر زيادة (بند اتقسم) بيتبلع كجزء، ومايزحلقش اللي بعده. بند مالوش سطر = unaligned مش ضايع.
   const assign = new Map();
-  let j = 0;
-  for (let k = 0; k < c.items.length && j < multi.length; k++) {
+  const used = new Set();
+  for (let k = 0; k < c.items.length; k++) {
     const it = c.items[k];
-    // البند المبهم بياخد سطره في الرد برضه: من غير ما نستهلكه، j بيفضل واقف
-    // وكل البنود اللي بعده تتحسب مفقودة غلط.
-    if (it.transform === 'vague') { if (multi[j] && overlap(it.name_ar, multi[j].q) >= 0.5) j++; continue; }
-    if (overlap(it.name_ar, multi[j].q) >= 0.5) { assign.set(k, multi[j]); j++; }
+    let best = -1, bestScore = 0;
+    for (let j = 0; j < multi.length; j++) {
+      if (used.has(j)) continue;
+      const sc = overlap(it.name_ar, multi[j].q);
+      if (sc > bestScore) { bestScore = sc; best = j; }
+    }
+    if (best >= 0 && bestScore >= 0.5) { assign.set(k, multi[best]); used.add(best); }
   }
   const lines = c.items.map((it, k) => {
     const m = assign.get(k) || null;
@@ -68,8 +73,8 @@ async function runOne(c) {
     else if (cp) { verdict = 'wrong'; why = (m && m.match_reason) || 'wrong_product'; }
     else if (m) { verdict = 'asked'; why = m.match_reason || 'asked'; }
     else if (asks.some((a) => overlap(it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_in_text'; }
-    else { verdict = 'missing'; why = 'not_in_reply'; }
-    const source = verdict === 'missing' ? 'تقطيع' : (verdict === 'wrong' || verdict === 'unexpected_match') ? 'مطابقة' : (verdict === 'asked' && !ok) ? 'مطابقة' : null;
+    else { verdict = 'unaligned'; why = 'no_line_for_item'; }
+    const source = verdict === 'unaligned' ? 'تقطيع' : (verdict === 'wrong' || verdict === 'unexpected_match') ? 'مطابقة' : (verdict === 'asked' && !ok) ? 'مطابقة' : null;
     const misplaced = !!(m && k + 1 < c.items.length && c.items[k + 1].transform !== 'vague' && overlap(c.items[k + 1].name_ar, m.q) > overlap(it.name_ar, m.q));
     const p = it.id ? info.get(Number(it.id)) : null;
     const name = p ? String(p.name_ar) : '';
