@@ -23,6 +23,15 @@ const FILLER_BACK = /\s*(?:من\s+غير\s+\S+|بدون\s+\S+|بس|كده|لو\s
 const REPLACE_PREFIX = /^بدل\s+\S+\s+/u;
 // فروق كلام مصري بتغيّر اسم المنتج: الوش = الوجه، الشفايف = الشفاه، الزور = الحلق.
 const DIALECT = [['للوش','للوجه'],['الوش','الوجه'],['وش','وجه'],['الشفايف','الشفاه'],['شفايف','شفاه'],['الزور','الحلق'],['زور','حلق']];
+// حارس البند الطويل: جملة الوصف بتتقص عند «اللي/التي» وجاي بعدها كلام مش اسم منتج.
+function trimClause(q) {
+  let x = q;
+  const rel = /\s+(?:اللي|الي|التي|اللى)\s+/u.exec(x);
+  if (rel && rel.index > 0) x = x.slice(0, rel.index);
+  // صفات مقاس/حجم في الآخر مش جزء من اسم المنتج
+  x = x.replace(/\s+(?:الكبيرة|الصغيرة|الكبير|الصغير|الوسط|الوسطاني)$/u, '');
+  return x.trim();
+}
 function undialect(q) { let x = q; for (const [a, b] of DIALECT) x = x.split(a).join(b); return x; }
 
 function stripQty(part) {
@@ -88,7 +97,7 @@ export function segmentSentence(sentence, isProduct, isTok) {
   }
   return merged
     .map((part) => {
-      const c = clean(undialect(part));
+      const c = clean(trimClause(undialect(part)));
       if (QUESTION_RE.test(c.q)) return { q: c.q, qty: null, question: true };
       const sq = stripQty(c.q);
       return { q: sq.q, qty: c.qty || sq.qty };
