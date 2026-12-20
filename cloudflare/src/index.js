@@ -2631,8 +2631,9 @@ async function symptomRows(env, sym, limit = 6) {
               const qty = qtyOf(f.qty);
               cartItems.push({ merchant_id: Number(row.merchant_id), product_id: Number(row.id), qty });
               totalCents += Number(row.price_cents) * qty;
-            } else if (f.product) {
-              askList.push(f);           // «تقصد كذا؟» — اسم عام أو سعر مش متاح
+            } else {
+              // كل بند ماوصلش للسلة بيروح سؤال — حتى لو البحث مارجّعش صف. البند مبيختفيش.
+              askList.push(f);
             }
           }
           // المتجر من محتوى السلة: واحد → هو، أكتر من واحد → null (فاتورة واحدة، توصيل واحد).
