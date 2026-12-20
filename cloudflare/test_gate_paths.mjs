@@ -55,5 +55,9 @@ ok('worker: GATE_MODE موجود', /GATE_MODE\s*=\s*String\(env\.GATE_MODE/.test
 ok('worker: الافتراضي off (ترشيح عادي)', /env\.GATE_MODE \|\| 'off'/.test(wrk));
 ok('worker: block لسه متاح', /GATE_MODE === 'block'/.test(wrk));
 ok('worker: warn بيضيف سطر مش بيمنع', /gateWarn && r && !r\.error/.test(wrk));
+
+// ٦) جملة مفيهاش اسم منتج: الرد مايقولش «لقيت». القاعدة حتمية في الـworker، مش في الـprompt.
+ok('worker: قاعدة «مفيش اسم = مفيش لقيت»', /reason === 'name' \|\| h\.reason === 'not_available'/.test(wrk));
+ok('worker: الصفوف بتتشال في الحالة دي', /r\.held = \[\];/.test(wrk));
 if (bad.length) { console.log(bad.length + ' فشل'); for (const b of bad) console.log('  ' + b); process.exit(1); }
 console.log(pass + ' فحص نجحوا — ALL PASS');

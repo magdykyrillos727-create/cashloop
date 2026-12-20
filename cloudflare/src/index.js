@@ -2466,6 +2466,15 @@ async function handle(req, env, url) {
       }
       // A spoken request leaves its tools and their counts in the console and nothing else: not the words the
       // customer said, not the recording, not the rows it matched.
+      // جملة مفيهاش اسم منتج: الرد مابيقولش «لقيت». الـmatch بيرجّع الصف reason='name' وclosest.score=0
+      // (أقرب حاجة في الفهرس، مش مطابقة)، والموديل كان بيحوّلها لـ«لقيت ابو قوس لبن مبخر». القاعدة دي
+      // حتمية في الكود، مش في الـprompt: مفيش صف حقيقي → الرد يقول مفيش، والصفوف ماتتعرضش.
+      if (r && !r.error && Array.isArray(r.held) && r.held.length
+          && !(r.items || []).length && !((r.suggestions || r.results || []).length)
+          && r.held.every((h) => h && (h.reason === 'name' || h.reason === 'not_available'))) {
+        const line = 'مفيش عندنا الاسم ده بالظبط. لو تعرف اسم المنتج قوللي وأنا أجيبه.';
+        r.answer = line; r.spoken = line; r.held = [];
+      }
       // warn: التحذير سطر جنب الترشيح، مش منع — الترشيح بيفضل زي ما هو.
       if (gateWarn && r && !r.error) {
         const line = 'لو الأعراض شديدة أو مستمرة، راجع دكتور.';
