@@ -814,7 +814,11 @@ async function coverageIds(tokens, fresh, mid){
 // as HTML falls back to the shards, so the fast path can never become a broken one.
 let RROWS = null, RROWS_P = null;
 const RFIELDS = ['name_ar','price_cents','image_url','category','unit','in_stock'];
+// r.json ملف ٨.٥ ميجا: أول قراءة له في كل عزل بتكلّف ٥٠–١٣٠ مللي CPU (JSON.parse + ٤٨,٧٠٠ object)
+// والحد ١٠ مللي. الشاردر p/<bucket>.json موجود وبيقرا ١-٣ bucket لكل طلب — نفس البيانات.
+const USE_R_ROWS = false;
 function rRowsReady(){
+  if(!USE_R_ROWS) return Promise.resolve(null);
   if(!RROWS_P) RROWS_P = j('/data/r.json').then(m => {
     if(!m || typeof m !== 'object' || Array.isArray(m) || !Object.keys(m).length) { RROWS = null; return null; }
     const o = {};

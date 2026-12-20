@@ -2586,6 +2586,32 @@ async function symptomRows(env, sym, limit = 6) {
                   // الفهرس المقلوب: تقاطع قوايم (name ١.٠ · name_en ٠.٨ · ingredient ٠.٦) بدل مسح LIKE.
                   // القسم والقسم الفرعي مش بيسترجعوا — ترجيح بس.
                   let cands = [];
+                  // مسار الاستعلام الواحد (SQL_RETR=1): كل الحساب في D1 — التغطية والسكور بـidf —
+                  // والـWorker بيستقبل ٤٠ صف بس. مفتاح للمقارنة على نفس المجموعة قبل ما يبقى الأساسي.
+                  if (String(env.SQL_RETR || '0') === '1') {
+                    try {
+                      const rt = [...new Set(toksOf(f.q))].slice(0, 8);
+                      const phS = rt.map(() => '?').join(',');
+                      const rq = await env.DB.prepare(
+                        `SELECT p.product_id AS id,
+                                SUM(t.idf * (CASE p.field WHEN 'name' THEN 1.0 WHEN 'name_en' THEN 0.8 WHEN 'skel' THEN 0.7 ELSE 0.6 END) * MIN(3, p.tf)) AS score,
+                                COUNT(DISTINCT p.token) AS cov
+                         FROM postings p JOIN tokens t ON t.token = p.token
+                         JOIN products pr ON pr.id = p.product_id
+                         WHERE p.token IN (${phS}) AND p.field IN ('name','name_en','ingredient','skel')
+                           AND pr.in_stock = 1 AND pr.price_cents > 0
+                         GROUP BY p.product_id ORDER BY cov DESC, score DESC LIMIT 40`).bind(...rt).all();
+                      const ids = ((rq && rq.results) || []).map((r) => Number(r.id));
+                      if (ids.length) {
+                        const phI = ids.map(() => '?').join(',');
+                        const pr = await env.DB.prepare(
+                          `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE id IN (${phI})`).bind(...ids).all();
+                        const byId = new Map(((pr && pr.results) || []).map((r) => [Number(r.id), r]));
+                        cands = ids.map((id) => byId.get(id)).filter(Boolean);
+                        HAS_POSTINGS = true;
+                      }
+                    } catch (e) { cands = []; }
+                  }
                   const allToks = toksOf(f.q);
                   const ph2 = allToks.map(() => '?').join(',');
                   // تسامح الغلطة الإملائية: توكن مش في الفهرس → أقرب توكن بمسافة حرف واحد.
@@ -2682,7 +2708,7 @@ async function symptomRows(env, sym, limit = 6) {
                     const q3 = await env.DB.prepare(
                       `SELECT id, merchant_id, name_ar, price_cents, in_stock, category FROM products WHERE in_stock=1 AND price_cents>0 AND id IN (${ph3})`).bind(...topIds).all();
                     const byId = new Map(((q3 && q3.results) || []).map((r) => [Number(r.id), r]));
-                    cands = topIds.map((id) => byId.get(id)).filter(Boolean).map((r) => ({ ...r, score: sc.get(Number(r.id)) || 0 }));
+                    if (String(env.SQL_RETR || '0') !== '1') cands = topIds.map((id) => byId.get(id)).filter(Boolean).map((r) => ({ ...r, score: sc.get(Number(r.id)) || 0 }));
                   }
                   if (!cands.length && HAS_POSTINGS === true) {
                     const where = words.map(() => 'name_ar LIKE ?').join(' AND ');
