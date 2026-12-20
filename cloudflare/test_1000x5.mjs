@@ -69,6 +69,7 @@ if (process.env.SQL_RETR) env.SQL_RETR = process.env.SQL_RETR;
 if (process.env.FTS_DEBUG) env.FTS_DEBUG = process.env.FTS_DEBUG;
 if (process.env.FTS_LIM) env.FTS_LIM = process.env.FTS_LIM;
 if (process.env.FTS_W) env.FTS_W = process.env.FTS_W;
+if (process.env.FTS_TABLE) env.FTS_TABLE = process.env.FTS_TABLE;
 const all = db.prepare("SELECT id, merchant_id, name_ar, category, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND name_ar IS NOT NULL AND length(name_ar)>=6").all();
 const byCat = new Map();
 for (const r of all) { const c = r.category || 'عام'; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(r); }

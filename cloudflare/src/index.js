@@ -2596,10 +2596,15 @@ async function symptomRows(env, sym, limit = 6) {
                   // FTS5 (SQL_RETR=2): الجدول موجود في D1 أصلًا (products_fts على name_search،
                   // migration 0008 + 0010)، فمفيش جداول جديدة ولا كتابات — والاستعلام بيرجّع ٤٠ صف.
                   // ترتيب المحاولات: AND على كل التوكنز ← AND من غير الأرقام ← AND بأطول ٣ توكنز ← OR.
-                  if (String(env.SQL_RETR || '0') === '2') {
+                  if (String(env.SQL_RETR || '2') === '2') {
                     const FILL = new Set(['عايز','محتاج','لو','سمحت','من','فضلك','بص','يا','عم','والله','انا',
                       'واقف','عند','الفرع','ممكن','هات','ليا','كمان','معايا','دلوقتي','بعدين','و','او']);
                     const FLIM = Number(env.FTS_LIM || 40);
+                    // عمودين (عربي/إنجليزي) بوزن bm25 بدل العمود الواحد: FTS_TABLE=2 و FTS_W="10,3".
+                    const FTBL = String(env.FTS_TABLE || '1') === '2' ? 'products_fts2' : 'products_fts';
+                    const FW = String(env.FTS_W || '').split(',').map(Number).filter((n) => Number.isFinite(n));
+                    const ORD = FTBL === 'products_fts2' && FW.length ? `bm25(${FTBL}, ${FW[0]}, ${FW[1] || 1})` : 'rank';
+                    const FTQ = (lim) => `SELECT rowid AS id FROM ${FTBL} WHERE ${FTBL} MATCH ? ORDER BY ${ORD} LIMIT ${lim}`;
                     const base = toksOf(f.q).filter((t) => t.length > 1 && !FILL.has(t));
                     const uniq = [...new Set(base)];
                     // الفهرس (migration 0010) شايل الكلمة **من غير «ال»**: «الشاي» اتخزنت «شاي».
@@ -2626,7 +2631,7 @@ async function symptomRows(env, sym, limit = 6) {
                       const mq = set.map(grp).join(' AND ');
                       try {
                         const fr = await env.DB.prepare(
-                          'SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? ORDER BY rank LIMIT ' + FLIM).bind(mq).all();
+                          FTQ(FLIM)).bind(mq).all();
                         const got = ((fr && fr.results) || []).map((r) => Number(r.id));
                         if (got.length) { ids = got; mqUsed = mq; break; }
                       } catch (e) { RETR_ERR.fts++; }
@@ -2635,7 +2640,7 @@ async function symptomRows(env, sym, limit = 6) {
                       const mq = uniq.map(grp).join(' OR ');
                       try {
                         const fr = await env.DB.prepare(
-                          'SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? ORDER BY rank LIMIT ' + Math.min(FLIM, 20)).bind(mq).all();
+                          FTQ(Math.min(FLIM, 20))).bind(mq).all();
                         ids = ((fr && fr.results) || []).map((r) => Number(r.id));
                         if (ids.length) mqUsed = mq + ' [OR]';
                       } catch (e) { RETR_ERR.fts++; }
@@ -2662,7 +2667,7 @@ async function symptomRows(env, sym, limit = 6) {
                         top3: cands.slice(0, 3).map((c) => c.name_ar), ids });
                     }
                   }
-                  if (String(env.SQL_RETR || '0') === '1') {
+                  if (String(env.SQL_RETR || '2') === '1') {
                     try {
                       const rt = [...new Set(toksOf(f.q))].slice(0, 8);
                       const phS = rt.map(() => '?').join(',');
@@ -2692,7 +2697,7 @@ async function symptomRows(env, sym, limit = 6) {
                   // ABLATE لازم يكون بره الغلاف: كان متعرّف جوه مسار postings، ووضع FTS كان بيضرب
                   // ReferenceError عند AB.has('form') → اللوب يقع كله والعنصر يروح سؤال. ده كان سبب ٥٥.٥٪.
                   const AB = new Set(String(env.ABLATE || '').split(',').map((x) => x.trim()).filter(Boolean));
-                  if (String(env.SQL_RETR || '0') !== '2') {
+                  if (String(env.SQL_RETR || '2') !== '2') {
                   const allToks = toksOf(f.q);
                   const ph2 = allToks.map(() => '?').join(',');
                   // تسامح الغلطة الإملائية: توكن مش في الفهرس → أقرب توكن بمسافة حرف واحد.
@@ -2787,7 +2792,7 @@ async function symptomRows(env, sym, limit = 6) {
                     const q3 = await env.DB.prepare(
                       `SELECT id, merchant_id, name_ar, price_cents, in_stock, category FROM products WHERE in_stock=1 AND price_cents>0 AND id IN (${ph3})`).bind(...topIds).all();
                     const byId = new Map(((q3 && q3.results) || []).map((r) => [Number(r.id), r]));
-                    if (String(env.SQL_RETR || '0') !== '1') cands = topIds.map((id) => byId.get(id)).filter(Boolean).map((r) => ({ ...r, score: sc.get(Number(r.id)) || 0 }));
+                    if (String(env.SQL_RETR || '2') !== '1') cands = topIds.map((id) => byId.get(id)).filter(Boolean).map((r) => ({ ...r, score: sc.get(Number(r.id)) || 0 }));
                   }
                   if (!cands.length && HAS_POSTINGS === true) {
                     const where = words.map(() => 'name_ar LIKE ?').join(' AND ');
