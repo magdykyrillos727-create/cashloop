@@ -2553,8 +2553,10 @@ async function symptomRows(env, sym, limit = 6) {
               askList.push(f);           // «تقصد كذا؟» — اسم عام أو سعر مش متاح
             }
           }
+          // المتجر من محتوى السلة: واحد → هو، أكتر من واحد → null (فاتورة واحدة، توصيل واحد).
+          const cartMids = new Set(cartItems.map((i) => Number(i.merchant_id) || 0));
           const cartOut = cartItems.length
-            ? { merchant_id: cartItems[0].merchant_id, items: cartItems } : null;
+            ? { merchant_id: cartMids.size === 1 ? Number([...cartMids][0]) || null : null, items: cartItems } : null;
           const spoken = cartItems.length
             ? `حطيت ${cartItems.length} في السلة من ${items.length}، الإجمالي ${(totalCents / 100).toFixed(2)} جنيه.`
               + (askList.length ? ` وفي ${askList.length} محتاجين تأكيد: ` + askList.map((f) => f.q).join('، ') + '.' : '')
