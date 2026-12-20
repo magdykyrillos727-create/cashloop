@@ -66,13 +66,22 @@ function stripQty(part) {
     : WORD_NUM[raw];
   // رقم كبير من غير وحدة ومش في أول البند = جزء من اسم المنتج («بنادول ٥٠٠»، «ايبوبروفين ٤٠٠»)
   if (!hasUnit && !atStart && n > 99) return { q: part.trim(), qty: null };
+  // **قاعدة الكمية المعتمدة (قرار كيرلس ٢٠ ديسمبر)**: الرقم كمية بس لو
+  // (أ) في أول البند ومعاه كلمة وحدة، أو (ب) مكتوب بالحروف (اتنين/تلاتة/نص)، أو
+  // (ج) معاه وحدة والبند فيه كلمات تانية. غير كده الرقم جزء من الاسم — «نان اوبتي برو 2»،
+  // «حياة مياه 1.5 لتر»، «Baby Joy Size 3»، «6 قطع استربس».
+  const spelled = !/^[\d٠-٩]/.test(String(raw));
+  const others = (part.slice(0, m.index) + ' ' + part.slice(m.index + m[0].length))
+    .replace(/[^\p{L}]+/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  const qtyOk = (atStart && hasUnit) || spelled || (hasUnit && others.length > 0);
+  if (!qtyOk) return { q: part.trim(), qty: null };
   // الرقم اللي جزء من الاسم مش كمية: ملزوق بحروف («25مجم»)، أو بعده وحدة قياس/جرعة
   // («500 جم»، «10 مل»، «2 مجم/مل»)، أو رقم+وحدة في آخر البند (حجم العلبة مش عدد).
   // الرقم جزء من الاسم لو قبله شرطة أو كلمة مقاس: «لمار كريمة طهي - 1 لتر»، «مقاس 5 - 58 قطعة».
   // من غير الحاجز ده «1 لتر» بيتشال ككمية، والبند يطابق عبوة تانية — منتج غلط مش سؤال.
   const before = part.slice(0, m.index);
   // آخر كلمة قبل الرقم: «رقم التصميم 5»، «مقاس 5»، «كود 12» — الرقم خاصية مش كمية.
-  const attrBefore = /(?:^|\s)(?:-|–|—|\||مقاس|رقم|حجم|وزن|تصميم|التصميم|كود|الكود|موديل|الموديل|لون|اللون|شكل|الشكل|نمره|النمره)\s*$/u.test(before);
+  const attrBefore = /(?:^|\s)(?:-|–|—|\||مقاس|رقم|حجم|وزن|تصميم|التصميم|كود|الكود|موديل|الموديل|لون|اللون|شكل|الشكل|نمره|النمره|size|سايز)\s*$/iu.test(before);
   if (attrBefore) return { q: part.trim(), qty: null };
   const after = part.slice(m.index + m[0].length);
   const tail = after.replace(/[\s\-–—.|]+/gu, '');
@@ -433,6 +442,11 @@ export function decidePick(q, matched, cands, opts = {}) {
   // «فستان نسائي كم قصير - أخضر». الاسم المطابق حرفيًا مش دليل كفاية → سؤال.
   const isPrefixOf = (a, b) => b.nt.length > a.nt.length && a.nt.every((t, i) => b.nt[i] === t);
   const generic = list.filter((y) => y !== top && isPrefixOf(top, y)).length;
+  // **قرار ٢ (٢٠ ديسمبر)**: لو في صف في الكاتالوج اسمه بالحرف زي اللي العميل قاله — خده هو.
+  // السؤال بس لما مفيش صف بالاسم ده والنسخ الموصوفة موجودة.
+  const nameOf = (x) => normName(x.c.name_ar);
+  const exactRow = list.find((x) => nameOf(x) === qn);
+  if (exactRow) return { action: 'add', pick: exactRow.c, reason: 'exact_name_row', ratio, nameCov };
   if (ratio >= RATIO && nameCov >= COVER && generic < 2) return { action: 'add', pick: matched, ratio, nameCov };
   if (ratio >= RATIO && nameCov >= COVER && generic >= 2) return { action: 'ask', reason: 'generic_variant', ratio, nameCov, generic };
   // حارس العبوة: نفس المنتج بعبوات مختلفة → أرخص سعر وحدة، مش سؤال.

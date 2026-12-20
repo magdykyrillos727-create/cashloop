@@ -19,6 +19,8 @@ class Stmt {
 const kv = () => ({ get: async () => null, put: async () => {}, delete: async () => {}, list: async () => ({ keys: [] }) });
 const env = { DB: { prepare: (s) => new Stmt(db, s), batch: async () => [], exec: async (s) => db.exec(s) },
   SEARCH_CORE: '0', PHONE_REQUIRED: '0', GATE_MODE: 'off', MULTI_ITEMS: '1', FTS_DEBUG: '1', DEBUG: '1' };
+// عتبات قرار الاختيار من البيئة: نقيس التوليفات على نفس البنود من غير ما نلمس الكود.
+for (const k of ['PICK_RATIO', 'PICK_COVER', 'MATCH_VERIFY', 'LEGACY_MATCH']) if (process.env[k]) env[k] = process.env[k];
 for (const k of ['CACHE','KV','SESSIONS','CASHLOOP_BANK','BANK','BUCKET','R2','ASSETS']) env[k] = kv();
 
 const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')

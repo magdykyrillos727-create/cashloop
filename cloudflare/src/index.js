@@ -2848,7 +2848,7 @@ async function symptomRows(env, sym, limit = 6) {
                   if (best2) {
                     // قرار الاختيار (قرار كيرلس ٢٠ ديسمبر): نسبة سكور ١.٥ + تغطية اسم ٦٠٪ + حارس العبوة.
                     let dec = null;
-                    try { dec = decidePick(f.q, best2, cands); } catch (e) { dec = null; }
+                    try { dec = decidePick(f.q, best2, cands, { ratio: env.PICK_RATIO, cover: env.PICK_COVER }); } catch (e) { dec = null; }
                     f._pick = dec;
                     if (dec && dec.pick && Number(dec.pick.id) !== Number(best2.id)) best2 = dec.pick;
                     if (dec && dec.action === 'ask') {
@@ -2890,7 +2890,7 @@ async function symptomRows(env, sym, limit = 6) {
                   if (id && !cs.some((x) => x.id === id)) cs.push({ id, merchant_id: Number(r.merchant_id),
                     name_ar: r.name_ar, price_cents: Number(r.price_cents) });
                 }
-                try { dec = decidePick(f.q, cs[0], cs); } catch (e) { dec = null; }
+                try { dec = decidePick(f.q, cs[0], cs, { ratio: env.PICK_RATIO, cover: env.PICK_COVER }); } catch (e) { dec = null; }
                 f._pick = dec;
               }
               if (dec && dec.action === 'ask') { okAdd = false; f.match_reason = dec.reason; mi = { match: false, missing: [], reason: dec.reason }; }
