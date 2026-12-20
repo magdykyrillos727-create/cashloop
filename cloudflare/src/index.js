@@ -2566,10 +2566,39 @@ async function symptomRows(env, sym, limit = 6) {
           let totalCents = 0;
           const askList = [];
           for (const f of found) {
-            const row = f.product ? price[Number(f.product.product_id)] : null;
+            let row = f.product ? price[Number(f.product.product_id)] : null;
             // حارس المطابقة بعد الإضافة (طلب كيرلس): المنتج اللي في السلة نفسه بيتطابق مع البند،
             // بالكلمات المهمة والمرادفات. مش مطابق → مايدخلش السلة، يروح «تقصد كذا؟».
-            const mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' }) : { match: false, missing: [], reason: 'no_row' };
+            let mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' }) : { match: false, missing: [], reason: 'no_row' };
+            // استرجاع بالحرف: البحث بيرجّع نسخ قريبة وساعات مايجيبش الصف المطابق أصلًا.
+            // لو المرشح مش مطابق، بنسأل الكتالوج نفسه بالكلمات الطويلة + أرقام الجرعة.
+            if (!mi.match && String(env.MATCH_VERIFY || '1') !== '0') {
+              const words = toksOf(f.q).filter((t) => t.length >= 3).sort((a, b) => b.length - a.length).slice(0, 3);
+              const nums = (norm(f.q).match(/\d+([.,]\d+)?/gu) || []).slice(0, 3);
+              if (words.length) {
+                try {
+                  const where = words.map(() => 'name_ar LIKE ?').join(' AND ');
+                  const args = words.map((w) => '%' + w + '%');
+                  const q2 = await env.DB.prepare(
+                    `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND ${where} LIMIT 40`).bind(...args).all();
+                  const cands = ((q2 && q2.results) || []);
+                  let best2 = null;
+                  for (const c of cands) {
+                    if (nums.length && !nums.every((n) => norm(c.name_ar).includes(n))) continue;
+                    const m2 = matchItem(f.q, c.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' });
+                    if (m2.match) { best2 = c; break; }
+                  }
+                  if (best2) {
+                    price[Number(best2.id)] = best2;
+                    row = best2;
+                    f.product = { product_id: Number(best2.id), merchant_id: Number(best2.merchant_id),
+                      name_ar: best2.name_ar, price_cents: Number(best2.price_cents), image_url: f.product ? f.product.image_url : '' };
+                    f.exact = true;
+                    mi = { match: true, missing: [], reason: 'ok' };
+                  }
+                } catch (e) {}
+              }
+            }
             f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
             if (f.exact && mi.match && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0) {
               const qty = qtyOf(f.qty);
