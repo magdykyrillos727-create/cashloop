@@ -119,10 +119,13 @@ export function segmentSentence(sentence, isProduct, isTok) {
     // كلمة موجودة في الكتالوج بنفس شكلها («وريدي»، «وحدة») مش عطف: كانت «وريـدي» بتتقسم
     // لـ«و» + «ريدي»، والبند الأول «محلول ملح» يطابق صنف تاني (٥٠٠ مل بدل ٥ مل) ويدخل السلة.
     const wholeKnown = (isTok && isTok(t)) || (isProduct && isProduct(t)) || CATALOG.has(normName(t));
-    const shouldSplit = /^و/u.test(t) && t.length > 2 && !BRAND_W.test(t) && raw.length
+    // «وايتوال»: BRAND_W شافتها «وايت…» فمقسمتهاش، والاسم الحقيقي «ايتوال» والواو عطف —
+    // فبندين اتلزقوا في بند واحد وواحد منهم اختفى. عضوية الكتالوج تغلب قايمة البراندات.
+    const restIsCat = CATALOG.has(normName(rest)) && !CATALOG.has(normName(t));
+    const shouldSplit = /^و/u.test(t) && t.length > 2 && (!BRAND_W.test(t) || restIsCat) && raw.length
       && !WAW_STOP.has(t)
       && !wholeKnown
-      && (knownRest || !isProduct);
+      && (restIsCat || knownRest || !isProduct);
     if (shouldSplit) { raw.push(rest); continue; }
     if (raw.length) raw[raw.length - 1] += ' ' + t; else raw.push(t);
   }
