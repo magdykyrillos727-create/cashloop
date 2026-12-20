@@ -2583,8 +2583,39 @@ async function symptomRows(env, sym, limit = 6) {
                   let cands = [];
                   const allToks = toksOf(f.q);
                   const ph2 = allToks.map(() => '?').join(',');
+                  // تسامح الغلطة الإملائية: توكن مش في الفهرس → أقرب توكن بمسافة حرف واحد.
+                  const known = new Set();
+                  try {
+                    const kq = await env.DB.prepare(
+                      `SELECT DISTINCT token FROM postings WHERE token IN (${ph2})`).bind(...allToks).all();
+                    for (const r of ((kq && kq.results) || [])) known.add(r.token);
+                  } catch (e) { for (const t of allToks) known.add(t); }
+                  const lev1 = (a, b) => {
+                    if (Math.abs(a.length - b.length) > 1) return false;
+                    let i = 0, j = 0, d = 0;
+                    while (i < a.length && j < b.length) {
+                      if (a[i] === b[j]) { i++; j++; continue; }
+                      if (++d > 1) return false;
+                      if (a.length > b.length) i++;
+                      else if (b.length > a.length) j++;
+                      else { i++; j++; }
+                    }
+                    return d + (a.length - i) + (b.length - j) <= 1;
+                  };
+                  const fixes = new Map();
+                  for (const t of allToks.slice()) {
+                    if (known.has(t) || t.length < 4) continue;
+                    try {
+                      const nq = await env.DB.prepare(
+                        `SELECT DISTINCT token FROM postings WHERE length(token) BETWEEN ? AND ? AND substr(token,1,1) = ? LIMIT 800`)
+                        .bind(t.length - 1, t.length + 1, t.slice(0, 1)).all();
+                      const near = ((nq && nq.results) || []).map((r) => r.token).filter((x) => lev1(t, x));
+                      if (near.length) { allToks.push(near[0]); known.add(near[0]); fixes.set(t, near[0]); }
+                    } catch (e) {}
+                  }
+                  const ph2b = allToks.map(() => '?').join(',');
                   const pq = await env.DB.prepare(
-                    `SELECT product_id, field, tf FROM postings WHERE token IN (${ph2}) AND field IN ('name','name_en','ingredient') LIMIT 4000`).bind(...allToks).all();
+                    `SELECT product_id, field, tf FROM postings WHERE token IN (${ph2b}) AND field IN ('name','name_en','ingredient') LIMIT 4000`).bind(...allToks).all();
                   const AB = new Set(String(env.ABLATE || '').split(',').map((x) => x.trim()).filter(Boolean));
                   const sc = new Map();
                   for (const r of ((pq && pq.results) || [])) {
@@ -2613,12 +2644,14 @@ async function symptomRows(env, sym, limit = 6) {
                   for (const c of cands) {
                     if (nums.length && !nums.every((n) => norm(c.name_ar).includes(n))) continue;
                     if (qForm && !AB.has('form') && !norm(c.name_ar).includes(qForm.slice(0, 4))) continue;
-                    const m2 = matchItem(f.q, c.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' || AB.has('dose') });
+                    const qm = fixes.size ? String(f.q).split(' ').map((w) => fixes.get(w) || w).join(' ') : f.q;
+                    const m2 = matchItem(qm, c.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' || AB.has('dose') });
                     if (m2.match) { best2 = c; break; }
                   }
                   if (best2) {
                     price[Number(best2.id)] = best2;
                     row = best2;
+                    if (fixes.size) f.q = String(f.q).split(' ').map((w) => fixes.get(w) || w).join(' ');
                     f.product = { product_id: Number(best2.id), merchant_id: Number(best2.merchant_id),
                       name_ar: best2.name_ar, price_cents: Number(best2.price_cents), image_url: f.product ? f.product.image_url : '' };
                     f.exact = true;

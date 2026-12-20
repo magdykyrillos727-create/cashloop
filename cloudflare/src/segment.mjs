@@ -223,13 +223,32 @@ function doseCovered(want, got) {
 }
 
 // كل كلمة مهمة في البند لازم تكون في اسم المنتج أو في مرادفاتها من القاموس.
+// غلطة إملائية بحرف واحد: «بانادول» = «بنادول»، «فلكس» = «فليكس».
+function lev1(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++d > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  return d + (a.length - i) + (b.length - j) <= 1;
+}
+
 export function matchItem(q, productName, opts = {}) {
   const name = normName(productName);
   const toks = normName(q).split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
   if (!toks.length) return { match: false, missing: [], reason: 'empty' };
+  const nameToks = name.split(' ');
   const missing = toks.filter((t) => {
     const alts = SYN[t] || [t];
-    return !alts.some((a) => name.includes(a));
+    if (alts.some((a) => name.includes(a))) return false;
+    // تسامح حرف واحد للكلمات الطويلة بس (٤ حروف أو أكتر) — مش للوحدات ولا للأرقام.
+    if (t.length >= 4 && !opts.noTypo) return !nameToks.some((n) => n.length >= 4 && lev1(t, n));
+    return true;
   });
   // كلمة واحدة عامة («بيض») لازم تكون بداية الاسم، مش أي حتة فيه.
   if (toks.length === 1 && !missing.length && !name.startsWith(toks[0])) {

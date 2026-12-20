@@ -61,6 +61,19 @@ export function pickThree(q, candidates) {
   axes.sort((a, b) => b[1] - a[1]);
   const axis = axes[0][1] > 1 ? axes[0][0] : 'price';
 
+  // سعر الوحدة البعيد عن وسيط العيلة أكتر من ٤٠٪ ميتعرضش في الـ٣ (بيفضل في البحث العادي)،
+  // والزوج المتكرر (نفس البراند + نفس الجرعة + نفس السعر) بيتضغط لاختيار واحد.
+  const units = list.map((x) => x.unit_cents).filter((x) => x != null).sort((a, b) => a - b);
+  const median = units.length ? units[Math.floor(units.length / 2)] : null;
+  const brandOf = (n) => String(n || '').split(' ')[0];
+  const sane = list.filter((x) => median == null || x.unit_cents == null || Math.abs(x.unit_cents - median) / median <= 0.4);
+  const pool = [];
+  for (const x of (sane.length >= 2 ? sane : list)) {
+    const dup = pool.some((y) => brandOf(y.name_ar) === brandOf(x.name_ar) && y.dose === x.dose && y.price_cents === x.price_cents);
+    if (!dup) pool.push(x);
+  }
+  const list2 = pool.length >= 2 ? pool : [...list];
+  list.length = 0; list.push(...list2);
   const first = [...list].sort((a, b) => b.score - a.score)[0];
   const withUnit = list.filter((x) => x.unit_cents != null);
   const cheapest = (withUnit.length ? withUnit : list).filter((x) => x.product_id !== first.product_id)
@@ -93,7 +106,7 @@ export function pickThree(q, candidates) {
             (o.pack != null ? o.pack + ' ' + (o.form || 'قرص') : (o.dose || o.form || null)),
       preselected: i === 0,
     })),
-    more: Math.max(0, list.length - out.length),
+    more: Math.max(0, list.length - out.length), price_anomaly: median != null && list.some((x) => x.unit_cents != null && Math.abs(x.unit_cents - median) / median > 0.4),
   };
 }
 

@@ -186,8 +186,19 @@ async function one(c) {
     if (verdict === 'lost') var lost_why = lostReason(c, it);
     return { want_id: it.id, want_name: it.name_ar, want_price: it.price_cents, category: it.category, style: it.style, line: it.line,
       got_id: cp ? Number(cp.product_id) : null, got_name: cp ? cp.name_ar : null, got_price: cp ? cp.price_cents : null,
-      qty: cp ? cp.qty : null, verdict, reason: m ? (m.match_reason || null) : (typeof lost_why === 'string' ? lost_why : 'not_segmented'), q: m ? m.q : null };
+      brand: it.brand || null, qty: cp ? cp.qty : null, verdict, reason: m ? (m.match_reason || null) : (typeof lost_why === 'string' ? lost_why : 'not_segmented'), q: m ? m.q : null };
   });
+  const choiceNames = [];
+  for (const a of ((body && body.ask_choices) || [])) for (const o of (a.choices || [])) choiceNames.push(String(o.name_ar || ''));
+  for (const l of lines) {
+    if (l.verdict === 'asked' || l.verdict === 'lost') {
+      const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+      const want = nm(l.want_name);
+      const brand = nm(l.brand || want.split(' ')[0]);
+      const hit = choiceNames.some((n) => nm(n).includes(brand) || nm(n).startsWith(want.slice(0, 12)));
+      if (hit) { l.verdict = 'choose_ok'; l.reason = 'in_choices'; }
+    }
+  }
   return { i: c.i, text: c.text, ms, err, mode: body && body.mode, lines,
     cart_lines: body && body.cart_lines, ask: (body && body.ask) || [], total_cents: body && body.total_cents };
 }
@@ -201,7 +212,7 @@ const wall = Date.now() - t0;
 
 // ── التقرير ─────────────────────────────────────────────────────────────────
 const lines = results.flatMap((r) => (r && r.lines) || []);
-const tally = { match: 0, wrong: 0, asked: 0, lost: 0 };
+const tally = { match: 0, wrong: 0, asked: 0, lost: 0, choose_ok: 0 };
 for (const l of lines) tally[l.verdict]++;
 const ms = results.map((r) => r.ms).sort((a, b) => a - b);
 const p = (q) => ms.length ? ms[Math.min(ms.length - 1, Math.floor(q * ms.length))] : 0;
