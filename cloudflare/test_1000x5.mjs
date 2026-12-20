@@ -48,9 +48,14 @@ function buildLine(p, style) {
   return name;
 }
 function buildQuestion(lines) {
-  const joiner = pick([' و', ' وكمان ', ' ومعاهم ', ' وبعدين ']);
+  const JOIN = [' و', ' وكمان ', ' ومعاهم ', ' وبعدين '];
   let s = lines[0];
-  for (let i = 1; i < lines.length; i++) s += joiner + lines[i];
+  for (let i = 1; i < lines.length; i++) {
+    // اسم بيبدأ بـ«و» («وايت مناديل») بيتلزق بالعطف فيبقى «ووايت» — العطف بيتغيّر بدل ما الاسم يتشوه.
+    let joiner = pick(JOIN);
+    if (/^و/u.test(lines[i])) joiner = ' وكمان ';
+    s += joiner + lines[i];
+  }
   return s + pick(['', ' من فضلك', ' لو سمحت', '']);
 }
 
@@ -78,8 +83,17 @@ for (let i = 0; i < N; i++) {
     if (style === 'brand' && !uniqPrefix(p)) { for (let k = 0; k < 12; k++) { const q = pick(byCat.get(c)); if (uniqPrefix(q)) { p = q; break; } } if (!uniqPrefix(p)) style = 'plain'; }
     return { p, style };
   });
-  const lines = items.map((it) => buildLine(it.p, it.style));
-  gen.push({ i, text: buildQuestion(lines), items: items.map((it) => ({ id: it.p.id, merchant_id: it.p.merchant_id, name_ar: it.p.name_ar, category: it.p.category, price_cents: it.p.price_cents, style: it.style, line: buildLine(it.p, it.style) })) });
+  // البند بيتحسب مرة واحدة: buildLine فيها اختيار عشوائي، فلو اتنادات تاني بيطلع نص مختلف.
+  items.forEach((it) => { it.line = buildLine(it.p, it.style); });
+  const lines = items.map((it) => it.line);
+  const text = buildQuestion(lines);
+  // فحص المولّد: كل بند لازم يظهر حرفيًا في الجملة مرة واحدة — وإلا الحالة مستحيلة ومش بتتحسب.
+  const okGen = lines.every((l) => {
+    const at = text.indexOf(l);
+    return at >= 0 && text.indexOf(l, at + 1) === -1;
+  });
+  if (!okGen) { i--; continue; }
+  gen.push({ i, text, items: items.map((it) => ({ id: it.p.id, merchant_id: it.p.merchant_id, name_ar: it.p.name_ar, category: it.p.category, price_cents: it.p.price_cents, style: it.style, line: it.line })) });
 }
 
 
