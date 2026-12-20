@@ -22,7 +22,8 @@ function d1(sql) {
     r = execFileSync(WRANGLER[0], [...WRANGLER.slice(1), 'd1', 'execute', DB, '--remote', '--json', '--command', sql],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024 });
   } catch (e) {
-    const msg = String((e && (e.stderr || e.message)) || e);
+    // wrangler بيطبع خطأ الـAPI على stdout مش stderr — الاتنين لازم يتقرأوا.
+    const msg = String((e && (String(e.stdout || '') + String(e.stderr || '') + String(e.message || ''))) || e);
     // الحصة اليومية: مفيش فحص قبل ٠٠:٠٠ UTC. الفحص بيتأجل، مش بيفشل.
     if (/exceeded D1's free tier|row read limit|code: 7500/i.test(msg)) {
       console.log('⏳ الحصة اليومية لـD1 خلصت — الفحوصات بتتأجل لـ٠٠:٠٠ UTC (٢:٠٠ ص القاهرة). مفيش فحص اتنفّذ.');
