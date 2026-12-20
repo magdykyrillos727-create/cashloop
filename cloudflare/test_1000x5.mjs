@@ -64,6 +64,7 @@ const db = new Database(DBFILE, { readonly: true });
 const env = makeEnv(db);
 if (process.env.LEGACY === '1') env.LEGACY_MATCH = '1';
 if (process.env.ABLATE) env.ABLATE = process.env.ABLATE;
+if (process.env.SQL_RETR) env.SQL_RETR = process.env.SQL_RETR;
 const all = db.prepare("SELECT id, merchant_id, name_ar, category, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND name_ar IS NOT NULL AND length(name_ar)>=6").all();
 const byCat = new Map();
 for (const r of all) { const c = r.category || 'عام'; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(r); }
