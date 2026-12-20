@@ -44,7 +44,13 @@ for (const s of bank.symptoms || []) {
   // الحاجز بيتفعل لو فيه علامة شخص بكلمة كاملة، والـskel فيه كلمة محتوى (مش كلمة عامة زي «اسبوع» لوحدها).
   const strong = MARKER.test(fold(q));
   const contentful = words.length >= 2 || (words.length === 1 && words[0].length >= 5 && !['اسبوع', 'شهر', 'يومين', 'تلات', 'ايام'].includes(words[0]));
-  if (strong && contentful) enforced[k] = rec;
+  // المفتاح بيتخزن بالشكل اللي العميل بيقوله: مرة بالـ«ال» ومرة من غيرها. «الصداع النصفي» في الجدول،
+  // والعميل بيقول «عندي صداع نصفي» — نفس الحالة، لازم يتقفلوا بنفس المفتاح.
+  if (strong && contentful) {
+    enforced[k] = rec;
+    const bare = k.split(' ').map((w) => w.replace(/^ال/, '')).join(' ');
+    if (bare && bare !== k) enforced[bare] = rec;
+  }
   else review[k] = { ...rec, enforced: false };
 }
 
