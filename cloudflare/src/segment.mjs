@@ -132,7 +132,11 @@ export function segmentSentence(sentence, isProduct, isTok) {
   return merged
     .map((part) => {
       const c = clean(trimClause(undialect(part)));
-      if (QUESTION_RE.test(c.q)) return { q: c.q, qty: null, question: true };
+      // أداة السؤال بتتحسب سؤال لو هي في أول البند أو البند قصير (≤٣ كلمات). «سويسلاك بريميوم
+      // **ايه** آر لبن اطفال» كان بيتحسب سؤال لأن «ايه» جزء من اسم المنتج (A.R)، فالبند كله يتشال
+      // من غير أثر — العميل طلب ٥ حاجات والنظام رد على ٤.
+      const qm = QUESTION_RE.exec(c.q);
+      if (qm && (qm.index === 0 || normName(c.q).split(' ').length <= 3)) return { q: c.q, qty: null, question: true };
       const sq = stripQty(c.q);
       return { q: sq.q, qty: c.qty || sq.qty };
     })
