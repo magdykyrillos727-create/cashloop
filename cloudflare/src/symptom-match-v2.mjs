@@ -26,6 +26,25 @@ export function toks(s) {
   return out;
 }
 
+// تقسيم الكلمة الملزوقة: أجزاء كلها في القاموس، بأعلى تكرار. لو مفيش تقسيم كله في القاموس،
+// الكلمة بتفضل زي ما هي — الصفر أهون من الغلط الواثق («اتخن» مش «اختناق»).
+export function makeSplitter(vocab) {
+  const has = (w) => vocab.has(w);
+  function split(token) {
+    if (token.length < 6 || has(token)) return [token];
+    let best = null;
+    for (let i = 3; i <= token.length - 3; i++) {
+      const a = token.slice(0, i), b = token.slice(i);
+      if (has(a) && has(b)) {
+        const score = (vocab.get(a) || 0) + (vocab.get(b) || 0);
+        if (!best || score > best.score) best = { parts: [a, b], score };
+      }
+    }
+    return best ? best.parts : [token];
+  }
+  return split;
+}
+
 export function buildIndex(table) {
   const docs = [];
   for (const it of table.items || []) {
@@ -40,13 +59,16 @@ export function buildIndex(table) {
   const df = new Map();
   for (const d of docs) for (const t of d.tf.keys()) df.set(t, (df.get(t) || 0) + 1);
   const avg = docs.reduce((a, d) => a + d.len, 0) / Math.max(1, docs.length);
-  return { docs, df, avg, N: docs.length };
+  const vocab = new Map();
+  for (const d of docs) for (const [t, w] of d.tf) vocab.set(t, (vocab.get(t) || 0) + w);
+  return { docs, df, avg, N: docs.length, vocab, split: makeSplitter(vocab) };
 }
 
 const K1 = 1.2, B = 0.75;
 export function matchV2(index, text) {
   if (hasNegation(text)) return { negated: true, sid: null };
-  const q = toks(text);
+  // التقسيم بيتعمل دايمًا قبل المطابقة، مش كحل أخير لما التوكنز تبقى ≤ ٢
+  const q = toks(text).flatMap((t) => index.split(t));
   if (!q.length) return null;
   const scored = [];
   for (const d of index.docs) {

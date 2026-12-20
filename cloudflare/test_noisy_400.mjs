@@ -29,6 +29,17 @@ function run(fn) {
 }
 const v1 = run((q) => matchSymptom(table, q));
 const v2 = run((q) => matchV2(idx, q));
+let moved = 0, broke = 0;
+for (const r of bench) {
+  const a = matchSymptom(table, r.q), b = matchV2(idx, r.q);
+  const aNone = !a || (!a.sid && !a.clarify);
+  if (aNone && b && b.sid === expectOf(r.expected_sid)) moved++;
+  if (a && a.sid === expectOf(r.expected_sid) && (!b || b.sid !== expectOf(r.expected_sid))) broke++;
+}
+console.log(`انتقلوا من «صفر» لـ«صح»: ${moved} · كانوا صح وبقوا غلط: ${broke}`);
+const t1 = matchV2(idx, 'اتخن'), t2 = matchV2(idx, 'اليراضي');
+console.log('اتخن →', t1 && (t1.symptom || (t1.clarify ? 'سؤال: ' + t1.ask : 'صفر')));
+console.log('اليراضي →', t2 && (t2.symptom || (t2.clarify ? 'سؤال: ' + t2.ask : 'صفر')));
 const pct = (n) => (Math.round((n / bench.length) * 1000) / 10) + '%';
 console.log(`v1: صح ${v1.right} · غلط واثق ${v1.wrong} (${pct(v1.wrong)}) · مفيش مطابقة ${v1.none} · سؤال ${v1.clarify} (${pct(v1.clarify)})`);
 console.log(`v2: صح ${v2.right} · غلط واثق ${v2.wrong} (${pct(v2.wrong)}) · مفيش مطابقة ${v2.none} · سؤال ${v2.clarify} (${pct(v2.clarify)})`);
