@@ -140,7 +140,9 @@ export function segmentSentence(sentence, isProduct, isTok) {
       const sq = stripQty(c.q);
       return { q: sq.q, qty: c.qty || sq.qty };
     })
-    .filter((x) => x.q && x.q.length > 1);
+    // صفر إسقاط: البند القصير جدًا مايتشالش — بيرجع معلَّم عشان الرد يسأل عليه.
+    // الإسقاط الصامت كان بيخلّي العميل يطلب ٥ حاجات والنظام يرد على ٤ ويسكت.
+    .map((x) => ((x.q && x.q.length > 1) ? x : { q: String(x.q || '').trim() || '؟', qty: null, dropped: 'too_short' }));
 }
 
 export default segmentSentence;

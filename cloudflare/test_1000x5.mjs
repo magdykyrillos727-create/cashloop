@@ -70,6 +70,7 @@ if (process.env.FTS_DEBUG) env.FTS_DEBUG = process.env.FTS_DEBUG;
 if (process.env.FTS_LIM) env.FTS_LIM = process.env.FTS_LIM;
 if (process.env.FTS_W) env.FTS_W = process.env.FTS_W;
 if (process.env.FTS_TABLE) env.FTS_TABLE = process.env.FTS_TABLE;
+if (process.env.DEBUG) env.DEBUG = process.env.DEBUG;
 const all = db.prepare("SELECT id, merchant_id, name_ar, category, price_cents, in_stock FROM products WHERE in_stock=1 AND price_cents>0 AND name_ar IS NOT NULL AND length(name_ar)>=6").all();
 const byCat = new Map();
 for (const r of all) { const c = r.category || 'عام'; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(r); }
@@ -167,18 +168,31 @@ async function one(c) {
   const assign = new Map();
   // المحرك بيرجّع البنود بنفس ترتيب السؤال — لو العدد متساوي، الترتيب هو المرجع.
   if (multi.length === c.items.length) { multi.forEach((m, j) => assign.set(j, m)); }
-  for (let k = 0; k < c.items.length && multi.length !== c.items.length; k++) {
-    const want = toks(c.items[k].name_ar);
-    let best = -1, bestScore = 0;
-    multi.forEach((m, j) => {
-      if (used.has(j) || !m) return;
-      const got = new Set(toks(m.q));
+  // الرد بيرجّع البنود بترتيب السؤال. لو العدد مختلف، التوزيع لازم يكون **بترتيب الجملة** ومحاذاة
+  // متسلسلة: بند ملقاش سطر في الرد = «missing» صريح، مش سطر بند تاني يتلبّس عليه.
+  // (التوزيع القديم بأعلى تشابه كلمات كان بيسند سطر التيشيرت لبند اللبن ويطلع «wrong» كاذب.)
+  if (multi.length !== c.items.length) {
+    let j = 0;
+    for (let k = 0; k < c.items.length; k++) {
+      if (j >= multi.length) break;
+      const want = toks(c.items[k].name_ar);
+      const m = multi[j];
+      const got = new Set(toks(m && m.q));
       const hit = want.filter((t) => got.has(t)).length;
       const sc = hit / Math.max(1, Math.min(want.length, Math.max(1, got.size)));
-      if (sc > bestScore) { bestScore = sc; best = j; }
-    });
-    if (best >= 0 && bestScore >= 0.5) { used.add(best); assign.set(k, multi[best]); }
+      if (m && sc >= 0.5) { assign.set(k, m); j++; }
+    }
   }
+  // نص الأسئلة اللي الرد قالها: بند موجود فيه = اترد عليه (سؤال)، مش ناقص.
+  const askTexts = ((body && body.ask) || []).map((x) => String(x || ''));
+  const askSaid = (it) => {
+    const want = toks(it.name_ar);
+    return askTexts.some((a) => {
+      const got = new Set(toks(a));
+      const hit = want.filter((t) => got.has(t)).length;
+      return hit / Math.max(1, Math.min(want.length, Math.max(1, got.size))) >= 0.5;
+    });
+  };
   const lines = c.items.map((it, k) => {
     const m = assign.get(k) || null;
     const cp = m && m.cart_product ? m.cart_product : null;
@@ -188,6 +202,8 @@ async function one(c) {
     else if (cp) verdict = 'wrong';
     else if (cartIds.has(Number(it.id))) verdict = 'match';
     else if (m) verdict = 'asked';
+    else if (askSaid(it)) verdict = 'asked';           // البند اترد عليه في نص السؤال، مش في multi
+    else if (multi.length < c.items.length) verdict = 'missing';
     else verdict = 'lost';
     if (verdict === 'lost') var lost_why = lostReason(c, it);
     return { want_id: it.id, want_name: it.name_ar, want_price: it.price_cents, category: it.category, style: it.style, line: it.line,
@@ -198,7 +214,7 @@ async function one(c) {
   const choiceNames = [];
   for (const a of ((body && body.ask_choices) || [])) for (const o of (a.choices || [])) choiceNames.push(String(o.name_ar || ''));
   for (const l of lines) {
-    if (l.verdict === 'asked' || l.verdict === 'lost') {
+    if (l.verdict === 'asked' || l.verdict === 'lost' || l.verdict === 'missing') {
       const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
       const want = nm(l.want_name);
       const brand = nm(l.brand || want.split(' ')[0]);
@@ -219,7 +235,7 @@ const wall = Date.now() - t0;
 
 // ── التقرير ─────────────────────────────────────────────────────────────────
 const lines = results.flatMap((r) => (r && r.lines) || []);
-const tally = { match: 0, wrong: 0, asked: 0, lost: 0, choose_ok: 0 };
+const tally = { match: 0, wrong: 0, asked: 0, lost: 0, missing: 0, choose_ok: 0 };
 for (const l of lines) tally[l.verdict]++;
 const ms = results.map((r) => r.ms).sort((a, b) => a - b);
 const p = (q) => ms.length ? ms[Math.min(ms.length - 1, Math.floor(q * ms.length))] : 0;

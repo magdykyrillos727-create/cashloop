@@ -2503,7 +2503,17 @@ async function symptomRows(env, sym, limit = 6) {
       // مفيش كتابة في السلة هنا: المطابقة التامة بس هي اللي تدخل، والباقي «تقصد كذا؟».
       if (!b.audio && String(env.MULTI_ITEMS || '1') === '1' && gateSaid) {
         const segs = segmentSentence(gateSaid, null, null);
-        const items = segs.filter((x) => x && x.q && !x.question);
+        // ── صفر إسقاط ───────────────────────────────────────────────────────────
+        // العدّاد هو آلية التنفيذ نفسها: كل جزء خارج من التقطيع لازم يظهر في الرد (بند أو سؤال)،
+        // ولو دخل غير اللي خرج يبقى فيه عطل — بيتسجل، وبيبان في الرد لما DEBUG=1.
+        const tr = { in: segs.length, out: 0, drop: [] };
+        const items = segs.filter((x) => x && x.q && !x.question && !x.dropped);
+        for (const s of segs) {
+          if (!(s && s.q && !s.question && !s.dropped)) {
+            tr.drop.push({ text: String((s && s.q) || '').slice(0, 40),
+              why: (s && s.question) ? 'question' : (s && s.dropped) ? s.dropped : 'empty' });
+          }
+        }
         if (items.length >= 2) {
           const t0 = Date.now();
           // تطبيع بسيط: ة→ه · أإآ→ا · ى→ي، وكلمات الوحدة بتتشال («علبة بيض» = «بيض»).
@@ -2916,6 +2926,14 @@ async function symptomRows(env, sym, limit = 6) {
             return out;
           };
           // كل سؤال بيطلع بالشكل اللي المواصفة طلبته: choose | none — مش مصفوفة فاضية أبدًا.
+          // كل جزء اتشال قبل البحث بيرجع سؤال محدد بالبند نفسه — مش «معلش مفهمتكش» ومش سكوت.
+          for (const d of tr.drop) {
+            askList.push({ q: d.text || '؟', qty: null, match_reason: d.why === 'question' ? 'question' : 'not_understood', product: null });
+          }
+          tr.out = found.length + tr.drop.length;
+          if (tr.in !== tr.out) {
+            try { console.log(JSON.stringify({ e: 'drop', n: tr.in - tr.out })); } catch (x) {}
+          }
           const askChoices = [];
           for (const f of askList) {
             const cands = await nearChoices(f);
@@ -2938,6 +2956,7 @@ async function symptomRows(env, sym, limit = 6) {
             }),
             ask_choices: askChoices,
             ...(FTS_DEBUG ? { _retr_err: RETR_ERR } : {}),
+            ...(String(env.DEBUG || '0') === '1' ? { _trace: tr } : {}),
             matched: got.length, exact: exact.length, wanted: items.length,
             cart_lines: cartItems.length, ask: askList.map((f) => f.q), total_cents: totalCents,
             suggestions: askList.map((f) => f.product), results: [], items: [], held: [],
