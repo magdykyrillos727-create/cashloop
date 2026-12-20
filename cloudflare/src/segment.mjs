@@ -12,7 +12,7 @@
 const REQUEST_VERBS = /^(?:عايز|عاوز|عايزة|محتاج|محتاجة|هات|هاتي|أضف|اضف|ضيف|ضيفي|أريد|اريد|ابعت|ابعتلي)\s+/u;
 const SPLIT_RE = /\s*(?:و|مع|وكمان|وكل|وبرضه|وكذلك)\s+/u;
 // كلمات بتبدأ بـ«و» ومش عطف: قسم («والله»)، صفة («وحش»)، اسم منتج («ويفر»)، وأدوات.
-const WAW_STOP = new Set(['واحد','ولو','والله','وجع','ورق','وش','ودن','واقف','وصل','وسخ','وقف','وحش','ولا','واخد','ومع','وبرضه','وكمان','وكل','وفيه','وكان','واحدة','ويفر','وصلت','وقت']);
+const WAW_STOP = new Set(['واحد','ولو','والله','وجع','ورق','وش','ودن','واقف','وصل','وسخ','وقف','وحش','ولا','واخد','وفيه','وكان','واحدة','ويفر','وصلت','وقت']);
 // الرقم كمية بس لو معاه وحدة، أو ≤ ٩٩، أو في أول البند. «بنادول ٥٠٠» رقمه جزء من الاسم مش كمية.
 const QTY_RE = /(?:^|\s)(\d+|[٠-٩]+|اتنين|تلاتة|تلات|اربعة|أربعة|خمسة|خمس|ستة|ست|سبعة|سبع|تمان|تمانية|تسعة|تسع|عشرة|عشر)(\s*(?:كيلو|كجم|جرام|جم|علبة|علب|كيس|اكياس|أكياس|شريط|شرايط|زجاجة|زجاجتين|برطمان|كرتونة|قرص|اقراص|أقراص))?/u;
 const UNIT_RE = /كيلو|كجم|جرام|جم|علبة|علب|كيس|اكياس|أكياس|شريط|شرايط|زجاجة|زجاجتين|برطمان|كرتونة|قرص|اقراص|أقراص/u;
@@ -35,7 +35,10 @@ function stripQty(part) {
 }
 
 // isProduct(text) بترجّع true لو النص اسم منتج موجود فعلًا في الكتالوج.
-export function segmentSentence(sentence, isProduct) {
+// أداة سؤال أو نفي: المقطع ده مش بند سلة، حتى لو فيه اسم منتج.
+const QUESTION_RE = /(?:^|\s)(?:ايه|إيه|كام|فين|امتى|إمتى|ليه|هل|ازاي|إزاي|مفيش|مش|ولا|لسه|بينفع|بينفعش|أعرف|اعرف)(?:\s|\?|$)/u;
+
+export function segmentSentence(sentence, isProduct, isTok) {
   let s = String(sentence || '').trim().replace(REQUEST_VERBS, '');
   if (!s) return [];
   // العربي بيلزق الواو في الكلمة («وشيبسي»)، فالفصل لازم يكون على الكلمة اللي بتبدأ بـ«و»
@@ -43,11 +46,16 @@ export function segmentSentence(sentence, isProduct) {
   const toks = s.split(/\s+/).filter(Boolean);
   const raw = [];
   for (const t of toks) {
+    // عطف صريح: «وكمان» و«ومع» و«وبرضه» بتفصل، والكلمة نفسها مش بند
+    const CONJ = new Set(['وكمان','ومع','وبرضه','وكذلك','وكل']);
+    if (CONJ.has(t) && raw.length) { raw.push(''); continue; }
+    const rest = t.slice(1);
+    const knownRest = (isProduct && isProduct(rest)) || (isTok && isTok(rest));
     const shouldSplit = /^و/u.test(t) && t.length > 2 && raw.length
       && !WAW_STOP.has(t)
       && !(isProduct && isProduct(t))
-      && (!isProduct || isProduct(t.slice(1)) || isProduct('x'));
-    if (shouldSplit) { raw.push(t.slice(1)); continue; }
+      && (knownRest || !isProduct);
+    if (shouldSplit) { raw.push(rest); continue; }
     if (raw.length) raw[raw.length - 1] += ' ' + t; else raw.push(t);
   }
   // لمّ الأجزاء اللي بتكوّن مع بعضها اسم منتج معروف (الثنائي المقدّس)
@@ -57,7 +65,12 @@ export function segmentSentence(sentence, isProduct) {
     while (i + 1 < raw.length && isProduct && isProduct(cur + ' ' + raw[i + 1])) { cur = cur + ' ' + raw[i + 1]; i++; }
     merged.push(cur);
   }
-  return merged.map(stripQty).filter((x) => x.q && x.q.length > 1);
+  return merged
+    .map((part) => {
+      if (QUESTION_RE.test(part)) return { q: part.trim(), qty: null, question: true };
+      return stripQty(part);
+    })
+    .filter((x) => x.q && x.q.length > 1);
 }
 
 export default segmentSentence;
