@@ -163,7 +163,9 @@
       try {
         const r = await fetch(API + '/live/search?q=' + encodeURIComponent(q), { headers: session ? { authorization: 'Bearer ' + session } : {} });
         const j = await r.json();
-        items = j.items || [];
+        // الحاجز الطبي: escalate يعني صفر صفوف مهما كان الرد — الصفحة دي أداة فحص، وبتاخد نفس القاعدة.
+        items = j.escalate ? [] : (j.items || []);
+        if (j.escalate) addRow('tool', 'حاجز', j.say || 'الحالة دي محتاجة دكتور');
       } catch (e) { items = []; }
       addRow('tool', 'كتالوج', items.length
         ? items.map((i) => '• ' + i.name + ' — ' + (i.price_egp == null ? 'السعر عند الطلب' : i.price_egp + ' ج.م') + (i.shop ? ' (' + i.shop + ')' : '')).join('\n')
