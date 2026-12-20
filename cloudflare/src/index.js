@@ -2504,7 +2504,8 @@ async function symptomRows(env, sym, limit = 6) {
           const t0 = Date.now();
           // تطبيع بسيط: ة→ه · أإآ→ا · ى→ي، وكلمات الوحدة بتتشال («علبة بيض» = «بيض»).
           const norm = (x) => String(x || '').toLowerCase()
-            .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+            .replace(/[\u064B-\u065F\u0670\u0640]/gu, '')
+            .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ئ/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه')
             .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
           const UNIT = new Set(['علبه','علب','كيس','اكياس','شريط','شرايط','زجاجه','زجاجتين','برطمان','كرتونه','قرص','اقراص','كيلو','كجم','جرام','جم','لتر','ليتر','قطعه','قطع']);
           const toksOf = (x) => norm(x).split(' ').filter((t) => t.length > 1 && !UNIT.has(t));

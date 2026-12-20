@@ -9,9 +9,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS postings (token TEXT NOT NULL, field TEXT NO
   PRIMARY KEY (token, field, product_id)) WITHOUT ROWID`);
 db.exec('DELETE FROM postings');
 
-const norm = (x) => String(x || '').toLowerCase()
-  .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
-  .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+import { normName as norm } from '../src/segment.mjs';
 const FORMS = [['قرص', 'قرص'], ['اقراص', 'قرص'], ['أقراص', 'قرص'], ['كبسول', 'كبسولة'], ['كبسولة', 'كبسولة'],
   ['فيال', 'فيال'], ['امبول', 'امبول'], ['شراب', 'شراب'], ['معلق', 'معلق'], ['مرهم', 'مرهم'], ['كريم', 'كريم'],
   ['قطرة', 'قطرة'], ['قطره', 'قطرة'], ['لبوس', 'لبوس'], ['بخاخ', 'بخاخ'], ['جل', 'جل'], ['لوشن', 'لوشن'],

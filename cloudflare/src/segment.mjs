@@ -147,8 +147,10 @@ const UNITWORDS = new Set(['علبه','علب','كيس','اكياس','شريط',
   'كرتونه','قرص','اقراص','كيلو','كجم','جرام','جم','لتر','ليتر','قطعه','قطع','نص','ربع','نصف']);
 
 export function normName(x) {
+  // تطبيع حتمي واحد للفهرس والسؤال مع بعض: مش fuzzy، ده بيخلي «جهينه» و«جهينة» نفس التوكن.
   return String(x || '').toLowerCase()
-    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[\u064B-\u065F\u0670\u0640]/gu, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ئ/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه')
     .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
