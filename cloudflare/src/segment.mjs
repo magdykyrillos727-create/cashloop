@@ -10,9 +10,12 @@
 // اللي بيرجع: [{ q, qty }] بترتيب الجملة. مفيش تخمين منتج هنا — التقطيع بس.
 
 import { CATALOG_TOKENS } from './catalog-tokens.js';
+import { CATALOG_NAMES } from './catalog-names.js';
 // كلمات الكتالوج نفسها، على مستوى الموديول: صفر استعلام في الطلب (الملف مبني من build_postings).
 // عضوية الكتالوج تغلب أي تخمين: «وريدي» و«ايه» كلمات منتجات، مش عطف ولا أداة سؤال.
 const CATALOG = new Set(CATALOG_TOKENS.split('\n'));
+// أسماء منتجات كاملة: لو المدى كله اسم منتج موجود، يبقى مش عطف — مهما كان فيه «و» أو «+» أو «،».
+const NAMES = new Set(CATALOG_NAMES.split('\n'));
 export { CATALOG_TOKENS };
 // «معايا طلب:» و«طلب:» كانوا بيفضلوا في البند الأول فيرفض المطابقة — أكبر سبب فشل في المصفوفة.
 const REQUEST_VERBS = /^(?:(?:معايا|عندي|عندنا)\s+طلب\s*:?\s*|طلب\s*:?\s*|عايز|عاوز|عايزة|محتاج|محتاجة|هات|هاتي|أضف|اضف|ضيف|ضيفي|أريد|اريد|ابعت|ابعتلي)\s+/u;
@@ -143,7 +146,8 @@ export function segmentSentence(sentence, isProduct, isTok) {
     // الجزء الحالي «خلص» لو فيه حجم/عدد أو شرطة: «…بالقشطة - 240 جم» خلص، فـ«ولبن» بند جديد.
     // «سعودي دبوس دجاج متبل بالبيض» لسه مكمّل، فـ«والبقسماط» جزء من الاسم.
     const curDone = /(\d+\s*(?:جم|مل|مجم|مج|كجم|كيلو|لتر|قرص|كبسول|قطعه|قطعة|شريط|كيس|اكياس|فيال|امبول|عبوه|علبه)|[-|])/u.test(cur);
-    const shouldSplit = /^و/u.test(t) && t.length > 2 && (!BRAND_W.test(t) || restIsCat) && raw.length
+    const spanIsName = NAMES.has(normName(cur + ' ' + t)) || NAMES.has(normName(cur + ' ' + rest));
+    const shouldSplit = !spanIsName && /^و/u.test(t) && t.length > 2 && (!BRAND_W.test(t) || restIsCat) && raw.length
       && !WAW_STOP.has(t)
       && (!wholeKnown || (curDone && restKnown))
       && (CONJ.has(t) || curDone || !/^وال/u.test(t) || curWords <= 2)
