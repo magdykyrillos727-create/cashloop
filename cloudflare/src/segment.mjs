@@ -343,12 +343,17 @@ const DOSE_CLASS = [
 ];
 const DOSE_WORDS = /((?:\d+(?:\.\d+)?)|(?:\.\d+))\s*(مجم|مج|مكجم|ميكروجرام|mg|جم|جرام|g|مل|مليلتر|ml|وحدة\s*دولية|iu|قرص|اقراص|أقراص|كبسولة|كبسولات|فيال|امبول|امبولات|أمبول|قطعة|قطع|فلتر|باكو|سرنجة|سرنجه|شريط)/giu;
 function arDigits(x) { return String(x).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))); }
+const COUNT_UNIT = new Set(['قرص','اقراص','كبسوله','كبسولات','فيال','امبول','امبولات','قطعه','قطع',
+  'فلتر','باكو','سرنجه','شريط','علبه','علب','كيس','اكياس','ساشيه','شيت','لاصق','لصقات','لبوس','تحاميل','حقنه']);
+const STRENGTH_UNIT = new Set(['مجم','مج','مكجم','ميكروجرام','mg','جم','جرام','g','مل','مليلتر','ml',
+  'لتر','كجم','كيلو','iu','وحده','وحدات','%','٪']);
+
 export function doseSig(text) {
-  // توحيد الوحدات: الكتلة بالملليجرام، الحجم بالملليلتر، العدد كما هو. «100mg = 0.1g = 100000mcg».
-  const MASS = { 'مجم': 1, 'مج': 1, 'mg': 1, 'مكجم': 0.001, 'ميكروجرام': 0.001, 'جم': 1000, 'جرام': 1000, 'g': 1000 };
-  const VOL = { 'مل': 1, 'مليلتر': 1, 'ml': 1 };
+  const MASS = { 'مجم':1,'مج':1,'mg':1,'مكجم':0.001,'ميكروجرام':0.001,'جم':1000,'جرام':1000,'g':1000 };
+  const VOL  = { 'مل':1,'مليلتر':1,'ml':1 };
   const out = new Set();
-  const t = arDigits(text);
+  const t = arDigits(String(text || ''));
+
   const RANGE = /(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(مجم|مج|mg|مكجم|ميكروجرام|جم|جرام|g|مل|مليلتر|ml)/giu;
   let m;
   while ((m = RANGE.exec(t))) {
@@ -357,6 +362,7 @@ export function doseSig(text) {
     const f = MASS[u] !== undefined ? MASS[u] : VOL[u] !== undefined ? VOL[u] : 1;
     out.add('range:' + k + ':' + (lo * f) + '-' + (hi * f));
   }
+
   DOSE_WORDS.lastIndex = 0;
   while ((m = DOSE_WORDS.exec(t))) {
     const num = Number(String(m[1]).startsWith('.') ? '0' + m[1] : m[1]);
@@ -365,6 +371,18 @@ export function doseSig(text) {
     if (MASS[unit] !== undefined) { cls = 'mg'; f = MASS[unit]; }
     else if (VOL[unit] !== undefined) { cls = 'ml'; f = VOL[unit]; }
     out.add(cls + ':' + +(num * f).toFixed(6));
+  }
+
+  const toks = normName(t).split(' ').filter(Boolean);
+  for (let i = 0; i < toks.length; i++) {
+    if (!COUNT_UNIT.has(toks[i])) continue;
+    for (let j = i + 1; j <= Math.min(i + 3, toks.length - 1); j++) {
+      if (COUNT_UNIT.has(toks[j])) break;
+      if (/^\d+([.,]\d+)?$/.test(toks[j])) {
+        if (!STRENGTH_UNIT.has(toks[j + 1] || '')) out.add('count:' + Number(toks[j].replace(',', '.')));
+        break;
+      }
+    }
   }
   return out;
 }
