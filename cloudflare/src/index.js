@@ -2941,7 +2941,11 @@ async function symptomRows(env, sym, limit = 6) {
             // **حارس واحد على المسارين**: البند ممكن يوصله مطابق من بحث assistant.js قبل
             // ما الاسترجاع هنا يشتغل، فقرار الاختيار كان بيتخطى (نفس العطل: مسارين لسلوك واحد).
             // كل بند بيدخل السلة بيعدّي decidePick، سواء جه من فوق أو من تحت.
-            let okAdd = !!(f.exact && mi.match && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0);
+            // **الحكم للمطابقة مش لاختبار النص الفرعي**: البند الإملائي («ساسا» ← «ساكسا») عدّى
+            // matchItem بالجرعة والرقم والهوية، لكن `f.exact` (كل كلمة حرفيًا جوه الاسم) قال لأ،
+            // فالبند كان يروح سؤال وهو مطابق. matchItem هو الحارس، وهو الأشد.
+            if (mi.match && row) f.exact = true;
+            let okAdd = !!(mi.match && row && Number(row.in_stock) !== 0 && Number(row.price_cents) > 0);
             if (okAdd) {
               let dec = f._pick || null;
               if (!dec) {
