@@ -2508,10 +2508,64 @@ async function symptomRows(env, sym, limit = 6) {
         if (g && GATE_MODE === 'block') return json(gateAnswer(g.sid, g.red_flag || null));
         if (g) gateWarn = { sid: g.sid, red_flag: g.red_flag || null };
       }
+      // تقسيم جملة من غير أدوات عطف («بنادول لبن بيض»): مفيش علامة نفصل عندها، فبناخد
+      // **أطول تطابق على اسم منتج موجود فعلاً**. استعلام واحد على الجملة كلها بيرجّع مرشحين،
+      // وبعدها مطابقة نصية في JS — مش استعلام لكل موضع (ده كان هيكلّف ١٠٠ استعلام للجملة).
+      const splitByCatalog = async (txt) => {
+        const nrm = (x) => String(x || '').toLowerCase()
+          .replace(/[\u064B-\u065F\u0670\u0640]/gu, '')
+          .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ئ/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه')
+          .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+        const toks = nrm(txt).split(' ').filter(Boolean);
+        if (toks.length < 4) return null;
+        // **مقيس:** استعلام FTS على الجملة كلها بيرجع صفر صفوف (AND على كلمات كتير).
+        // فبناخد نوافذ ٣ كلمات كل خطوتين، بحد أقصى ٨ استعلامات للجملة.
+        const rows = [];
+        for (let i = 0; i + 2 < toks.length && i < 16; i += 2) {
+          let r = [];
+          try { r = await searchProducts(env, toks.slice(i, i + 3).join(' '), 8, { cheap: true }); } catch (e) { r = []; }
+          for (const x of r || []) rows.push(x);
+          if (rows.length >= 40) break;
+        }
+        const spans = [];
+        for (const r of rows || []) {
+          const rt = nrm(r.name_ar || r.name).split(' ').filter(Boolean);
+          if (rt.length < 2) continue;
+          // أطول مقطع في الجملة بيساوي أول كلمات اسم المنتج (٢ على الأقل)
+          let best = 0;
+          for (let k = Math.min(rt.length, toks.length); k >= 2 && !best; k--) {
+            const head = rt.slice(0, k).join(' ');
+            for (let i = 0; i + k <= toks.length; i++) {
+              if (toks.slice(i, i + k).join(' ') === head) { spans.push({ i, k }); best = k; break; }
+            }
+          }
+        }
+        if (!spans.length) return null;
+        spans.sort((a, b) => a.i - b.i || b.k - a.k);
+        const cuts = [];
+        let end = -1;
+        for (const sp of spans) { if (sp.i >= end) { cuts.push(sp); end = sp.i + sp.k; } }
+        if (cuts.length < 2) return null;
+        const out = [];
+        let cur = 0;
+        for (const c of cuts) {
+          if (c.i > cur) out.push(toks.slice(cur, c.i).join(' '));
+          out.push(toks.slice(c.i, c.i + c.k).join(' '));
+          cur = c.i + c.k;
+        }
+        if (cur < toks.length) out.push(toks.slice(cur).join(' '));
+        return out.filter((q) => q.length > 1).map((q) => ({ q }));
+      };
       // جملة فيها أكتر من منتج: تتقطّع لبنود، وكل بند ياخد بحثه بالتوازي.
       // مفيش كتابة في السلة هنا: المطابقة التامة بس هي اللي تدخل، والباقي «تقصد كذا؟».
       if (!b.audio && String(env.MULTI_ITEMS || '1') === '1' && gateSaid) {
-        const segs = segmentSentence(gateSaid, null, null);
+        let segs = segmentSentence(gateSaid, null, null);
+        // جملة من غير أداة عطف: التقطيع بيرجع بند واحد بالجملة كلها. بنحاول أطول تطابق
+        // على الكتالوج؛ لو لقينا بندين على الأقل بنستخدمهم، وإلا نسيب التقطيع زي ما هو.
+        if (segs.filter((x) => x && x.q && !x.question && !x.dropped).length < 2) {
+          const alt = await splitByCatalog(gateSaid).catch(() => null);
+          if (alt && alt.length >= 2) segs = alt;
+        }
         // ── صفر إسقاط ───────────────────────────────────────────────────────────
         // العدّاد هو آلية التنفيذ نفسها: كل جزء خارج من التقطيع لازم يظهر في الرد (بند أو سؤال)،
         // ولو دخل غير اللي خرج يبقى فيه عطل — بيتسجل، وبيبان في الرد لما DEBUG=1.

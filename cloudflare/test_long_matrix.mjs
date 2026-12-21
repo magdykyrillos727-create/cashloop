@@ -61,7 +61,13 @@ async function runOne(c) {
     body = await (await worker.fetch(req, env, { waitUntil() {}, passThroughOnException() {} })).json();
   } catch (e) { err = String((e && e.message) || e); }
   const ms = Date.now() - t0;
-  const multi = (body && body.multi) || [];
+  let multi = (body && body.multi) || [];
+  // **جملة بند واحد** مش بترجع `multi` خالص — بترجع `items` من مسار البند الواحد.
+  // من غير السطر ده، كل بند لوحده (mixed_script / brand_missing / short_1w) كان بيتحسب
+  // «سؤال» أو «بدون سطر» وهو متضاف صح في السلة.
+  if (!multi.length && c.items.length === 1 && body && Array.isArray(body.items) && body.items.length) {
+    multi = [{ q: c.text, cart_product: body.items[0], match_reason: 'single_path' }];
+  }
   const asks = (body && body.ask) || [];
   // محاذاة بأفضل تطابق مش بالترتيب الأعمى: كل بند ياخد أفضل سطر متاح (overlap ≥0.5).
   // سطر زيادة (بند اتقسم) بيتبلع كجزء، ومايزحلقش اللي بعده. بند مالوش سطر = unaligned مش ضايع.
