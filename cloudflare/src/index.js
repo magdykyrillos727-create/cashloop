@@ -2587,7 +2587,7 @@ async function symptomRows(env, sym, limit = 6) {
           && String(gateSaid).split(/\s+/u).filter(Boolean).length >= 5) {
           return json({ mode: 'multi', spoken: 'مش لاقي الطلب ده كله، تقصد إيه بالظبط؟',
             answer: 'مش لاقي الطلب ده كله، تقصد إيه بالظبط؟', multi: [], ask: ['مش لاقي الطلب ده كله، تقصد إيه بالظبط؟'],
-            dropped_ask: [`مش لاقي «${String(gateSaid).slice(0, 120)}»، تقصد إيه؟`],
+            dropped_ask: [`مش لاقي «${String(gateSaid)}»، تقصد إيه؟`],
             ask_choices: [], matched: 0, exact: 0, wanted: 1, cart_lines: 0, total_cents: 0,
             suggestions: [], results: [], items: [], held: [], recommendations: [], cart: null });
         }
