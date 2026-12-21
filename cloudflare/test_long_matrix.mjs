@@ -28,7 +28,9 @@ const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g,'ا').replac
 // تعريف «صح» بعد تعديل كيرلس (٢١ ديسمبر ١٠:٠٤): أي عبوة لنفس الـINN + نفس التركيز = صح.
 // البند نفسه لو مختلف (تركيز تاني/منتج تاني) يفضل غلط.
 const PACKWORDS = /^(قرص|اقراص|كبسوله|كبسولات|فيال|امبول|امبولات|شريط|شرايط|كيس|اكياس|علبه|عبوه|قطعه|قطع|لتر|جم|مل|مجم|مج|جرعه|اكياس)$/u;
-const baseOfName = (x) => nm(x).split(' ').filter((t) => t && !/^\d+([.,]\d+)?$/u.test(t) && !PACKWORDS.test(t)).join(' ');
+const baseOfName = (x) => nm(x).split(' ').filter((t) => t && !/^\d+([.,]\d+)?$/u.test(t) && !PACKWORDS.test(t))
+  .map((t) => t.replace(/^(وال|بال|لل|ال|و)/u, ''))
+  .join(' ');
 const doseOfName = (x) => (nm(x).match(/\d+([.,]\d+)?\s*(مجم|مج|mg|جم|جرام|g|مل|مليلتر|ml)/giu) || [])
   .map((s) => s.replace(/\s+/g, '').toLowerCase()).sort().join('|');
 const sameProduct = (a, b) => baseOfName(a) === baseOfName(b) && doseOfName(a) === doseOfName(b);

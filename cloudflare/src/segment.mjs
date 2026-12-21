@@ -458,10 +458,20 @@ export function decidePick(q, matched, cands, opts = {}) {
     && qt.every((t) => y.nt.some((n) => n === t || n.includes(t) || t.includes(n))));
   if (!qHasDistinct && (supersets.length >= 3 || Number(opts.total || 0) >= 3)) return { action: 'ask', reason: 'generic_many', ratio, nameCov, supersets: supersets.length };
   const exactRow = list.find((x) => nameOf(x) === qn);
-  // **(٢) تغطية كاملة**: كلمات البند == كلمات اسم المنتج بالعدد والنوع → ضيف. من غيرها أي منتج
-  // ليه نسخة بنكهة/ماركة فرعية بيقى سؤال، وده بيزوّد الأسئلة بدل ما يقللها.
-  const fullCover = list.find((x) => x.nt.length === qt.length
-    && qt.every((t) => x.nt.some((n) => n === t || n.includes(t) || t.includes(n))));
+  // **(٢) تغطية كاملة**: كلمات البند == كلمات اسم المنتج بالعدد → ضيف.
+  // ٣ فتحات من مراجعة جيمناي (٢١ ديسمبر): البند لازم ≥٢ كلمة (كلمة واحدة مبهمة دايماً)،
+  // والمقارنة multiset مش set («اوميجا ٣ ٣» ≠ «اوميجا ٣»)، وبتعدّي فحص المحل بعدين.
+  const cnt = (arr) => { const m = new Map(); for (const t of arr) m.set(t, (m.get(t) || 0) + 1); return m; };
+  const qtC = cnt(qt);
+  const sameMultiset = (nt) => {
+    const nc = cnt(nt);
+    if (nc.size !== qtC.size) return false;
+    for (const [k, v] of qtC) if ((nc.get(k) || 0) !== v) return false;
+    return true;
+  };
+  const fullCover = qt.length >= 2
+    ? list.find((x) => sameMultiset(x.nt) || (x.nt.length === qt.length && qt.every((t) => x.nt.some((n) => n === t || n.includes(t) || t.includes(n)))))
+    : null;
   if (fullCover) return { action: 'add', pick: fullCover.c, reason: 'full_coverage', ratio, nameCov };
   // **نفس الاسم في أكتر من محل** («بيتزا هوت دوج» في مطعم ٧ بـ١٦٠ وفي ٨ بـ١١٠): المحل بيغيّر
   // السعر والخدمة، فالاختيار مش آمن → سؤال. ده كان بيبان «فرق تطبيع» وهو غلط حقيقي.
@@ -503,7 +513,8 @@ export function decidePick(q, matched, cands, opts = {}) {
     return { action: 'add', pick: sized[0].c, reason: 'pack_cheapest', ratio, nameCov,
       size_cls: cls, size_n: sizeOf(sized[0].c.name_ar).n, group: group.length };
   }
-  return { action: 'ask', reason: nameCov < COVER ? 'name_coverage' : 'low_score_ratio', ratio, nameCov };
+  return { action: 'ask', reason: (nameCov < COVER && top.nt.some((n) => !qt.some((t) => n === t || n.includes(t) || t.includes(n))))
+    ? 'coverage_extra_words' : (nameCov < COVER ? 'name_coverage' : 'low_score_ratio'), ratio, nameCov };
 }
 
 export function suggestOne(q, candidates, opts = {}) {
