@@ -3324,7 +3324,15 @@ async function symptomRows(env, sym, limit = 6) {
             dropped_ask: [...coverageAsk, ...tr.drop.filter((d) => d.why !== 'question' && String(d.text || '').trim())
               .map((d) => `مش لاقي «${String(d.text).trim()}»، تقصد إيه؟`)],
             total_cents: totalCents,
-            suggestions: askList.map((f) => f.product), results: [], items: [], held: [],
+            suggestions: askList.map((f) => f.product), results: [],
+            // **السلة تظهر في `items` كمان (جيمناي ٢١ ديسمبر):** الوضع المتعدد كان بيرجّع
+            // `items: []` دايمًا والسلة في `cart.items` بس، فأي قارئ بيقرا `items` بيشوف سلة فاضية.
+            items: cartItems.map((it) => { const pr = price[Number(it.product_id)] || {};
+              return { product_id: Number(it.product_id), merchant_id: Number(it.merchant_id),
+                name: pr.name_ar || '', name_ar: pr.name_ar || '', price_cents: Number(pr.price_cents) || 0,
+                price: (Number(pr.price_cents) || 0) / 100, qty: Number(it.qty) || 1,
+                line_total: ((Number(pr.price_cents) || 0) * (Number(it.qty) || 1)) / 100 }; }),
+            held: [],
             recommendations: [], cart: cartOut, ms: Date.now() - t0,
           });
         }
