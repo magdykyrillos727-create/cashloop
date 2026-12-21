@@ -3184,8 +3184,10 @@ async function symptomRows(env, sym, limit = 6) {
               const qt = normName(String(f.q || '')).split(' ').filter(Boolean);
               if (!qt.length || !rawToks.length) return { start: null, end: null };
               let k = Math.min(ci, rawToks.length - 1);
-              while (k < rawToks.length && rawToks[k].t !== qt[0]) k++;
-              if (k >= rawToks.length) k = Math.min(ci, rawToks.length - 1);
+              // مطابقة أول توكن: تامة، وإلا بادئة ٤ حروف (التقطيع بيقصّ ويضيف حروف).
+              while (k < rawToks.length && rawToks[k].t !== qt[0] && !(qt[0].length >= 4 && rawToks[k].t.startsWith(qt[0].slice(0, 4)))) k++;
+              // مش لاقي = موضع مجهول. ما نختلقش موضع — الموضع الغلط أسوأ من مفيش موضع.
+              if (k >= rawToks.length) return { start: null, end: null };
               const start = rawToks[k] ? rawToks[k].s : null;
               ci = Math.min(rawToks.length - 1, k + Math.max(1, qt.length) - 1);
               const end = rawToks[ci] ? rawToks[ci].e : null;

@@ -91,17 +91,37 @@ async function runOne(c) {
   // **الأولوية القصوى: مواضع الحروف (start/end) اللي الرد بيرجّعها.** بند المصفوفة له موضع
   // معروف في نص الجملة (بنلاقي سطره بالبحث المتتابع)، والسطر بيرجّع موضعه — فالمحاذاة تداخل
   // حرفي، قطعية حتى لو بند سقط أو بند اتقسم.
-  const mspans = (() => { let cur = 0; return c.items.map((it) => { const i = c.text.indexOf(it.line, cur); if (i < 0) return null; cur = i + it.line.length; return { s: i, e: cur }; }); })();
-  const hasOff = multi.some((m) => Number.isInteger(m.start) && Number.isInteger(m.end));
-  if (hasOff && mspans.length && mspans.every(Boolean)) {
+  const mspans = (() => { let cur = 0; return c.items.map((it) => {
+    let i = c.text.indexOf(it.line, cur);
+    if (i < 0) { const t2 = String(it.line).split(/\s+/).slice(0, 2).join(' '); if (t2) i = c.text.indexOf(t2, cur); }
+    if (i < 0) return null;
+    const e = i + String(it.line).length; cur = e; return { s: i, e };
+  }); })();
+  // **المحاذاة بالمواضع لما تتوفر، والباقي بالتداخل النصي — ممنوع الترتيب الأعمى.**
+  // الترتيب الأعمى هو اللي كان بيزوّر «غلط» لما بند يسقط أو يتقسم.
+  const offLines = multi.filter((m) => Number.isInteger(m.start) && Number.isInteger(m.end));
+  if (offLines.length && mspans.length && mspans.some(Boolean)) {
     assign.clear();
-    for (const m of multi) {
+    const taken = new Set();
+    for (const m of offLines) {
       let best = -1, bestOv = 0;
       for (let k = 0; k < mspans.length; k++) {
+        if (!mspans[k] || taken.has(k)) continue;
         const ov = Math.min(m.end, mspans[k].e) - Math.max(m.start, mspans[k].s);
         if (ov > bestOv) { bestOv = ov; best = k; }
       }
-      if (best >= 0) assign.set(best, m);
+      if (best >= 0) { assign.set(best, m); taken.add(best); }
+    }
+    // السطور اللي مالهاش موضع: تتداخل نصيًا مع بند لسه فاضي، بحد ٠.٣٤ (مش ٠.٥ — السطر بيبقى أطول).
+    for (const m of multi) {
+      if (assign.size && [...assign.values()].includes(m)) continue;
+      let best = -1, bestSc = 0.34;
+      for (let k = 0; k < c.items.length; k++) {
+        if (taken.has(k)) continue;
+        const sc = overlap(c.items[k].line || c.items[k].name_ar, m.q);
+        if (sc > bestSc) { bestSc = sc; best = k; }
+      }
+      if (best >= 0) { assign.set(best, m); taken.add(best); }
     }
   }
   // **بعدها رقم البند اللي الرد نفسه بيرجعه** (item_index): محاذاة قطعية، صفر تشابه.
