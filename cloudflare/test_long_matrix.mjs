@@ -111,6 +111,7 @@ async function runOne(c) {
     const name = p ? String(p.name_ar) : '';
     return { pos: k + 1, group: c.group, want_id: it.id, want: it.name_ar, transform: it.transform,
       got: cp ? cp.name_ar : null, verdict, why, ok, source, misplaced, line: it.line, q: m ? m.q : null,
+      cand_id: m && m.cand ? m.cand.id : null, cand_name: m && m.cand ? m.cand.name : null,
       fts_n: (m && m._fts) ? m._fts.length : 0,
       cat: it.category, name_tokens: name ? name.split(/\s+/).length : null,
       has_digits: name ? /\d/.test(name) : null, has_latin: name ? /[A-Za-z]/.test(name) : null,

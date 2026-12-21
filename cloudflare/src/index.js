@@ -3207,6 +3207,9 @@ async function symptomRows(env, sym, limit = 6) {
                 cart_product: inCart ? { product_id: Number(row.id), name_ar: row.name_ar || f.product.name_ar,
                   price_cents: Number(row.price_cents), qty: inCart.qty } : null,
                 match: !!f.match, match_reason: f.match_reason || null, missing: f.missing || [],
+                // المرشح الأول اللي المحرك كان هيضيفه لو القرار قال «ضيف» — للقياس المضاد:
+                // كل سبب سؤال: كام منهم لو عدّى كان هيضيف صح وكام كان هيضيف غلط.
+                cand: f.product ? { id: Number(f.product.product_id), name: f.product.name_ar } : null,
                 ...(FTS_DEBUG ? { _fts: f._ftsIds || null, _q: f._ftsQ || null, _dbg: f._dbg || null,
                   _pick: f._pick ? { a: f._pick.action, r: f._pick.reason || null, ratio: f._pick.ratio === Infinity ? 999 : +(f._pick.ratio || 0).toFixed(2),
                     cov: +(f._pick.nameCov || 0).toFixed(2) } : null } : {}) };
