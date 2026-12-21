@@ -1,6 +1,8 @@
 // node cloudflare/test_no_product.mjs — الجمل اللي مفيهاش منتج لازم ترجع صفر اقتراحات.
 // المسار المقيس هو نفس اللي الصفحة بتسأله: POST /assistant/voice.
-const API = 'https://cashloop-api.cashloop.workers.dev';
+// **الاختبار على المرشّح مش على اللايف.** كان مربوط باللايف، فقياسه بيقيس اللي منشور
+// مش اللي بنصلحه — وده خلّى نتيجة الاختبار تتحرك مع النشر مش مع الكود.
+const API = process.env.CASHLOOP_API || 'https://cashloop-api.cashloop.workers.dev';
 const SENTENCES = [
   'عندي صداع نصفي', 'حاسس بتعب', 'مش قادر أنام', 'عندي برد', 'حاسس بدوخة',
   'بطني بتوجعني', 'عندي كحة', 'حرارتي عالية', 'حاسس بغثيان', 'رجلي بتوجعني',

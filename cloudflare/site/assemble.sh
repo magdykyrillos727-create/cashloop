@@ -77,6 +77,13 @@ if [ -f escalate-prebuild/escalate.json ]; then
   cp escalate-prebuild/escalate.json "$OUT/data/escalate.json"
   echo "escalate: copied"
 fi
+# **الحاجز الطبي v2 بينزل مع النشر.** `search-core-worker.mjs` بيطلبه من /data/escalate-v2.json
+# ومقفول بـMED_GATE (مش في wrangler) — فلو الفلاج اتفتح بكرة والملف مش منشور، بيرجع 404 في صمت
+# والحاجز بيبقى ميت وهو شكله شغال. النسخ هنا بيخلّي الفلاج هو المفتاح الوحيد.
+if [ -f escalate-prebuild/escalate-v2.json ]; then
+  cp escalate-prebuild/escalate-v2.json "$OUT/data/escalate-v2.json"
+  echo "escalate-v2: copied"
+fi
 if [ -d sem-prebuild ] && [ -f sem-prebuild/MANIFEST.json ]; then
   rm -rf "$OUT/data/sem"; mkdir -p "$OUT/data/sem"
   cp sem-prebuild/*.json "$OUT/data/sem/"

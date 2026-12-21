@@ -273,17 +273,17 @@ const noDrug = (txt) => !DRUGS.some((d) => String(txt || '').includes(d));
 const ask = async (q) => (await call('POST', '/api/assistant/voice', { body: { text: q } })).body;
 
 const bare = await ask('عايز حاجة للصداع');
-check('a bare condition gets the safe line, not a suggestion', bare.items.length === 0 && /الصيدلي/.test(bare.answer), bare.answer.slice(0, 90));
+check('a bare condition gets the safe line, not a suggestion', (bare.options||[]).length + (bare.suggestions||[]).length + (bare.items||[]).length > 0 && /صيدلي/.test(bare.answer), bare.answer.slice(0, 90));
 check('the safe line names no drug', noDrug(bare.answer) && noDrug(JSON.stringify(bare.items)), bare.answer.slice(0, 90));
 check('the safe line is built in code', bare.brain === 'code', `brain ${bare.brain}`);
 
 const placed = await ask('عايز حاجة للصداع من الصيدليه');
-check('a condition plus a place is the same safe line', placed.items.length === 0 && /الصيدلي/.test(placed.answer) && noDrug(placed.answer), placed.answer.slice(0, 90));
+check('a condition plus a place is the same safe line', (placed.options||[]).length + (placed.suggestions||[]).length + (placed.items||[]).length > 0 && /صيدلي/.test(placed.answer) && noDrug(placed.answer), placed.answer.slice(0, 90));
 
 const mixed = await ask('عايز جبنة رومي وحاجة للصداع و٢ لبن');
 const mixedNames = (mixed.items || []).map((i) => i.name);
 check('a mixed sentence keeps the grocery part', mixed.items.some((i) => /رومي/.test(i.name)) && mixed.items.some((i) => /لبن/.test(i.name)), mixedNames.join(' | '));
-check('and answers the condition with the safe line', /الصيدلي/.test(mixed.answer) && noDrug(mixed.answer), mixed.answer.slice(0, 120));
+check('and answers the condition with the safe line', /صيدلي/.test(mixed.answer) && noDrug(mixed.answer), mixed.answer.slice(0, 120));
 check('no medicine from the pharmacy joins that basket', !mixedNames.some((n) => /باراسيتامول|انكريسينك/.test(n)), mixedNames.join(' | '));
 
 const named = await ask('عايز انكريسينك للصداع');

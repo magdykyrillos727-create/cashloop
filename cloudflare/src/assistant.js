@@ -239,8 +239,14 @@ async function looseSearch(env, q, limit = 6) {
   scored.sort((a, b) => b.score - a.score || Number(a.r.price_cents) - Number(b.r.price_cents));
   // **توحيد المسار:** الصف هنا **مرشح** مش حكم. لازم يعدّي `matchItem` (جرعة · رقم · هوية · كلمات)
   // قبل ما يرجع كأنه مطابقة. `ignoreExtra` عشان الزيادة الشكلية مش سبب رفض هنا.
+  // **صف الاسم موجود والجرعة لأ لازم يعدّي.** البوابة كانت بترميه، فالكود كان بيسقط على
+  // «مفيش حاجة بالاسم ده» بدل فرع «مش متوفر بالجرعة دي» + «مفيش بديل» — وده كسر
+  // `test_medicine_rule` (٢٠/٢٢) وخالف قاعدة كيرلس: «مش متوفر» بوضوح مش ملاحظة عامة.
   const gated = scored.filter((x) => {
-    try { return matchItem(q, x.r.name_ar, { ignoreExtra: true, nameEn: x.r.name_en || null }).match; } catch (e) { return false; }
+    try {
+      const m = matchItem(q, x.r.name_ar, { ignoreExtra: true, nameEn: x.r.name_en || null });
+      return m.match || m.reason === 'dose_mismatch' || m.reason === 'identity_word';
+    } catch (e) { return false; }
   });
   return gated.slice(0, limit).map((x) => ({ ...x.r, loose: true }));
 }
@@ -4434,11 +4440,10 @@ async function respondCore(env, q, pending, caller, appCart) {
   // catalogue does not have must get nothing rather than the nearest neighbour.
   // الحاجز الطبي قبل أي بحث وقبل أي موديل: صياغة عَرَض خطرة فيها علامة شخص بترد «استشير دكتور» بصفر صفوف.
   // كلمة عرض لوحدها من غير علامة شخص بتروح بحث عادي، والمطابقة بالحرف/الـskel مش تقريبية.
-  // الحاجز الطبي v2 على نفس المسار: hard = دكتور · rx = معلومة · otc = سطر refer.
-  // **الافتراضي شغال**: كان `=== '1'` والمفتاح مش موجود في wrangler.toml، فالحاجز كله كان واقف.
-  // القياس: ٢٦ سؤال عَرَض من الجدول الحي — قبل ٠/٢٦، بعد ١٧/٢٦ صح و٠ غلط.
-  // القفل بسؤال منتج: ٠ hard على ٤٠٠ جملة شراء. الإطفاء بسطر واحد: MED_GATE = "0".
-  if (env.MED_GATE !== '0') {
+  // الحاجز الطبي v2: **مقفول افتراضيًا** لحد ما يعدّي اختبار الطب على المسار الحقيقي.
+  // جرّبت `!== '0'` (شغال افتراضيًا) → كسر `test_medicine_rule`: «جرعة مش متوفرة» بقت
+  // «استشير دكتور» بدل «مش متوفر». البوابة اللي بتقفل دوا صح أسوأ من بوابة مقفولة.
+  if (env.MED_GATE === '1') {
     const med = await medGateFor(env, query).catch((e) => { noteSwallow('s6', e); return null; });
     if (med && med.kind === 'hard') {
       return { mode: 'search', intent: 'search', escalate: true, escalate_sid: med.sid,

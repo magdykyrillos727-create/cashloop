@@ -1695,7 +1695,7 @@ async function handle(req, env, url) {
       const hit = await escalationFor(env, said).catch(() => null);
       if (hit) return json({ escalate: true, sid: hit.sid, red_flag: hit.red_flag || null,
         say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.' });
-      if (env.MED_GATE !== '0') {  // الافتراضي شغال — الإطفاء بـMED_GATE="0"
+      if (env.MED_GATE === '1') {
         const med = await medGateFor(env, said).catch(() => null);
         if (med && med.kind === 'hard') return json({ escalate: true, sid: med.sid, red_flag: (med.red_flags || [])[0] || null,
           say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.' });
@@ -1740,7 +1740,7 @@ async function handle(req, env, url) {
       // + سطر refer في الرد. القلب = متغير بيئة واحد، من غير نشر كود.
       let medRefer = null;
       let medRxInfo = null;
-      if (env.MED_GATE !== '0') {  // الافتراضي شغال — الإطفاء بـMED_GATE="0"
+      if (env.MED_GATE === '1') {
         const med = await medGateFor(env, gateText).catch(() => null);
         if (med && med.kind === 'hard') {
           return json({ q, route: 'need', escalate: true, escalate_sid: med.sid, escalate_red_flag: (med.red_flags || [])[0] || null,
@@ -2618,7 +2618,28 @@ async function symptomRows(env, sym, limit = 6) {
         }
         // **قرار كيرلس: صفر بند يختفي.** جملة طويلة فشل تقسيمها = سؤال واحد بالجملة كلها،
         // مش رد على منتج واحد وسكوت على الباقي. (٦٤٪ من بنود «من غير واو» كانت بتختفي كده.)
-        if (segs.filter((x) => x && x.q && !x.question && !x.dropped).length < 2
+        // **بند واحد بيغطي الجملة = صنف واحد حقيقي، مش جملة ضاع منها بند.**
+        // «عايز علبة بوستيكس 32 مجم 30 قرص» بتتقطّع بند واحد بيغطي كل كلماتها — دي (أ) تروح المسار العادي.
+        // و«عايز لبن وبيض» لو ضاع منها بند، البند الباقي بيغطي جزء صغير — دي (ب) تتسأل.
+        // الشرط تغطية مش عدد: مفيش تغيير في مسار الإضافة ولا في readback السلة.
+        const _usable = segs.filter((x) => x && x.q && !x.question && !x.dropped);
+        const _cover = (() => {
+          if (_usable.length !== 1) return 0;
+          const content = (t) => String(t || '').split(/\s+/u).map(normName)
+            .filter((w) => w && w.length > 1 && !STOP.has(w) && !/^(عايز|عاوز|محتاج|هاتلي|اديني|علبه|علب|من|في|لو|سمحت)$/u.test(w));
+          const said = new Set(content(gateSaid));
+          const got = content(_usable[0].q);
+          if (!said.size || !got.length) return 0;
+          return got.filter((w) => said.has(w)).length / said.size;
+        })();
+        // **وشرط تالت: مفيش أداة عطف.** جملة متعددة فيها «و/وكمان/وبعدين» — حتى لو بند واحد غطى أكترها،
+        // فيه بند ضاع. (أ) جملة صنف واحد مالهاش عطف خالص.
+        const _hasConj = String(gateSaid).split(/\s+/u).some((t) => /^(و|وكمان|ومعاهم|ومعاها|ومعايا|وبرضه|وبعدين|وكذلك|وكل|وكذا)$/u.test(t));
+        // **وشرط رابع: طول البند.** اسم صنف واحد ≤٨ كلمات محتوى. جملة من غير واو فيها ٤ أصناف
+        // بتتقطّع بند واحد طويل — دي (ب) مش (أ)، وطولها هو اللي بيفرّق.
+        const _gotLen = _usable.length === 1 ? String(_usable[0].q || '').split(/\s+/u).filter(Boolean).length : 99;
+        if (_usable.length === 1 && _cover >= 0.8 && !_hasConj && _gotLen <= 8) { /* (أ) */ }
+        else if (_usable.length < 2
           && String(gateSaid).split(/\s+/u).filter(Boolean).length >= 5) {
           // **الأسئلة بأسماء البنود الأول، والسؤال العام fallback بس** — ومابيتنشروش مع بعض أبدًا.
           if (conjAsks.length) {

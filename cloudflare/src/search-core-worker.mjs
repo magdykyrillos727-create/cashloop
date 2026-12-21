@@ -109,43 +109,40 @@ const escFold = (s) => String(s || '')
   .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
   .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
   .replace(/\s+/g, ' ').trim();
-// الحاجز الطبي v2 — من الجدول الحي، مش من ملف ظل.
-//
-// كان بيقرا /data/escalate-v2.json: ملف ٤٠٤ على اللايف، مصدره (bank_ar_v2) مش في الشجرة، وبيتكتب في
-// site/escalate-prebuild ومحدش بينسخه لـout/data. يعني الحاجز كله واقف: صفر قواعد شغالة.
-// الجدول المنشور /data/symptoms.json (٣٨٦ عَرَض) فيه نفس الحقول بالحرف: escalate · otc_class · rx_class ·
-// red_flags — وهو بيتقرا أصلاً في نفس الملف وبيتكاش ٦٠ ثانية. فالحاجز بقى قراءة من نفس الجدول:
-// مفيش ملف جديد، مفيش خطوة build، ومفيش ٤٠٤ تاني.
-//
-// نفس دلالات build_escalate_v2.mjs: escalate && مفيش otc = hard (صفر صفوف + استشير دكتور) ·
-// escalate && فيه otc = otc (بحث عادي + سطر refer) · rx_class = rx (معلومة، مش منع) · غير كده = مفيش حاجز.
-// لازم علامة شخص بكلمة كاملة: «اسهال» لوحدها بحث عادي.
-const MED_MARKERS = ['عندي','عندى','حاسس','حاسه','بقالي','بقالى','بقالها','بقاله','رجعلي','رجعلى','معايا',
-  'فيني','فيا','بكح','بوجعني','بيوجعني','وجعني','بقى لي','بقى لى','انا','أنا','مراتي','زوجتي','بترضع','برضع'];
+// الحاجز الطبي v2 (جدول ١٠٠ عَرَض): hard = صفر صفوف · rx = روشتة · otc = بحث عادي بسطر refer.
+// الملف منشور دايمًا (out/data/escalate-v2.json) بس مش بيتقرا غير لما MED_GATE=1 — لأن كل صفوفه
+// reviewed:false ولسه مستنية توقيع الصيدلي. القلب = متغير بيئة واحد.
+const MED = { table: null, at: 0 };
+async function medTable(env) {
+  if (MED.table && Date.now() - MED.at < 60000) return MED.table;
+  try {
+    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+    const r = await fetch(origin + '/data/escalate-v2.json');
+    MED.table = r && r.ok ? await r.json() : null;
+    MED.at = Date.now();
+  } catch (e) { MED.table = null; }
+  return MED.table;
+}
 export async function medGateFor(env, q) {
+  const t = await medTable(env);
+  if (!t) return null;
   const folded = escFold(q);
-  if (!folded) return null;
-  const hasMarker = MED_MARKERS.some((m) => new RegExp('(?:^|\\s)' + escFold(m) + '(?:\\s|$)').test(folded));
+  const markers = (t.markers || []).map(escFold);
+  const hasMarker = markers.some((m) => new RegExp('(?:^|\\s)' + m + '(?:\\s|$)').test(folded));
   if (!hasMarker) return null;
-  let sym = null;
-  try { sym = await symptomFor(env, q); } catch (e) { return null; }
-  // «تقصد كذا؟» مش حالة: مفيش حاجز على تخمين.
-  if (!sym || !sym.sid || sym.clarify) return null;
-  // **حارس الصياغة**: العَرَض لازم يكون **مقروء في السؤال كجملة**، مش توكن سايب جوه اسم صنف.
-  // القياس: من غير الحارس، ١٣ جملة من ٤٠٠ اتقفلت غلط — «صوديوم كلوريد محلول وريدي» → «تجلط وريدي»،
-  // «دي كساميثازون … ٥ امبولات» → «التهاب الجراب»، «نوكانديدا اقماع مهبلية» → «إفرازات مهبلية».
-  // الحارس: صياغة من جدول العَرَض نفسه موجودة **متلاصقة** في السؤال المطوي.
-  const row = ((SYM.table && SYM.table.items) || []).find((x) => x.sid === sym.sid) || null;
-  const phrases = [sym.symptom, ...((row && (row.phrasings || row.folded)) || [])]
-    .map((x) => escFold(x)).filter((x) => x && x.length >= 4);
-  const said = phrases.some((x) => folded.indexOf(x) >= 0);
-  if (!said) return null;
-  const otc = Array.isArray(sym.otc_class) ? sym.otc_class.filter(Boolean) : [];
-  const rx = Array.isArray(sym.rx_class) ? sym.rx_class.filter(Boolean) : [];
-  const red = Array.isArray(sym.red_flags) ? sym.red_flags : [];
-  if (sym.escalate && !otc.length) return { kind: 'hard', sid: sym.sid, symptom: sym.symptom, red_flags: red, targets: [] };
-  if (sym.escalate && otc.length) return { kind: 'otc', sid: sym.sid, symptom: sym.symptom, otc_class: otc, refer: red.slice(0, 2), rx_class: rx };
-  if (rx.length) return { kind: 'rx', sid: sym.sid, symptom: sym.symptom, rx_class: rx };
+  const filler = markers.concat(['من', 'في', 'علي', 'على', 'عن', 'مع', 'منذ']);
+  // مفاتيح محتملة: الجملة من غير علامات الشخص، ثم الجملة زي ما هي، ثم كل كلمة لوحدها
+  // («بترضع» علامة وبرضه مفتاح، و«حامل في الشهر» بيتطابق بكلمتين).
+  // الكلمة الواحدة بتتحسب مفتاح بس لو هي نفسها علامة شخص («حامل» · «بترضع») — وإلا كل «حرقان» في جملة
+  // كانت هتتحوّل لحالة، وده مش المطلوب.
+  const keys = [folded.split(' ').filter((w) => w && !filler.includes(w)).join(' '), folded,
+    folded.split(' ').filter((w) => w && !markers.includes(w)).join(' '),
+    ...folded.split(' ').filter((w) => markers.includes(w))].filter(Boolean);
+  const pick = (m) => (m ? keys.find((x) => m[x]) : null);
+  // الترتيب بالأمان: hard (مفيش دوا) → otc (فيه دوا بدون روشتة، وسطر refer) → rx (معلومة عرض، مش منع).
+  const hk = pick(t.hard); if (hk) return { kind: 'hard', ...t.hard[hk] };
+  const ok = pick(t.otc); if (ok) return { kind: 'otc', ...t.otc[ok] };
+  const rk = pick(t.rx); if (rk) return { kind: 'rx', ...t.rx[rk] };
   return null;
 }
 export async function escalationFor(env, q) {

@@ -169,7 +169,7 @@ const rec0 = await ask('رشحلي حاجة');
 check('«رشحلي حاجة» asks what for, it is not a medicine question', rec0.mode === 'question' && !/حبوب|شراب/.test(rec0.answer) && !/مفيش/.test(rec0.answer), rec0.answer);
 check('«رشحلي لبن» answers with the milk', /لبن جهينة/.test(names(await ask('رشحلي لبن'))));
 const cold1 = await ask('عندي رشح');
-check('a real runny nose (\"رشح\" as a word) still goes to the pharmacist guard, not a product search', /الصيدلي/.test(cold1.answer), cold1.answer);
+check('a real runny nose (\"رشح\" as a word) still goes to the pharmacist guard, not a product search', /صيدلي/.test(cold1.answer), cold1.answer);
 
 // 7. The basket, spoken. The app sends its basket with every sentence and takes the new one back.
 const basket = (b) => ({ items: (b.items || []).map((i) => ({ product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) });

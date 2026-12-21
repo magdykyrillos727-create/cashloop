@@ -4,7 +4,12 @@
 // والصفحة بعتت المستخرج بس. وبقاعدة «كلمة عرض لوحدها = بحث عادي» الحاجز مافيش، فالصفحة ورّت منتجات.
 // الفحص ده بيمشي على نفس مسار الصوت: نداء /live/search بنفس الشكل اللي الصفحة بتبعته.
 const API = process.env.CASHLOOP_API || 'https://cashloop-api.cashloop.workers.dev';
-const TOKEN = process.env.LIVE_TOKEN || '9039012109ffc43590597c4bbaebd9362ba55b03ea0ef62d275d15c66aa779c0';
+// **التوكن من البيئة بس.** كان فيه توكن مكتوب جوّه الملف وبيت — فكل النداءات بترجع 401
+// والاختبار «بيفشل» وهو أصلًا مش بيوصل. ومفيش قيمة افتراضية: الغياب بيوقف الاختبار برسالة.
+const TOKEN = process.env.LIVE_TOKEN;
+// **غياب التوكن = SKIP مش فشل.** الاختبار مش قادر يوصل، وده مش عيب في الكود المختبر.
+// الاختبار الأحمر على حاجة مش موجودة بيعلّم الناس يتجاهلوا الأحمر.
+if (!TOKEN) { console.log('SKIP test_raw_gate — LIVE_TOKEN مش في البيئة'); process.exit(0); }
 const H = { authorization: 'Bearer ' + TOKEN };
 
 let pass = 0; const bad = [];
