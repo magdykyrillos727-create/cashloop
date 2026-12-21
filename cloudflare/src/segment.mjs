@@ -283,6 +283,14 @@ const SYN = {
 const UNITWORDS = new Set(['علبه','علب','كيس','اكياس','شريط','شرايط','زجاجه','زجاجتين','برطمان',
   'كرتونه','قرص','اقراص','كيلو','كجم','جرام','جم','لتر','ليتر','قطعه','قطع','نص','ربع','نصف']);
 
+// **خطوة ١ (جيمناي ٢١ ديسمبر):** وحدات الجرعة كانت ناقصة من `UNITWORDS`، فبتتحسب
+// «كلمة مطلوبة» في `toks` و«كلمة زيادة» في `extra` في نفس الوقت. `STOP` = وحدات + وحدات جرعة.
+// `doseSig` يفضل شرط صلب زي ما هو — إحنا بس مش بنطالب بالكلمة مرتين.
+const DOSE_UNITS = new Set(['مجم','مج','مكجم','ميكروجرام','mg','جم','جرام','g','مل','مليلتر','ml',
+  'وحده','وحدات','iu','قرص','اقراص','كبسوله','كبسولات','فيال','امبول','امبولات','قطعه','قطع',
+  'فلتر','باكو','سرنجه','شريط']);
+const STOP = new Set([...UNITWORDS, ...DOSE_UNITS]);
+
 export function normName(x) {
   // تطبيع حتمي واحد للفهرس والسؤال مع بعض: مش fuzzy، ده بيخلي «جهينه» و«جهينة» نفس التوكن.
   return String(x || '').toLowerCase()
@@ -387,7 +395,7 @@ export function matchItem(q, productName, opts = {}) {
   // «record ١٧٥مل» كان بيرجع «ناقص كلمة» لأن record مش في الاسم العربي.
   const nameAll = (opts.nameEn && /[A-Za-z]/.test(String(q || '')))
     ? (name + ' ' + normName(opts.nameEn)).trim() : name;
-  const toks = normName(q).split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
+  const toks = normName(q).split(' ').filter((t) => t.length > 1 && !STOP.has(t));
   if (!toks.length) return { match: false, missing: [], reason: 'empty' };
   const nameToks = name.split(' ');
   const missing = toks.filter((t) => {
@@ -456,7 +464,7 @@ const GENERIC = new Set(NEUTRAL_RAW.map((t) => normName(t)));
   const tailToks = new Set(dashAt >= 0 ? normName(rawName.slice(dashAt + 1)).split(' ').filter(Boolean) : []);
   const extra = name.split(' ').filter((t) => {
     if (tailToks.has(t) && (SUFFIX_NEUTRAL.has(t) || /^[a-z0-9]{2,}$/i.test(t))) return false;
-    if (t.length <= 1 || UNITWORDS.has(t) || GENERIC.has(t) || /^\d+([.,]\d+)?$/u.test(t)) return false;
+    if (t.length <= 1 || STOP.has(t) || GENERIC.has(t) || /^\d+([.,]\d+)?$/u.test(t)) return false;
     if (GLUED.test(t)) return false;
     const base = stripAffix(t);
     // **الغلطة الحرفية على الجهتين**: «عبية» في البند و«عباية» في الاسم. جانب النقص كان بيسامح
