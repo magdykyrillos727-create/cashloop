@@ -442,6 +442,15 @@ export function matchItem(q, productName, opts = {}) {
     ? (name + ' ' + normName(opts.nameEn)).trim() : name;
   const toks = normName(q).split(' ').filter((t) => t.length > 1 && !STOP.has(t));
   if (!toks.length) return { match: false, missing: [], reason: 'empty' };
+  // **كود جيمناي (٢١ ديسمبر):** لو مفيش ولا كلمة واحدة مشتركة بين البند والاسم، ده مش منتج
+  // قريب — ده منتج مختلف. بيمنع «نودلز → رازيروكسبين» بنيويًا. `SYN` بتتحسب: لو فيه مرادف
+  // التقاطع مش صفر وده صح.
+  const nameToksSet = new Set(nameAll.split(' '));
+  const hitToks = toks.filter((t) => (SYN[t] || [t]).some((a) => nameToksSet.has(a)));
+  if (!hitToks.length) {
+    return { match: false, missing: toks.slice(0, 4), reason: 'no_token_overlap',
+      fails: [{ rule: 'no_token_overlap', words: toks.slice(0, 4) }] };
+  }
   const nameToks = name.split(' ');
   const missing = toks.filter((t) => {
     const alts = SYN[t] || [t];
