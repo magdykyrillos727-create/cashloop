@@ -72,7 +72,9 @@ async function runOne(c) {
     let best = -1, bestScore = 0;
     for (let j = 0; j < multi.length; j++) {
       if (used.has(j)) continue;
-      const sc = overlap(it.name_ar, multi[j].q);
+      // المحاذاة بمقطوعة الجملة اللي المستخدم قالها (it.line) مش بالاسم — البنود الصعبة
+      // (أول كلمة، حروف مقلوبة، سكربت مختلط) مش هتلاقي اسمها في q، والمحرك بينضّف q.
+      const sc = Math.max(overlap(it.name_ar, multi[j].q), it.line ? overlap(it.line, multi[j].q) : 0);
       if (sc > bestScore) { bestScore = sc; best = j; }
     }
     if (best >= 0 && bestScore >= 0.5) { assign.set(k, multi[best]); used.add(best); }
@@ -81,9 +83,9 @@ async function runOne(c) {
     const m = assign.get(k) || null;
     const cp = m && m.cart_product ? m.cart_product : null;
     let verdict, why, ok = false;
-    if (it.transform === 'vague') {
+    if (it.transform === 'vague' || it.transform === 'need' || it.expect === 'ask') {
       if (cp) { verdict = 'unexpected_match'; why = 'vague_landed_in_cart'; }
-      else if (asks.some((a) => overlap(it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_as_expected'; ok = true; }
+      else if (asks.some((a) => overlap(it.line || it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_as_expected'; ok = true; }
       else { verdict = 'missing'; why = 'vague_dropped'; }
     } else if (cp && Number(cp.product_id) === Number(it.id)) { verdict = 'match'; why = 'ok'; ok = true; }
     else if (cp && sameProduct(cp.name_ar, it.name_ar)) {
@@ -108,7 +110,7 @@ async function runOne(c) {
       why = same ? 'same_name_normalized' : ((m && m.match_reason) || 'wrong_product');
     }
     else if (m) { verdict = 'asked'; why = m.match_reason || 'asked'; }
-    else if (asks.some((a) => overlap(it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_in_text'; }
+    else if (asks.some((a) => overlap(it.line || it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_in_text'; }
     else { verdict = 'unaligned'; why = 'no_line_for_item'; }
     const source = verdict === 'unaligned' ? 'تقطيع' : (verdict === 'wrong' || verdict === 'unexpected_match') ? 'مطابقة' : (verdict === 'asked' && !ok) ? 'مطابقة' : null;
     const misplaced = !!(m && k + 1 < c.items.length && c.items[k + 1].transform !== 'vague' && overlap(c.items[k + 1].name_ar, m.q) > overlap(it.name_ar, m.q));
@@ -172,13 +174,28 @@ const catalog = {
   short_name: rate((l) => l.name_tokens <= 2),
   ingredient_empty: rate((l) => l.ingredient_empty), ingredient_present: rate((l) => !l.ingredient_empty),
 };
+// نوع التحويل × حجم الجملة (طلب كيرلس ٢١ ديسمبر): كل نوع لوحده.
+const byTypeLen = {};
+for (const r of results) {
+  for (const l of r.lines) {
+    const t = l.transform;
+    byTypeLen[t] = byTypeLen[t] || { items: 0, match: 0, asked: 0, wrong: 0, norm_diff: 0, match_pack: 0, unaligned: 0, unexpected_match: 0, other: 0, by_len: {} };
+    const b = byTypeLen[t];
+    b.items++;
+    if (b[l.verdict] === undefined) b.other++; else b[l.verdict]++;
+    const n = r.lines.length;
+    const L = b.by_len[n] = b.by_len[n] || { items: 0, match: 0, asked: 0, wrong: 0, norm_diff: 0, unaligned: 0 };
+    L.items++;
+    if (L[l.verdict] === undefined) L.other = (L.other || 0) + 1; else L[l.verdict]++;
+  }
+}
 const summary = {
   sentences: results.length, items: all.length, normal_items: normal.length, vague_items: all.length - normal.length,
   item_match_pct: +(100 * itemRate).toFixed(1),
   full_sentences: full, partial_sentences: partial, failed_sentences: failed,
   full_pct: +(100 * full / results.length).toFixed(1),
   expected_if_independent_5: +(Math.pow(itemRate, 5) * 100).toFixed(1),
-  by_group: byGroup, by_pos: byPos, by_len: byLen, catalog,
+  by_group: byGroup, by_pos: byPos, by_len: byLen, by_type_len: byTypeLen, catalog,
   by_source: all.filter((l) => l.source).reduce((a, l) => (a[l.source] = (a[l.source] || 0) + 1, a), {}),
   misplaced: all.filter((l) => l.misplaced).length,
   verdicts: all.reduce((a, l) => (a[l.verdict] = (a[l.verdict] || 0) + 1, a), {}),
