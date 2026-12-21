@@ -15,3 +15,4 @@ dist/
 # شرائح بنك الأسئلة: الأصل المضغوط متكومن (cloudflare/bank/qbank-src/qbank_hash256.tar.gz) والشرائح
 # بتتفك في البناء وتتنشر في out/. 53 ميجا خام مش متكومتين بقرار الوالد.
 cloudflare/data/qbank/
+cloudflare/bench/catalog.json
