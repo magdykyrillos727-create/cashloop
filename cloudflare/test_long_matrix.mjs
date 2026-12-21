@@ -128,7 +128,7 @@ async function runOne(c) {
       has_punct: name ? /[+.\-_/()%]/.test(name) : null,
       ingredient_empty: p ? !p.active_ingredient : null };
   });
-  return { text: c.text, group: c.group, len: c.len, ms, err, lines, ok: lines.filter((l) => l.ok).length, total: lines.length,
+  return { text: c.text, group: c.group, len: c.len, ms, err, no_waw: !!c.no_waw, self_fix: !!c.self_fix, lines, ok: lines.filter((l) => l.ok).length, total: lines.length,
     reply_qs: multi.map((m) => m.q), asks, trace: (body && body._trace) || null };
 }
 // **تحذير مقيس (٢١ ديسمبر):** `src/search-core-*.mjs` فيه حالة على مستوى الموديول
@@ -198,13 +198,22 @@ for (const r of results) {
     if (L[l.verdict] === undefined) L.other = (L.other || 0) + 1; else L[l.verdict]++;
   }
 }
+// فصل جمل «من غير واو» (٢٠٪ من المصفوفة) عن الباقي: التقطيع مش بيلاقي علامة يفصل عندها،
+// فده قياس ميزة معروفة مش عطل — ولازم يتحسب لوحده بدل ما يلوّث رقم الإجمالي.
+const byJoin = {};
+for (const r of results) {
+  const key = r.no_waw ? 'no_waw' : 'with_waw';
+  const b = byJoin[key] = byJoin[key] || { sentences: 0, items: 0, match: 0, asked: 0, wrong: 0, norm_diff: 0, unaligned: 0, missing: 0 };
+  b.sentences++;
+  for (const l of r.lines) { b.items++; if (b[l.verdict] === undefined) continue; b[l.verdict]++; }
+}
 const summary = {
   sentences: results.length, items: all.length, normal_items: normal.length, vague_items: all.length - normal.length,
   item_match_pct: +(100 * itemRate).toFixed(1),
   full_sentences: full, partial_sentences: partial, failed_sentences: failed,
   full_pct: +(100 * full / results.length).toFixed(1),
   expected_if_independent_5: +(Math.pow(itemRate, 5) * 100).toFixed(1),
-  by_group: byGroup, by_pos: byPos, by_len: byLen, by_type_len: byTypeLen, catalog,
+  by_group: byGroup, by_pos: byPos, by_len: byLen, by_type_len: byTypeLen, by_join: byJoin, catalog,
   by_source: all.filter((l) => l.source).reduce((a, l) => (a[l.source] = (a[l.source] || 0) + 1, a), {}),
   misplaced: all.filter((l) => l.misplaced).length,
   verdicts: all.reduce((a, l) => (a[l.verdict] = (a[l.verdict] || 0) + 1, a), {}),
