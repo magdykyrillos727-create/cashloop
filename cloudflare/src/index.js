@@ -2643,10 +2643,27 @@ async function symptomRows(env, sym, limit = 6) {
                       if (t.length > 4 && t.startsWith('ال')) v.push(t.slice(2));
                       if (t.length > 4 && t.startsWith('و') && !t.startsWith('وال')) v.push(t.slice(1));
                       if (t.length > 5 && t.startsWith('وال')) v.push(t.slice(3));
+                      // «ا» جوه الكلمة إملاء مش حرف من الاسم: «بنادول» و«بانادول» نفس الدوا والفهرس
+                      // بيفصلهم مفتاحين (٩ صفوف مقابل ١٦ على كتالوج ٢١ ديسمبر). أول ٣ مواضع، فردي ومزدوج.
+                      // ≥٥ حروف بس: «بندق» (٤) لو اتوسّعت بقت «بنادق» — كلمة تانية خالص.
+                      const w = t.replace(/[اأإآ]/g, '');
+                      // عربي بس: الكلمة اللاتينية مفيهاش «ا» تتحط فيها.
+                      if (w.length >= 5 && /^[\u0621-\u064A]+$/.test(w)) {
+                        const pos = [];
+                        for (let i = 1; i <= Math.min(3, w.length); i++) pos.push(i);
+                        for (const q of pos) v.push(w.slice(0, q) + 'ا' + w.slice(q));
+                        for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) {
+                          const a = pos[i], b = pos[j];
+                          v.push(w.slice(0, a) + 'ا' + w.slice(a, b) + 'ا' + w.slice(b));
+                        }
+                      }
                       return [...new Set(v.filter((x) => x.length > 1))];
                     };
                     const qq = (t) => '"' + t.replace(/"/g, '') + '"' + (t.length >= 3 ? '*' : '');
-                    const grp = (t) => { const v = variantsOf(t); return v.length > 1 ? '(' + v.map(qq).join(' OR ') + ')' : qq(t); };
+                    const exq = (t) => '"' + t.replace(/"/g, '') + '"';
+                    // الكلمة زي ما اتقالت = بادئة (زي الأول)، وإملاءات الألف = مطابقة تامة بس:
+                    // «بندق» بادئة بترجّع ٢٩٨، وإملاء «بنادق» (بندقية) مش نفس الكلمة.
+                    const grp = (t) => { const v = variantsOf(t); return v.length > 1 ? '(' + qq(v[0]) + ' OR ' + v.slice(1).map(exq).join(' OR ') + ')' : qq(t); };
                     const tries = [];
                     if (uniq.length) tries.push(uniq);
                     const nodig = uniq.filter((t) => !/^\d+$/.test(t));

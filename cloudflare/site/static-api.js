@@ -107,6 +107,24 @@ const pkFold = w => String(w||'')
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
   .replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/[ىئ]/g,'ي').replace(/ؤ/g,'و')
   .replace(/[چگ]/g,'ج').replace(/ق/g,'ك').replace(/ط/g,'ت').replace(/ث/g,'س').replace(/[ذظض]/g,'ز');
+// الحرف «ا» جوه الكلمة إملاء مش حرف من الاسم: الكاتالوج بيكتب «بنادول» و«بانادول» لنفس الدوا،
+// وفهرس الرف بيفصلهم مفتاحين. الكلمة بتتسأل تاني بكل «ا» ممكن تحملها (أول ٣ مواضع، فردي ومزدوج)،
+// والصفوف اللي ورا المفاتيح دي هي نفس الصفوف. مفتاح مش موجود = صفر نتايج، مش تخمين.
+// ≥٥ حروف بس: «بندق» (٤) لو اتوسّعت بقت «بنادق» — كلمة تانية خالص.
+const alefForms = (t) => {
+  const w = String(t || '');
+  if(!/^[\u0621-\u064A]{5,}$/.test(w)) return [];
+  const base = w.replace(/[اأإآ]/g, '');
+  const pos = [];
+  for(let i = 1; i <= Math.min(3, base.length); i++) pos.push(i);
+  const out = [];
+  for(const p of pos) out.push(base.slice(0, p) + 'ا' + base.slice(p));
+  for(let i = 0; i < pos.length; i++) for(let j = i + 1; j < pos.length; j++){
+    const a = pos[i], b = pos[j];
+    out.push(base.slice(0, a) + 'ا' + base.slice(a, b) + 'ا' + base.slice(b));
+  }
+  return out.filter(x => x !== w);
+};
 function pkEd1(a,b){
   if(Math.abs(a.length-b.length)>1) return false;
   if(a===b) return true;
@@ -709,6 +727,11 @@ async function idsForToken(tok, fresh, mid, man){
     {
       const mp = maps[pi];
       if(!mp) continue;
+      // نفس الدوا بإملاء تاني: «بنادول» لازم تلاقي صفوف «بانادول».
+      for(const v of alefForms(tok)){
+        const arr = mp[v];
+        if(arr) for(const id of arr) exact.add(id);
+      }
       for(const k in mp){
         const ku = unitOf(k);
         let hit = false;
