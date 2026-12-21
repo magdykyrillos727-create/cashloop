@@ -3164,12 +3164,32 @@ async function symptomRows(env, sym, limit = 6) {
               nearest: pick.kind === 'none' ? (pick.nearest || []) : [],
               ...(sug ? { suggest: sug } : {}) });
           }
+          // مواضع البنود في الجملة الأصلية (حرف): المحاذاة بقت قطعية حتى لو بند سقط —
+          // `item_index` بيرقّم بنود المحرك بعد الإسقاط فبيزحزح اللي بعده.
+          const offs = (() => {
+            const rawToks = [];
+            { const re2 = /\S+/g; let m2; while ((m2 = re2.exec(gateSaid))) rawToks.push({ t: normName(m2[0]), s: m2.index, e: m2.index + m2[0].length }); }
+            let ci = 0;
+            return found.map((f) => {
+              const qt = normName(String(f.q || '')).split(' ').filter(Boolean);
+              if (!qt.length || !rawToks.length) return { start: null, end: null };
+              let k = Math.min(ci, rawToks.length - 1);
+              while (k < rawToks.length && rawToks[k].t !== qt[0]) k++;
+              if (k >= rawToks.length) k = Math.min(ci, rawToks.length - 1);
+              const start = rawToks[k] ? rawToks[k].s : null;
+              ci = Math.min(rawToks.length - 1, k + Math.max(1, qt.length) - 1);
+              const end = rawToks[ci] ? rawToks[ci].e : null;
+              ci++;
+              return { start, end };
+            });
+          })();
           return json({
             mode: 'multi', spoken, answer: spoken,
             multi: found.map((f, k) => {
               const row = f.product ? price[Number(f.product.product_id)] : null;
               const inCart = cartItems.find((c) => Number(c.product_id) === Number(f.product && f.product.product_id));
-              return { item_index: k, q: f.q, qty: f.qty || null,
+              return { item_index: k, start: (offs[k] || {}).start ?? null, end: (offs[k] || {}).end ?? null,
+                q: f.q, qty: f.qty || null,
                 cart_product: inCart ? { product_id: Number(row.id), name_ar: row.name_ar || f.product.name_ar,
                   price_cents: Number(row.price_cents), qty: inCart.qty } : null,
                 match: !!f.match, match_reason: f.match_reason || null, missing: f.missing || [],

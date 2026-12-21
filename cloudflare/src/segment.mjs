@@ -180,12 +180,34 @@ export function segmentSentence(sentence, isProduct, isTok) {
   // **صفر بند يختفي (٢١ ديسمبر):** جزء واحد فيه بندين ملزوقين. علامة الحدود اللي بنثق فيها:
   // كلمة في الكتالوج بتبدأ اسم جديد، والكلمة اللي قبلها **مكمّلة** (حجم/عدد/شرطة/وحدة).
   // «… - 500 جم مناديل غسول…» → «…- 500 جم» + «مناديل غسول…». اللمّ اللي فات مش بيمنع ده.
+  // **قرار جيمناي ٢١ ديسمبر: التقسيم يدفع تمنه.** نفصل بس لو عدد الأجزاء اللي بتحلّ في
+  // الكتالوج بعد التقسيم > اللي قبل التقسيم + ١. «سويسلاك بريميوم ايه آر لبن اطفال» كله ١
+  // ومقسّم ١ → مايفصلش (ده اللي كان بيكسر ١٩ بند).
+  const PREFIX = (() => {
+    const set = new Set();
+    for (const n of NAMES) {
+      const tk = String(n || '').split(' ').filter(Boolean);
+      for (let k = 2; k <= Math.min(3, tk.length - 1); k++) set.add(tk.slice(0, k).join(' '));
+    }
+    return set;
+  })();
+  const resolves = (q) => {
+    const n = normName(q);
+    if (!n) return 0;
+    return (NAMES.has(n) || PREFIX.has(n) || CATALOG.has(n.split(' ').slice(-1)[0])) ? 1 : 0;
+  };
+  const scoreOf = (arr) => arr.reduce((a, q) => a + resolves(q), 0);
   const splitMerged = [];
+  const ambParts = [];
   for (const part of merged) {
     const tk = String(part || '').split(/\s+/u).filter(Boolean);
     let start = 0;
+    const cand = [];
     for (let i = 1; i < tk.length - 1; i++) {
       if (!CATALOG.has(normName(tk[i]))) continue;
+      // **مقيس بالـoffsets:** «الوحة بيض أبيض - 18 قطعة» كانت بتتقصّ لسطرين، والعدد بيتحوّل
+      // بند لوحده. الكلمة اللي بتبدأ البند الجديد لازم تكون كلمة منتج مش عدد ولا وحدة.
+      if (/^(\d+|[٠-٩]+|جم|مل|مجم|مج|كجم|كيلو|لتر|قرص|اقراص|كبسول|كبسوله|كبسولات|قطعه|قطعة|قطع|كيس|اكياس|شريط|شرايط|فيال|امبول|عبوه|علبه|جرعه)$/u.test(tk[i])) continue;
       const prev = tk[i - 1];
       // الجزء اللي قبله لازم يكون **خلص**: رقم/شرطة، أو وحدة بالظبط، أو كلمة بتنتهي برقم.
       // المطابقة الواسعة كانت بتقصّ أسماء سليمة («… مسطح بيتزا…») فالسلة تفضى والأسئلة تزيد.
@@ -193,11 +215,21 @@ export function segmentSentence(sentence, isProduct, isTok) {
         || /\d$/u.test(prev);
       if (!prevDone) continue;
       const head = tk.slice(start, i).join(' ');
-      if (head.split(/\s+/u).filter(Boolean).length >= 2) { splitMerged.push(head); start = i; }
+      if (head.split(/\s+/u).filter(Boolean).length >= 2) { cand.push(head); start = i; }
     }
-    splitMerged.push(tk.slice(start).join(' '));
+    cand.push(tk.slice(start).join(' '));
+    // سقف الأجزاء = عدد الكميات + ١، والجزء ≥٢ توكن (إلا لو كلمة واحدة منتج كامل).
+    const qtyCount = (String(part).match(/\d+/gu) || []).length;
+    const okLen = cand.every((q) => q.split(/\s+/u).filter(Boolean).length >= 2 || NAMES.has(normName(q)));
+    const accepted = cand.length >= 2 && cand.length <= qtyCount + 1 && okLen
+      && scoreOf(cand) > scoreOf([part]) + 1;
+    const parts = accepted ? cand : [part];
+    for (const q of parts) splitMerged.push(q);
+    // **صفر إخفاء + صفر تقطيع زيادة:** لو الجزء شكله بندين والتقسيم مش مستحق، بنسيبه
+    // سطر واحد وبنعلّمه عشان الرد يسأل عليه — بدل ما البند التاني يختفي بصمت.
+    if (!accepted && cand.length >= 2) ambParts.push(part);
   }
-  return splitMerged
+  const mapped = splitMerged
     .map((part) => {
       const c = clean(trimClause(undialect(part)));
       // أداة السؤال بتتحسب سؤال لو هي في أول البند أو البند قصير (≤٣ كلمات). «سويسلاك بريميوم
@@ -215,6 +247,8 @@ export function segmentSentence(sentence, isProduct, isTok) {
     // الجزء الفاضي (بعد أداة عطف لوحدها) مش بند — يتشال. البند القصير لأ: بيرجع سؤال.
     .filter((x) => String((x && x.q) || '').trim().length > 0)
     .map((x) => ((x.q && x.q.length > 1) ? x : { q: String(x.q || '').trim(), qty: null, dropped: 'too_short' }));
+  for (const a of ambParts) mapped.push({ q: String(a || '').trim(), qty: null, dropped: 'ambiguous_split' });
+  return mapped;
 }
 
 export default segmentSentence;

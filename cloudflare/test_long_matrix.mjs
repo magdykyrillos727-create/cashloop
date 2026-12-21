@@ -88,7 +88,23 @@ async function runOne(c) {
   for (const [, k, j] of pairs) { if (assign.has(k) || used.has(j)) continue; assign.set(k, multi[j]); used.add(j); }
   // لما عدد السطور = عدد البنود بالظبط، الترتيب هو المحاذاة الصح: التقطيع بيحافظ على
   // الترتيب، والتطابق بالنص بيفشل على البنود القصيرة اللي بتندمج في سطر جارها.
-  // **الأولوية لرقم البند اللي الرد نفسه بيرجعه** (item_index): محاذاة قطعية، صفر تشابه.
+  // **الأولوية القصوى: مواضع الحروف (start/end) اللي الرد بيرجّعها.** بند المصفوفة له موضع
+  // معروف في نص الجملة (بنلاقي سطره بالبحث المتتابع)، والسطر بيرجّع موضعه — فالمحاذاة تداخل
+  // حرفي، قطعية حتى لو بند سقط أو بند اتقسم.
+  const mspans = (() => { let cur = 0; return c.items.map((it) => { const i = c.text.indexOf(it.line, cur); if (i < 0) return null; cur = i + it.line.length; return { s: i, e: cur }; }); })();
+  const hasOff = multi.some((m) => Number.isInteger(m.start) && Number.isInteger(m.end));
+  if (hasOff && mspans.length && mspans.every(Boolean)) {
+    assign.clear();
+    for (const m of multi) {
+      let best = -1, bestOv = 0;
+      for (let k = 0; k < mspans.length; k++) {
+        const ov = Math.min(m.end, mspans[k].e) - Math.max(m.start, mspans[k].s);
+        if (ov > bestOv) { bestOv = ov; best = k; }
+      }
+      if (best >= 0) assign.set(best, m);
+    }
+  }
+  // **بعدها رقم البند اللي الرد نفسه بيرجعه** (item_index): محاذاة قطعية، صفر تشابه.
   if (multi.some((m) => Number.isInteger(m.item_index))) {
     assign.clear();
     for (const m of multi) if (Number.isInteger(m.item_index)) assign.set(m.item_index, m);
