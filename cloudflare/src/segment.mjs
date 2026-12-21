@@ -16,6 +16,18 @@ import { CATALOG_NAMES } from './catalog-names.js';
 const CATALOG = new Set(CATALOG_TOKENS.split('\n'));
 // أسماء منتجات كاملة: لو المدى كله اسم منتج موجود، يبقى مش عطف — مهما كان فيه «و» أو «+» أو «،».
 const NAMES = new Set(CATALOG_NAMES.split('\n'));
+// بادئات أسماء المنتجات (١–٣ توكنز) — «و» العطف بتتفرّق من الكتالوج مش من قايمة استثناءات.
+let PREFIX_SET = null;
+function prefixSet() {
+  if (PREFIX_SET) return PREFIX_SET;
+  const set = new Set();
+  for (const n of NAMES) {
+    const tk = String(n || '').split(' ').filter(Boolean);
+    for (let k = 1; k <= Math.min(3, tk.length - 1); k++) set.add(tk.slice(0, k).join(' '));
+  }
+  PREFIX_SET = set;
+  return set;
+}
 export { CATALOG_TOKENS };
 // «معايا طلب:» و«طلب:» كانوا بيفضلوا في البند الأول فيرفض المطابقة — أكبر سبب فشل في المصفوفة.
 const REQUEST_VERBS = /^(?:(?:معايا|عندي|عندنا)\s+طلب\s*:?\s*|طلب\s*:?\s*|عايز|عاوز|عايزة|محتاج|محتاجة|هات|هاتي|أضف|اضف|ضيف|ضيفي|أريد|اريد|ابعت|ابعتلي)\s+/u;
@@ -130,12 +142,27 @@ export function segmentSentence(sentence, isProduct, isTok) {
   // مش على مسافة بعد واو منفصلة.
   const toks = s.split(/\s+/).filter(Boolean);
   const raw = [];
-  for (const t of toks) {
+  for (let ti = 0; ti < toks.length; ti++) {
+    const t = toks[ti];
     // عطف صريح: «وكمان» و«ومع» و«وبرضه» بتفصل، والكلمة نفسها مش بند
     // «و3 علبة اوكتانيت» = بداية بند جديد بكمية، مش تكملة اسم البند اللي قبله.
     if (/^و[0-9٠-٩]+$/u.test(t) && raw.length) { raw.push(t.slice(1)); continue; }
     const CONJ = new Set(['وكمان','ومع','ومعاهم','ومعاها','ومعايا','وبرضه','وكذلك','وكل','وبعدين','وكذا']);
     if (CONJ.has(t) && raw.length) { raw.push(''); continue; }
+    // **«و» لوحدها (قرار جيمناي ٢١ ديسمبر):** اليسار+اليمين بادئة اسم منتج («زيت وخل»)
+    // → جزء من الاسم، ما نفصلش. غير كده → عطف، بند جديد.
+    // كان فيه شرط `t.length > 2` فـ«و» المنفصلة **عمرها ما كانت بتفصل**، وده كان بيخلي
+    // بندين يتلزقوا في سطر واحد (١٢٥ بند في شريحة ٨٠ جملة).
+    if (t === 'و' && raw.length) {
+      const curW = String(raw[raw.length - 1] || '').split(/\s+/u).filter(Boolean);
+      const prev = curW[curW.length - 1] || '';
+      const next = toks[ti + 1] || '';
+      const joined = normName(`${prev} ${next}`);
+      const isNamePart = next && (NAMES.has(joined) || prefixSet().has(joined) || NAMES.has(normName(`${prev} و ${next}`)));
+      if (!isNamePart) { raw.push(''); continue; }
+      raw[raw.length - 1] += ' و';
+      continue;
+    }
     const rest = t.slice(1);
     const knownRest = (isProduct && isProduct(rest)) || (isTok && isTok(rest));
     // اسم براند بيبدأ بـ«و» («وايت مناديل»، «ويفر») مش عطف — الكلمة نفسها بتفضل زي ما هي.
