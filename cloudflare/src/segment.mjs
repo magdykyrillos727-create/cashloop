@@ -177,7 +177,27 @@ export function segmentSentence(sentence, isProduct, isTok) {
       && !DONE_RE.test(cur) && cur.split(/\s+/u).filter(Boolean).length <= 3) { cur = cur + ' ' + raw[i + 1]; i++; }
     merged.push(cur);
   }
-  return merged
+  // **صفر بند يختفي (٢١ ديسمبر):** جزء واحد فيه بندين ملزوقين. علامة الحدود اللي بنثق فيها:
+  // كلمة في الكتالوج بتبدأ اسم جديد، والكلمة اللي قبلها **مكمّلة** (حجم/عدد/شرطة/وحدة).
+  // «… - 500 جم مناديل غسول…» → «…- 500 جم» + «مناديل غسول…». اللمّ اللي فات مش بيمنع ده.
+  const splitMerged = [];
+  for (const part of merged) {
+    const tk = String(part || '').split(/\s+/u).filter(Boolean);
+    let start = 0;
+    for (let i = 1; i < tk.length - 1; i++) {
+      if (!CATALOG.has(normName(tk[i]))) continue;
+      const prev = tk[i - 1];
+      // الجزء اللي قبله لازم يكون **خلص**: رقم/شرطة، أو وحدة بالظبط، أو كلمة بتنتهي برقم.
+      // المطابقة الواسعة كانت بتقصّ أسماء سليمة («… مسطح بيتزا…») فالسلة تفضى والأسئلة تزيد.
+      const prevDone = /^(\d+|[-|]|جم|مل|مجم|مج|كجم|كيلو|لتر|قرص|اقراص|كبسول|كبسوله|كبسولات|قطعه|قطعة|قطع|كيس|اكياس|شريط|شرايط|فيال|امبول|عبوه|علبه|جرعه)$/u.test(prev)
+        || /\d$/u.test(prev);
+      if (!prevDone) continue;
+      const head = tk.slice(start, i).join(' ');
+      if (head.split(/\s+/u).filter(Boolean).length >= 2) { splitMerged.push(head); start = i; }
+    }
+    splitMerged.push(tk.slice(start).join(' '));
+  }
+  return splitMerged
     .map((part) => {
       const c = clean(trimClause(undialect(part)));
       // أداة السؤال بتتحسب سؤال لو هي في أول البند أو البند قصير (≤٣ كلمات). «سويسلاك بريميوم
