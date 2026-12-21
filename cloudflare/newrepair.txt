@@ -1,0 +1,62 @@
+// كود جيمناي (٢١ ديسمبر) — نسخة بحارس الترجيح. `has` = هل النص ده اسم منتج أو بادئته.
+const isNumTok = (t) => /^\d+([.,]\d+)?$/.test(String(t || ''));
+const isUnitTok = (t) => STOP.has(t);
+const isContentful = (toks) => toks.some((t) => !isNumTok(t) && !isUnitTok(t));
+
+function coverScore(toks, has) {
+  if (!toks.length) return 0;
+  let k = 0;
+  for (let i = 1; i <= toks.length; i++) {
+    if (has(toks.slice(0, i).join(' '))) k = i; else break;
+  }
+  return k / toks.length;
+}
+
+export function repairParts(parts, has) {
+  if (!Array.isArray(parts) || parts.length < 2) return parts;
+  const toksOf = (p) => normName((p && (p.q || p.text)) || '')
+    .split(' ').filter((t) => t.length > 1 && !STOP.has(t));
+
+  let out = parts.map((p) => ({ ...p, __t: Array.isArray(p.toks) ? p.toks.slice() : toksOf(p) }));
+  const join = (a, b) => {
+    a.q = (a.q + ' ' + b.q).trim();
+    a.__t = [...a.__t, ...b.__t];
+    if (!a.qty && b.qty) a.qty = b.qty;
+    return a;
+  };
+
+  const p1 = [];
+  for (let i = 0; i < out.length; i++) {
+    const cur = out[i], next = out[i + 1];
+    if (!cur.question && next && !next.question) {
+      const merged = [...cur.__t, ...next.__t];
+      const bad = !isContentful(cur.__t);
+      const noLoss = coverScore(merged, has) >= Math.max(coverScore(cur.__t, has), coverScore(next.__t, has));
+      if (bad || (isContentful(next.__t) && noLoss && coverScore(merged, has) > coverScore(next.__t, has))) {
+        out[i + 1] = join(cur, next);
+        continue;
+      }
+    }
+    p1.push(cur);
+  }
+
+  const p2 = [];
+  for (const cur of p1) {
+    const prev = p2[p2.length - 1];
+    if (!cur.question && !isContentful(cur.__t) && prev && !prev.question) {
+      p2[p2.length - 1] = join(prev, cur);
+      continue;
+    }
+    p2.push(cur);
+  }
+
+  if (p2.length > 1) {
+    const bad = p2.findIndex((p) => !p.question && !isContentful(p.__t));
+    if (bad >= 0) {
+      if (p2[bad + 1]) { p2[bad + 1] = join(p2[bad], p2[bad + 1]); p2.splice(bad, 1); }
+      else if (p2[bad - 1]) { p2[bad - 1] = join(p2[bad - 1], p2[bad]); p2.splice(bad, 1); }
+    }
+  }
+
+  return p2.map(({ __t, ...rest }) => rest);
+}

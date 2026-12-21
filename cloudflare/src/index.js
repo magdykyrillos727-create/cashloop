@@ -11,7 +11,7 @@ import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from '.
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
-import { segmentSentence, matchItem, suggestOne, decidePick, CATALOG_TOKENS, normName } from './segment.mjs';
+import { segmentSentence, matchItem, suggestOne, decidePick, repairParts, hasName, CATALOG_TOKENS, normName, STOP } from './segment.mjs';
 import { pickThree } from './choices.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.

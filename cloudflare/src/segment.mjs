@@ -131,6 +131,72 @@ function clean(part) {
 // أداة سؤال أو نفي: المقطع ده مش بند سلة، حتى لو فيه اسم منتج.
 const QUESTION_RE = /(?:^|\s)(?:ايه|إيه|كام|فين|امتى|إمتى|ليه|هل|ازاي|إزاي|مفيش|مش|ولا|لسه|بينفع|بينفعش|أعرف|اعرف)(?:\s|\?|$)/u;
 
+// كود جيمناي (٢١ ديسمبر) — نسخة بحارس الترجيح. `has` = هل النص ده اسم منتج أو بادئته.
+const isNumTok = (t) => /^\d+([.,]\d+)?$/.test(String(t || ''));
+const isUnitTok = (t) => STOP.has(t);
+const isContentful = (toks) => toks.some((t) => !isNumTok(t) && !isUnitTok(t));
+
+function coverScore(toks, has) {
+  if (!toks.length) return 0;
+  let k = 0;
+  for (let i = 1; i <= toks.length; i++) {
+    if (has(toks.slice(0, i).join(' '))) k = i; else break;
+  }
+  return k / toks.length;
+}
+
+export function repairParts(parts, has) {
+  if (!Array.isArray(parts) || parts.length < 2) return parts;
+  const toksOf = (p) => normName((p && (p.q || p.text)) || '')
+    .split(' ').filter((t) => t.length > 1 && !STOP.has(t));
+
+  let out = parts.map((p) => ({ ...p, __t: Array.isArray(p.toks) ? p.toks.slice() : toksOf(p) }));
+  const join = (a, b) => {
+    a.q = (a.q + ' ' + b.q).trim();
+    a.__t = [...a.__t, ...b.__t];
+    if (!a.qty && b.qty) a.qty = b.qty;
+    return a;
+  };
+
+  const p1 = [];
+  for (let i = 0; i < out.length; i++) {
+    const cur = out[i], next = out[i + 1];
+    if (!cur.question && next && !next.question) {
+      const merged = [...cur.__t, ...next.__t];
+      const bad = !isContentful(cur.__t);
+      const noLoss = coverScore(merged, has) >= Math.max(coverScore(cur.__t, has), coverScore(next.__t, has));
+      if (bad || (isContentful(next.__t) && noLoss && coverScore(merged, has) > coverScore(next.__t, has))) {
+        out[i + 1] = join(cur, next);
+        continue;
+      }
+    }
+    p1.push(cur);
+  }
+
+  const p2 = [];
+  for (const cur of p1) {
+    const prev = p2[p2.length - 1];
+    if (!cur.question && !isContentful(cur.__t) && prev && !prev.question) {
+      p2[p2.length - 1] = join(prev, cur);
+      continue;
+    }
+    p2.push(cur);
+  }
+
+  if (p2.length > 1) {
+    const bad = p2.findIndex((p) => !p.question && !isContentful(p.__t));
+    if (bad >= 0) {
+      if (p2[bad + 1]) { p2[bad + 1] = join(p2[bad], p2[bad + 1]); p2.splice(bad, 1); }
+      else if (p2[bad - 1]) { p2[bad - 1] = join(p2[bad - 1], p2[bad]); p2.splice(bad, 1); }
+    }
+  }
+
+  return p2.map(({ __t, ...rest }) => rest);
+}
+
+// هل النص ده اسم منتج موجود أو بادئة اسم؟ (لحارس الترجيح في repairParts)
+export const hasName = (x) => { const n = normName(x); return !!n && (NAMES.has(n) || prefixSet().has(n)); };
+
 export function segmentSentence(sentence, isProduct, isTok) {
   // «ولو سمحت» في وسط الجملة بتفصل بندين: شيلها بمسافة كان بيلزق اسمين («…حديدي فستان…»)
   // فيبقى بند واحد مالوش مطابق. بتتحول لفاصل عطف بدل ما تتشال.
@@ -316,7 +382,7 @@ const UNITWORDS = new Set(['علبه','علب','كيس','اكياس','شريط',
 const DOSE_UNITS = new Set(['مجم','مج','مكجم','ميكروجرام','mg','جم','جرام','g','مل','مليلتر','ml',
   'وحده','وحدات','iu','قرص','اقراص','كبسوله','كبسولات','فيال','امبول','امبولات','قطعه','قطع',
   'فلتر','باكو','سرنجه','شريط']);
-const STOP = new Set([...UNITWORDS, ...DOSE_UNITS]);
+export const STOP = new Set([...UNITWORDS, ...DOSE_UNITS]);
 
 export function normName(x) {
   // تطبيع حتمي واحد للفهرس والسؤال مع بعض: مش fuzzy، ده بيخلي «جهينه» و«جهينة» نفس التوكن.
@@ -436,61 +502,61 @@ function lev1(a, b) {
 
 export function matchItem(q, productName, opts = {}) {
   const name = normName(productName);
-  // **mixed_script:** الاسم الإنجليزي بيتحسب في المطابقة لما البند فيه حروف لاتينية.
-  // «record ١٧٥مل» كان بيرجع «ناقص كلمة» لأن record مش في الاسم العربي.
   const nameAll = (opts.nameEn && /[A-Za-z]/.test(String(q || '')))
     ? (name + ' ' + normName(opts.nameEn)).trim() : name;
   const toks = normName(q).split(' ').filter((t) => t.length > 1 && !STOP.has(t));
-  if (!toks.length) return { match: false, missing: [], reason: 'empty' };
-  // **كود جيمناي (٢١ ديسمبر):** لو مفيش ولا كلمة واحدة مشتركة بين البند والاسم، ده مش منتج
-  // قريب — ده منتج مختلف. بيمنع «نودلز → رازيروكسبين» بنيويًا. `SYN` بتتحسب: لو فيه مرادف
-  // التقاطع مش صفر وده صح.
+  // كود جيمناي (٢١ ديسمبر): كل الأسباب بتتجمع. في الإنتاج السلوك زي ما هو (أول سبب).
+  const fails = [];
+  const fail = (rule, words) => fails.push({ rule, words: words || [] });
+  const done = (extra) => opts.collectFails
+    ? { match: fails.length === 0, fails, reason: (fails[0] || {}).rule || 'ok', ...extra }
+    : (fails.length
+        ? { match: false, missing: fails[0].words, reason: fails[0].rule, ...extra }
+        : { match: true, missing: [], reason: 'ok', ...extra });
+
+  if (!toks.length) { fail('empty'); return done(); }
+
   const nameToksSet = new Set(nameAll.split(' '));
-  const hitToks = toks.filter((t) => (SYN[t] || [t]).some((a) => nameToksSet.has(a)));
-  if (!hitToks.length) {
-    return { match: false, missing: toks.slice(0, 4), reason: 'no_token_overlap',
-      fails: [{ rule: 'no_token_overlap', words: toks.slice(0, 4) }] };
-  }
+  const overlap = toks.filter((t) => (SYN[t] || [t]).some((a) => nameToksSet.has(a)));
+  if (!overlap.length) { fail('no_token_overlap', toks.slice(0, 4)); return done(); }
+
+  const raw = String(productName || '').trim();
+  const suspect = /[\/\-+.|\\،]\s*$/.test(raw) || normName(raw).split(' ').filter(Boolean).length < 2;
+
   const nameToks = name.split(' ');
   const missing = toks.filter((t) => {
     const alts = SYN[t] || [t];
     if (alts.some((a) => nameAll.includes(a))) return false;
-    // تسامح حرف واحد للكلمات الطويلة بس (٤ حروف أو أكتر) — مش للوحدات ولا للأرقام.
     if (t.length >= 4 && !opts.noTypo) return !nameToks.some((n) => n.length >= 4 && lev1(t, n));
     return true;
   });
-  // كلمة واحدة عامة («بيض») لازم تكون بداية الاسم، مش أي حتة فيه.
   if (toks.length === 1 && !missing.length && !name.startsWith(toks[0])) {
     const alts = SYN[toks[0]] || [toks[0]];
-    if (!alts.some((a) => name.startsWith(a))) return { match: false, missing: [toks[0]], reason: 'generic_word' };
+    if (!alts.some((a) => name.startsWith(a))) fail('generic_word', [toks[0]]);
   }
-  // خاصية سلبية: المنتج «بدون سكر» مش بديل عن اللي فيه سكر لو البند مالوش «بدون».
-  if (/(^|\s)بدون\s+\S+/u.test(name) && !/(^|\s)بدون/u.test(normName(q))) {
-    return { match: false, missing: ['بدون'], reason: 'negative_property' };
-  }
-  // الجرعة/الحجم/العدد: لو اتقالوا لازم يتطابقوا — بعد توحيد الوحدات. مفيش استثناء.
+  if (/(^|\s)بدون\s+\S+/u.test(name) && !/(^|\s)بدون/u.test(normName(q))) fail('negative_property', ['بدون']);
+
   if (!opts.noDose) {
-    const wantDose = doseSig(q), gotDose = doseSig(productName);
-    const doseMissing = doseCovered(wantDose, gotDose);
-    if (doseMissing.length) return { match: false, missing: doseMissing, reason: 'dose_mismatch' };
+    const dm = doseCovered(doseSig(q), doseSig(productName));
+    if (dm.length) {
+      const isPack = (w) => w.startsWith('count:') || w.startsWith('range:count:');
+      const hard = dm.filter((w) => !isPack(w));
+      const soft = dm.filter(isPack);
+      if (hard.length) fail('dose_mismatch', hard);
+      else fail('pack_mismatch', soft);
+    }
   }
-  if (missing.length) return { match: false, missing, reason: 'missing_words' };
-  // أي رقم في البند لازم يكون في اسم المنتج: «باريكتوماب 4» مش «باريكتوماب 2 مجم».
-  // **بالعدد مش بالعضوية**: «كوفابريندو 10/10» كان بيقبل «10/5 مجم» لأن ١٠ موجودة مرة واحدة
-  // في الاسم (Set). الرقم اللي البند قاله لازم يتكرر في الاسم بنفس العدد.
+  if (missing.length) fail('missing_words', missing);
+
   const reqNums = (normName(q).match(/\d+([.,]\d+)?/gu) || []);
   const gotCount = new Map();
   for (const n of (normName(productName).match(/\d+([.,]\d+)?/gu) || [])) gotCount.set(n, (gotCount.get(n) || 0) + 1);
-  const numMissing = [];
   const need = new Map();
   for (const n of reqNums) need.set(n, (need.get(n) || 0) + 1);
+  const numMissing = [];
   for (const [n, k] of need) if ((gotCount.get(n) || 0) < k) numMissing.push(n);
-  if (numMissing.length) return { match: false, missing: numMissing, reason: 'number_mismatch' };
-  // كل توكن مميّز في اسم المنتج لازم يكون مطلوب: «بيتاكلوتري **بلس**» و«اسود و**فضي**» مش اللي اتطلب.
-  // كلمات وصفية مقفولة: مش بتغيّر هوية المنتج، فمسموح تزيد في اسم المنتج من غير ما يتطلبها البند.
-  // جدول الكلمات المحايدة: شكل الدوا والوحدة والوصف العام — مسموح تزيد في اسم المنتج من غير ما البند يطلبها.
-  // لازم تتطبّع بـnormName: «كبسولة» بـ«ة» مش هتلاقي «كبسوله» اللي في الاسم بعد التطبيع، وكانت بتتعدّ
-  // كلمة زيادة فترفض المنتج الصح.
+  if (numMissing.length) fail('number_mismatch', numMissing);
+
   const NEUTRAL_RAW = ['كريم','شراب','اقراص','معلق','بخاخ','جل','لوشن','سبراي','امبول','فيال','قطره',
     'بودره','مرهم','كبسولات','كبسوله','اكياس','كيس','قطع','قطعه','عبوه','علبه','جم','مل','مجم','كجم','كيلو','جرام','لتر',
     'وريد','وريدي','معباه','معبا','للحقن','مركز','مركزه','فاخر','فاخره','مريح','طبيعي','طبيعيه','بلدي','بلديه','مستورد','مستورده','محلي','محليه',
@@ -521,19 +587,13 @@ const GENERIC = new Set(NEUTRAL_RAW.map((t) => normName(t)));
     if (t.length <= 1 || STOP.has(t) || GENERIC.has(t) || /^\d+([.,]\d+)?$/u.test(t)) return false;
     if (GLUED.test(t)) return false;
     const base = stripAffix(t);
-    // **الغلطة الحرفية على الجهتين**: «عبية» في البند و«عباية» في الاسم. جانب النقص كان بيسامح
-    // حرف واحد من زمان؛ جانب الزيادة ما كانش، فالبند كان يروح سؤال وهو مطابق. كلمة الهوية
-    // (اكسترا/نايت/كافيين…) مستثناة: دي اللي بتفرّق الدوا عن الدوا، ومش بتتسامح.
     const levOk = (w) => t.length >= 4 && w.length >= 4 && !IDENTITY.has(t) && lev1(t, w);
     return !toks.some((w) => w === t || w === base || (SYN[w] || [w]).includes(t) || (SYN[w] || [w]).includes(base) || levOk(w));
   });
-  if (extra.length && opts.ignoreExtra) return { match: true, missing: [], reason: 'ok_extra', extra: extra.slice(0, 4) };
-  if (extra.length) {
-    const idw = extra.filter((t) => IDENTITY.has(t));
-    return { match: false, missing: extra.slice(0, 4), extra: extra.slice(0, 4),
-      reason: idw.length ? 'identity_word' : 'extra_words', identity: idw.slice(0, 3) };
-  }
-  return { match: true, missing: [], reason: 'ok' };
+  if (extra.length && opts.ignoreExtra) return done({ extra: extra.slice(0, 4) });
+  if (extra.length) fail(extra.some((t) => IDENTITY.has(t)) ? 'identity_word' : 'extra_words', extra.slice(0, 4));
+
+  return done({ suspect, extra: extra.slice(0, 4) });
 }
 
 // ── اقتراح واحد بشرط ────────────────────────────────────────────────────────
