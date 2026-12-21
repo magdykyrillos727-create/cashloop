@@ -4489,13 +4489,26 @@ async function respondCore(env, q, pending, caller, appCart) {
   }
   // جدول النية: العبارة اللي مش اسم صنف ليها قسم معروف. القسم بيظهر كسطر زيادة وصفوفه بتتضاف ورا صفوف
   // البحث (في غير الصيدلية بس) — الصيدلية بتوصل الـids من غير صفوف ومن غير سطر.
-  const sem = await semLookup(env, query);
+  // **قرار المكان (جيمناي ٢١ ديسمبر):** الكلمة البقالية مع فعل شراء **متسألش جدول النية خالص** —
+  // مش بس تتخطى سطر الدوا. أول محاولة تخطّت السطر بس، فالقسم ردّ بأدوية السكري في السلة.
+  const BUYV0 = new Set(['عايز','عاوز','هات','محتاج','محتاجه','اشتري','أشتري','اطلب','عايزه','هاتلي','جبلي','كيلو','نص','ربع']);
+  const qToks0b = norm(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const stapleAsk0 = qToks0b.some((t) => BUYV0.has(t))
+    && qToks0b.some((t) => STAPLES.some((w) => t === w || t === 'ال' + w || t === 'و' + w || t === 'لل' + w));
+  const sem = stapleAsk0 ? null : await semLookup(env, query);
   let semLine = null;
   let semScreen = [];
   let semPharmLine = null;
   // **الصيدلية: القسم بيتقال، والدوا مابيتوصّفش (كيرلس، ٢١ ديسمبر).** ومفيش جملة «مفيش» على نية
   // معروفة: العميل قال العَرَض أو النية، والجواب اسم القسم + استشارة صيدلي — مش نفي ولا صف دوا.
-  if (sem && sem.section && isDrugSection(sem.section)) {
+  // **كلمة بقالة + فعل شراء = طلب، مش عَرَض (جيمناي ٢١ ديسمبر).** «عايز سكر» كانت توقف هنا:
+  // مفتاح «سكر» في جدول النية بيشاور على قسم «أدوية سكري»، والسطر ده بيبلع الطلب قبل أي بحث.
+  // الكلمة اللي في STAPLES (سكر · لبن · ارز · زيت · ملح …) مع فعل شراء لازم تروح للبحث.
+  const BUYV = new Set(['عايز','عاوز','هات','محتاج','محتاجه','اشتري','أشتري','اطلب','عايزه','هاتلي','جبلي','كيلو','نص','ربع']);
+  const qToks0 = norm(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const stapleAsk = qToks0.some((t) => BUYV.has(t))
+    && qToks0.some((t) => STAPLES.some((w) => t === w || t === 'ال' + w || t === 'و' + w || t === 'لل' + w));
+  if (sem && sem.section && isDrugSection(sem.section) && !stapleAsk) {
     semPharmLine = `حاجة زي دي في قسم ${sem.section}، بس استشير صيدلي قبل أي دوا.`;
   } else if (sem && sem.section) {
     const have = new Set((hits || []).map((h) => String(h.id)));
