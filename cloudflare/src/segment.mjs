@@ -165,10 +165,16 @@ export function segmentSentence(sentence, isProduct, isTok) {
     if (raw.length) raw[raw.length - 1] += ' ' + t; else raw.push(t);
   }
   // لمّ الأجزاء اللي بتكوّن مع بعضها اسم منتج معروف (الثنائي المقدّس)
+  // **قرار كيرلس ٢١ ديسمبر: صفر بند يختفي.** اللمّ ده كان بيلزق بندين كاملين في بند واحد
+  // (كل واحد فيه حجم/عدد أو شرطة) فيختفي واحد منهم. اللمّ بقى مسموح بس والجزء الحالي
+  // **لسه مش مكتمل**: ≤٣ كلمات ومن غير حجم/عدد/شرطة. «بنادول اكسترا» يتلمّ،
+  // «بوت صحاروي مسطح» + «بيتزا سوبر سوبريم» لأ.
+  const DONE_RE = /(\d+\s*(?:جم|مل|مجم|مج|كجم|كيلو|لتر|قرص|كبسول|قطعه|قطعة|شريط|كيس|اكياس|فيال|امبول|عبوه|علبه)|[-|])/u;
   const merged = [];
   for (let i = 0; i < raw.length; i++) {
     let cur = raw[i];
-    while (i + 1 < raw.length && isProduct && isProduct(cur + ' ' + raw[i + 1])) { cur = cur + ' ' + raw[i + 1]; i++; }
+    while (i + 1 < raw.length && isProduct && isProduct(cur + ' ' + raw[i + 1])
+      && !DONE_RE.test(cur) && cur.split(/\s+/u).filter(Boolean).length <= 3) { cur = cur + ' ' + raw[i + 1]; i++; }
     merged.push(cur);
   }
   return merged

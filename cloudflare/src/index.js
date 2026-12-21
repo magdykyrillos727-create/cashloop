@@ -2567,6 +2567,16 @@ async function symptomRows(env, sym, limit = 6) {
         let segs = segmentSentence(gateSaid, null, null);
         // جملة من غير أداة عطف: التقطيع بيرجع بند واحد بالجملة كلها. بنحاول أطول تطابق
         // على الكتالوج؛ لو لقينا بندين على الأقل بنستخدمهم، وإلا نسيب التقطيع زي ما هو.
+        // **خطوة جيمناي ١ (٢١ ديسمبر): الضايع مستحيل بنيويًا.** كل توكن في الجملة لازم يظهر
+        // في جزء. اللي مالوش جزء بيروح سؤال بنصه — مش بيختفي. (التغطية مش التطابق الحرفي:
+        // التقطيع بينضّف ويشيل كلمات العدد، فالمقارنة على مستوى التوكنز.)
+        const coverageAsk = (() => {
+          const partToks = new Set();
+          for (const x of segs) for (const t of normName(String((x && x.q) || '')).split(' ')) if (t) partToks.add(t);
+          const missing = [];
+          for (const t of normName(gateSaid).split(' ')) if (t && t.length > 1 && !partToks.has(t) && !missing.includes(t)) missing.push(t);
+          return missing.length ? [`مش لاقي «${missing.join(' ')}»، تقصد إيه؟`] : [];
+        })();
         if (segs.filter((x) => x && x.q && !x.question && !x.dropped).length < 2) {
           const alt = await splitByCatalog(gateSaid).catch(() => null);
           if (alt && alt.length >= 2) segs = alt;
@@ -3174,8 +3184,8 @@ async function symptomRows(env, sym, limit = 6) {
             cart_lines: cartItems.length, ask: askList.map((f) => f.q), ask_index: askList.map((f) => found.indexOf(f)),
             // **صفر إسقاط صامت:** أي جزء خارج من التقطيع ومالوش سطر كان بيختفي. دلوقتي بيروح
             // سؤال بنصه، والعميل يشوف إن حد سمع الجزء ده وسأل عليه.
-            dropped_ask: tr.drop.filter((d) => d.why !== 'question' && String(d.text || '').trim())
-              .map((d) => `مش لاقي «${String(d.text).trim()}»، تقصد إيه؟`),
+            dropped_ask: [...coverageAsk, ...tr.drop.filter((d) => d.why !== 'question' && String(d.text || '').trim())
+              .map((d) => `مش لاقي «${String(d.text).trim()}»، تقصد إيه؟`)],
             total_cents: totalCents,
             suggestions: askList.map((f) => f.product), results: [], items: [], held: [],
             recommendations: [], cart: cartOut, ms: Date.now() - t0,
