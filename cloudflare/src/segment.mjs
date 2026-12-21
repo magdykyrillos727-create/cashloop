@@ -524,6 +524,15 @@ function lev1(a, b) {
   return d + (a.length - i) + (b.length - j) <= 1;
 }
 
+const isNumT = (t) => /^\d+([.,]\d+)?$/.test(String(t || ''));
+const idToks = (s) => normName(s).split(' ').filter((t) => t.length > 1 && !isNumT(t) && !STOP.has(t));
+export function sameIdentity(q, productName) {
+  const A = idToks(q), B = idToks(productName);
+  if (!A.length || !B.length) return false;
+  if (!A.every((t) => B.includes(t))) return false;
+  return B[0] === A[0];
+}
+
 export function matchItem(q, productName, opts = {}) {
   const name = normName(productName);
   const nameAll = (opts.nameEn && /[A-Za-z]/.test(String(q || '')))
@@ -560,16 +569,18 @@ export function matchItem(q, productName, opts = {}) {
   }
   if (/(^|\s)بدون\s+\S+/u.test(name) && !/(^|\s)بدون/u.test(normName(q))) fail('negative_property', ['بدون']);
 
+  let packOnly = null;
   if (!opts.noDose) {
     const dm = doseCovered(doseSig(q), doseSig(productName));
     if (dm.length) {
-      const isPack = (w) => w.startsWith('count:') || w.startsWith('range:count:');
-      const hard = dm.filter((w) => !isPack(w));
-      const soft = dm.filter(isPack);
+      const isPackW = (w) => w.startsWith('count:') || w.startsWith('range:count:');
+      const hard = dm.filter((w) => !isPackW(w));
+      const soft = dm.filter(isPackW);
       if (hard.length) fail('dose_mismatch', hard);
-      else fail('pack_mismatch', soft);
+      else packOnly = soft;
     }
   }
+
   if (missing.length) fail('missing_words', missing);
 
   const reqNums = (normName(q).match(/\d+([.,]\d+)?/gu) || []);
@@ -617,7 +628,12 @@ const GENERIC = new Set(NEUTRAL_RAW.map((t) => normName(t)));
   if (extra.length && opts.ignoreExtra) return done({ extra: extra.slice(0, 4) });
   if (extra.length) fail(extra.some((t) => IDENTITY.has(t)) ? 'identity_word' : 'extra_words', extra.slice(0, 4));
 
-  return done({ suspect, extra: extra.slice(0, 4) });
+  if (!fails.length && packOnly && packOnly.length) {
+    if (sameIdentity(q, productName)) fail('pack_mismatch', packOnly);
+    else fail('dose_mismatch', packOnly);
+  }
+
+  return done({ suspect });
 }
 
 // ── اقتراح واحد بشرط ────────────────────────────────────────────────────────
