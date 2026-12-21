@@ -238,6 +238,13 @@ export function segmentSentence(sentence, isProduct, isTok) {
   // العربي بيلزق الواو في الكلمة («وشيبسي»)، فالفصل لازم يكون على الكلمة اللي بتبدأ بـ«و»
   // مش على مسافة بعد واو منفصلة.
   const toks = s.split(/\s+/).filter(Boolean);
+  // **لمّ الكلمة اللي اتقسمت بحرف زيادة:** «برا ئحة» → «برائحة» · «اوتر يفين» → «اوترفين».
+  // شرطين: النصّين مش كلمات كتالوج، والملمومة كلمة كتالوج موجودة. قاعدة بتضيف بس — مابترميش توكن.
+  // مقيس على ٠:١٠٠: ٧ من ٥٢ بند تطبيع، ٧/٧ الصنف الأول صح.
+  for (let i = 0; i + 1 < toks.length; i++) {
+    const a = normName(toks[i]), b = normName(toks[i + 1]);
+    if (a && b && !CATALOG.has(a) && !CATALOG.has(b) && CATALOG.has(a + b)) { toks.splice(i, 2, toks[i] + toks[i + 1]); i--; }
+  }
   // قطع الواو من الكتالوج (كود جيمناي): بتتحسب مرة واحدة قبل اللوب.
   const WAW_CUTS = new Set(wawCuts(toks, (x) => hasName(x)));
   const raw = [];
@@ -406,7 +413,16 @@ const UNITWORDS = new Set(['علبه','علب','كيس','اكياس','شريط',
 const DOSE_UNITS = new Set(['مجم','مج','مكجم','ميكروجرام','mg','جم','جرام','g','مل','مليلتر','ml',
   'وحده','وحدات','iu','قرص','اقراص','كبسوله','كبسولات','فيال','امبول','امبولات','قطعه','قطع',
   'فلتر','باكو','سرنجه','شريط']);
-export const STOP = new Set([...UNITWORDS, ...DOSE_UNITS]);
+// **خطوة ٢ (جيمناي ٢١ ديسمبر):** المثنّى/الجمع + أدوات التعريف + أرقام منطوقة.
+// الدليل من الشريحة: «علبتين ميرفوزا» كان «علبتين» كلمة مطلوبة → رفض. و«لل برجر» ضد «للبرجر».
+const UNIT_PLURAL = new Set(['علبتين','كيسين','شريطين','قرصين','كبسولتين','كرتونتين','برطمانين',
+  'باكوين','امبولتين','فيالين','سرنجتين','فتلتين','شيتين','انبوبه','انبوبتين','شوال','شوالين',
+  'ساشيه','ساشيهين','لبوسه','لبوس','تحاميل','لصقات','لاصق','كوليه','كوليهين','زجاجتين','زجاجه']);
+const QUANTITY_FILLER = new Set(['واحد','اتنين','تنين','تلاته','تلاتة','ثلاثه','اربعه','خمسه','سته',
+  'سبعه','تمانيه','تسعه','عشره','ميتين','الف','كام','حوالي','تقريبا',
+  'تلاتميه','ربعميه','خمسميه','خمسمية','ستميه','سبعميه','تمنميه','تسعميه','نص','ربع']);
+const ARTICLES = new Set(['ال','لل','بال','كال','فال','وال','ولل','وبال']);
+export const STOP = new Set([...UNITWORDS, ...DOSE_UNITS, ...UNIT_PLURAL, ...QUANTITY_FILLER, ...ARTICLES]);
 
 export function normName(x) {
   // تطبيع حتمي واحد للفهرس والسؤال مع بعض: مش fuzzy، ده بيخلي «جهينه» و«جهينة» نفس التوكن.
@@ -512,25 +528,28 @@ function doseCovered(want, got) {
 // غلطة إملائية بحرف واحد: «بانادول» = «بنادول»، «فلكس» = «فليكس».
 function lev1(a, b) {
   if (a === b) return true;
-  if (Math.abs(a.length - b.length) > 1) return false;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  // **خطوة ٣ (جيمناي ٢١ ديسمبر):** التبديل بين حرفين متجاورين (Damerau).
+  // «ريايض»→«رياضي» · «بتيزا»→«بيتزا» · «جريبكوسن»→«جريبكسون» · «ابرياتا»→«اربياتا».
+  // lev1 القديم كان بيعدّها غلطتين فكان بيرفض منتج صح.
+  if (la === lb) {
+    let diff = [];
+    for (let i = 0; i < la; i++) if (a[i] !== b[i]) { diff.push(i); if (diff.length > 2) return false; }
+    if (diff.length <= 1) return true;
+    if (diff.length === 2) {
+      const [i, j] = diff;
+      return j === i + 1 && a[i] === b[j] && a[j] === b[i];
+    }
+    return false;
+  }
   let i = 0, j = 0, d = 0;
-  while (i < a.length && j < b.length) {
+  while (i < la && j < lb) {
     if (a[i] === b[j]) { i++; j++; continue; }
     if (++d > 1) return false;
-    if (a.length > b.length) i++;
-    else if (b.length > a.length) j++;
-    else { i++; j++; }
+    if (la > lb) i++; else j++;
   }
-  return d + (a.length - i) + (b.length - j) <= 1;
-}
-
-const isNumT = (t) => /^\d+([.,]\d+)?$/.test(String(t || ''));
-const idToks = (s) => normName(s).split(' ').filter((t) => t.length > 1 && !isNumT(t) && !STOP.has(t));
-export function sameIdentity(q, productName) {
-  const A = idToks(q), B = idToks(productName);
-  if (!A.length || !B.length) return false;
-  if (!A.every((t) => B.includes(t))) return false;
-  return B[0] === A[0];
+  return true;
 }
 
 export function matchItem(q, productName, opts = {}) {
@@ -549,17 +568,20 @@ export function matchItem(q, productName, opts = {}) {
 
   if (!toks.length) { fail('empty'); return done(); }
 
-  const nameToksSet = new Set(nameAll.split(' '));
-  const overlap = toks.filter((t) => (SYN[t] || [t]).some((a) => nameToksSet.has(a)));
+  // **خطوة ٢:** «ال»/«لل» الملزوقة مش فرق هوية: «لل برجر» = «للبرجر».
+  const DEART = (t) => String(t).replace(/^(?:وبال|وال|وكال|وفال|ولل|بال|كال|فال|لل|ال)(?=[\u0600-\u06FF]{2})/u, '');
+  const deart = (t) => { const d = DEART(t); return d === t ? [t] : [t, d]; };
+  const nameToksSet = new Set(nameAll.split(' ').flatMap(deart));
+  const overlap = toks.filter((t) => (SYN[t] || [t]).flatMap(deart).some((a) => nameToksSet.has(a)));
   if (!overlap.length) { fail('no_token_overlap', toks.slice(0, 4)); return done(); }
 
   const raw = String(productName || '').trim();
   const suspect = /[\/\-+.|\\،]\s*$/.test(raw) || normName(raw).split(' ').filter(Boolean).length < 2;
 
-  const nameToks = name.split(' ');
+  const nameToks = name.split(' ').flatMap(deart);
   const missing = toks.filter((t) => {
-    const alts = SYN[t] || [t];
-    if (alts.some((a) => nameAll.includes(a))) return false;
+    const alts = (SYN[t] || [t]).flatMap(deart);
+    if (alts.some((a) => nameAll.includes(a) || nameToksSet.has(a))) return false;
     if (t.length >= 4 && !opts.noTypo) return !nameToks.some((n) => n.length >= 4 && lev1(t, n));
     return true;
   });
@@ -569,18 +591,16 @@ export function matchItem(q, productName, opts = {}) {
   }
   if (/(^|\s)بدون\s+\S+/u.test(name) && !/(^|\s)بدون/u.test(normName(q))) fail('negative_property', ['بدون']);
 
-  let packOnly = null;
   if (!opts.noDose) {
     const dm = doseCovered(doseSig(q), doseSig(productName));
     if (dm.length) {
-      const isPackW = (w) => w.startsWith('count:') || w.startsWith('range:count:');
-      const hard = dm.filter((w) => !isPackW(w));
-      const soft = dm.filter(isPackW);
+      const isPack = (w) => w.startsWith('count:') || w.startsWith('range:count:');
+      const hard = dm.filter((w) => !isPack(w));
+      const soft = dm.filter(isPack);
       if (hard.length) fail('dose_mismatch', hard);
-      else packOnly = soft;
+      else fail('pack_mismatch', soft);
     }
   }
-
   if (missing.length) fail('missing_words', missing);
 
   const reqNums = (normName(q).match(/\d+([.,]\d+)?/gu) || []);
@@ -628,12 +648,7 @@ const GENERIC = new Set(NEUTRAL_RAW.map((t) => normName(t)));
   if (extra.length && opts.ignoreExtra) return done({ extra: extra.slice(0, 4) });
   if (extra.length) fail(extra.some((t) => IDENTITY.has(t)) ? 'identity_word' : 'extra_words', extra.slice(0, 4));
 
-  if (!fails.length && packOnly && packOnly.length) {
-    if (sameIdentity(q, productName)) fail('pack_mismatch', packOnly);
-    else fail('dose_mismatch', packOnly);
-  }
-
-  return done({ suspect });
+  return done({ suspect, extra: extra.slice(0, 4) });
 }
 
 // ── اقتراح واحد بشرط ────────────────────────────────────────────────────────
@@ -687,8 +702,16 @@ export function decidePick(q, matched, cands, opts = {}) {
     const nm = enNm ? (arNm + ' ' + enNm).trim() : arNm;
     const nt = nm.split(' ').filter(Boolean);
     const arN = arNm.split(' ').filter(Boolean).length;
+    // **خطوة ١٠ (جيمناي ٢١ ديسمبر):** حساب التغطية هنا كان بيستخدم «يحتوي» الحرفي بس،
+    // بينما `matchItem` (الحارس اللي البند عدّاه بالفعل) بيقبل غلطة حرف واحدة. فبند غلطته حرف
+    // — «زالتكي» → «زالتيك» — كان بيتطابق ويتسأل برضه بسبب `coverage_extra_words`.
+    // القياس: ١٠ بنود في شريحة ٨٠–١٦٠ المرشح الأول فيهم **هو المنتج الصح** وبرضه سألنا.
+    const ntL = nt.filter((x) => x.length >= 4);
     let hit = 0;
-    for (const t of qt) { const alts = SYN[t] || [t]; if (alts.some((a) => nm.includes(a))) hit++; }
+    for (const t of qt) {
+      const alts = SYN[t] || [t];
+      if (alts.some((a) => nm.includes(a) || (a.length >= 4 && ntL.some((x) => lev1(a, x))))) hit++;
+    }
     const cov = hit / qt.length;
     const extra = Math.max(0, arN - Math.min(hit, arN));
     return { c, nt, hit, cov, extra, score: cov / (1 + 0.35 * extra) };
@@ -713,6 +736,22 @@ export function decidePick(q, matched, cands, opts = {}) {
   const qHasDistinct = qt.some((t) => DISTINCT.has(t)) || /\d/.test(qn);
   const supersets = list.filter((y) => y.nt.length > qt.length
     && qt.every((t) => y.nt.some((n) => n === t || n.includes(t) || t.includes(n))));
+  // **قاعدة التفرد (جيمناي ٢١ ديسمبر):** لو **مرشح واحد بس** في الكتالوج بيحتوي كل كلمات البند،
+  // مفيش بديل يتسأل بينه — يتعرض ويضاف. الدليل: «اكسوبار» → «اكسوبار 15مجم 20 قرص» الوحيد،
+  // و«إينكونا جيرك» → «اينكونا جيرك صوص باربكيو 142 مل» الوحيد، وإحنا كنا بنسأل.
+  // الشرط: القايمة كاملة (مفيش قطع) والجرعة متوافقة أو البند مقالش جرعة.
+  // **(جيمناي ٢١ ديسمبر):** الرقم في البند مش غموض — «اكسوبار 15مجم» فيه رقم وبرضه منتج واحد بس
+  // بيحتوي كلماته. فقاعدة التفرد بتشتغل حتى لو البند فيه رقم؛ اللي بيتخطاها هو `qHasDistinct` بتاع
+  // بوابة `generic_many` بس.
+  if (supersets.length === 1 && list.length >= Number(opts.total || 0)) {
+    const only = supersets[0].c;
+    const hardOf = (x) => [...doseSig(x)].filter((z) => !/^(count|range:count)/.test(z)).sort();
+    const qHard = hardOf(q);
+    const cHard = hardOf(only.name_ar || only.name);
+    if (!qHard.length || JSON.stringify(qHard) === JSON.stringify(cHard)) {
+      return { action: 'add', pick: only, reason: 'unique_candidate', ratio, nameCov, uniq: 1 };
+    }
+  }
   if (!qHasDistinct && (supersets.length >= 3 || Number(opts.total || 0) >= 3)) return { action: 'ask', reason: 'generic_many', ratio, nameCov, supersets: supersets.length };
   const exactRow = list.find((x) => nameOf(x) === qn);
   // **(٢) تغطية كاملة**: كلمات البند == كلمات اسم المنتج بالعدد → ضيف.
@@ -756,12 +795,38 @@ export function decidePick(q, matched, cands, opts = {}) {
   // يكونوا عبوة واحدة والكاتالوج فيه جرعة تانية برّه أول ٣ — الاختيار ساعتها تخمين.
   const group = b0 ? list.filter((x) => baseOf(x) === b0) : [];
   if (group.length >= 2) {
+    // **خطوة ٨ (جيمناي ٢١ ديسمبر):** `baseOf` بتشيل كل الأرقام، فـ«ابتاميل اتش ايه 1 لبن» و«… 2 لبن»
+    // بيبقوا نفس المجموعة و`pack_cheapest` يختار الأرخص = **المرحلة الغلط**. غلط منتج حقيقي في لبن أطفال.
+    // الحل: لو أعضاء المجموعة بيختلفوا في رقم مفرد ١–٤ **مش متبوع بوحدة** → **سؤال**، مش أرخص سعر وحدة.
+    // (المقاسات الحقيقية زي «2 لتر» و«40 قرص» مابتتأثرش — الرقم متبوع بوحدة.)
+    const stageOf = (x) => x.nt.filter((t, i) => /^[1-4]$/.test(t)
+      && !UNITWORDS.has(x.nt[i + 1] || '') && !SIZE_UNIT[x.nt[i + 1] || '']).join(',');
+    // **تشديد:** الفحص ده بس لما البند **مالوش أي رقم**. لو العميل قال «2» أو «600 مل» يبقى اختار،
+    // والفحص كان بيوقف بنود صح (كومبو مطعم «8 قطع + 4 عيش» · «600 مل - عبوة من 20»).
+    if (!/\d/.test(arDigits(normName(q))) && new Set(group.map(stageOf)).size > 1) {
+      return { action: 'ask', reason: 'stage_ambiguous', ratio, nameCov, stages: new Set(group.map(stageOf)).size };
+    }
     const doses = new Set(group.map((x) => doseKey(x.c.name_ar)));
     // **عدد العبوة**: تخمين عبوة لمنتج صح آمن (العميل بيغيّر الكمية من السلة)، فتخمين منتج غلط.
     // فالبند بيدخل بأرخص سعر وحدة، ومش بنسأل — تعديل كيرلس ٢١ ديسمبر (١٠:٠٤).
     // لو العميل قال رقم (٥ مجم / ٢٤ قرص) يبقى اختار هو — الحارس مابيغيّرش اختياره.
     if (qHasCount) return { action: 'add', pick: matched, reason: 'q_has_count', ratio, nameCov };
-    if (doses.size > 1) return { action: 'ask', reason: 'dose_ambiguous', ratio, nameCov, doses: doses.size };
+    if (doses.size > 1) {
+      // **خطوة ١٢ (جيمناي ٢١ ديسمبر):** لو البند **قال التركيز صراحة** («هيموجيت 100مجم»)،
+      // بنفلتر المجموعة عليه قبل الحكم بالغموض. كان بيسأل «جرعتين» رغم إن العميل حدّد واحدة.
+      const qH = [...doseSig(q)].filter((z) => !/^(count|range:count)/.test(z)).sort();
+      const kOf = (x) => JSON.stringify([...doseSig(x.c.name_ar)].filter((z) => !/^(count|range:count)/.test(z)).sort());
+      const g2 = qH.length ? group.filter((x) => kOf(x) === JSON.stringify(qH)) : [];
+      if (!g2.length) return { action: 'ask', reason: 'dose_ambiguous', ratio, nameCov, doses: doses.size };
+      const d2 = new Set(g2.map((x) => doseKey(x.c.name_ar)));
+      if (d2.size > 1) return { action: 'ask', reason: 'dose_ambiguous', ratio, nameCov, doses: d2.size };
+      const sz2 = g2.filter((x) => sizeOf(x.c.name_ar));
+      if (sz2.length !== g2.length) return { action: 'ask', reason: 'pack_unknown', ratio, nameCov };
+      const cl2 = sizeOf(sz2[0].c.name_ar).cls;
+      if (!sz2.every((x) => sizeOf(x.c.name_ar).cls === cl2)) return { action: 'ask', reason: 'pack_unknown', ratio, nameCov };
+      sz2.sort((a, b) => unitPrice(a.c, sizeOf(a.c.name_ar)) - unitPrice(b.c, sizeOf(b.c.name_ar)));
+      return { action: 'add', pick: sz2[0].c, reason: 'pack_cheapest_qdose', ratio, nameCov, group: g2.length };
+    }
     const sized = group.filter((x) => sizeOf(x.c.name_ar));
     if (sized.length !== group.length) return { action: 'ask', reason: 'pack_unknown', ratio, nameCov };
     const cls = sizeOf(sized[0].c.name_ar).cls;

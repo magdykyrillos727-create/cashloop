@@ -471,7 +471,7 @@ function renderSearch(v,res){const el=$('#results');if(!el)return;
      const from=Math.min(a||b,b||a),to=Math.max(a,b);
      const range=from&&to&&from!==to?`${t('من','from')} ${fmt(from)} ${t('لحد','to')} ${fmt(to)}`:(from||to)?fmt(from||to):'';
      const items=list.map(p=>{const u=famUnit(p);const price=u&&u.price>0?u.price:p.price;const cap=famCaption(k,p);
-       return `<div class="famitem"><div class="famph">${thumb(p)}</div><div class="famcap">${esc(cap)}</div><div class="famprice">${fmt(price)}</div>`
+       return `<div class="famitem"><div class="famph"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${thumb(p)}</a></div><div class="famcap"><a href="${pHref(p)}" style="color:inherit;text-decoration:none">${esc(cap)}</a></div><div class="famprice">${fmt(price)}</div>`
         +`<button class="famplus" type="button" onclick="famAdd(${p.merchant_id},'${keyOf(p,u)}')" aria-label="${t('أضف','Add')} ${esc(cap)}">+</button></div>`;}).join('');
      return `<div class="card fam"><div class="famhd"><b>${esc(k)}</b><span>${AR(v.count)} ${t('أصناف','items')}${range?` · ${range}`:''}</span></div><div class="famstrip">${items}</div></div>`;
    }).join('')+`</div>`:'';

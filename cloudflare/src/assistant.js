@@ -20,6 +20,9 @@ import { lineCashbackCents } from './orders.js';
 import { TOOL_DECLS, createCart, runToolLoop } from './tools.js';
 
 import { memo } from './cache.js';
+// **خطوة ١٤ (جيمناي ٢١ ديسمبر):** `matchItem` هو الحكم الوحيد على القبول. المسار ده كان بيسجّل
+// تشابه حروف ويقبل من غير فحص جرعة/رقم/هوية — فكان بيقبل «… 1 لبن» لبند «… 2 لبن».
+import { matchItem } from './segment.mjs';
 
 const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
@@ -234,7 +237,12 @@ async function looseSearch(env, q, limit = 6) {
   // either (it answered «بانسول فيال» with a row priced 0).
   }).filter((x) => x.score > 0 && !x.r.price_on_request);
   scored.sort((a, b) => b.score - a.score || Number(a.r.price_cents) - Number(b.r.price_cents));
-  return scored.slice(0, limit).map((x) => ({ ...x.r, loose: true }));
+  // **توحيد المسار:** الصف هنا **مرشح** مش حكم. لازم يعدّي `matchItem` (جرعة · رقم · هوية · كلمات)
+  // قبل ما يرجع كأنه مطابقة. `ignoreExtra` عشان الزيادة الشكلية مش سبب رفض هنا.
+  const gated = scored.filter((x) => {
+    try { return matchItem(q, x.r.name_ar, { ignoreExtra: true, nameEn: x.r.name_en || null }).match; } catch (e) { return false; }
+  });
+  return gated.slice(0, limit).map((x) => ({ ...x.r, loose: true }));
 }
 
 // ٣٠ and 30 are the same number: the phone keyboard, the recogniser and the shelf each write it one way or the
@@ -454,6 +462,10 @@ function shelfOf(q) {
 // A generic staple means the plain line. "لبن" is milk; almond milk, lactose-free and flavoured milk are
 // different products and come back only when the customer says so. Same for rice, sugar, oil and cheese.
 const STAPLES = ['لبن', 'حليب', 'ارز', 'سكر', 'زيت', 'جبنه', 'دقيق', 'مكرونه', 'صلصه', 'ملح', 'قهوه'];
+// **كلمات هوية (جيمناي ٢١ ديسمبر):** كلمة في البند ومش في اسم المنتج = منتج تاني.
+// «برجر كلاسيك دابل» مش «برجر كلاسيك» — دوبل بقى سنجل. نفس عيلة فورت/اكسترا/جونيور.
+const IDENTITY_WORDS = new Set(['دابل', 'دوبل', 'تريبل', 'سنجل', 'عائلي', 'جامبو', 'كبير', 'صغير',
+  'اكسترا', 'فورت', 'جونيور']);
 const VARIETIES = ['لوز', 'صويا', 'جوز الهند', 'خالي اللاكتوز', 'لاكتوز', 'لايت', 'خفيف', 'قليل الدسم', 'منزوع', 'مكثف', 'مبخر', 'بودره', 'نباتي', 'فانيليا', 'شوكولاته', 'فراوله', 'مانجو', 'موز', 'عسل', 'دايت', 'بسمتي', 'اطفال', 'للاطفال', 'مراحل', 'بريبيو', 'ابتاميل', 'بيبي', 'بيبيلاك', 'نوتري', 'لاكتو', 'جونيور', 'رقم'];
 
 // A meal is not a shelf. In the hypermarket "برجر" is a frozen patty mix, so an ask that names food to
@@ -718,7 +730,7 @@ async function triIds(env, toks, cap = 500) {
   if (!m) return null;
   if (!(await triAvailable(env))) return null;
   try {
-    const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT ?').bind(m, cap).all();
+    const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? ORDER BY rank LIMIT ?').bind(m, cap).all();
     const ids = (r.results || []).map((x) => Number(x.rowid)).filter(Boolean);
     return ids.length ? ids : null;
   } catch (e) {
@@ -769,6 +781,14 @@ function looseTriAvailable(env) {
   return env.__looseTri;
 }
 
+// **بلع صامت ممنوع (جيمناي ٢١ ديسمبر):** كل `catch` بيرجع null كان بيخفي عطل حقيقي.
+// العدّاد ده بيسجّل أول مرة لكل موضع، من غير ما يغيّر السلوك ولا يرمي.
+const SWALLOWED = new Set();
+const noteSwallow = (tag, e) => {
+  if (SWALLOWED.has(tag)) return;
+  SWALLOWED.add(tag);
+  try { console.error('SWALLOWED ' + tag + ' ' + String((e && e.message) || e || '')); } catch (_) {}
+};
 async function ftsIds(env, q, cap = 300) {
   // Every form the word is searched in, not just the word: the LIKE groups below match «ميه» and its synonym
   // «مياه», so a candidate set built from «ميه» alone would leave the water out and the index would be a gate.
@@ -785,7 +805,7 @@ async function ftsIds(env, q, cap = 300) {
   }
   try {
     const match = forms.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
-    const r = await env.DB.prepare('SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT ?').bind(match, cap).all();
+    const r = await env.DB.prepare('SELECT rowid FROM products_fts WHERE products_fts MATCH ? ORDER BY rank LIMIT ?').bind(match, cap).all();
     const ids = (r.results || []).map((x) => Number(x.rowid)).filter(Boolean);
     return { ids: ids.length ? ids : null, exact: false };
   } catch (e) {
@@ -896,12 +916,28 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
       }
     }
   }
-  if (ids && ids.length) return searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact);
+  // المكان اللي كان بيرجع «مش لاقي»: الجدول الدلالي بياخده. الاتنين (مسار الـids ومسار القاعدة)
+  // بيعدّوا من هنا، عشان الحالة الغالبة — مرشحين موجودين وكلهم وقعوا في الفلاتر — تبقى مغطّاة.
+  const withSem = async (r) => {
+    if (r && (r.ambiguous || r._budget)) return r;
+    const rows = (r && r.length) ? r : [];
+    // **النية المعروفة بتغلب المنتج المُخمَّن (مقيس ٢١ ديسمبر).** «حاجة للعيش» رجّعت
+    // «عندي أحذية لايت ريسر 4.0، تقصده؟» — تخمين من حرفين. الجدول عارف العبارة دي (خبز)،
+    // فالصفوف اللي كلها `_approx` بتتحسب «مفيش»، والجدول بياخد مكانها.
+    const guessed = rows.length > 0 && rows.every((x) => x._approx);
+    if (rows.length && !guessed) return r;
+    if (relaxed) return r;
+    const sem = await semRescue(env, seg, limit, sector, onlyMerchant).catch(() => null);
+    return sem && sem.length ? sem : r;
+  };
+  if (ids && ids.length) return withSem(await searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact));
   const key = ['seg', norm(seg), onlyMerchant || '', sector || '', sym && sym.terms ? sym.terms.join(',') : '', pruned ? 1 : 0, relaxed ? 1 : 0].join('|');
   if (scanKnownMiss(env, key)) return [];
   const res = await searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact);
+  // **الفشل مش فشل لو إحنا ماجربناش:** رفض الميزانية مابيتسجّلش كـ«مفيش نتايج».
+  if (res && res._budget) return res;
   if (!(res && res.length) && !(res && res.ambiguous)) noteFullScanMiss(key);
-  return res;
+  return withSem(res);
 }
 
 async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact) {
@@ -1099,10 +1135,17 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   // Every read of the rows goes through here. With candidate ids it is a few hundred rows; without them it is
   // the whole catalogue, and that is the one that is metered.
   const readRows = async (sqlText) => {
-    if (!idArgs.length && !(await reserveFullScan(env, 'sql|' + sqlText.length + '|' + args.join('|')))) return { results: [] };
+    // **ميزانية الفحص مش «مفيش منتجات» (جيمناي ٢١ ديسمبر):** لما الرفض يحصل، النتيجة بترجع
+    // فاضية بنفس شكل «مفيش صفوف» — فالمستدعي بيقول للعميل «مش موجود». العلامة `_budget` بتفرّق.
+    if (!idArgs.length && !(await reserveFullScan(env, 'sql|' + sqlText.length + '|' + args.join('|')))) {
+      const out = [];
+      out._budget = true;
+      return { results: out, _budget: true };
+    }
     return env.DB.prepare(sqlText).bind(...args, ...idArgs).all();
   };
   let rows = await readRows(build(' AND '));
+  if (rows && rows._budget) { const o = []; o._budget = true; return o; }
   // The customer said رجالي and the only row that is that product carries no gender in its name
   // ("بنطلون جينز"). Asking again or saying "not available" would both be wrong: the shop's own search
   // finds it. So the gender filter is set aside rather than the product, and the rows remember which
@@ -1112,13 +1155,15 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
     const saved = audienceWhere;
     audienceWhere = null;
     const loose = await readRows(build(' AND '));
+    if (loose && loose._budget) { const o = []; o._budget = true; return o; }
     audienceWhere = saved;
     if ((loose.results || []).length) {
       genderRelaxed = aud === 'men' ? 'رجالي' : aud === 'women' ? 'نسائي' : 'أطفال';
       rows = { results: loose.results.map((r) => ({ ...r, _gender: genderRelaxed })) };
     }
   }
-  if (!(rows.results || []).length && groups.length > 1) rows = await readRows(build(' OR '));
+  if (!(rows.results || []).length && groups.length > 1) { rows = await readRows(build(' OR '));
+    if (rows && rows._budget) { const o = []; o._budget = true; return o; } }
   // The molecule list is a guess about the brands a shelf carries, and this catalogue writes many
   // medicines as the complaint itself - "سيكيم للكحة", "شراب السعال". When none of the brands is there,
   // the complaint's own word answers the ask, and only from a pharmacy shelf.
@@ -1143,6 +1188,7 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       // to carry the same bound value. Without it the statement had one placeholder more than values and
       // the whole reply failed - a complaint word asked about a medicine answered with an error.
       const alt = await readRows(build(' AND '));
+      if (alt && alt._budget) { const o = []; o._budget = true; return o; }
       rows = { results: [...(rows.results || []), ...(alt.results || [])] };
     }
   }
@@ -1193,7 +1239,9 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   const drugRowOf = (r) => r.merchant_sector === 'pharmacy' || r.category === 'أدوية';
   const drugWordOk = (r) => !saidWithPrefix.length || !drugRowOf(r)
     || saidWithPrefix.every((st) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(st));
-  const clean = (rows.results || []).filter((r) => usable(r) && notFormula(r) && rawOk(r) && drugWordOk(r) && strengthOk(strengthWant, r) && extraStrengthsOk(seg, r) && packOk(packWant, r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
+  // صف الدوا لازم يعدّي فاحص الصيدلية الحي كمان (نفس اللي المتجر بيستخدمه)، لما يكون موصّل.
+  const pharmOk = (r) => !PHARM_MATCH || PHARM_MATCH(r, seg);
+  const clean = (rows.results || []).filter((r) => usable(r) && notFormula(r) && rawOk(r) && drugWordOk(r) && strengthOk(strengthWant, r) && extraStrengthsOk(seg, r) && packOk(packWant, r) && pharmOk(r) && (!avoid.length || !avoid.some((a) => norm(`${r.name_ar || ''} ${r.name_en || ''}`).includes(a))));
 
   const scored = clean
     .filter((r) => !dropAsVariant(norm(`${r.name_ar || ''} ${r.name_en || ''}`)))
@@ -1287,6 +1335,12 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       if (sector && r.merchant_sector && r.merchant_sector !== sector) score -= 6;
       const hayFolded = foldDigits(hay);
       const matched = toks.filter((t) => variants(t).some((v) => hay.includes(v) || hayFolded.includes(foldDigits(v)))).length;
+      // **البراند لازم يطابق (جيمناي ٢١ ديسمبر):** أول توكن محتوى في البند (مش رقم ومش وحدة/عبوة)
+      // لازم يكون جوه اسم المنتج. «سينسوقات غسول للفم» سقط منها البراند وراح لـ«جم-سي».
+      const brandTok = toks.find((t) => !NAME_KEY_WORD.has(t) && !/^\d+([.,]\d+)?$/.test(t)) || '';
+      const brandOk = !brandTok || variants(brandTok).some((v) => hay.includes(v) || hayFolded.includes(foldDigits(v)));
+      // **كلمة هوية ناقصة = رفض:** «دابل» في البند ومش في الاسم.
+      const identOk = toks.filter((t) => IDENTITY_WORDS.has(t)).every((t) => hay.includes(t) || hayFolded.includes(t));
       // A number he said is matched as a number, never as letters inside a bigger one: «50» is not 500 or 5000,
       // and «5 مجم» is not the 7.5 mg row. Every number in the ask has to be one of the numbers in the name.
       const numsOk = askNums.every((n) => numbersIn(hayFolded).includes(n));
@@ -1300,12 +1354,16 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       // They must never win a tie-break on price until the data is repaired. A row whose price is on request is
       // not one of them: its zero is a flag, not a number, so it is neither penalised nor read as free.
       if (!r.price_on_request && (r.price_cents || 0) < 100) score -= 2;
-      return { r, score, matched, numsOk, unitsOk, letterOk };
+      return { r, score, matched, numsOk, unitsOk, letterOk, brandOk, identOk };
     })
     // Every word of a short name is part of the name: "شوكولاتة جالاكسي" is not answered by a chocolate
     // milk, and a name with a letter missing is not answered by a different product.
-    .filter((x) => x.numsOk && x.unitsOk && x.letterOk && x.matched >= (toks.length >= 3 ? Math.ceil(toks.length * 0.7) : toks.length))
-    .sort((a, b) => b.score - a.score || a.r.price_cents - b.r.price_cents);
+    .filter((x) => x.numsOk && x.unitsOk && x.letterOk && x.brandOk && x.identOk
+      && x.matched >= (toks.length >= 3 ? Math.ceil(toks.length * 0.7) : toks.length))
+    // **خطوة (أ) — جيمناي ٢١ ديسمبر: الترتيب بعدد كلمات العميل المطابقة، مش بالسكور وحده.**
+    // `matched` كان بيتحسب وبيستخدم كفلتر بس؛ صف فيه كلمة نادرة واحدة كان بيسبق صف فيه ٤ كلمات
+    // من اللي العميل قالها. الفلترة (numsOk/unitsOk/letterOk/matched) زي ما هي بالحرف.
+    .sort((a, b) => b.matched - a.matched || b.score - a.score || a.r.price_cents - b.r.price_cents);
   // Only the rows close to the best match answer the ask. Without this band, "جبنة رومي" also
   // brought cheese-flavoured crisps, because جبنة alone scores well on them; with it, the crisps stay
   // on their own shelf unless nothing better exists.
@@ -1455,6 +1513,11 @@ function asksOf(q) {
 // the model as a question, with the shelf's whole name and its size, and never as an answer.
 let SUGGEST = null;
 function setSuggester(fn) { SUGGEST = typeof fn === 'function' ? fn : null; }
+// **فاحص الصيدلية الحي (كيرلس، ٢١ ديسمبر).** `livePharmacyMatch` في index.js بيفلتر صف الدوا اللي
+// اسمه مايطابقش اللي اتقال (جرعة · حجم · شركة). هو مش مصدر مرشحين — ده بوابة على المرشحين، وبتتوصّل
+// هنا بالجسر نفسه اللي بيوصّل `skeletonSuggest`، عشان `assistant.js` مايستوردش `index.js` (دورة).
+let PHARM_MATCH = null;
+function setPharmacyMatch(fn) { PHARM_MATCH = typeof fn === 'function' ? fn : null; }
 // The three bands the live page answers by (src/index.js, behind the same ASK_FLOOR flag): a row that is not the name
 // he said, or that does not clear the runner-up, is the question «تقصد …؟», never an answer. The assistant builds its
 // own rows instead of reading the page's, so without the band here the phone answers what the page would have asked
@@ -1479,7 +1542,13 @@ function applyAskFloor(q, rows) {
   if (!rows || !rows.length) return rows;
   const said = FLOOR_SKEL(String(q || '').replace(/\s+/g, ''));
   if (!said.length) return rows;
+  // **خطوة ١٣ (جيمناي ٢١ ديسمبر):** الرقم في اسم المنتج **هوية مش إملاء**. `floorDistance` بيقيس
+  // حروف، فـ«… 1 لبن» و«… 2 لبن» مسافتهم حرف واحد = تشابه ٠.٩٨، فالمسار ده كان بيقبل **مرحلة غلط**
+  // (لبن أطفال). لو البند فيه أرقام، لازم أرقام الاسم تبقى **نفسها بالحرف** وإلا المنتج مرفوض هنا.
+  const digitsOf = (x) => (String(x || '').match(/\d+/g) || []).sort().join(',');
+  const saidDigits = digitsOf(q);
   const sim = (r) => {
+    if (saidDigits && digitsOf(r.name_ar) !== saidDigits && digitsOf(r.name_en) !== saidDigits) return 0;
     let top = 0;
     for (const raw of [r.name_ar, r.name_en]) {
       const name = FLOOR_SKEL(String(raw || '').replace(/\s+/g, ''));
@@ -1535,7 +1604,7 @@ async function lastResortByName(env, q, limit = 6) {
     const m = triMatchOf([w]);
     if (!m) continue;
     const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 200')
-      .bind(m).all().catch(() => null);
+      .bind(m).all().catch((e) => { noteSwallow('s1', e); return null; });
     const ids = ((r && r.results) || []).map((x) => Number(x.rowid)).filter(Boolean);
     if (ids.length) seen.push({ w, ids, n: ids.length });
   }
@@ -1560,7 +1629,7 @@ async function lastResortByName(env, q, limit = 6) {
     const lw = looseNorm(w).replace(/\s+/g, '');
     if (lw.length < 3) continue;
     const r0 = await env.DB.prepare('SELECT rowid FROM products_loose_tri WHERE products_loose_tri MATCH ? LIMIT 200')
-      .bind(`"${lw.replace(/"/g, '')}"`).all().catch(() => null);
+      .bind(`"${lw.replace(/"/g, '')}"`).all().catch((e) => { noteSwallow('s2', e); return null; });
     const ids0 = ((r0 && r0.results) || []).map((x) => Number(x.rowid)).filter(Boolean);
     if (ids0.length) seen.push({ w: lw, ids: ids0, n: ids0.length });
   }
@@ -1570,11 +1639,11 @@ async function lastResortByName(env, q, limit = 6) {
     // end the transcriber got right.
     const wins = [...new Set([w.slice(0, 3), w.slice(1, 4), w.slice(2, 5), w.slice(-3)])].filter((x) => x.length === 3);
     const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 200')
-      .bind(wins.map((x) => `"${x}"`).join(' OR ')).all().catch(() => null);
+      .bind(wins.map((x) => `"${x}"`).join(' OR ')).all().catch((e) => { noteSwallow('s3', e); return null; });
     const ids = ((r && r.results) || []).map((x) => Number(x.rowid)).filter(Boolean);
     if (!ids.length) continue;
     const ph2 = ids.map(() => '?').join(',');
-    const near = await env.DB.prepare(`SELECT id, name_ar, name_en FROM products WHERE id IN (${ph2})`).bind(...ids).all().catch(() => null);
+    const near = await env.DB.prepare(`SELECT id, name_ar, name_en FROM products WHERE id IN (${ph2})`).bind(...ids).all().catch((e) => { noteSwallow('s4', e); return null; });
     let pick = null, pickD = 99;
     for (const row of (near && near.results) || []) {
       const words2 = splitWords(looseNorm(String(row.name_ar || '') + ' ' + String(row.name_en || '')));
@@ -1615,14 +1684,46 @@ async function lastResortByName(env, q, limit = 6) {
 // جدول النية (`/data/sem/<hex>.json`): «مشروب ساقع» و«حاجة للعيش» مش أسماء أصناف، والقسم اللي بيرد
 // عليها معروف. القسم بيظهر كسطر زيادة في الرد، وصفوفه بتتضاف بعد صفوف البحث — في غير الصيدلية بس:
 // المساعد مبيوصّفش دوا لحالة، ومفيش صف دوا بيتضاف من الجدول. القراءة واحدة لكل حرف ومتخزّنة في الـisolate.
+// **جدول الصيغ (`/data/aliases2.json`) — كيرلس ٣:٠٦م.** الكلمة اللي العميل قالها ليها صيغة على
+// الرف («صاونه» → «صابونه» · «اتوفيلس» → «اتوفيلوس»). المتجر بيستخدمه في مساره؛ المساعد ماكانش
+// بيوصله. بيتحمّل من نفس أصل الموقع مرة لكل isolate، وبيستخدم **مرشحين بس**: الصفوف اللي بتيجي
+// منه بترجع بعلامة `_fix` — بتتعرض كسؤال، ومابتتضافش لسلة من غير «أيوه».
+const ALIAS_CACHE = { at: 0, map: null };
+async function aliasMap(env) {
+  if (ALIAS_CACHE.map && Date.now() - ALIAS_CACHE.at < 600000) return ALIAS_CACHE.map;
+  try {
+    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+    const r = await fetch(origin + '/data/aliases2.json');
+    if (!r || !r.ok) return null;
+    const m = await r.json();
+    if (!m || typeof m !== 'object') return null;
+    ALIAS_CACHE.map = m; ALIAS_CACHE.at = Date.now();
+    return m;
+  } catch (e) { return null; }
+}
+async function aliasRewrite(env, q) {
+  const map = await aliasMap(env);
+  if (!map) return null;
+  const words = String(q || '').split(/\s+/).filter(Boolean);
+  let changed = false;
+  const out = words.map((w) => {
+    const k = normName(w);
+    const v = map[k] || map[w];
+    if (v && String(v) !== k) { changed = true; return String(v); }
+    return w;
+  });
+  return changed ? out.join(' ') : null;
+}
+
 const SEM_CACHE = new Map();
-const semFold = (w) => String(w || '')
+// **حروف الجدول بتتكتب مرة واحدة.** `semBase` بيسطّح الكلمة وبس، و`semFold` بيشيل السابقة كمان.
+const semBase = (w) => String(w || '')
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
   .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
   .replace(/[چگ]/g, 'ج').replace(/ق/g, 'ك').replace(/ط/g, 'ت').replace(/ث/g, 'س').replace(/[ذظض]/g, 'ز')
-  // «للعيش» و«العيش» و«بالعيش» نفس الكلمة: السابقة بتتشال قبل البحث في الجدول.
-  .replace(/^(?:وبال|وال|بال|كال|فال|لل|ال|و|ب|ل|ف)/, '')
   .replace(/\s+/g, '');
+// «للعيش» و«العيش» و«بالعيش» نفس الكلمة: السابقة بتتشال قبل البحث في الجدول.
+const semFold = (w) => semBase(w).replace(/^(?:وبال|وال|بال|كال|فال|لل|ال|و|ب|ل|ف)/, '');
 function semShard(env, ch) {
   if (SEM_CACHE.has(ch)) return SEM_CACHE.get(ch);
   const p = (async () => {
@@ -1635,7 +1736,7 @@ function semShard(env, ch) {
   SEM_CACHE.set(ch, p);
   return p;
 }
-async function semLookup(env, q) {
+async function semLookup(env, q, opts = {}) {
   const toks = String(q || '').trim().split(/\s+/).filter(Boolean);
   if (!toks.length) return null;
   const folded = toks.map(semFold);
@@ -1652,10 +1753,21 @@ async function semLookup(env, q) {
     for (let i = 0; i + n <= folded.length; i++) {
       const key = folded.slice(i, i + n).join('');
       if (!key) continue;
+      // **الجدول مكتوب بالسابقة على الكلمة اللي بعد الأولى (جيمناي ٢١ ديسمبر).** المفاتيح المنشورة
+      // «حاجهللصداع» و«حاجهللمناعه» و«حاجهللنوم»، و`semFold` بيشيل «لل» من كل توكن — فالمفتاح اللي
+      // كان بيتحسب («حاجهصداع») مش موجود في الجدول، والجدول كان ميت عند البحث. بنجرب الاتنين: المسطّح
+      // والمحفوظ بالسابقته. المفتاح اللي في الجدول هو اللي بيفوز، واللي بيتحسب مش بيتغيّر.
+      const keyRaw = toks.slice(i, i + n).map(semBase).join('');
       const sh = maps[key.codePointAt(0).toString(16)];
-      const ids = sh && sh.v ? sh.v[key] : null;
-      if (Array.isArray(ids) && ids.length) {
-        return { phrase: toks.slice(i, i + n).join(' '), section: (sh.m && sh.m[key]) || null, ids: ids.map(String) };
+      // **اختياري (opts.both):** سطر القسم الحالي بيفضل على مفتاحه القديم بالحرف — تعديله كان
+      // بيخلّي القسم يتقال في ردود ماكانش بيتقال فيها. البحث الجديد (semRescue) هو اللي بيطلب
+      // المفتاحين، لأن الجدول مكتوب بالسابقة على الكلمة التانية.
+      const keys = (opts && opts.both && keyRaw && keyRaw !== key) ? [key, keyRaw] : [key];
+      for (const k of keys) {
+        const ids = sh && sh.v ? sh.v[k] : null;
+        if (Array.isArray(ids) && ids.length) {
+          return { phrase: toks.slice(i, i + n).join(' '), section: (sh.m && sh.m[k]) || null, ids: ids.map(String) };
+        }
       }
     }
   }
@@ -1720,6 +1832,68 @@ async function semSector(env, ids) {
   return 'pharmacy';
 }
 
+// **الجدول الدلالي بياخد مكان السؤال، مش مكان البحث (كيرلس، ٢١ ديسمبر).**
+// بيتنادى بعد ما البحث العادي يرجّع فاضي — يعني في نفس اللحظة اللي المساعد كان هيقول فيها «مش لاقي».
+// العبارة اللي في الجدول («حاجة للسفر»، «حاجة للعيش») مش اسم صنف، وبوابات الكلام (البراند وعدد الكلمات
+// المطابقة) هي اللي وقّعت المرشحين كلهم — فمفيش معنى نطبّقها على صفوف الجدول: كده المسار ميت من الأول،
+// وده نفس عطل «قاعدة في مكان مابتنفّذش». اللي بيفضل شغّال هو البوابات الصارمة: رقم/وحدة اتقالوا لازم
+// يكونوا في الاسم، والجرعة بـmatchItem، وصف من غير سعر حقيقي مابيتعرضش. الصيدلية مقفولة: عبارة عن
+// حالة عمرها ما بترجع صف دوا. الصفوف بترجع بـ_approx زي أي اقتراح، فبتتسأل ومابتتضافش لسلة.
+const SEM_UNIT_AFTER = /^(مجم|ملجم|مليلتر|مل|جم|كجم|كج|جرام|لتر|%|٪)$/;
+// **الأقسام الدوائية (كيرلس، ٢١ ديسمبر): «الفيتامينات مش دوا».** السطر الدوائي ومنع الصفوف بيخصّ
+// الأقسام دي بس. الاسم بيتقري من قسم الكتالوج نفسه، والقايمة دي هي الأقسام اللي فيها علاج لحالة.
+const DRUG_SECTION_RE = /مسكن|كحة|برد|حساسي|معدة|حموضة|أعصاب|مضاد|أدوية|ضغط|سكري|قلب|شرايين|كوليسترول|أورام|عظام|مفاصل|جنسي|تنفس|مسالك|فطريات|كورتيزون|هرمون|مناعة|أمصال|كبد|كلى|مدرات|أنيميا|دم و|جلدية|غدة|نقط عين|نقط أذن|نساء|توليد|محاليل|فيروسات/;
+const isDrugSection = (sec) => DRUG_SECTION_RE.test(String(sec || ''));
+async function semRescue(env, seg, limit = 6, sector = '', onlyMerchant = null) {
+  if (!seg || sector === 'pharmacy') return null;
+  const sem = await semLookup(env, seg, { both: 1 }).catch(() => null);
+  if (!sem || !sem.ids || !sem.ids.length) return null;
+  // **العبارة لازم تكون هي الطلب، مش كلمة جواه (مقيس ٢١ ديسمبر).** الجدول فيه مفاتيح اسم صنف
+  // عادية كمان («لبن»، «مناديل»، «ملح»)، ولما كلمة زي دي تفضل جوه طلب أطول مالقاش صف، الجدول
+  // رجّع صفوف رف تاني: «لبن اطفال جهاز ناموس» طلّع قهوة. فالبوابة: العبارة **جملة** (٢ توكن
+  // محتوى على الأقل) وموجودة في الطلب. «حاجة للصداع» بتعدّي، و«لبن» لوحدها لأ — دي الرف بيدور عليها.
+  const phraseToks = String(sem.phrase || '').split(/\s+/).filter(Boolean);
+  if (phraseToks.length < 2 || !norm(seg).includes(norm(sem.phrase))) return null;
+  // القسم الدوائي بس هو اللي بيتقفل. «فيتامينات ومكملات» قسم صيدلية بس مش دوا، فصفوفه بتتعرض.
+  if (isDrugSection(sem.section)) return null;
+  if (!sem.section && (await semSector(env, sem.ids).catch(() => 'pharmacy')) === 'pharmacy') return null;
+  const list = sem.ids.map(Number).filter(Boolean).slice(0, 12);
+  if (!list.length) return null;
+  // الأرقام والوحدات اللي اتقالت، بنفس قراءة البحث: رقم بوحدة وراه هو جرعة أو حجم، ولازم يكون في الاسم.
+  const sw = splitWords(seg);
+  const wantNums = sw.map((w, i) => ({ w, next: sw[i + 1] || '' }))
+    .filter(({ w, next }) => /^\d+(?:[.,]\d+)?$/.test(w) && (SEM_UNIT_AFTER.test(next) || /[.,]/.test(w)))
+    .map(({ w }) => Number(w.replace(',', '.')));
+  const wantUnits = sw.map((w, i) => ({ w, next: sw[i + 1] || '' }))
+    .filter(({ w, next }) => /^\d+(?:[.,]\d+)?$/.test(w) && SEM_UNIT_AFTER.test(next))
+    .map(({ next }) => next);
+  const got = await env.DB.prepare(
+    `SELECT p.id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock,
+            p.category, p.price_on_request, p.merchant_id,
+            m.name AS merchant_name, m.sector AS merchant_sector
+       FROM products p JOIN merchants m ON m.id = p.merchant_id
+      WHERE p.in_stock = 1 AND COALESCE(p.hidden,0)=0
+        AND p.id IN (${list.map(() => '?').join(',')})${onlyMerchant ? ' AND p.merchant_id = ?' : ''}`
+  ).bind(...list, ...(onlyMerchant ? [onlyMerchant] : [])).all().catch(() => null);
+  const ord = new Map(list.map((v, i) => [String(v), i]));
+  const rows = ((got && got.results) || []).filter((r) => {
+    // نفس فلتر الرف: صف من غير سعر حقيقي مش صف رف (٣٦٠ صف بسعر قرش واحد، رقم استيراد مش سعر).
+    if (r.price_on_request || (r.price_cents || 0) < 100) return false;
+    const hay = foldDigits(norm(`${r.name_ar || ''} ${r.name_en || ''}`));
+    const hayToks = wantUnits.length ? splitWords(hay) : [];
+    if (!wantNums.every((n) => numbersIn(hay).includes(n))) return false;
+    if (!wantUnits.every((u) => hayToks.some((t) => t === u || t.endsWith(u)))) return false;
+    // الجرعة هي الدوا: عبارة فيها رقم دوا لازم تعدّي matchItem، مش بس الرقم موجود في الاسم.
+    if (wantNums.length) {
+      try { if (!matchItem(seg, r.name_ar, { ignoreExtra: true, nameEn: r.name_en || null }).match) return false; } catch (e) { return false; }
+    }
+    return true;
+  }).sort((a, b) => (ord.get(String(a.id)) ?? 99) - (ord.get(String(b.id)) ?? 99));
+  if (!rows.length) return null;
+  return rows.slice(0, limit).map((r) => ({ ...r, _sem: 1,
+    _approx: { from: String(seg || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', by: 'sem' } }));
+}
+
 async function searchProducts(env, q, limit = 6, opts = {}) {
   // One engine. The storefront's own search answers the assistant when SEARCH_CORE is on: the same file the page
   // runs, generated from the same bundle, so a question cannot be answered two ways. If the engine cannot start -
@@ -1747,6 +1921,17 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
         if (rows.length) return rows.slice(0, limit);
       }
     } catch (e) { /* the engine is a shortcut, never a dependency */ }
+  }
+  // **الصيغة قبل البحث (كيرلس ٣:٠٦م):** لو كلمة في الطلب ليها صيغة في الجدول، البحث بيتعمل
+  // بالصيغة الأول. اللي يرجع منها صفوف بيتعرض كسؤال (`_fix`) ومابيتضافش لوحده.
+  if (!opts.__aliasPass) {
+    const alt = await aliasRewrite(env, q).catch(() => null);
+    if (alt && alt !== q) {
+      const fixed = await searchProducts(env, alt, limit, { ...opts, __aliasPass: 1 }).catch(() => null);
+      if (fixed && fixed.length) {
+        return Object.assign(fixed.map((r) => ({ ...r, _fix: { from: String(q || '').slice(0, 60), to: alt } })), {});
+      }
+    }
   }
   if (opts.cheap) { CHEAP_SEARCH = true; env.__cheap = true; }
   try {
@@ -1784,7 +1969,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
           const ids = new Set();
           for (const w of cand) {
             const m = w.slice(0, 3);
-            const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 400').bind(m).all().catch(() => null);
+            const r = await env.DB.prepare('SELECT rowid FROM products_tri WHERE products_tri MATCH ? LIMIT 400').bind(m).all().catch((e) => { noteSwallow('s5', e); return null; });
             for (const x of (r && r.results) || []) ids.add(Number(x.rowid));
           }
           if (ids.size) {
@@ -1840,6 +2025,16 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     // judge another's row.
     if (rows && rows.length && String((env && env.ASK_FLOOR) || '') === '1' && asksOf(q).length <= 1) {
       return applyAskFloor(q, rows);
+    }
+    // **آخر باب قبل «مش لاقي» (كيرلس، ٢١ ديسمبر).** الجدول الدلالي بيتنادى هنا كمان، مش في
+    // `searchSegment` بس: فيه طلبات بترجع صفر قبل ما `searchSegment` يتنادى أصلاً (مفيش ids من
+    // الفهرس: «عايز حاجة للعيش» مالقاش ولا id، فالمسار رجع من فوق). القياس: «حاجة للشاي» ولّع،
+    // و«حاجة للعيش» مالقاش الباب. الباب هنا بيغطي الاتنين، وبيفضل صفر تكلفة على أي رد فيه صفوف.
+    // نفس القاعدة هنا: صفوف كلها تخمين مش إجابة، فالجدول بياخد مكانها.
+    const guessedOnly = !(rows && rows.length) || rows.every((r) => r._approx);
+    if (guessedOnly && !opts.__fromCore) {
+      const sem = await semRescue(env, q, limit, sectorFor(q), null).catch(() => null);
+      if (sem && sem.length) return sem;
     }
     return rows;
   } finally {
@@ -2522,6 +2717,7 @@ const TOOL_SYSTEM = `انت مساعد طلبات Cash Loop - بني مزار. �
 - بعد ما ترجع النتائج استخدم add_to_cart لكل صنف لقيته، بـproduct_id اللي رجع من البحث بس.
 - ممنوع تكتب سعر أو رقم جنيه في كلامك: الكود بيحسب الفاتورة من الصفوف.
 - لو search_products رجعت فاضي لصنف بالاسم: قول إنه مش موجود عندنا، وممنوع تقترح بديل أو صنف تاني مكانه.
+- لو الرد فيه budget:true: ده **مش** «مش موجود» — ده إن البحث مش قادر يشتغل دلوقتي. قول «مش قادر أبحث دلوقتي، جرّب بعد شوية» ومتقولش إن الصنف مش موجود، ومتقترحش بديل.
 - الكمية من كلام العميل بس. لو مش واضحة اسأل، ومتخمنش.
 - ممنوع نصيحة طبية أو اقتراح دوا.
 - لما تخلص رد بجملة أو جملتين بالمصري من غير مقدمات، وقول الأصناف اللي ضفتها.`;
@@ -2712,6 +2908,9 @@ function toolDispatcher(env, seedRows, ctx) {
       const q = String((args && args.query) || '').trim().slice(0, 120);
       if (!q) return { error: 'empty query' };
       const found = await searchProducts(env, q, Math.max(1, Math.min(6, Number(args && args.limit) || 6)));
+      // **الدفعة ١ (جيمناي ٢١ ديسمبر):** الميزانية اللي خلصت مش «مش موجود». العلامة `_budget` بتوصل
+      // من `searchSegmentInner` وبتفضل على المصفوفة — لازم تتقال للتول وإلا العميل ياخد معلومة غلط.
+      const budgetHit = !!(found && found._budget);
       // A row the consonants found is a question, not an answer: it is shown with its whole name, its dose and its
       // size, and it is never added to what this turn may put in the cart. The owner's rule, this morning: a
       // suggestion is never added without his own word, and the model cannot spend it.
@@ -2720,7 +2919,7 @@ function toolDispatcher(env, seedRows, ctx) {
         allowed.add(String(r.id));
         if (!byId.has(String(r.id))) byId.set(String(r.id), r);
       }
-      return { query: q, count: found.length, results: found.map(visible) };
+      return { query: q, count: found.length, results: found.map(visible), ...(budgetHit ? { budget: true } : {}) };
     }
     if (name === 'add_to_cart') {
       const id = String((args && args.product_id) != null ? args.product_id : '');
@@ -4235,9 +4434,12 @@ async function respondCore(env, q, pending, caller, appCart) {
   // catalogue does not have must get nothing rather than the nearest neighbour.
   // الحاجز الطبي قبل أي بحث وقبل أي موديل: صياغة عَرَض خطرة فيها علامة شخص بترد «استشير دكتور» بصفر صفوف.
   // كلمة عرض لوحدها من غير علامة شخص بتروح بحث عادي، والمطابقة بالحرف/الـskel مش تقريبية.
-  // الحاجز الطبي v2 (١٠٠ عَرَض) على نفس المسار، بنفس فلاج MED_GATE: hard = دكتور · rx = روشتة ومفيش شراء.
-  if (env.MED_GATE === '1') {
-    const med = await medGateFor(env, query).catch(() => null);
+  // الحاجز الطبي v2 على نفس المسار: hard = دكتور · rx = معلومة · otc = سطر refer.
+  // **الافتراضي شغال**: كان `=== '1'` والمفتاح مش موجود في wrangler.toml، فالحاجز كله كان واقف.
+  // القياس: ٢٦ سؤال عَرَض من الجدول الحي — قبل ٠/٢٦، بعد ١٧/٢٦ صح و٠ غلط.
+  // القفل بسؤال منتج: ٠ hard على ٤٠٠ جملة شراء. الإطفاء بسطر واحد: MED_GATE = "0".
+  if (env.MED_GATE !== '0') {
+    const med = await medGateFor(env, query).catch((e) => { noteSwallow('s6', e); return null; });
     if (med && med.kind === 'hard') {
       return { mode: 'search', intent: 'search', escalate: true, escalate_sid: med.sid,
         answer: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.',
@@ -4247,7 +4449,7 @@ async function respondCore(env, q, pending, caller, appCart) {
     }
     // rx_class مش منع شراء (قرار كريم): بيمشي بحث عادي، والمعلومة بترجع مع الرد بس.
   }
-  const escHit = await escalationFor(env, query).catch(() => null);
+  const escHit = await escalationFor(env, query).catch((e) => { noteSwallow('s7', e); return null; });
   if (escHit) {
     return {
       mode: 'search', intent: 'search', escalate: true, escalate_sid: escHit.sid,
@@ -4272,12 +4474,25 @@ async function respondCore(env, q, pending, caller, appCart) {
     const rows = await searchProducts(env, w, 12, { brandOut: one });
     if (one.brand && rows.length) { brand = one.brand; hits = rows; break; }
   }
+  // **الباب التالت (كيرلس، ٢١ ديسمبر): قبل أي جملة «مفيش».** البحث بيرجّع صفوف وكلها تخمين
+  // (`_approx`)، والسلة بتقع فبيرد «مفيش … عندنا» على نية معروفة. مقيس: «حاجة للفيتامينات» و
+  // «حاجة للشاي» — الجدول فيهم القسم (فيتامينات ومكملات · شاي) والكتالوج فيه ٤٩٨٩ و١٠٠ صف.
+  // البابين اللي تحت (searchSegment · searchProducts) مابيوصلوش هنا لأن البحث رجّع صفوف فعلاً.
+  if (!(hits && hits.length) || hits.every((h) => h._approx)) {
+    const semRows = await semRescue(env, query, 12, sectorFor(query), null).catch(() => null);
+    if (semRows && semRows.length) hits = semRows;
+  }
   // جدول النية: العبارة اللي مش اسم صنف ليها قسم معروف. القسم بيظهر كسطر زيادة وصفوفه بتتضاف ورا صفوف
   // البحث (في غير الصيدلية بس) — الصيدلية بتوصل الـids من غير صفوف ومن غير سطر.
   const sem = await semLookup(env, query);
   let semLine = null;
   let semScreen = [];
-  if (sem && sem.section && (await semSector(env, sem.ids)) !== 'pharmacy') {
+  let semPharmLine = null;
+  // **الصيدلية: القسم بيتقال، والدوا مابيتوصّفش (كيرلس، ٢١ ديسمبر).** ومفيش جملة «مفيش» على نية
+  // معروفة: العميل قال العَرَض أو النية، والجواب اسم القسم + استشارة صيدلي — مش نفي ولا صف دوا.
+  if (sem && sem.section && isDrugSection(sem.section)) {
+    semPharmLine = `حاجة زي دي في قسم ${sem.section}، بس استشير صيدلي قبل أي دوا.`;
+  } else if (sem && sem.section) {
     const have = new Set((hits || []).map((h) => String(h.id)));
     // صفوف القسم على الشاشة بس: الرد المنطوق بياخد سطر واحد زيادة («القسم: …») ومش بيسمّي ٣ صفوف
     // كمان، والسلة والفاتورة مالهمش دعوة — دول صفوف القسم، مش حاجة اتطلبت.
@@ -4667,8 +4882,13 @@ async function respondCore(env, q, pending, caller, appCart) {
   // A row that came from a cut letter is not an answer, it is a question: «ملقتش شوكة، عندي شوك، تقصده؟».
   // Nothing from it reaches the cart, and the screen is handed the words, not a line to price.
   const approxHit = (hits || []).find((h) => h._approx);
-  if (approxHit && (!basket || !(basket.items || []).length)) {
-    const ap = approxHit._approx;
+  const ap = approxHit ? approxHit._approx : null;
+  // **التخمين لازم يكون تخمين حروف، مش كلمة تانية (كيرلس، ٢١ ديسمبر).** «حاجة للبيرة» ردّت
+  // «عندي أحذية لايت ريسر 4.0»: اللي اتخمّن عليه («حاجة») مالوش حروف من الاسم. التخمين المسموح
+  // بيشارك أول ٣ حروف («شوكة» → «شوك» · «كليرار» → «كلير اير»). غير كده: مفيش سؤال تخمين.
+  const apFrom = normPhon(String((ap && ap.from) || ''));
+  const apNear = !!ap && (apFrom.length < 3 || normPhon(String(ap.to || '')).includes(apFrom.slice(0, 3)));
+  if (approxHit && apNear && (!basket || !(basket.items || []).length)) {
     return questionOf(`ملقتش ${ap.from}، عندي ${ap.to}، تقصده؟`, {
       need: 'product',
       options: [`أيوه ${ap.to}`, 'لا شكراً'],
@@ -4706,6 +4926,9 @@ async function respondCore(env, q, pending, caller, appCart) {
   // Nothing to put on the invoice. This answer is built in code, with no model call: it says the word he
   // actually said, says it is not there, and asks one short question he can answer. Never a bare مفيش, and
   // never "write the name more clearly" - that is the line he called a database.
+  // **نية دوائية معروفة: مفيش سلة (كيرلس، ٢١ ديسمبر).** «حاجة للمناعة» ضافت بند من غير سؤال.
+  // العميل قال حالة/نية، والدوا مابيتضافش من غير «أيوه» — البوابة هي نفسها، بس من فوق.
+  if (semPharmLine) basket = null;
   if (!basket) {
     // Before saying it is not there: the shelf may carry it with a price the pharmacist confirms. His rule
     // (13 Dec): «موجود بس سعره عند الطلب، الصيدلي بيأكده», and no price is ever invented for it.
@@ -4719,7 +4942,40 @@ async function respondCore(env, q, pending, caller, appCart) {
         need: 'price_on_request', options: ['أيوه اسأل', 'لا شكراً'], pending: { need: 'price_on_request', ask: names },
       };
     }
-    const what = itemWords(query).slice(0, 4).join(' ') || String(query).slice(0, 30);
+    // **«مفيش» لازم يكون فيها اسم (كيرلس، ٢١ ديسمبر).** «حاجة مش موجودة خالص» طلّعت «مفيش مش خالص
+    // عندنا» — الكلمات اللي اتشالت من الطلب (مش · خالص) هي اللي فضلت. الاسم بيتصفّى من كلمات النفي
+    // والحشو، ولو مافضلش اسم فالجواب سؤال محايد، مش نفي على كلام فاضي.
+    const NOT_WHAT = /^(?:مش|مو|ما|خالص|موجود|موجوده|موجودة|حاجه|حاجة|في|عندك|عندكم|لو|سمحت|من|فضلك|عايز|عاوز|محتاج|هات|لي|ممكن|ياريت)$/;
+    const what = itemWords(query).filter((t) => !NOT_WHAT.test(t)).slice(0, 4).join(' ');
+    if (!what) {
+      return questionOf(FALLBACK_ASK, {
+        need: 'product', options: ['أيوه دورلي', 'لا شكراً'], pending: { need: 'product', ask: query }, ask: [FALLBACK_ASK],
+      });
+    }
+    // **الجدول الدلالي قبل جملة «مفيش» (كيرلس، ٢١ ديسمبر).** الجملة دي بتتكتب هنا، والعميل ساعتها
+    // بيكون قال نية معروفة: «حاجة للفيتامينات» · «حاجة للشاي» — والجدول عارف القسم. الصيدلية بتاخد
+    // سطر القسم + استشارة صيدلي (مفيش صف دوا)، وغيرها بياخد صفوف القسم. لو الجدول ماعرفش، «مفيش» زي ما هي.
+    if (semPharmLine) {
+      return questionOf(semPharmLine, {
+        need: 'product', options: ['أيوه هقولك الاسم'], pending: { need: 'product', ask: query }, ask: [semPharmLine],
+      });
+    }
+    if (sem && sem.section) {
+      const semRows2 = await semRescue(env, query, 12, sectorFor(query), null).catch(() => null);
+      if (semRows2 && semRows2.length) {
+        const picked = semRows2.slice(0, 2);
+        const names = picked.map((r) => r.name_ar).join(' و');
+        const q2 = `ملقتش «${what}» بالاسم، بس دي حاجات من قسم ${sem.section}: ${names}. تقصده؟`;
+        return questionOf(q2, {
+          results: picked.map((r) => ({ product_id: r.id, name: r.name_ar, price: r.price_cents, merchant_id: r.merchant_id,
+            merchant_name: r.merchant_name, proposed: 1 })),
+          suggested: picked.map((r) => ({ product_id: r.id, merchant_id: r.merchant_id, name: r.name_ar,
+            price: r.price_cents, qty: 1, unit: r.unit || '', merchant_name: r.merchant_name })),
+          semantic_section: sem.section, ask: [q2], need: 'product', options: ['أيوه', 'لا شكراً'],
+          pending: { need: 'product', ask: query },
+        });
+      }
+    }
     return questionOf(`مفيش ${what} عندنا. تحب أدورلك على حاجة تانية بتعمل نفس الشغل؟`, {
       need: 'product', options: ['أيوه دورلي', 'لا شكراً'], pending: { need: 'product', ask: query },
     });
@@ -4763,6 +5019,15 @@ async function respondCore(env, q, pending, caller, appCart) {
     cart: (saysAdd(query) && basket && basket.items.length) ? { merchant_id: basket.merchant_id || null,
       items: basket.items.map((i) => ({ merchant_id: i.merchant_id || basket.merchant_id || null, product_id: i.product_id, variant_id: i.variant_id || null, qty: i.qty })) } : null,
   };
+
+  // نية معروفة في الصيدلية: السطر هو الرد. مفيش صفوف (الدوا مابيتوصّفش) ومفيش «مفيش … عندنا».
+  if (semPharmLine && !(base.items || []).length && !(base.results || []).length) {
+    base.answer = semPharmLine;
+    base.ask = [semPharmLine];
+    base.mode = 'question';
+    base.needs_confirm = false;
+    base.total = 0;
+  }
 
   // سطر القسم: واحد بالكتير، وقدّام الرد عشان يتقال الأول.
   if (semLine) {
@@ -4861,8 +5126,15 @@ async function respond(env, q, pending, caller, appCart) {
   const med = medicineGuard(q);
   if (med) {
     if (!med.keep) {
-      return withBrain(questionOf(MEDICINE_SAFE, {
-        need: 'product', options: ['أيوه هقولك الاسم'], pending: { need: 'product', ask: '' },
+      // **الصيدلية: القسم بيتقال، والدوا مابيتوصّفش (كيرلس، ٢١ ديسمبر).** العميل قال العَرَض بنفسه،
+      // فـ«قوللي العَرَض» مش سؤال — ده رد على سؤال سأله، ومابيسيبش رد. اللي بيتقال: اسم القسم من
+      // جدول النية (اسم قسم، مش اسم دوا) + «استشير صيدلي». ولو الجدول ماعرفهوش، السطر العام زي ما هو.
+      const semSec = await semLookup(env, q).then((x) => (x && x.section) || null).catch(() => null);
+      const line = semSec
+        ? `حاجة زي دي في قسم ${semSec}، بس استشير صيدلي قبل أي دوا.`
+        : MEDICINE_SAFE;
+      return withBrain(questionOf(line, {
+        need: 'product', options: ['أيوه هقولك الاسم'], pending: { need: 'product', ask: '' }, ask: [line],
       }));
     }
     const out = await respondInner(env, med.keep, pending, caller, appCart);
@@ -4871,7 +5143,36 @@ async function respond(env, q, pending, caller, appCart) {
   }
   const final = await respondInner(env, q, pending, caller, appCart);
   if (final && !final.error && final.answer) final.answer = oneQuestion(final.answer);
-  return withBrain(final);
+  return withBrain(neverSilent(final));
+}
+
+// **السكوت ممنوع (كيرلس، ٢١ ديسمبر).** رد فيه سؤال في `answer` ومفيش حاجة في `ask` = الواجهة
+// مابتقولش حاجة، والصوت مابيسألش. والرد اللي كله فاضي (مفيش بند ولا سؤال ولا اقتراح ولا نص) أسوأ.
+// القاعدة بتتنفّذ بعد كل المسارات، في مكان واحد: سؤال بيتنقل لـ`ask`، ورد فاضي بياخد سؤال افتراضي.
+const FALLBACK_ASK = 'مش لاقي الطلب ده، تقصد إيه بالظبط؟';
+function neverSilent(out) {
+  if (!out || out.error) return out;
+  const ask = Array.isArray(out.ask) ? out.ask.filter((x) => String(x || '').trim()) : [];
+  const text = String(out.answer || '').trim();
+  if (!ask.length && text && out.mode === 'question') ask.push(text);
+  // **«مفيش» مش رد على نية (كيرلس، ٢١ ديسمبر).** لو مفيش بند ولا اقتراح ولا بند ناقص بالاسم،
+  // وجملة الرد «مفيش … عندنا»، فده فراغ بلُغة تانية: العميل قال نية، والجواب عنها سؤال محايد
+  // أو قسم — مش نفي. النفي بيفضل لما يكون فيه بند بالاسم مالوش وجود.
+  const named = Array.isArray(out.missing) ? out.missing.filter((m) => m && (m.name || m.ask)) : [];
+  const bare = !(out.items || []).length && !(out.suggestions || []).length && !(out.results || []).length
+    && !(out.proposed || []).length && !named.length;
+  if (bare && !ask.length && /^(?:مفيش|ملقتش)/.test(text)) {
+    out.answer = FALLBACK_ASK;
+    ask.push(FALLBACK_ASK);
+  }
+  const any = (out.items || []).length || (out.suggestions || []).length || (out.recommendations || []).length
+    || (out.results || []).length || (out.proposed || []).length || ask.length || String(out.answer || '').trim();
+  if (!any) {
+    out.mode = 'question'; out.answer = FALLBACK_ASK; ask.push(FALLBACK_ASK);
+    out.needs_confirm = false; out.items = []; out.total = 0;
+  }
+  out.ask = ask;
+  return out;
 }
 
 async function respondInner(env, q, pending, caller, appCart) {
@@ -4899,4 +5200,4 @@ async function respondInner(env, q, pending, caller, appCart) {
   };
 }
 
-export { quantityOf, setSuggester, keyOf, respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { quantityOf, setSuggester, setPharmacyMatch, keyOf, respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

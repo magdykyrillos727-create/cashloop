@@ -3,7 +3,7 @@ import { INDEX_B64 } from './skel_data.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
-import { setSuggester, respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
+import { setSuggester, setPharmacyMatch, respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 // المصنّف بيلفّ على نفس محرك المتجر، فبيتقري من نفس الملف اللي المحرك بيتولّد فيه.
@@ -11,7 +11,7 @@ import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from '.
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
-import { segmentSentence, matchItem, suggestOne, decidePick, repairParts, hasName, CATALOG_TOKENS, normName, STOP } from './segment.mjs';
+import { segmentSentence, matchItem, suggestOne, decidePick, repairParts, hasName, CATALOG_TOKENS, normName, STOP, doseSig } from './segment.mjs';
 import { pickThree } from './choices.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -1695,7 +1695,7 @@ async function handle(req, env, url) {
       const hit = await escalationFor(env, said).catch(() => null);
       if (hit) return json({ escalate: true, sid: hit.sid, red_flag: hit.red_flag || null,
         say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.' });
-      if (env.MED_GATE === '1') {
+      if (env.MED_GATE !== '0') {  // الافتراضي شغال — الإطفاء بـMED_GATE="0"
         const med = await medGateFor(env, said).catch(() => null);
         if (med && med.kind === 'hard') return json({ escalate: true, sid: med.sid, red_flag: (med.red_flags || [])[0] || null,
           say: 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.' });
@@ -1740,7 +1740,7 @@ async function handle(req, env, url) {
       // + سطر refer في الرد. القلب = متغير بيئة واحد، من غير نشر كود.
       let medRefer = null;
       let medRxInfo = null;
-      if (env.MED_GATE === '1') {
+      if (env.MED_GATE !== '0') {  // الافتراضي شغال — الإطفاء بـMED_GATE="0"
         const med = await medGateFor(env, gateText).catch(() => null);
         if (med && med.kind === 'hard') {
           return json({ q, route: 'need', escalate: true, escalate_sid: med.sid, escalate_red_flag: (med.red_flags || [])[0] || null,
@@ -2559,6 +2559,18 @@ async function symptomRows(env, sym, limit = 6) {
           cur = c.i + c.k;
         }
         if (cur < toks.length) out.push(toks.slice(cur).join(' '));
+        // **(ج) — جيمناي ٢١ ديسمبر: كلمة الهوية مابتتبخّرش عند حدود المقطع.**
+        // «برجر كلاسيك دابل» اتقسم لـ«برجر كلاسيك» + «دابل Chi ٣٤٠ مل» فـ«دابل» اتنقلت لبند تاني
+        // والمنتج الغلط دخل السلة. الكلمة بتتنقل للجزء اللي قبلها — modifier على البند مش كلمة ضايعة.
+        const IDMOD = new Set(['دابل', 'دوبل', 'تريبل', 'سنجل', 'عائلي', 'جامبو', 'كبير', 'صغير',
+          'اكسترا', 'فورت', 'جونيور']);
+        for (let i = 1; i < out.length; i++) {
+          const w = String(out[i] || '').split(/\s+/).filter(Boolean);
+          if (w.length > 1 && IDMOD.has(normName(w[0]))) {
+            out[i - 1] = `${out[i - 1]} ${w[0]}`.trim();
+            out[i] = w.slice(1).join(' ');
+          }
+        }
         return out.filter((q) => q.length > 1).map((q) => ({ q }));
       };
       // جملة فيها أكتر من منتج: تتقطّع لبنود، وكل بند ياخد بحثه بالتوازي.
@@ -2570,6 +2582,29 @@ async function symptomRows(env, sym, limit = 6) {
         // **خطوة جيمناي ١ (٢١ ديسمبر): الضايع مستحيل بنيويًا.** كل توكن في الجملة لازم يظهر
         // في جزء. اللي مالوش جزء بيروح سؤال بنصه — مش بيختفي. (التغطية مش التطابق الحرفي:
         // التقطيع بينضّف ويشيل كلمات العدد، فالمقارنة على مستوى التوكنز.)
+        // **قرار جيمناي (٢١ ديسمبر): البند اللي التقطيع ضيّعه لازم يتسأل باسمه.**
+        // المصدر: تقسيم الجملة على أدوات العطف — مش tr.drop (فاضي) ولا splitByCatalog (اتجرب تحت وفشل).
+        const CONJ_TOK = /^(?:و|وكمان|ومعاهم|ومعاها|ومعايا|وبرضه|وبعدين|وكذلك|وكل|وكذا)$/u;
+        const FILLER = new Set(['لو', 'سمحت', 'من', 'فضلك', 'عايز', 'عاوز', 'محتاج', 'هات', 'لي', 'معايا', 'طلب', 'ياريت', 'ممكن', 'بعدين']);
+        const conjAsks = (() => {
+          const words = String(gateSaid).split(/\s+/u).filter(Boolean);
+          const chunks = [];
+          let cur = [];
+          for (const w of words) {
+            if (CONJ_TOK.test(w)) { if (cur.length) chunks.push(cur); cur = []; continue; }
+            cur.push(w);
+          }
+          if (cur.length) chunks.push(cur);
+          const out = [];
+          for (const c of chunks) {
+            const content = c.filter((t) => { const n = normName(t); return n && n.length > 1 && !STOP.has(n) && !FILLER.has(n); });
+            if (content.length < 2) continue;
+            const txt = c.join(' ').trim();
+            if (!txt || txt === '؟') continue;
+            out.push(`مش لاقي «${txt}»، تقصد إيه؟`);
+          }
+          return out;
+        })();
         const coverageAsk = (() => {
           const partToks = new Set();
           for (const x of segs) for (const t of normName(String((x && x.q) || '')).split(' ')) if (t) partToks.add(t);
@@ -2585,6 +2620,13 @@ async function symptomRows(env, sym, limit = 6) {
         // مش رد على منتج واحد وسكوت على الباقي. (٦٤٪ من بنود «من غير واو» كانت بتختفي كده.)
         if (segs.filter((x) => x && x.q && !x.question && !x.dropped).length < 2
           && String(gateSaid).split(/\s+/u).filter(Boolean).length >= 5) {
+          // **الأسئلة بأسماء البنود الأول، والسؤال العام fallback بس** — ومابيتنشروش مع بعض أبدًا.
+          if (conjAsks.length) {
+            return json({ mode: 'multi', spoken: conjAsks[0], answer: conjAsks.join(' '),
+              multi: [], ask: conjAsks, dropped_ask: conjAsks,
+              ask_choices: [], matched: 0, exact: 0, wanted: 1, cart_lines: 0, total_cents: 0,
+              suggestions: [], results: [], items: [], held: [], recommendations: [], cart: null });
+          }
           return json({ mode: 'multi', spoken: 'مش لاقي الطلب ده كله، تقصد إيه بالظبط؟',
             answer: 'مش لاقي الطلب ده كله، تقصد إيه بالظبط؟', multi: [], ask: ['مش لاقي الطلب ده كله، تقصد إيه بالظبط؟'],
             dropped_ask: [`مش لاقي «${String(gateSaid)}»، تقصد إيه؟`],
@@ -2596,7 +2638,6 @@ async function symptomRows(env, sym, limit = 6) {
         // ولو دخل غير اللي خرج يبقى فيه عطل — بيتسجل، وبيبان في الرد لما DEBUG=1.
         // عدّاد على مستوى الجملة: تقدير مستقل لعدد البنود اللي العميل قالها (عدد أدوات العطف + ١)،
         // مش عدد الأجزاء الخارجة من التقطيع. الدمج بيخلّي ٢ داخل = ١ خارج، والعدّاد القديم ماكانش يشوفه.
-        const CONJ_TOK = /^(?:و|وكمان|ومعاهم|ومعاها|ومعايا|وبرضه|وبعدين|وكذلك|وكل|وكذا)$/u;
         // «ولبن» مش أداة عطف منفصلة، بس «لبن» كلمة كتالوج — فالتقدير بيعدّها بند كمان.
         const saidCount = 1 + gateSaid.split(/\s+/u).filter((t) => CONJ_TOK.test(t)
           || (/^و./u.test(t) && t.length > 2 && !/^وال/u.test(t) && CATALOG_TOKENS_SET.has(normName(t.slice(1))))).length;
@@ -2633,7 +2674,9 @@ async function symptomRows(env, sym, limit = 6) {
               for (const r of rows) {
                 const nm2 = norm(r.name_ar || r.name);
                 if (!base.length) break;
-                const mt = matchItem(it.q, r.name_ar || r.name);
+                // **خطوة ١٦ (جيمناي ٢١ ديسمبر):** المسار ده كان بيقارن بالاسم العربي بس، بينما المسار
+                // الرئيسي (٢٦٨٨) بيبعت `nameEn`. نفس البند كان بيطابق هنا ويُرفض هناك. اتوحّد.
+                const mt = matchItem(it.q, r.name_ar || r.name, { nameEn: r.name_en || null });
                 if (!mt.match) continue;
                 const nameToks = nm2.split(' ').filter((t) => t.length > 1 && !UNIT.has(t));
                 const extra = nameToks.filter((t) => !base.includes(t)).length;
@@ -2712,7 +2755,10 @@ async function symptomRows(env, sym, limit = 6) {
                     const FTBL = String(env.FTS_TABLE || '1') === '2' ? 'products_fts2' : 'products_fts';
                     const FW = String(env.FTS_W || '').split(',').map(Number).filter((n) => Number.isFinite(n));
                     const ORD = FTBL === 'products_fts2' && FW.length ? `bm25(${FTBL}, ${FW[0]}, ${FW[1] || 1})` : 'rank';
-                    const FTQ = (lim) => `SELECT rowid AS id FROM ${FTBL} WHERE ${FTBL} MATCH ? ORDER BY ${ORD} LIMIT ${lim}`;
+                    // **كسر تعادل ثابت.** `rank` في FTS5 بيبقى متساوي على صفوف كتير، وترتيب المتساويين
+                    // غير محدد في SQLite — فنسخة المكتبة (better-sqlite3 · node:sqlite · D1) بتغيّر ترتيب
+                    // النتايج. مقيس: نفس الكود ونفس القاعدة طلعوا ٧٦ سطر مختلف بين بيئتين. `rowid` بيثبّت.
+                    const FTQ = (lim) => `SELECT rowid AS id FROM ${FTBL} WHERE ${FTBL} MATCH ? ORDER BY ${ORD}, rowid LIMIT ${lim}`;
                     const base = toksOf(f.q).filter((t) => t.length > 1 && !FILL.has(t));
                     const uniq = [...new Set(base)];
                     // الفهرس (migration 0010) شايل الكلمة **من غير «ال»**: «الشاي» اتخزنت «شاي».
@@ -3014,6 +3060,36 @@ async function symptomRows(env, sym, limit = 6) {
                 }
               }
             }
+            // **خطوة ٧ (جيمناي ٢١ ديسمبر):** قاعدة التفرد كانت جوه `decidePick`، و`decidePick` بيتنادى
+            // بس لما `matchItem` يطابق — فالبند المرفوض بـ`extra_words` ماكانش بيوصلها أبدًا.
+            // الحالة الوحيدة اللي بناخدها: **مرشح واحد بس** في نتيجة البحث بيحتوي كل كلمات البند،
+            // والجرعة متطابقة، والصف حقيقي ومتاح. بعد كده بيدخل المسار العادي (`decidePick` وكل بواباته).
+            if (!mi.match && mi.reason === 'extra_words' && Array.isArray(f.rows) && f.rows.length) {
+              try {
+                const qt1 = toksOf(f.q);
+                const nt1 = (n) => normName(n).split(' ').filter(Boolean);
+                // **تشديد بعد القياس:** أول محاولة رفعت الغلط لـ٠.٦٪ (كسرت البوابة). الشرط بقى:
+                // اسم المنتج = **كلمة واحدة زيادة في الأول بس** + باقي كلمات البند بنفس الترتيب.
+                // ده بالظبط «سينيو باودر» → «نيوكيت سينيو باودر»، ومابيسمحش بأي كلمة زيادة في النص.
+                const sup = qt1.length >= 3 ? f.rows.filter((r) => {
+                  const n = nt1(r.name_ar || '');
+                  if (n.length !== qt1.length + 1) return false;
+                  return qt1.every((t, i) => n[i + 1] === t || n[i + 1].includes(t) || t.includes(n[i + 1]));
+                }) : [];
+                if (sup.length === 1) {
+                  const hardOf = (x) => [...doseSig(x)].filter((z) => !/^(count|range:count)/.test(z)).sort();
+                  if (JSON.stringify(hardOf(f.q)) === JSON.stringify(hardOf(sup[0].name_ar || ''))) {
+                    const rid = Number(sup[0].product_id || sup[0].id);
+                    const rr = rid ? await env.DB.prepare(
+                      'SELECT id, merchant_id, name_ar, name_en, price_cents, in_stock FROM products WHERE id = ?').bind(rid).first() : null;
+                    if (rr && Number(rr.in_stock) !== 0 && Number(rr.price_cents) > 0) {
+                      const m7 = matchItem(f.q, rr.name_ar, { ignoreExtra: true, nameEn: rr.name_en || null });
+                      if (m7.match) { row = rr; mi = m7; }
+                    }
+                  }
+                }
+              } catch (e) { RETR_ERR.post++; }
+            }
             f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
 
             // براند لوحده بيدل على أكتر من صنف: «بنادول» = ٩ SKUs. اختيار من ٣، مش تخمين واحد منهم.
@@ -3218,7 +3294,10 @@ async function symptomRows(env, sym, limit = 6) {
             ...(FTS_DEBUG ? { _retr_err: RETR_ERR, _parts: (segs || []).map((x) => ({ q: x && x.q, qty: x && x.qty, question: !!(x && x.question), dropped: (x && x.dropped) || null })) } : {}),
             ...(String(env.DEBUG || '0') === '1' ? { _trace: tr } : {}),
             matched: got.length, exact: exact.length, wanted: items.length,
-            cart_lines: cartItems.length, ask: askList.map((f) => f.q), ask_index: askList.map((f) => found.indexOf(f)),
+            cart_lines: cartItems.length,
+            ask: [...askList.map((f) => f.q), ...coverageAsk, ...tr.drop.filter((d) => d.why !== 'question' && String(d.text || '').trim())
+              .map((d) => `مش لاقي «${String(d.text).trim()}»، تقصد إيه؟`)],
+            ask_index: askList.map((f) => found.indexOf(f)),
             // **صفر إسقاط صامت:** أي جزء خارج من التقطيع ومالوش سطر كان بيختفي. دلوقتي بيروح
             // سؤال بنصه، والعميل يشوف إن حد سمع الجزء ده وسأل عليه.
             dropped_ask: [...coverageAsk, ...tr.drop.filter((d) => d.why !== 'question' && String(d.text || '').trim())
@@ -3880,6 +3959,8 @@ async function countLive(env, model) {
 }
 // The model's own search tool answers a miss from the same consonant index the page uses.
 setSuggester(skeletonSuggest);
+// فاحص الصيدلية الحي كمان: نفس البوابة اللي المتجر بيفلتر بيها صفوف الدوا.
+setPharmacyMatch(livePharmacyMatch);
 export { LIVE_SYSTEM, skeletonSuggest, skeletonKeys, skelOf, liveWords, livePharmacyMatch, asksOf, fuzzyNameHits, loadSkelIndex };
 export const __names = () => SKEL_NAMES;
 
