@@ -2670,7 +2670,7 @@ async function symptomRows(env, sym, limit = 6) {
             try {
               const ph = ids.map(() => '?').join(',');
               const q = await env.DB.prepare(
-                `SELECT id, merchant_id, price_cents, in_stock, name_ar FROM products WHERE id IN (${ph})`).bind(...ids).all();
+                `SELECT id, merchant_id, price_cents, in_stock, name_ar, name_en FROM products WHERE id IN (${ph})`).bind(...ids).all();
               for (const row of ((q && q.results) || [])) price[row.id] = row;
             } catch (e) {}
           }
@@ -2685,7 +2685,8 @@ async function symptomRows(env, sym, limit = 6) {
             let row = f.product ? price[Number(f.product.product_id)] : null;
             // حارس المطابقة بعد الإضافة (طلب كيرلس): المنتج اللي في السلة نفسه بيتطابق مع البند،
             // بالكلمات المهمة والمرادفات. مش مطابق → مايدخلش السلة، يروح «تقصد كذا؟».
-            let mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar, { noDose: String(env.LEGACY_MATCH || '0') === '1' }) : { match: false, missing: [], reason: 'no_row' };
+            let mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar,
+              { noDose: String(env.LEGACY_MATCH || '0') === '1', nameEn: row.name_en || null }) : { match: false, missing: [], reason: 'no_row' };
             // استرجاع بالحرف: البحث بيرجّع نسخ قريبة وساعات مايجيبش الصف المطابق أصلًا.
             // لو المرشح مش مطابق، بنسأل الكتالوج نفسه بالكلمات الطويلة + أرقام الجرعة.
             if (!mi.match && HAS_POSTINGS !== false && String(env.MATCH_VERIFY || '1') !== '0') {
@@ -3014,6 +3015,7 @@ async function symptomRows(env, sym, limit = 6) {
               }
             }
             f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
+
             // براند لوحده بيدل على أكتر من صنف: «بنادول» = ٩ SKUs. اختيار من ٣، مش تخمين واحد منهم.
             // الاسم المختصر بقى قرار داخل decidePick (نسبة سكور + تغطية اسم + حارس عبوة).
             const ambig = false;
@@ -3033,7 +3035,7 @@ async function symptomRows(env, sym, limit = 6) {
                 for (const r of (f.rows || [])) {
                   const id = Number(r.product_id || r.id);
                   if (id && !cs.some((x) => x.id === id)) cs.push({ id, merchant_id: Number(r.merchant_id),
-                    name_ar: r.name_ar, price_cents: Number(r.price_cents) });
+                    name_ar: r.name_ar, name_en: r.name_en || null, price_cents: Number(r.price_cents) });
                 }
                 // **الاسم العام**: بند من كلمتين من غير مميّز، والصف اللي اتطابق اسمه بالحرف —
                 // مفيش طريقة نعرف من `f.rows` لو تحته نسخ. سؤال واحد لـD1 بالعدد (صفوف قليلة) بيقول

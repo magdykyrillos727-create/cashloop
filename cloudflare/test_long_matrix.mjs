@@ -209,13 +209,29 @@ for (const r of results) {
     else align.one_to_one++;
   }
 }
+// **محاسبة كيرلس (٢١ ديسمبر):** تلات أرقام منفصلة + فصل «سؤال متوقع» عن «سؤال ممكن يتفادى».
+// «نفس المنتج عبوة تانية» بيتحسب **غلط عبوة** — لو اتضاف من غير تأكيد يبقى غلط.
+const buckets = { wrong_product: 0, wrong_pack: 0, norm_diff: 0, expected_ask: 0, avoidable_ask: 0, match: 0, missing_line: 0, items: 0 };
+for (const r of results) {
+  for (const l of r.lines) {
+    buckets.items++;
+    if (l.verdict === 'wrong' || l.verdict === 'unexpected_match') buckets.wrong_product++;
+    else if (l.verdict === 'match_pack') buckets.wrong_pack++;
+    else if (l.verdict === 'norm_diff') buckets.norm_diff++;
+    else if (l.verdict === 'match') buckets.match++;
+    else if (l.verdict === 'unaligned') buckets.missing_line++;
+    else if (l.verdict === 'asked') {
+      if (l.transform === 'brand_missing' || l.transform === 'need') buckets.expected_ask++; else buckets.avoidable_ask++;
+    }
+  }
+}
 const summary = {
   sentences: results.length, items: all.length, normal_items: normal.length, vague_items: all.length - normal.length,
   item_match_pct: +(100 * itemRate).toFixed(1),
   full_sentences: full, partial_sentences: partial, failed_sentences: failed,
   full_pct: +(100 * full / results.length).toFixed(1),
   expected_if_independent_5: +(Math.pow(itemRate, 5) * 100).toFixed(1),
-  by_group: byGroup, by_pos: byPos, by_len: byLen, by_type_len: byTypeLen, by_join: byJoin, align, catalog,
+  by_group: byGroup, by_pos: byPos, by_len: byLen, by_type_len: byTypeLen, by_join: byJoin, align, buckets, catalog,
   by_source: all.filter((l) => l.source).reduce((a, l) => (a[l.source] = (a[l.source] || 0) + 1, a), {}),
   misplaced: all.filter((l) => l.misplaced).length,
   verdicts: all.reduce((a, l) => (a[l.verdict] = (a[l.verdict] || 0) + 1, a), {}),

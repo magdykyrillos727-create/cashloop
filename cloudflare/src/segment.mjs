@@ -288,6 +288,10 @@ export function normName(x) {
   return String(x || '').toLowerCase()
     .replace(/[\u064B-\u065F\u0670\u0640]/gu, '')
     .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ئ/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه')
+    // **أرقام عربية-هندية → لاتينية** («١٧٥مل» كانت توكن مالوش مثيل في «175 مل»).
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    // **لزق الرقم بالوحدة بيتفك**: «175مل» = «175 مل». العميل بيكتب الاتنين ملزوقين.
+    .replace(/(\p{N})(\p{L})/gu, '$1 $2').replace(/(\p{L})(\p{N})/gu, '$1 $2')
     .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -379,12 +383,16 @@ function lev1(a, b) {
 
 export function matchItem(q, productName, opts = {}) {
   const name = normName(productName);
+  // **mixed_script:** الاسم الإنجليزي بيتحسب في المطابقة لما البند فيه حروف لاتينية.
+  // «record ١٧٥مل» كان بيرجع «ناقص كلمة» لأن record مش في الاسم العربي.
+  const nameAll = (opts.nameEn && /[A-Za-z]/.test(String(q || '')))
+    ? (name + ' ' + normName(opts.nameEn)).trim() : name;
   const toks = normName(q).split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
   if (!toks.length) return { match: false, missing: [], reason: 'empty' };
   const nameToks = name.split(' ');
   const missing = toks.filter((t) => {
     const alts = SYN[t] || [t];
-    if (alts.some((a) => name.includes(a))) return false;
+    if (alts.some((a) => nameAll.includes(a))) return false;
     // تسامح حرف واحد للكلمات الطويلة بس (٤ حروف أو أكتر) — مش للوحدات ولا للأرقام.
     if (t.length >= 4 && !opts.noTypo) return !nameToks.some((n) => n.length >= 4 && lev1(t, n));
     return true;
@@ -507,13 +515,20 @@ export function decidePick(q, matched, cands, opts = {}) {
   const qn = normName(q);
   const qt = qn.split(' ').filter((t) => t.length > 1 && !UNITWORDS.has(t));
   if (!qt.length) return { action: 'add', reason: 'empty_q' };
+  // **mixed_script (قرار كيرلس ٢١ ديسمبر):** بند فيه حروف لاتينية بيتطابق على الاسم العربي
+  // **+ الإنجليزي**. الكلمة اللاتينية مش في الاسم العربي، فكانت بتطلع «ناقص كلمة» وتروح سؤال.
+  // الجزاء (`extra`) بيتحسب على الاسم العربي بس — عشان الإنجليزي مايبقاش «كلمة زيادة».
+  const latinQ = /[A-Za-z]/.test(String(q || ''));
   const list = (cands && cands.length ? cands : [matched]).map((c) => {
-    const nm = normName(c.name_ar);
+    const arNm = normName(c.name_ar);
+    const enNm = (latinQ && c.name_en) ? normName(c.name_en) : '';
+    const nm = enNm ? (arNm + ' ' + enNm).trim() : arNm;
     const nt = nm.split(' ').filter(Boolean);
+    const arN = arNm.split(' ').filter(Boolean).length;
     let hit = 0;
     for (const t of qt) { const alts = SYN[t] || [t]; if (alts.some((a) => nm.includes(a))) hit++; }
     const cov = hit / qt.length;
-    const extra = Math.max(0, nt.length - hit);
+    const extra = Math.max(0, arN - Math.min(hit, arN));
     return { c, nt, hit, cov, extra, score: cov / (1 + 0.35 * extra) };
   });
   list.sort((a, b) => (b.score - a.score) || (Number(a.c.price_cents) - Number(b.c.price_cents)));
