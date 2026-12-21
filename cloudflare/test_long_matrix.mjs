@@ -124,7 +124,8 @@ async function runOne(c) {
       why = same ? 'same_name_normalized' : ((m && m.match_reason) || 'wrong_product');
     }
     else if (m) { verdict = 'asked'; why = m.match_reason || 'asked'; }
-    else if ((body.ask_index || []).includes(k) || asks.some((a) => overlap(it.line || it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_in_text'; }
+    else if ((body.ask_index || []).includes(k) || asks.some((a) => overlap(it.line || it.name_ar, a) >= 0.5)
+      || (body.dropped_ask || []).some((a) => overlap(it.line || it.name_ar, a) >= 0.4)) { verdict = 'asked'; why = 'asked_in_text'; }
     else { verdict = 'unaligned'; why = 'no_line_for_item'; }
     const source = verdict === 'unaligned' ? 'تقطيع' : (verdict === 'wrong' || verdict === 'unexpected_match') ? 'مطابقة' : (verdict === 'asked' && !ok) ? 'مطابقة' : null;
     const misplaced = !!(m && k + 1 < c.items.length && c.items[k + 1].transform !== 'vague' && overlap(c.items[k + 1].name_ar, m.q) > overlap(it.name_ar, m.q));

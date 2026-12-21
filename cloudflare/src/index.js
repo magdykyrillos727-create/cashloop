@@ -2584,7 +2584,7 @@ async function symptomRows(env, sym, limit = 6) {
         const items = segs.filter((x) => x && x.q && !x.question && !x.dropped);
         for (const s of segs) {
           if (!(s && s.q && !s.question && !s.dropped)) {
-            tr.drop.push({ text: String((s && s.q) || '').slice(0, 40),
+            tr.drop.push({ text: String((s && s.q) || ''),
               why: (s && s.question) ? 'question' : (s && s.dropped) ? s.dropped : 'empty' });
           }
         }
@@ -3171,7 +3171,12 @@ async function symptomRows(env, sym, limit = 6) {
             ...(FTS_DEBUG ? { _retr_err: RETR_ERR } : {}),
             ...(String(env.DEBUG || '0') === '1' ? { _trace: tr } : {}),
             matched: got.length, exact: exact.length, wanted: items.length,
-            cart_lines: cartItems.length, ask: askList.map((f) => f.q), ask_index: askList.map((f) => found.indexOf(f)), total_cents: totalCents,
+            cart_lines: cartItems.length, ask: askList.map((f) => f.q), ask_index: askList.map((f) => found.indexOf(f)),
+            // **صفر إسقاط صامت:** أي جزء خارج من التقطيع ومالوش سطر كان بيختفي. دلوقتي بيروح
+            // سؤال بنصه، والعميل يشوف إن حد سمع الجزء ده وسأل عليه.
+            dropped_ask: tr.drop.filter((d) => d.why !== 'question' && String(d.text || '').trim())
+              .map((d) => `مش لاقي «${String(d.text).trim()}»، تقصد إيه؟`),
+            total_cents: totalCents,
             suggestions: askList.map((f) => f.product), results: [], items: [], held: [],
             recommendations: [], cart: cartOut, ms: Date.now() - t0,
           });
