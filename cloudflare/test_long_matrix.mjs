@@ -223,7 +223,13 @@ for (const r of results) {
   for (const l of r.lines) {
     buckets.items++;
     if (l.verdict === 'wrong' || l.verdict === 'unexpected_match') buckets.wrong_product++;
-    else if (l.verdict === 'match_pack') buckets.wrong_pack++;
+    else if (l.verdict === 'match_pack') {
+      buckets.wrong_pack++;
+      // **pack_free (جيمناي ٢١ ديسمبر):** البند مفيهوش عدد → أي عبوة لنفس المنتج صح.
+      // الرقم بيتحسب لوحده، والاتنين بيتطبعوا مع بعض.
+      const askedCount = /\d/.test(String(l.line || ''));
+      if (!askedCount) buckets.wrong_pack_free = (buckets.wrong_pack_free || 0) + 1;
+    }
     else if (l.verdict === 'split_boundary') buckets.split_boundary = (buckets.split_boundary || 0) + 1;
     else if (l.verdict === 'norm_diff') buckets.norm_diff++;
     else if (l.verdict === 'match') buckets.match++;

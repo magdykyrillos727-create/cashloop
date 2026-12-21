@@ -197,6 +197,37 @@ export function repairParts(parts, has) {
 // هل النص ده اسم منتج موجود أو بادئة اسم؟ (لحارس الترجيح في repairParts)
 export const hasName = (x) => { const n = normName(x); return !!n && (NAMES.has(n) || prefixSet().has(n)); };
 
+// كود جيمناي (٢١ ديسمبر): قرار الواو من الكتالوج — المنفصلة والملزوقة.
+function spanIsName(toks, i, has) {
+  for (const L of [1, 2]) {
+    for (const R of [1, 2, 3]) {
+      const a = toks.slice(Math.max(0, i - L), i);
+      const b = toks.slice(i + 1, i + 1 + R);
+      if (!a.length || !b.length) continue;
+      if (has([...a, 'و', ...b].join(' '))) return true;
+      if (has([...a, 'و' + b[0], ...b.slice(1)].join(' '))) return true;
+    }
+  }
+  return false;
+}
+
+export function wawCuts(toks, has) {
+  const cuts = [];
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (t === 'و' && i > 0 && i < toks.length - 1) {
+      if (!spanIsName(toks, i, has)) cuts.push(i);
+      continue;
+    }
+    if (t.length > 2 && t[0] === 'و') {
+      if (has(t)) continue;
+      const bare = t.slice(1);
+      if (bare.length > 1 && has(bare)) cuts.push(i);
+    }
+  }
+  return cuts;
+}
+
 export function segmentSentence(sentence, isProduct, isTok) {
   // «ولو سمحت» في وسط الجملة بتفصل بندين: شيلها بمسافة كان بيلزق اسمين («…حديدي فستان…»)
   // فيبقى بند واحد مالوش مطابق. بتتحول لفاصل عطف بدل ما تتشال.
@@ -207,6 +238,8 @@ export function segmentSentence(sentence, isProduct, isTok) {
   // العربي بيلزق الواو في الكلمة («وشيبسي»)، فالفصل لازم يكون على الكلمة اللي بتبدأ بـ«و»
   // مش على مسافة بعد واو منفصلة.
   const toks = s.split(/\s+/).filter(Boolean);
+  // قطع الواو من الكتالوج (كود جيمناي): بتتحسب مرة واحدة قبل اللوب.
+  const WAW_CUTS = new Set(wawCuts(toks, (x) => hasName(x)));
   const raw = [];
   for (let ti = 0; ti < toks.length; ti++) {
     const t = toks[ti];
@@ -215,18 +248,9 @@ export function segmentSentence(sentence, isProduct, isTok) {
     if (/^و[0-9٠-٩]+$/u.test(t) && raw.length) { raw.push(t.slice(1)); continue; }
     const CONJ = new Set(['وكمان','ومع','ومعاهم','ومعاها','ومعايا','وبرضه','وكذلك','وكل','وبعدين','وكذا']);
     if (CONJ.has(t) && raw.length) { raw.push(''); continue; }
-    // **«و» لوحدها (قرار جيمناي ٢١ ديسمبر):** اليسار+اليمين بادئة اسم منتج («زيت وخل»)
-    // → جزء من الاسم، ما نفصلش. غير كده → عطف، بند جديد.
-    // كان فيه شرط `t.length > 2` فـ«و» المنفصلة **عمرها ما كانت بتفصل**، وده كان بيخلي
-    // بندين يتلزقوا في سطر واحد (١٢٥ بند في شريحة ٨٠ جملة).
-    if (t === 'و' && raw.length) {
-      const curW = String(raw[raw.length - 1] || '').split(/\s+/u).filter(Boolean);
-      const prev = curW[curW.length - 1] || '';
-      const next = toks[ti + 1] || '';
-      const joined = normName(`${prev} ${next}`);
-      const isNamePart = next && (NAMES.has(joined) || prefixSet().has(joined) || NAMES.has(normName(`${prev} و ${next}`)));
-      if (!isNamePart) { raw.push(''); continue; }
-      raw[raw.length - 1] += ' و';
+    if (WAW_CUTS.has(ti)) {
+      if (t === 'و') { raw.push(''); continue; }
+      raw.push(t.slice(1));
       continue;
     }
     const rest = t.slice(1);
