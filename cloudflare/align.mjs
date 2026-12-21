@@ -32,7 +32,9 @@ export function assignLines(c, multi, overlap) {
   // **المحاذاة بالمواضع لما تتوفر، والباقي بالتداخل النصي — ممنوع الترتيب الأعمى.**
   // الترتيب الأعمى هو اللي كان بيزوّر «غلط» لما بند يسقط أو يتقسم.
   const offLines = multi.filter((m) => Number.isInteger(m.start) && Number.isInteger(m.end));
+  let aligned = false;
   if (offLines.length && mspans.length && mspans.some(Boolean)) {
+    aligned = true;
     assign.clear();
     const taken = new Set();
     for (const m of offLines) {
@@ -57,9 +59,11 @@ export function assignLines(c, multi, overlap) {
     }
   }
   // **بعدها رقم البند اللي الرد نفسه بيرجعه** (item_index): محاذاة قطعية، صفر تشابه.
-  if (multi.some((m) => Number.isInteger(m.item_index))) {
+  // **مهم:** فرع المواضع الأولوية القصوى — `item_index` مايمسحوش. كان بيمسحه،
+  // فالمحاذاة بترجع للترتيب وتنسب سطر منتج لبند تاني (١٥ «غلط» وهمي).
+  if (!aligned && multi.some((m) => Number.isInteger(m.item_index))) {
     assign.clear();
     for (const m of multi) if (Number.isInteger(m.item_index)) assign.set(m.item_index, m);
-  } else if (multi.length === c.items.length) { assign.clear(); for (let k = 0; k < c.items.length; k++) assign.set(k, multi[k]); }
+  } else if (!aligned && multi.length === c.items.length) { assign.clear(); for (let k = 0; k < c.items.length; k++) assign.set(k, multi[k]); }
   return assign;
 }
