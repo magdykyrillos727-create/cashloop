@@ -84,6 +84,19 @@ if [ -f escalate-prebuild/escalate-v2.json ]; then
   cp escalate-prebuild/escalate-v2.json "$OUT/data/escalate-v2.json"
   echo "escalate-v2: copied"
 fi
+# **الحاجز الطبي v2.** `search-core-worker.mjs:120` بيطلبه ومقفول بـMED_GATE (مش في wrangler).
+# من غير النسخ ده، فتح الفلاج بكرة = ٤٠٤ في صمت والحاجز ميت وهو شكله شغال.
+if [ -f escalate-prebuild/escalate-v2.json ]; then
+  cp escalate-prebuild/escalate-v2.json "$OUT/data/escalate-v2.json"
+  echo "escalate-v2: copied"
+fi
+# **الصيغ: الشاردات هي اللي بتنزل، مش الملف المصدر.** التطبيق بيقرا /data/promo/<hex>.json
+# (43c82e31: promoFor) — و`catalogue_variants.json` مش بيتقرا وقت التشغيل خالص، هو مدخل
+# `scripts/build_promo.mjs` بس. نسخه لـout/data مش بيصلّح الـ٤٠٤ — لازم يتولّد الأول.
+if [ -d promo ]; then
+  mkdir -p "$OUT/data/promo"
+  cp promo/*.json "$OUT/data/promo/" 2>/dev/null && echo "promo: $(ls promo/*.json 2>/dev/null | wc -l) shards"
+fi
 if [ -d sem-prebuild ] && [ -f sem-prebuild/MANIFEST.json ]; then
   rm -rf "$OUT/data/sem"; mkdir -p "$OUT/data/sem"
   cp sem-prebuild/*.json "$OUT/data/sem/"

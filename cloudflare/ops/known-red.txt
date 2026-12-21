@@ -1,0 +1,16 @@
+# الأحمر المعروف — كل تست هنا فاشل على اللايف المنشور أو على هارنس، ومكتوب بالتاريخ والسبب.
+# السويت بيفشل بس على تست مش في الملف. لو بند هنا بقى ناجح، run_tests بيقولك تشيله.
+# (٢١ ديسمبر ٢٠٢٦ — ١٢ فاشل على 7d16d8da + ١ في test_app_cart_real)
+test_assistant.mjs        # 2026-12-21 · هارنس: رفّ صناعي ١٠ صفوف + قراءة سلة؛ وعيب تطبيق واحد (الجملة المخلوطة بتضيّع الصنف)
+test_fuzzy_guard.mjs      # 2026-12-21 · تطبيق: «ليمبلس»→«ليمبلاس» بيعدّي الحاجز ويرجّع صف غلط
+test_live_cart.mjs        # 2026-12-21 · تطبيق: «yes» واحدة مش بتعمل أوردر واحد بالـreadback الصح
+test_live_phonetic.mjs    # 2026-12-21 · بيانات: تهجئات نيزابكس/كلوروز/نزابكس مش في الفهرس
+test_live_search_gate.mjs # 2026-12-21 · بيانات: «فيلكس» بترجع صفر بند
+test_no_product.mjs       # 2026-12-21 · تست بايت: بيعتبر أي اقتراح فشل، وكيرلس قرر ١٩ ديسمبر «يرشح عادى ادويه»
+test_number_rule.mjs      # 2026-12-21 · تطبيق: «لبن ١» qty=null
+test_orders_local.mjs     # 2026-12-21 · تطبيق: /wallet TypeError — orders مفيهاش عمود cashback_note
+test_short_queries.mjs    # 2026-12-21 · مش واضح: تشيك واحد فاشل ومفيش سطر FAIL صريح
+test_skeleton_pack.mjs    # 2026-12-21 · بيانات: أسماء مش في الفهرس
+test_skeleton_real.mjs    # 2026-12-21 · بيانات: أسماء مش في الفهرس
+test_store_spelling.mjs   # 2026-12-21 · بيانات: فليكس/فليكسونيز/فيلكس مش في جدول الصيغ
+test_app_cart_real.mjs    # 2026-12-21 · fixture plumbing: server returns items, test builds from cart — readback cannot resolve the line in bench DB
