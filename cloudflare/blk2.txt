@@ -1,0 +1,11 @@
+  let packOnly = null;
+  if (!opts.noDose) {
+    const dm = doseCovered(doseSig(q), doseSig(productName));
+    if (dm.length) {
+      const isPackW = (w) => w.startsWith('count:') || w.startsWith('range:count:');
+      const hard = dm.filter((w) => !isPackW(w));
+      const soft = dm.filter(isPackW);
+      if (hard.length) fail('dose_mismatch', hard);
+      else packOnly = soft;
+    }
+  }

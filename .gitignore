@@ -16,3 +16,4 @@ dist/
 # بتتفك في البناء وتتنشر في out/. 53 ميجا خام مش متكومتين بقرار الوالد.
 cloudflare/data/qbank/
 cloudflare/bench/catalog.json
+cloudflare/pkg/

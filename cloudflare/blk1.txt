@@ -1,0 +1,9 @@
+const isNumT = (t) => /^\d+([.,]\d+)?$/.test(String(t || ''));
+const idToks = (s) => normName(s).split(' ').filter((t) => t.length > 1 && !isNumT(t) && !STOP.has(t));
+export function sameIdentity(q, productName) {
+  const A = idToks(q), B = idToks(productName);
+  if (!A.length || !B.length) return false;
+  if (!A.every((t) => B.includes(t))) return false;
+  return B[0] === A[0];
+}
+
