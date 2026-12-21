@@ -449,8 +449,21 @@ export function decidePick(q, matched, cands, opts = {}) {
   // **قرار ٢ (٢٠ ديسمبر)**: لو في صف في الكاتالوج اسمه بالحرف زي اللي العميل قاله — خده هو.
   // السؤال بس لما مفيش صف بالاسم ده والنسخ الموصوفة موجودة.
   const nameOf = (x) => normName(x.c.name_ar);
+  // **الاسم العام**: كلمات البند مجموعة جزئية صارمة من أسماء ٣ منتجات أو أكتر، والبند ناقص مميّز
+  // (لون/مقاس/تصميم/موديل/ماركة/رقم). النتيجة ٣ اختيارات، مش منتج واحد يتخمّن (بوابة كيرلس ٢١ ديسمبر:
+  // صفر غلط). الحكم ده **قبل** الصف المطابق بالحرف: الصف العام موجود، بس النسخ اللي تحته هي اللي بتتباع.
+  const DISTINCT = new Set(['لون','الوان','مقاس','مقاسات','تصميم','موديل','ماركه','براند','اصدار','نوع','حجم','وزن','طول','كم','فتحه','نقشه','صنف','نمره']);
+  const qHasDistinct = qt.some((t) => DISTINCT.has(t)) || /\d/.test(qn);
+  const supersets = list.filter((y) => y.nt.length > qt.length
+    && qt.every((t) => y.nt.some((n) => n === t || n.includes(t) || t.includes(n))));
+  if (!qHasDistinct && (supersets.length >= 3 || Number(opts.total || 0) >= 3)) return { action: 'ask', reason: 'generic_many', ratio, nameCov, supersets: supersets.length };
   const exactRow = list.find((x) => nameOf(x) === qn);
   if (exactRow) return { action: 'add', pick: exactRow.c, reason: 'exact_name_row', ratio, nameCov };
+  // المنتج فيه كمية زيادة البند ماقالهاش (باكتين: «800 جم + 125 جم») → سؤال، مش الباكيت.
+  const sigOf = (x) => new Set([...doseSig(x)].map((z) => z.replace(/^range:/, '')).filter((z) => !/^count:/.test(z)));
+  const qSig = sigOf(q);
+  const extraSig = [...sigOf(top.c.name_ar)].filter((z) => !qSig.has(z));
+  if (extraSig.length) return { action: 'ask', reason: 'extra_quantity', ratio, nameCov, extra: extraSig.slice(0, 2) };
   if (ratio >= RATIO && nameCov >= COVER && generic < 2) return { action: 'add', pick: matched, ratio, nameCov };
   if (ratio >= RATIO && nameCov >= COVER && generic >= 2) return { action: 'ask', reason: 'generic_variant', ratio, nameCov, generic };
   // حارس العبوة: نفس المنتج بعبوات مختلفة → أرخص سعر وحدة، مش سؤال.
@@ -468,6 +481,8 @@ export function decidePick(q, matched, cands, opts = {}) {
   const group = b0 ? list.filter((x) => baseOf(x) === b0) : [];
   if (group.length >= 2) {
     const doses = new Set(group.map((x) => doseKey(x.c.name_ar)));
+    // **عدد العبوة**: تخمين عبوة لمنتج صح آمن (العميل بيغيّر الكمية من السلة)، فتخمين منتج غلط.
+    // فالبند بيدخل بأرخص سعر وحدة، ومش بنسأل — تعديل كيرلس ٢١ ديسمبر (١٠:٠٤).
     // لو العميل قال رقم (٥ مجم / ٢٤ قرص) يبقى اختار هو — الحارس مابيغيّرش اختياره.
     if (qHasCount) return { action: 'add', pick: matched, reason: 'q_has_count', ratio, nameCov };
     if (doses.size > 1) return { action: 'ask', reason: 'dose_ambiguous', ratio, nameCov, doses: doses.size };

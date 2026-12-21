@@ -25,6 +25,13 @@ for (const k of ['CACHE','KV','SESSIONS','CASHLOOP_BANK','BANK','BUCKET','R2','A
 
 const nm = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
   .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+// تعريف «صح» بعد تعديل كيرلس (٢١ ديسمبر ١٠:٠٤): أي عبوة لنفس الـINN + نفس التركيز = صح.
+// البند نفسه لو مختلف (تركيز تاني/منتج تاني) يفضل غلط.
+const PACKWORDS = /^(قرص|اقراص|كبسوله|كبسولات|فيال|امبول|امبولات|شريط|شرايط|كيس|اكياس|علبه|عبوه|قطعه|قطع|لتر|جم|مل|مجم|مج|جرعه|اكياس)$/u;
+const baseOfName = (x) => nm(x).split(' ').filter((t) => t && !/^\d+([.,]\d+)?$/u.test(t) && !PACKWORDS.test(t)).join(' ');
+const doseOfName = (x) => (nm(x).match(/\d+([.,]\d+)?\s*(مجم|مج|mg|جم|جرام|g|مل|مليلتر|ml)/giu) || [])
+  .map((s) => s.replace(/\s+/g, '').toLowerCase()).sort().join('|');
+const sameProduct = (a, b) => baseOfName(a) === baseOfName(b) && doseOfName(a) === doseOfName(b);
 const toks = (x) => nm(x).split(' ').filter((t) => t.length > 1);
 const overlap = (a, b) => {
   const want = toks(a), got = new Set(toks(b));
@@ -77,7 +84,20 @@ async function runOne(c) {
       else if (asks.some((a) => overlap(it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_as_expected'; ok = true; }
       else { verdict = 'missing'; why = 'vague_dropped'; }
     } else if (cp && Number(cp.product_id) === Number(it.id)) { verdict = 'match'; why = 'ok'; ok = true; }
-    else if (cp) { verdict = 'wrong'; why = (m && m.match_reason) || 'wrong_product'; }
+    else if (cp && sameProduct(cp.name_ar, it.name_ar)) {
+      // نفس الاسم بالحرف بعد التطبيع = فرق تطبيع (مش عبوة)، ومتفصول في التقرير.
+      const sameName = nm(String(cp.name_ar || '')) === nm(String(it.name_ar || ''));
+      verdict = sameName ? 'norm_diff' : 'match_pack';
+      why = sameName ? 'same_name_normalized' : 'same_product_other_pack';
+      ok = true;
+    }
+    else if (cp) {
+      // **فرق تطبيع مش غلطة**: «كبسوله/كبسولة»، «ايه ار/ايه آر»، «اليجون/أليجون» — نفس الاسم بعد
+      // normName. بنفصلهم عن الغلط الحقيقي: الأول مشكلة عرض، والتاني منتج مختلف فعلاً.
+      const same = nm(String(cp.name_ar || '')) === nm(String(it.name_ar || ''));
+      verdict = same ? 'norm_diff' : 'wrong';
+      why = same ? 'same_name_normalized' : ((m && m.match_reason) || 'wrong_product');
+    }
     else if (m) { verdict = 'asked'; why = m.match_reason || 'asked'; }
     else if (asks.some((a) => overlap(it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_in_text'; }
     else { verdict = 'unaligned'; why = 'no_line_for_item'; }
@@ -112,6 +132,27 @@ for (const r of results) {
   if (r.ok === r.total) g.full++; else if (r.ok === 0) g.fail++; else g.partial++;
 }
 const byPos = {};
+// الأرقام مفصولة حسب حجم الجملة (٥ / ٦ / ٧ بنود) — بوابة كيرلس ٢١ ديسمبر: صفر غلط في الكبيرة.
+const byLen = {};
+for (const r of results) {
+  const n = r.lines.length;
+  const b = byLen[n] = byLen[n] || { sentences: 0, full: 0, items: 0, match: 0, asked: 0, wrong: 0, norm_diff: 0, unaligned: 0, other: 0 };
+  b.sentences++;
+  if (r.ok === r.total) b.full++;
+  for (const l of r.lines) {
+    b.items++;
+    if (b[l.verdict] === undefined) b.other++; else b[l.verdict]++;
+  }
+}
+for (const k of Object.keys(byLen)) {
+  const b = byLen[k];
+  b.match_pct = +(100 * b.match / b.items).toFixed(1);
+  b.asked_pct = +(100 * b.asked / b.items).toFixed(1);
+  b.wrong_pct = +(100 * b.wrong / b.items).toFixed(1);
+  b.norm_diff_pct = +(100 * b.norm_diff / b.items).toFixed(1);
+  b.unaligned_pct = +(100 * b.unaligned / b.items).toFixed(1);
+  b.full_pct = +(100 * b.full / b.sentences).toFixed(1);
+}
 for (const l of all) { const b = byPos[l.pos] = byPos[l.pos] || { n: 0, ok: 0 }; b.n++; if (l.ok) b.ok++; }
 const rate = (f) => { const a = normal.filter(f); return a.length ? +(100 * a.filter((l) => l.verdict === 'match').length / a.length).toFixed(1) : null; };
 const catalog = {
@@ -128,10 +169,13 @@ const summary = {
   full_sentences: full, partial_sentences: partial, failed_sentences: failed,
   full_pct: +(100 * full / results.length).toFixed(1),
   expected_if_independent_5: +(Math.pow(itemRate, 5) * 100).toFixed(1),
-  by_group: byGroup, by_pos: byPos, catalog,
+  by_group: byGroup, by_pos: byPos, by_len: byLen, catalog,
   by_source: all.filter((l) => l.source).reduce((a, l) => (a[l.source] = (a[l.source] || 0) + 1, a), {}),
   misplaced: all.filter((l) => l.misplaced).length,
   verdicts: all.reduce((a, l) => (a[l.verdict] = (a[l.verdict] || 0) + 1, a), {}),
+  // الغلط الحقيقي = منتج مختلف. فرق التطبيع بيتحسب لوحده (طلب كيرلس ٢١ ديسمبر).
+  norm_diff_pct: +(100 * all.filter((l) => l.verdict === 'norm_diff').length / normal.length).toFixed(1),
+  real_wrong_pct: +(100 * all.filter((l) => l.verdict === 'wrong').length / normal.length).toFixed(1),
 };
 fs.writeFileSync(OUT, JSON.stringify({ summary, results }, null, 1));
 console.log(JSON.stringify(summary, null, 1));
