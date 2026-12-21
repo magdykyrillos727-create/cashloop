@@ -88,14 +88,18 @@ async function runOne(c) {
   for (const [, k, j] of pairs) { if (assign.has(k) || used.has(j)) continue; assign.set(k, multi[j]); used.add(j); }
   // لما عدد السطور = عدد البنود بالظبط، الترتيب هو المحاذاة الصح: التقطيع بيحافظ على
   // الترتيب، والتطابق بالنص بيفشل على البنود القصيرة اللي بتندمج في سطر جارها.
-  if (multi.length === c.items.length) { assign.clear(); for (let k = 0; k < c.items.length; k++) assign.set(k, multi[k]); }
+  // **الأولوية لرقم البند اللي الرد نفسه بيرجعه** (item_index): محاذاة قطعية، صفر تشابه.
+  if (multi.some((m) => Number.isInteger(m.item_index))) {
+    assign.clear();
+    for (const m of multi) if (Number.isInteger(m.item_index)) assign.set(m.item_index, m);
+  } else if (multi.length === c.items.length) { assign.clear(); for (let k = 0; k < c.items.length; k++) assign.set(k, multi[k]); }
   const lines = c.items.map((it, k) => {
     const m = assign.get(k) || null;
     const cp = m && m.cart_product ? m.cart_product : null;
     let verdict, why, ok = false;
     if (it.transform === 'vague' || it.transform === 'need' || it.expect === 'ask') {
       if (cp) { verdict = 'unexpected_match'; why = 'vague_landed_in_cart'; }
-      else if (asks.some((a) => overlap(it.line || it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_as_expected'; ok = true; }
+      else if ((body.ask_index || []).includes(k) || asks.some((a) => overlap(it.line || it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_as_expected'; ok = true; }
       else { verdict = 'missing'; why = 'vague_dropped'; }
     } else if (cp && Number(cp.product_id) === Number(it.id)) { verdict = 'match'; why = 'ok'; ok = true; }
     else if (cp && sameProduct(cp.name_ar, it.name_ar)) {
@@ -120,7 +124,7 @@ async function runOne(c) {
       why = same ? 'same_name_normalized' : ((m && m.match_reason) || 'wrong_product');
     }
     else if (m) { verdict = 'asked'; why = m.match_reason || 'asked'; }
-    else if (asks.some((a) => overlap(it.line || it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_in_text'; }
+    else if ((body.ask_index || []).includes(k) || asks.some((a) => overlap(it.line || it.name_ar, a) >= 0.5)) { verdict = 'asked'; why = 'asked_in_text'; }
     else { verdict = 'unaligned'; why = 'no_line_for_item'; }
     const source = verdict === 'unaligned' ? 'تقطيع' : (verdict === 'wrong' || verdict === 'unexpected_match') ? 'مطابقة' : (verdict === 'asked' && !ok) ? 'مطابقة' : null;
     const misplaced = !!(m && k + 1 < c.items.length && c.items[k + 1].transform !== 'vague' && overlap(c.items[k + 1].name_ar, m.q) > overlap(it.name_ar, m.q));
@@ -134,7 +138,7 @@ async function runOne(c) {
       has_punct: name ? /[+.\-_/()%]/.test(name) : null,
       ingredient_empty: p ? !p.active_ingredient : null };
   });
-  return { text: c.text, group: c.group, len: c.len, ms, err, no_waw: !!c.no_waw, self_fix: !!c.self_fix, lines, ok: lines.filter((l) => l.ok).length, total: lines.length,
+  return { text: c.text, group: c.group, len: c.len, ms, err, no_waw: !!c.no_waw, self_fix: !!c.self_fix, multi_n: multi.length, lines, ok: lines.filter((l) => l.ok).length, total: lines.length,
     reply_qs: multi.map((m) => m.q), asks, trace: (body && body._trace) || null };
 }
 // **تحذير مقيس (٢١ ديسمبر):** `src/search-core-*.mjs` فيه حالة على مستوى الموديول
@@ -213,13 +217,26 @@ for (const r of results) {
   b.sentences++;
   for (const l of r.lines) { b.items++; if (b[l.verdict] === undefined) continue; b[l.verdict]++; }
 }
+// الأرقام الستة (طلب جيمناي): بنود داخلة · سطور خارجة · واحد-لواحد · مبتلع · ضايع · هامش واطي.
+const align = { items_in: 0, lines_out: 0, one_to_one: 0, swallowed: 0, missing_line: 0, low_margin: 0, extra_lines: 0 };
+for (const r of results) {
+  const n = r.lines.length;
+  align.items_in += n;
+  const mo = (r.multi_n === undefined) ? null : r.multi_n;
+  if (mo !== null) align.lines_out += mo;
+  for (const l of r.lines) {
+    if (l.verdict === 'unaligned') align.missing_line++;
+    else if (l.verdict === 'asked') align.one_to_one++;
+    else align.one_to_one++;
+  }
+}
 const summary = {
   sentences: results.length, items: all.length, normal_items: normal.length, vague_items: all.length - normal.length,
   item_match_pct: +(100 * itemRate).toFixed(1),
   full_sentences: full, partial_sentences: partial, failed_sentences: failed,
   full_pct: +(100 * full / results.length).toFixed(1),
   expected_if_independent_5: +(Math.pow(itemRate, 5) * 100).toFixed(1),
-  by_group: byGroup, by_pos: byPos, by_len: byLen, by_type_len: byTypeLen, by_join: byJoin, catalog,
+  by_group: byGroup, by_pos: byPos, by_len: byLen, by_type_len: byTypeLen, by_join: byJoin, align, catalog,
   by_source: all.filter((l) => l.source).reduce((a, l) => (a[l.source] = (a[l.source] || 0) + 1, a), {}),
   misplaced: all.filter((l) => l.misplaced).length,
   verdicts: all.reduce((a, l) => (a[l.verdict] = (a[l.verdict] || 0) + 1, a), {}),

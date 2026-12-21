@@ -2549,7 +2549,12 @@ async function symptomRows(env, sym, limit = 6) {
         const out = [];
         let cur = 0;
         for (const c of cuts) {
-          if (c.i > cur) out.push(toks.slice(cur, c.i).join(' '));
+          if (c.i > cur) {
+            const gap = toks.slice(cur, c.i);
+            // **مقيس:** «عايز فراجمين…» — «عايز» بتطلع بند لوحدها فبتزحزح كل البنود بند،
+            // والمحاذاة بتنسب الغلط للبند الغلط. مقدمة الجملة (≤٢ كلمة قبل أول تطابق) بتتشال.
+            if (!(cur === 0 && gap.length <= 2)) out.push(gap.join(' '));
+          }
           out.push(toks.slice(c.i, c.i + c.k).join(' '));
           cur = c.i + c.k;
         }
@@ -3151,10 +3156,10 @@ async function symptomRows(env, sym, limit = 6) {
           }
           return json({
             mode: 'multi', spoken, answer: spoken,
-            multi: found.map((f) => {
+            multi: found.map((f, k) => {
               const row = f.product ? price[Number(f.product.product_id)] : null;
               const inCart = cartItems.find((c) => Number(c.product_id) === Number(f.product && f.product.product_id));
-              return { q: f.q, qty: f.qty || null,
+              return { item_index: k, q: f.q, qty: f.qty || null,
                 cart_product: inCart ? { product_id: Number(row.id), name_ar: row.name_ar || f.product.name_ar,
                   price_cents: Number(row.price_cents), qty: inCart.qty } : null,
                 match: !!f.match, match_reason: f.match_reason || null, missing: f.missing || [],
@@ -3166,7 +3171,7 @@ async function symptomRows(env, sym, limit = 6) {
             ...(FTS_DEBUG ? { _retr_err: RETR_ERR } : {}),
             ...(String(env.DEBUG || '0') === '1' ? { _trace: tr } : {}),
             matched: got.length, exact: exact.length, wanted: items.length,
-            cart_lines: cartItems.length, ask: askList.map((f) => f.q), total_cents: totalCents,
+            cart_lines: cartItems.length, ask: askList.map((f) => f.q), ask_index: askList.map((f) => found.indexOf(f)), total_cents: totalCents,
             suggestions: askList.map((f) => f.product), results: [], items: [], held: [],
             recommendations: [], cart: cartOut, ms: Date.now() - t0,
           });
