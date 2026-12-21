@@ -2581,6 +2581,16 @@ async function symptomRows(env, sym, limit = 6) {
           const alt = await splitByCatalog(gateSaid).catch(() => null);
           if (alt && alt.length >= 2) segs = alt;
         }
+        // **قرار كيرلس: صفر بند يختفي.** جملة طويلة فشل تقسيمها = سؤال واحد بالجملة كلها،
+        // مش رد على منتج واحد وسكوت على الباقي. (٦٤٪ من بنود «من غير واو» كانت بتختفي كده.)
+        if (segs.filter((x) => x && x.q && !x.question && !x.dropped).length < 2
+          && String(gateSaid).split(/\s+/u).filter(Boolean).length >= 5) {
+          return json({ mode: 'multi', spoken: 'مش لاقي الطلب ده كله، تقصد إيه بالظبط؟',
+            answer: 'مش لاقي الطلب ده كله، تقصد إيه بالظبط؟', multi: [], ask: ['مش لاقي الطلب ده كله، تقصد إيه بالظبط؟'],
+            dropped_ask: [`مش لاقي «${String(gateSaid).slice(0, 120)}»، تقصد إيه؟`],
+            ask_choices: [], matched: 0, exact: 0, wanted: 1, cart_lines: 0, total_cents: 0,
+            suggestions: [], results: [], items: [], held: [], recommendations: [], cart: null });
+        }
         // ── صفر إسقاط ───────────────────────────────────────────────────────────
         // العدّاد هو آلية التنفيذ نفسها: كل جزء خارج من التقطيع لازم يظهر في الرد (بند أو سؤال)،
         // ولو دخل غير اللي خرج يبقى فيه عطل — بيتسجل، وبيبان في الرد لما DEBUG=1.
