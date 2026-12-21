@@ -65,20 +65,24 @@ async function runOne(c) {
   const asks = (body && body.ask) || [];
   // محاذاة بأفضل تطابق مش بالترتيب الأعمى: كل بند ياخد أفضل سطر متاح (overlap ≥0.5).
   // سطر زيادة (بند اتقسم) بيتبلع كجزء، ومايزحلقش اللي بعده. بند مالوش سطر = unaligned مش ضايع.
-  const assign = new Map();
-  const used = new Set();
+  // محاذاة بأعلى تطابق على مستوى الجملة كلها (مش جشع بالترتيب) — الجشع بالترتيب كان
+  // بياخد سطر بند ويحرم بند تاني، فبنود كتير كانت بتطلع «بدون سطر» وهي متقطعة صح.
+  // المفتاح مقطوعة الجملة اللي المستخدم قالها (it.line) لأن المحرك بينضّف q.
+  const pairs = [];
   for (let k = 0; k < c.items.length; k++) {
     const it = c.items[k];
-    let best = -1, bestScore = 0;
     for (let j = 0; j < multi.length; j++) {
-      if (used.has(j)) continue;
-      // المحاذاة بمقطوعة الجملة اللي المستخدم قالها (it.line) مش بالاسم — البنود الصعبة
-      // (أول كلمة، حروف مقلوبة، سكربت مختلط) مش هتلاقي اسمها في q، والمحرك بينضّف q.
       const sc = Math.max(overlap(it.name_ar, multi[j].q), it.line ? overlap(it.line, multi[j].q) : 0);
-      if (sc > bestScore) { bestScore = sc; best = j; }
+      if (sc >= 0.5) pairs.push([sc, k, j]);
     }
-    if (best >= 0 && bestScore >= 0.5) { assign.set(k, multi[best]); used.add(best); }
   }
+  pairs.sort((a, b) => b[0] - a[0]);
+  const assign = new Map();
+  const used = new Set();
+  for (const [, k, j] of pairs) { if (assign.has(k) || used.has(j)) continue; assign.set(k, multi[j]); used.add(j); }
+  // لما عدد السطور = عدد البنود بالظبط، الترتيب هو المحاذاة الصح: التقطيع بيحافظ على
+  // الترتيب، والتطابق بالنص بيفشل على البنود القصيرة اللي بتندمج في سطر جارها.
+  if (multi.length === c.items.length) { assign.clear(); for (let k = 0; k < c.items.length; k++) assign.set(k, multi[k]); }
   const lines = c.items.map((it, k) => {
     const m = assign.get(k) || null;
     const cp = m && m.cart_product ? m.cart_product : null;
@@ -127,7 +131,12 @@ async function runOne(c) {
   return { text: c.text, group: c.group, len: c.len, ms, err, lines, ok: lines.filter((l) => l.ok).length, total: lines.length,
     reply_qs: multi.map((m) => m.q), asks, trace: (body && body._trace) || null };
 }
-const workers = Array.from({ length: 8 }, async () => { while (idx < cases.length) results.push(await runOne(cases[idx++])); });
+// **تحذير مقيس (٢١ ديسمبر):** `src/search-core-*.mjs` فيه حالة على مستوى الموديول
+// (`RROWS`, `NUM_DROPPED`, `PWORDS`, ...). تشغيل أكتر من حالة في نفس العملية بيخلي
+// الحالة دي تتلخبط بين الطلبات، وبنود بتطلع «بدون سطر» (كانت ١٤.٨٪ في شريحة ٠).
+// القياس الصح: عملية لكل شريحة، و`CONC=1` جوه العملية.
+const CONC = Number(process.env.CONC || 1);
+const workers = Array.from({ length: CONC }, async () => { while (idx < cases.length) results.push(await runOne(cases[idx++])); });
 await Promise.all(workers);
 
 const all = results.flatMap((r) => r.lines);
