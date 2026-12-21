@@ -94,6 +94,12 @@ async function runOne(c) {
       else if (!sameName && sameIng) { verdict = 'match_pack'; why = 'same_product_other_pack'; ok = true; }
       else { verdict = 'wrong'; why = sameMerchant ? 'different_ingredient' : 'other_merchant'; }
     }
+    else if (cp && c.items.some((other, oi) => oi !== k && overlap(other.line || other.name_ar, cp.name_ar) >= 0.6)) {
+      // **حدود تقطيع مش غلط:** المنتج اللي رجع هو فعلاً كلام في الجملة، بس اتنسب لبند تاني لأن
+      // التقطيع قطع عند حاجة تانية (جملة من غير رابط، أو رقم ملزوق). ده مش منتج غلط على العميل —
+      // ده اختلاف حدود، وبيتحسب لوحده عشان ما يلوّثش رقم الغلط.
+      verdict = 'split_boundary'; why = 'boundary_mismatch';
+    }
     else if (cp) {
       // **فرق تطبيع مش غلطة**: «كبسوله/كبسولة»، «ايه ار/ايه آر»، «اليجون/أليجون» — نفس الاسم بعد
       // normName. بنفصلهم عن الغلط الحقيقي: الأول مشكلة عرض، والتاني منتج مختلف فعلاً.
@@ -218,6 +224,7 @@ for (const r of results) {
     buckets.items++;
     if (l.verdict === 'wrong' || l.verdict === 'unexpected_match') buckets.wrong_product++;
     else if (l.verdict === 'match_pack') buckets.wrong_pack++;
+    else if (l.verdict === 'split_boundary') buckets.split_boundary = (buckets.split_boundary || 0) + 1;
     else if (l.verdict === 'norm_diff') buckets.norm_diff++;
     else if (l.verdict === 'match') buckets.match++;
     else if (l.verdict === 'unaligned') buckets.missing_line++;
