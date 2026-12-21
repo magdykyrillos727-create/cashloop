@@ -371,7 +371,11 @@ export function matchItem(q, productName, opts = {}) {
     if (t.length <= 1 || UNITWORDS.has(t) || GENERIC.has(t) || /^\d+([.,]\d+)?$/u.test(t)) return false;
     if (GLUED.test(t)) return false;
     const base = stripAffix(t);
-    return !toks.some((w) => w === t || w === base || (SYN[w] || [w]).includes(t) || (SYN[w] || [w]).includes(base));
+    // **الغلطة الحرفية على الجهتين**: «عبية» في البند و«عباية» في الاسم. جانب النقص كان بيسامح
+    // حرف واحد من زمان؛ جانب الزيادة ما كانش، فالبند كان يروح سؤال وهو مطابق. كلمة الهوية
+    // (اكسترا/نايت/كافيين…) مستثناة: دي اللي بتفرّق الدوا عن الدوا، ومش بتتسامح.
+    const levOk = (w) => t.length >= 4 && w.length >= 4 && !IDENTITY.has(t) && lev1(t, w);
+    return !toks.some((w) => w === t || w === base || (SYN[w] || [w]).includes(t) || (SYN[w] || [w]).includes(base) || levOk(w));
   });
   if (extra.length && opts.ignoreExtra) return { match: true, missing: [], reason: 'ok_extra', extra: extra.slice(0, 4) };
   if (extra.length) {

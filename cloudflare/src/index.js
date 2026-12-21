@@ -2690,6 +2690,49 @@ async function symptomRows(env, sym, limit = 6) {
                         if (ids.length) mqUsed = mq + ' [OR]';
                       } catch (e) { RETR_ERR.fts++; }
                     }
+                    // **الغلطة الحرفية**: المسار الحرفي رجّع صفر، فبنسأل فهرس الحذف (del_keys) قبل ما
+                    // البند يروح سؤال. مفتاح الحذف = سكل التوكن من غير حرف واحد، وبعدها lev1 في JS
+                    // على ٤٠ مرشح بس — مفيش أي خدمة بره، كله في D1.
+                    if (!ids.length && uniq.length) {
+                      const skelOf = (t) => t.replace(/[اأإآوويىهة]/gu, '').replace(/(.)\1+/gu, '$1');
+                      const lev1 = (a, b) => {
+                        if (a === b) return true;
+                        if (Math.abs(a.length - b.length) > 1) return false;
+                        let i = 0, j = 0, d = 0;
+                        while (i < a.length && j < b.length) {
+                          if (a[i] === b[j]) { i++; j++; continue; }
+                          if (++d > 1) return false;
+                          if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+                        }
+                        return d + (a.length - i) + (b.length - j) <= 1;
+                      };
+                      const fx = new Map();
+                      for (const t of uniq) {
+                        if (t.length < 4) continue;
+                        const k = skelOf(t);
+                        if (k.length < 3) continue;
+                        const keys = [k];
+                        for (let i = 0; i < k.length; i++) keys.push(k.slice(0, i) + k.slice(i + 1));
+                        try {
+                          // فلتر الطول في SQL: مفتاح الحذف الشائع («لبت») بيرجّع ٤٠ مرشح عشوائي
+                          // والصح بيتقص. الغلطة الحرفية بتغيّر الطول بحرف واحد بالكتير.
+                          const dq = await env.DB.prepare(
+                            `SELECT DISTINCT token FROM del_keys WHERE del_key IN (${keys.map(() => '?').join(',')})
+                               AND length(token) BETWEEN ? AND ? LIMIT 40`)
+                            .bind(...keys, t.length - 1, t.length + 1).all();
+                          const near = ((dq && dq.results) || []).map((r) => r.token).filter((x) => x !== t && lev1(t, x));
+                          if (near.length) fx.set(t, near[0]);
+                        } catch (e) { RETR_ERR.post++; }
+                      }
+                      if (fx.size) {
+                        const fixed = uniq.map((t) => fx.get(t) || t);
+                        try {
+                          const fr = await env.DB.prepare(FTQ(FLIM)).bind(fixed.map(grp).join(' AND ')).all();
+                          ids = ((fr && fr.results) || []).map((r) => Number(r.id));
+                          if (ids.length) { mqUsed = fixed.map(grp).join(' AND ') + ' [del]'; f._delFix = fx; }
+                        } catch (e) { RETR_ERR.fts++; }
+                      }
+                    }
                     if (ids.length) {
                       const phI = ids.map(() => '?').join(',');
                       const pr = await env.DB.prepare(
@@ -2863,6 +2906,8 @@ async function symptomRows(env, sym, limit = 6) {
                   }
                   f._dbg = dbg;
                   if (best2) {
+                    // البند اللي اتصلح بالحرف: النص بيتبع اللي اتطابق، زي مسار postings بالظبط.
+                    if (f._delFix && f._delFix.size) f.q = String(f.q).split(' ').map((w) => f._delFix.get(w) || w).join(' ');
                     // قرار الاختيار (قرار كيرلس ٢٠ ديسمبر): نسبة سكور ١.٥ + تغطية اسم ٦٠٪ + حارس العبوة.
                     let dec = null;
                     try { dec = decidePick(f.q, best2, cands, { ratio: env.PICK_RATIO, cover: env.PICK_COVER }); } catch (e) { dec = null; }
