@@ -2959,17 +2959,18 @@ async function symptomRows(env, sym, limit = 6) {
                 // **الاسم العام**: بند من كلمتين من غير مميّز، والصف اللي اتطابق اسمه بالحرف —
                 // مفيش طريقة نعرف من `f.rows` لو تحته نسخ. سؤال واحد لـD1 بالعدد (صفوف قليلة) بيقول
                 // كام صنف متاح فيه كل كلمات البند. ٣ أو أكتر = اسم عام → سؤال، مش منتج واحد.
-                let total = 0;
+                let total = 0, merchants0 = 0;
                 const qt0 = toksOf(f.q);
-                if (qt0.length <= 2 && !/\d/.test(String(f.q || ''))) {
+                if (qt0.length <= 4 && !/\d/.test(String(f.q || ''))) {
                   try {
                     const mq0 = qt0.map((t) => '"' + t.replace(/"/g, '') + '"' + (t.length >= 3 ? '*' : '')).join(' AND ');
                     const c0 = await env.DB.prepare(
-                      'SELECT count(*) c FROM products_fts JOIN products p ON p.id = products_fts.rowid WHERE products_fts MATCH ? AND p.in_stock = 1 AND p.price_cents > 0').bind(mq0).first();
+                      'SELECT count(*) c, count(DISTINCT p.merchant_id) m FROM products_fts JOIN products p ON p.id = products_fts.rowid WHERE products_fts MATCH ? AND p.in_stock = 1 AND p.price_cents > 0').bind(mq0).first();
                     total = c0 ? Number(c0.c) || 0 : 0;
+                    if (c0) merchants0 = Number(c0.m) || 0;
                   } catch (e) { RETR_ERR.post++; }
                 }
-                try { dec = decidePick(f.q, cs[0], cs, { ratio: env.PICK_RATIO, cover: env.PICK_COVER, total }); } catch (e) { dec = null; }
+                try { dec = decidePick(f.q, cs[0], cs, { ratio: env.PICK_RATIO, cover: env.PICK_COVER, total, merchants: merchants0 }); } catch (e) { dec = null; }
                 f._pick = dec;
               }
               if (dec && dec.action === 'ask') { okAdd = false; f.match_reason = dec.reason; mi = { match: false, missing: [], reason: dec.reason }; }

@@ -458,6 +458,15 @@ export function decidePick(q, matched, cands, opts = {}) {
     && qt.every((t) => y.nt.some((n) => n === t || n.includes(t) || t.includes(n))));
   if (!qHasDistinct && (supersets.length >= 3 || Number(opts.total || 0) >= 3)) return { action: 'ask', reason: 'generic_many', ratio, nameCov, supersets: supersets.length };
   const exactRow = list.find((x) => nameOf(x) === qn);
+  // **(٢) تغطية كاملة**: كلمات البند == كلمات اسم المنتج بالعدد والنوع → ضيف. من غيرها أي منتج
+  // ليه نسخة بنكهة/ماركة فرعية بيقى سؤال، وده بيزوّد الأسئلة بدل ما يقللها.
+  const fullCover = list.find((x) => x.nt.length === qt.length
+    && qt.every((t) => x.nt.some((n) => n === t || n.includes(t) || t.includes(n))));
+  if (fullCover) return { action: 'add', pick: fullCover.c, reason: 'full_coverage', ratio, nameCov };
+  // **نفس الاسم في أكتر من محل** («بيتزا هوت دوج» في مطعم ٧ بـ١٦٠ وفي ٨ بـ١١٠): المحل بيغيّر
+  // السعر والخدمة، فالاختيار مش آمن → سؤال. ده كان بيبان «فرق تطبيع» وهو غلط حقيقي.
+  const sameNameMerchants = new Set(list.filter((x) => nameOf(x) === nameOf(top)).map((x) => Number(x.c.merchant_id) || 0));
+  if (sameNameMerchants.size >= 2 || Number(opts.merchants || 0) >= 2) return { action: 'ask', reason: 'merchant_ambiguous', ratio, nameCov, merchants: Math.max(sameNameMerchants.size, Number(opts.merchants || 0)) };
   if (exactRow) return { action: 'add', pick: exactRow.c, reason: 'exact_name_row', ratio, nameCov };
   // المنتج فيه كمية زيادة البند ماقالهاش (باكتين: «800 جم + 125 جم») → سؤال، مش الباكيت.
   const sigOf = (x) => new Set([...doseSig(x)].map((z) => z.replace(/^range:/, '')).filter((z) => !/^count:/.test(z)));

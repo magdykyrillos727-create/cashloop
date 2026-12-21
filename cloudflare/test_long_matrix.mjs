@@ -38,7 +38,7 @@ const overlap = (a, b) => {
   const hit = want.filter((t) => got.has(t)).length;
   return hit / Math.max(1, Math.min(want.length, Math.max(1, got.size)));
 };
-const info = new Map(db.prepare('SELECT id, name_ar, active_ingredient FROM products').all().map((r) => [Number(r.id), r]));
+const info = new Map(db.prepare('SELECT id, name_ar, active_ingredient, merchant_id FROM products').all().map((r) => [Number(r.id), r]));
 
 const data = JSON.parse(fs.readFileSync(CASES, 'utf8'));
 // شريحة من المصفوفة الكبيرة: SLICE=0:200 — القياس الكبير بيتقسم على كذا تشغيل، وبيتجمّع بعدين.
@@ -85,11 +85,18 @@ async function runOne(c) {
       else { verdict = 'missing'; why = 'vague_dropped'; }
     } else if (cp && Number(cp.product_id) === Number(it.id)) { verdict = 'match'; why = 'ok'; ok = true; }
     else if (cp && sameProduct(cp.name_ar, it.name_ar)) {
-      // نفس الاسم بالحرف بعد التطبيع = فرق تطبيع (مش عبوة)، ومتفصول في التقرير.
+      // **تعريف كيرلس/جيمناي (٢١ ديسمبر):** فرق تطبيع = نفس normName **ونفس المحل** **ونفس المادة الفعالة**.
+      // نفس الاسم في محل تاني = غلط حقيقي، مفيش استثناء (المحل بيغيّر السعر والخدمة).
+      const wi = info.get(Number(it.id)) || {};
+      const gi = info.get(Number(cp.product_id)) || {};
       const sameName = nm(String(cp.name_ar || '')) === nm(String(it.name_ar || ''));
-      verdict = sameName ? 'norm_diff' : 'match_pack';
-      why = sameName ? 'same_name_normalized' : 'same_product_other_pack';
-      ok = true;
+      const sameMerchant = Number(gi.merchant_id || 0) === Number(wi.merchant_id || 0);
+      const ingA = String(wi.active_ingredient || '').trim().toLowerCase();
+      const ingB = String(gi.active_ingredient || '').trim().toLowerCase();
+      const sameIng = !ingA || !ingB || ingA === ingB;
+      if (sameName && sameMerchant && sameIng) { verdict = 'norm_diff'; why = 'same_name_normalized'; ok = true; }
+      else if (!sameName && sameIng) { verdict = 'match_pack'; why = 'same_product_other_pack'; ok = true; }
+      else { verdict = 'wrong'; why = sameMerchant ? 'different_ingredient' : 'other_merchant'; }
     }
     else if (cp) {
       // **فرق تطبيع مش غلطة**: «كبسوله/كبسولة»، «ايه ار/ايه آر»، «اليجون/أليجون» — نفس الاسم بعد
