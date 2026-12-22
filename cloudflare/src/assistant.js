@@ -2408,8 +2408,19 @@ function answerFor(basket, hits, q, missing, alt, pay) {
     return `مفيش ${what} على الرف دلوقتي.${tail}`;
   }
   const cb = cashbackOf(basket);
-  const lines = basket.items.slice(0, 3).map((i) => `${i.name} بـ${money(i.price)} جنيه`).join('، ');
-  const head = `أه، ${lines} عند ${basket.merchant_name}.`;
+  // **صفر مش سعر (جيمناي ٢٢ ديسمبر):** ٣٤٥ صنف في صيدلية الشفاء سعرهم «عند الطلب» (الفلاج، مش الرقم).
+  // كان الرد يقول «بـ0 جنيه» — عرض غلط لصنف حسابه صح. الرقم مش سعر، والفلاج هو اللي بيقرر.
+  const priceTxt = (i) => (Number(i.price) > 0 && !i.price_on_request)
+    ? `بـ${money(i.price)} جنيه` : 'السعر عند الطلب';
+  const lines = basket.items.slice(0, 3).map((i) => `${i.name} ${priceTxt(i)}`).join('، ');
+  // **اسم التاجر من صف الصنف نفسه (جيمناي ٢٢ ديسمبر):** الصنف ٣٠٧ تاجره صيدلية الشفاء والرد كان
+  // بيقول «هايبر بني مزار» — الاسم كان بيتقرا من السلة مش من الصفوف. الصف هو المصدر.
+  const merchantsOf = [...new Set(basket.items.map((i) => String(i.merchant || '').trim()).filter(Boolean))];
+  const mName = merchantsOf.length === 1 ? merchantsOf[0]
+    : (merchantsOf.length > 1 ? `${merchantsOf[0]} و${merchantsOf[1]}` : (basket.merchant_name || ''));
+  // «السعر عند الطلب عند صيدلية الشفاء» بتتقري غلط — «من» لما كل الأسعار عند الطلب.
+  const allOnRequest = basket.items.slice(0, 3).every((i) => !(Number(i.price) > 0 && !i.price_on_request));
+  const head = `أه، ${lines} ${allOnRequest ? 'من' : 'عند'} ${mName}.`;
   const more = basket.items.length > 3 ? ` وفي ${ar(basket.items.length - 3)} كمان في السلة.` : '';
   const cash = cb > 0 ? ` وهيرجعلك ${money(cb)} جنيه على المحفظة.` : '';
   // The order is read back with the total the invoice itself computed, then it waits for him. A total the
