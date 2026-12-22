@@ -4135,7 +4135,7 @@ function formAnswer(q, pending) {
 // is a product name, and only the space after the verb tells them apart.
 const NEAR_LIMIT = 120;   // names the nearest-word probe may read; see the note at its use
 const REMOVE_START = /^(شيل|امسح|احذف|الغي|ازال|نشيل|طلع)(?=\s|$)/;
-const SHOW_WORDS = /(وريني|اوريني|أوريني|اعرض|عرض|شوف|فتح|فاتورتي|سلتي|السله فيها|ايه في السله|اشوف)/;
+const SHOW_WORDS = /(وريني|اوريني|أوريني|اعرض|عرض|شوف|فتح|فاتورتي|سلتي|السله فيها|ايه في السله|اشوف|اعرف|أعرف)/;
 // «امسح كل حاجة» and «فضي السلة» empty the basket. They used to be read as «remove a product called كل حاجة».
 const CLEAR_ALL = /^(?:(?:امسح|شيل|احذف|الغي|ازال|نشيل|فضي|فضّي|فرغ|نضف)\s+)?(?:كل\s*(?:حاجه|الاصناف|المنتجات|اللي\s*في\s*(?:السله|العربيه))|الكل|كله|السله(?:\s*كلها)?|العربيه|الطلب(?:\s*كله)?|الفاتوره)$|^(?:فضي|فضّي|فرغ|نضف)\s+(?:السله|العربيه|الطلب)$/;
 const TOTAL_WORDS = /(كام|بكام|بكم|اجمالي|الاجمالي|مجموع|المجموع|حساب|الحساب|فيها|محتويات)/;
@@ -4165,6 +4165,12 @@ function cartActOf(query) {
   if (/^(السله|الفاتوره|سلتي|فاتورتي|العربيه)$/.test(said)) return { kind: 'show' };
   // «الفاتورة كام» and «اجمالي السلة» ask what the basket comes to: the basket is shown with its total.
   if (/(السله|الفاتوره|فاتورتي|سلتي)/.test(said) && (SHOW_WORDS.test(said) || TOTAL_WORDS.test(said))) return { kind: 'show' };
+  // **سؤال الإجمالي بالكلمة لوحدها (جيمناي ٢٢ ديسمبر):** «كام» · «بكام» · «الإجمالي» · «الحساب» —
+  // من غير أي كلمة منتج، ومع سلة موجودة، ده سؤال عن الإجمالي مش عن صنف. «الفاتورة كام» كان بيوصل
+  // للقرار الصح وطبقة الأعراض بتقلب الرد بعديه، و«الإجمالي» لوحدها ماكانتش بتوصل أصلًا.
+  // كل الكلام كلمات إجمالي (واحدة أو اتنين): «كام» · «الإجمالي» · «الإجمالي كام» · «كام الحساب».
+  const TOT1 = /^(?:كام|بكام|بكم|الاجمالي|اجمالي|المجموع|مجموع|الحساب|حساب)$/;
+  if (said.split(' ').every((w) => TOT1.test(w))) return { kind: 'show' };
   return null;
 }
 // What the shop itself can answer: the delivery fee, the pass, whether it is open, the cashback, and how

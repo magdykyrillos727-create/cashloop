@@ -3373,7 +3373,11 @@ async function symptomRows(env, sym, limit = 6) {
       // طبقة الأعراض: جملة فيها عَرَض معروف بترشح من قسمه في الكتالوج، مش «مفيش عندنا».
       // القسم من الخريطة المراجَعة (bank_cat_map.json) عن طريق differential، والمادة بالاسم الكامل.
       // العَرَض اللي مالوش قسم في البنك مايخترعش له قسم: الرد يقول «مفيش قسم محدد» والبحث العادي يفضل.
-      if (r && !r.error && (b.text || b.q || r.transcript)) {
+      // **رد السلة مايتقلبش بسطر قسم (جيمناي ٢٢ ديسمبر):** «الفاتورة كام» كان بيوصل لقرار السلة
+      // الصح (mode=cart) وبعدين طبقة الأعراض بتستبدل الرد بـ«في قسم أدوية معدة وحموضة». العميل سأل
+      // عن فاتورته، والرد بيرد عليه بقسم. أي رد سلة مابيعديش من الطبقة دي.
+      const _isCartReply = !!(r && (r.mode === 'cart' || r.cart_action));
+      if (r && !r.error && !_isCartReply && (b.text || b.q || r.transcript)) {
         const said = String(b.audio ? (r.transcript || '') : (b.text || b.q || '')).trim();
         const sym = said ? await symptomFor(env, said).catch(() => null) : null;
         // say = السطر اللي يتقال (Gemini)، وproduct_note سطر صغير فوق المنتجات — مش منع.
