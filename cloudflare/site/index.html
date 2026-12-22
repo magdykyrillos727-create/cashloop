@@ -540,7 +540,7 @@ const unitWord=(p,v)=>{
 };
 const unitLab=(p,v)=>unitWord(p,v)||(p.pack_label||'');
 // السعر والوحدة في سطر واحد ما يتفصلوش: "63 ج شريط"، عشان السعر ما يتقراش لوحده أبدًا.
-const priceTxt=(p,v)=>{const c=(v&&v.price>0)?v.price:p.price;if(p.price_on_request)return t('السعر عند الطلب','Price on request');const lab=unitLab(p,v);return `<span class="pu">${fmt(c)}${isW(p.unit)?` <span class="perk">/ ${t('كجم','kg')}</span>`:''}${lab?` <span class="perk unit">${esc(lab)}</span>`:''}</span>`};
+const priceTxt=(p,v)=>{const c=(v&&v.price>0)?v.price:p.price;if(p.price_on_request||!(c>0))return t('السعر عند الطلب','Price on request');const lab=unitLab(p,v);return `<span class="pu">${fmt(c)}${isW(p.unit)?` <span class="perk">/ ${t('كجم','kg')}</span>`:''}${lab?` <span class="perk unit">${esc(lab)}</span>`:''}</span>`};
 const parseKey=k=>{const [m,a,b]=String(k).split(':');return {merchant_id:+m,product_id:+a,variant_id:b?+b:null}};
 const SC={},SV={},SU={};   // chosen colour, size and sellable unit (علبة / شريط) per product, kept while browsing
 // The app prints the maker under a product's name when it knows it. This build's catalogue carries
@@ -815,7 +815,7 @@ R['/p']=async key=>{const [mid,pid]=String(key||'').split('-');const d=await api
    ${packNote}
    ${nameHtml(p.name,p.name_ar,p.name_en)}
    <div class="sub">${esc([p.category,p.subcategory].filter(Boolean).join(' · '))}</div>
-   <div class="sub"><b class="pu">${p.price_on_request?t('السعر عند الطلب','Price on request'):fmt(basePrice)+((unitWord(p,chosen)||p.pack_label)?` <span class="perk unit">${esc(unitWord(p,chosen)||p.pack_label)}</span>`:'')}</b>${p.cashback_bp&&m.show_cashback?` <span class="cb">${pc(p.cashback_bp)}</span>`:''}${p.in_stock?'':` <span class="bad">${t('غير متوفر','Out of stock')}</span>`}</div>
+   <div class="sub"><b class="pu">${(p.price_on_request||!(basePrice>0))?t('السعر عند الطلب','Price on request'):fmt(basePrice)+((unitWord(p,chosen)||p.pack_label)?` <span class="perk unit">${esc(unitWord(p,chosen)||p.pack_label)}</span>`:'')}</b>${p.cashback_bp&&m.show_cashback?` <span class="cb">${pc(p.cashback_bp)}</span>`:''}${p.in_stock?'':` <span class="bad">${t('غير متوفر','Out of stock')}</span>`}</div>
    ${colourChips}${unitChips}${sizeChips}
    <div class="row">${p.in_stock?qtyCtl(p,k,q):''}</div>
   </div></div>
