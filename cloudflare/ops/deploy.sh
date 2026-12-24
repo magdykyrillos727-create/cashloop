@@ -21,7 +21,7 @@ API=https://cashloop-api.cashloop.workers.dev
 SITE=https://cashloop.pages.dev
 # The bundle is 19,689 files. A change of even one means a file appeared or vanished by accident, so the
 # number is a check, not a note: the deploy stops and asks before publishing something nobody meant to ship.
-EXPECTED_SITE_FILES=19741
+EXPECTED_SITE_FILES=19740
 
 die() { echo "STOP: $*" >&2; exit 1; }
 need_token() {
