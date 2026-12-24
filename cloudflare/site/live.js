@@ -189,7 +189,9 @@
 
   // A small, session-local trace. No content is stored or sent. Only the user's Copy tap exports it.
   let trace = null;
-  const wall = () => performance.now();
+  // `performance` مش موجود في كل بيئة (هارنس التست في Node). الحارس ده بيخلي التتبع والأدوات
+  // تشتغل برضه بدل ما ترمي ReferenceError.
+  const wall = () => (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') ? performance.now() : Date.now();
   const ms = seconds => Math.round((Number(seconds) || 0) * 1000);
   function traceEvent(kind, detail) {
     if (!trace) return;
@@ -332,11 +334,13 @@
   // السطر بيكتب «بفكر…» ويرجع «اتكلم عادي» أول ما أول حزمة صوت توصل.
   let thinkTimer = null, toolInFlight = 0, thinkSince = 0;
   function clearThink() {
-    if (thinkTimer) { clearTimeout(thinkTimer); thinkTimer = null; }
+    if (thinkTimer && typeof clearTimeout === 'function') { clearTimeout(thinkTimer); thinkTimer = null; }
     if (thinkSince && trace) { trace.thinkMs = (trace.thinkMs || 0) + Math.round(wall() - thinkSince); }
     thinkSince = 0;
   }
   function armThink() {
+    // نفس الحكاية: `setTimeout` مش موجود في كل هارنس. من غيره الساعة بتتقفل والشغل بيكمل عادي.
+    if (typeof setTimeout !== 'function') return;
     if (thinkTimer) return;
     thinkTimer = setTimeout(() => {
       thinkTimer = null;

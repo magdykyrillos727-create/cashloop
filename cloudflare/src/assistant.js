@@ -569,6 +569,9 @@ const isModifier = (t) => {
 // or the place back as if it were a product name is how the app answered "مفيش اطلب كشري المطعم على الرف".
 const ORDER_WORDS = new Set(['اطلب', 'اطلبلي', 'هات', 'هاتلي', 'جيب', 'جيبلي', 'ابعت', 'ابعتلي', 'عايز', 'عاوز',
   'محتاج', 'محتاجه', 'عايزه', 'قولي', 'قوللي', 'وريني', 'شوف', 'عندك', 'عندكم', 'دليفري', 'دليفرى', 'توصيل',
+  // **«هاته ٢ بنادول» (٢٤ ديسمبر):** «هاته» فعل طلب مش اسم صنف، وكان بيتحسب توكن مجهول فالبند يروح سؤال
+  // والكمية تبقى صفر. نفس العيلة: هاتها/هاتهم/هاتيه/جيبه/جيبي/جيبها.
+  'هاته', 'هاتها', 'هاتهم', 'هاتيه', 'هاتيها', 'جيبه', 'جيبها', 'جيبي', 'جبلي', 'جبلى', 'هاتى', 'هاتليها',
   'مطعم', 'مطاعم', 'المطعم', 'محل', 'المحل', 'محلات', 'المحلات', 'صيدليه', 'الصيدليه', 'سوبر', 'ماركت',
   'السوبر', 'هايبر', 'اوردر', 'طلب',
   // "قصدى فكس" and "فكس من الصيدليه" name the same product as "عايز فكس": the correction and the place say
@@ -1052,7 +1055,10 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       // مش سبب لسؤال عن البند.
       const TALK_EXTRA = new Set(['اعرف', 'أعرف', 'اتأكد', 'اتاكد', 'اطمن', 'اشوف', 'أشوف', 'كام', 'بكام', 'سعر',
         'سعره', 'تمن', 'ثمن', 'كيلوين', 'كجمين', 'اتنين', 'اثنين', 'تنين', 'تلاته', 'ثلاثه', 'تلات', 'تلاتة', 'اربعه',
-        'أربعه', 'اربعة', 'خمسه', 'خمسة', 'سته', 'ستة', 'سبعه', 'سبعة', 'تمانيه', 'تمانية', 'تسعه', 'تسعة', 'عشره', 'عشرة']);
+        'أربعه', 'اربعة', 'خمسه', 'خمسة', 'سته', 'ستة', 'سبعه', 'سبعة', 'تمانيه', 'تمانية', 'تسعه', 'تسعة', 'عشره', 'عشرة',
+        // تعليق على السعر أو رأي، مش اسم صنف: «كلير اير غالي» جملة ذكر عابرة، مش طلب.
+        'غالي', 'غالى', 'غاليه', 'غالية', 'رخيص', 'رخيصه', 'رخيصة', 'تمام', 'كويس', 'كويسه', 'كويسة', 'ممتاز',
+        'وحش', 'وحشه', 'وحشة', 'سيء', 'سيئه', 'سيئة', 'حلو', 'حلوه', 'حلوة', 'برضه', 'بردو']);
       const talkish = (t) => {
         const n = norm(t);
         return isModifier(t) || TALK_PACK.has(n) || TALK_PACK.has(bare(n))
@@ -1065,6 +1071,7 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
         // مباشر للجدول: الكلمة دي موجودة في اسم أي منتج؟ لو موجودة، البند بيكمل عادي.
         const stillUnknown = [];
         for (const t of hard) {
+          if (UNKNOWN_HIT.has(t)) { if (!UNKNOWN_HIT.get(t)) stillUnknown.push(t); continue; }
           let hit = null;
           // سؤال واحد مباشر للجدول، وبأقل عدد أشكال: الكلمة زي ما هي وبديلها في ة/ه (تطبيع الكتالوج).
           // الفهرس الثلاثي قال «مجهولة» وهي موجودة، والـLIKE هنا هو الحكم النهائي.
@@ -1073,6 +1080,7 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
             hit = await env.DB.prepare(`SELECT 1 AS x FROM products WHERE in_stock = 1 AND (${vs.map(() => 'name_ar LIKE ?').join(' OR ')}) LIMIT 1`)
               .bind(...vs.map((v) => `%${v}%`)).first();
           } catch (e) { hit = null; }
+          if (UNKNOWN_HIT.size < UNKNOWN_MAX) UNKNOWN_HIT.set(t, !!hit);
           if (!hit) stillUnknown.push(t);
         }
         if (stillUnknown.length) return [];
@@ -1789,7 +1797,11 @@ async function lastResortByName(env, q, limit = 6) {
 // الرف («صاونه» → «صابونه» · «اتوفيلس» → «اتوفيلوس»). المتجر بيستخدمه في مساره؛ المساعد ماكانش
 // بيوصله. بيتحمّل من نفس أصل الموقع مرة لكل isolate، وبيستخدم **مرشحين بس**: الصفوف اللي بتيجي
 // منه بترجع بعلامة `_fix` — بتتعرض كسؤال، ومابتتضافش لسلة من غير «أيوه».
-const ALIAS_CACHE = { at: 0, map: null };
+const ALIAS_CACHE = { at: 0, map: null, missAt: 0 };
+// **كاش على مستوى الـisolate للكلمات المجهولة (٢٤ ديسمبر).** فحص «الكلمة دي موجودة في الكتالوج؟»
+// كان استعلام على كل بند فيه كلمة غريبة؛ النتيجة ثابتة للكلمة، فبتتخزن. الحد ٨٠٠ كلمة = ذاكرة صغيرة.
+const UNKNOWN_HIT = new Map();
+const UNKNOWN_MAX = 800;
 // **قاموس أخطاء السماع (٢٤ ديسمبر).** المتعرّف بيكتب اسم الدوا أو الماركة غلط بنفس الشكل كل مرة، والغلطة
 // بتتكرر مع كل عميل. الجدول ده بيتطبّق قبل جدول الأسماء المستعارة، وبيشتغل حتى لو ملف الأسماء مش متاح.
 // كل سطر هنا متأكد من الكتالوج: الشكل الغلط مالقاش ولا صنف، والشكل الصح مالاقي أصناف. مفيش تخمين:
@@ -1819,22 +1831,30 @@ function fixConfusions(text) {
   }).join('');
 }
 async function aliasMap(env) {
-  if (ALIAS_CACHE.map && Date.now() - ALIAS_CACHE.at < 600000) return ALIAS_CACHE.map;
+  const now = Date.now();
+  if (ALIAS_CACHE.map && now - ALIAS_CACHE.at < 600000) return ALIAS_CACHE.map;
+  // **الفشل بيتخزن كمان (٢٤ ديسمبر).** لو الملف مش متاح (هارنس من غير /data، أو الشبكة وقعت) كان
+  // كل استعلام بيحاول يجيبه من جديد — نداء شبكة في كل سؤال. دلوقتي محاولة واحدة كل ١٠ دقايق.
+  if (!ALIAS_CACHE.map && ALIAS_CACHE.missAt && now - ALIAS_CACHE.missAt < 600000) return null;
   try {
     const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
     const r = await fetch(origin + '/data/aliases2.json');
-    if (!r || !r.ok) return null;
+    if (!r || !r.ok) { ALIAS_CACHE.missAt = now; return null; }
     const m = await r.json();
-    if (!m || typeof m !== 'object') return null;
-    ALIAS_CACHE.map = m; ALIAS_CACHE.at = Date.now();
+    if (!m || typeof m !== 'object') { ALIAS_CACHE.missAt = now; return null; }
+    ALIAS_CACHE.map = m; ALIAS_CACHE.at = now; ALIAS_CACHE.missAt = 0;
     return m;
-  } catch (e) { return null; }
+  } catch (e) { ALIAS_CACHE.missAt = now; return null; }
 }
 async function aliasRewrite(env, q) {
-  // **الملف المؤجَّل مش مستخدم هنا (٢٤ ديسمبر).** `aliases2.json` لما اتطبّق فعليًا كسر ٥ جمل من ١٠٠ في
-  // بنك الانحدار (مسحوق غسيل · حفاضات بامبرز · جبنة بيضاء · عصير برتقال · جبنه جيهنه) — كلها بقت «مفيش».
-  // فالجدول اللي بيشتغل هنا هو قاموس أخطاء السماع المتأكد منه بس، وملف الأسماء محتاج مراجعة قبل ما يتوصل.
-  const map = {};
+  // **فهرس الصيغ بقى مقروء (٢٤ ديسمبر).** الملف كان متوقف لأن أول توصيل كسر ٥ جمل من ١٠٠. السبب
+  // اتشخّص: الملف فيه مدخلات بتصلّح كلمة **صح** لكلمة **مش موجودة في الكتالوج خالص**:
+  //   مسحوق→مسحوك · حفاضات→حفازات · بيضاء→بيزاء · برتقال→برتكال · جيهنه→جينه
+  // (كل كلمة من دول موجودة في أسماء ١٢٤/١٢٠/١٤١/١٩٢ صنف، والبديل صفر أصناف.) يعني الغلط في الملف
+  // مش في الجمل. فبقى فيه حارسان قبل أي استبدال، والملف نفسه بيتقرأ زي ما هو:
+  //   (١) الكلمة اللي الكتالوج بيكتبها بنفسه مش غلطة إملائية → ماتتلمسش.
+  //   (٢) التصحيح لازم يوصل لكلمة موجودة في الكتالوج، وإلا الاستبدال بيودّي على «مفيش».
+  const map = (await aliasMap(env).catch(() => null)) || {};
   const words = String(q || '').split(/\s+/).filter(Boolean);
   let changed = false;
   // **`normName` مش موجودة في الملف خالص** — الدالة كانت بترمي ReferenceError و`catch` حوالين النداء
@@ -1843,8 +1863,13 @@ async function aliasRewrite(env, q) {
   const out = words.map((w) => {
     const k = norm(w);
     const v = VOICE_CONFUSIONS[k] || map[k] || map[w];
-    if (v && String(v) !== k) { changed = true; return String(v); }
-    return w;
+    if (!v || String(v) === k) return w;
+    // قاموس أخطاء السماع متأكد منه (٩ أزواج مقاسة) ومابيتحاجش حراسة؛ فهرس الصيغ بيتحرّس.
+    if (!VOICE_CONFUSIONS[k]) {
+      if (CATSET.has(k)) return w;              // (١) كلمة الكتالوج مش غلطة
+      if (!CATSET.has(norm(String(v)))) return w; // (٢) التصحيح لازم يكون كلمة في الكتالوج
+    }
+    changed = true; return String(v);
   });
   return changed ? out.join(' ') : null;
 }
@@ -2058,15 +2083,25 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
   }
   // **الصيغة قبل البحث (كيرلس ٣:٠٦م):** لو كلمة في الطلب ليها صيغة في الجدول، البحث بيتعمل
   // بالصيغة الأول. اللي يرجع منها صفوف بيتعرض كسؤال (`_fix`) ومابيتضافش لوحده.
-  if (!opts.__aliasPass) {
+  // **باس الصيغة بيشتغل على الكلمة اللي الكتالوج مايعرفهاش بس (٢٤ ديسمبر).** كان بيشتغل على كل
+  // استعلام: بحث تاني كامل لكل جملة فيها كلمة ليها صيغة. لو كل كلمة في الجملة موجودة في الكتالوج
+  // مفيش حاجة تتصحح أصلاً — والفحص هنا Set lookup محلي من غير أي استعلام.
+  const _hasUnknownWord = (() => {
+    try { return words(q).some((w) => w.length > 1 && !CATSET.has(norm(w))); } catch (e) { return true; }
+  })();
+  // **بحث واحد مش اتنين (٢٤ ديسمبر).** الباس كان بيعمل بحث كامل بالصيغة قبل البحث العادي: كل جملة
+  // فيها كلمة مش في الكتالوج كانت بتدفع بحثين. الحارسان في `aliasRewrite` بيمنعوا أي استبدال لكلمة
+  // موجودة في الكتالوج، فالصيغة بتتطبّق على السؤال قبل البحث مرة واحدة، والصفوف بتخرج بعلامة `_alias`
+  // (تتعرض سؤال زي الأول، مابتتضافش لوحدها).
+  let _aliasNote = null;
+  if (!opts.__aliasPass && _hasUnknownWord) {
     const alt = await aliasRewrite(env, q).catch(() => null);
-    if (alt && alt !== q) {
-      const fixed = await searchProducts(env, alt, limit, { ...opts, __aliasPass: 1 }).catch(() => null);
-      if (fixed && fixed.length) {
-        return Object.assign(fixed.map((r) => ({ ...r, _fix: { from: String(q || '').slice(0, 60), to: alt } })), {});
-      }
-    }
+    if (alt && alt !== q) { _aliasNote = { from: String(q || '').slice(0, 60), to: alt }; q = alt; }
   }
+  const withAlias = (rs) => {
+    if (!_aliasNote || !rs || !rs.length) return rs;
+    return Object.assign(rs.map((r) => ({ ...r, _fix: r._fix || _aliasNote, _alias: _aliasNote })), {});
+  };
   if (opts.cheap) { CHEAP_SEARCH = true; env.__cheap = true; }
   try {
     const rows = await searchProductsInner(env, q, limit, opts);
@@ -2080,7 +2115,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
       const k = await nameKeyIds(env, q, 300);
       if (k) {
         const again = await searchProductsInner(env, q, limit, { ...opts, __keyIds: k, __keyRetry: 1 });
-        if (again && again.length) return again;
+        if (again && again.length) return withAlias(again);
       }
       // The key is a whole-word index, so it cannot answer a name the transcriber spelled differently: «يوتراجايا نقط
       // فم 10 مل» is on the shelf as «نيوتراجايا نقط فم 10 مل». The words he said, without the pack, go through the
@@ -2088,7 +2123,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
       const bare = keyOf(q);
       if (bare && bare !== norm(String(q || '')).trim()) {
         const again = await searchProductsInner(env, bare, limit, { ...opts, __keyRetry: 1 });
-        if (again && again.length) return again;
+        if (again && again.length) return withAlias(again);
       }
     }
     // The last thing tried before «مفيش»: a name the transcriber spelled a letter or two wrong. «كلافتوسين فيال» is
@@ -2132,7 +2167,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
             const allow = cand[0].length >= 8 ? 3 : (cand[0].length >= 6 ? 2 : 1);
             if (best && bestD <= allow) {
               const again = await searchProductsInner(env, q, limit, { ...opts, __spellRetry: 1, __keyIds: [Number(best)] });
-              if (again && again.length) return again;
+              if (again && again.length) return withAlias(again);
               const one = await env.DB.prepare(
                 `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji,
                         p.in_stock, p.rx, p.price_on_request, p.category, p.cashback_kind, p.cashback_value,
@@ -2140,7 +2175,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
                         m.emoji AS merchant_emoji
                    FROM products p JOIN merchants m ON m.id = p.merchant_id WHERE p.id = ?`).bind(Number(best)).all();
               const l2 = (one && one.results) || [];
-              if (l2.length) return l2.map((r) => ({ ...r, _approx: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '' } }));
+              if (l2.length) return withAlias(l2.map((r) => ({ ...r, _approx: { from: String(q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '' } })));
             }
           }
         }
@@ -2151,14 +2186,14 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     if (!(rows && rows.length) && !opts.__lastResort) {
       try {
         const near = await lastResortByName(env, q, limit);
-        if (near && near.length) return near;
+        if (near && near.length) return withAlias(near);
       } catch (e) { /* the last resort never breaks an answer */ }
     }
     // One exit point, so no search path escapes the band: the exact pass, the loose letters and the consonant index
     // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot
     // judge another's row.
     if (rows && rows.length && String((env && env.ASK_FLOOR) || '') === '1' && asksOf(q).length <= 1) {
-      return applyAskFloor(q, rows);
+      return withAlias(applyAskFloor(q, rows));
     }
     // **آخر باب قبل «مش لاقي» (كيرلس، ٢١ ديسمبر).** الجدول الدلالي بيتنادى هنا كمان، مش في
     // `searchSegment` بس: فيه طلبات بترجع صفر قبل ما `searchSegment` يتنادى أصلاً (مفيش ids من
@@ -2168,9 +2203,9 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     const guessedOnly = !(rows && rows.length) || rows.every((r) => r._approx);
     if (guessedOnly && !opts.__fromCore) {
       const sem = await semRescue(env, q, limit, sectorFor(q), null).catch(() => null);
-      if (sem && sem.length) return sem;
+      if (sem && sem.length) return withAlias(sem);
     }
-    return rows;
+    return withAlias(rows);
   } finally {
     CHEAP_SEARCH = false; if (env) env.__cheap = false;
   }
@@ -4439,6 +4474,11 @@ async function respondCore(env, q, pending, caller, appCart) {
   // والمطابقة بعدها بترفض الصف الصح لأن الاسم مختلف في حرفين. التصحيح بيحصل هنا مرة واحدة، فالتقطيع
   // والمطابقة والاختيار كلهم بيشوفوا الاسم الصح — مش طبقة تصحيح في الآخر.
   query = fixConfusions(query);
+  // **فهرس الصيغ بيتطبّق قبل البحث في كل مسارات المساعد (٢٤ ديسمبر).** الحراسة جوه `aliasRewrite`
+  // بتمنع أي مدخل بيصلّح كلمة صح لكلمة مش في الكتالوج، فاللي بيفضل هو غلطة إملائية حقيقية
+  // («صاونه» → «صابونه»، «اتوفيلس» → «اتوفيلوس») — والتصحيح ده نفس الصنف مش صنف تاني.
+  const aliasFix = await aliasRewrite(env, query).catch(() => null);
+  if (aliasFix && aliasFix !== query) query = aliasFix;
   // **فعل الطلب بيتشال من أول الجملة (٢٤ ديسمبر).** «جبلي كيلو ونص بروستانورم» كان بيتقري على إنه
   // «جبلي» = عسل جبلي، فيرجّع «امتنان كشميري عسل سدر جبلي» ويسيب البند الحقيقي. نفس اللي التقطيع بيعمله،
   // بس المسار الفردي كان بيبعت الفعل للبحث زي ما هو. بيتشال بس لو أول كلمة والجملة فيها كلام بعده.
@@ -5139,6 +5179,20 @@ async function respondCore(env, q, pending, caller, appCart) {
       need: 'product',
       options: [`أيوه ${ap.to}`, 'لا شكراً'],
       pending: { need: 'product', ask: ap.to, approx: { from: ap.from, to: ap.to, product_id: approxHit.id } },
+    });
+  }
+  // **الصيغة بتتعرض سؤال، مش إضافة (٢٤ ديسمبر).** فهرس الصيغ (aliases2) بيرجّع صفوف بعلامة `_fix`
+  // («صاونه» → «صابونه»)، والمسار كان بيرميها لأنها مش «sure» فبيرد «مفيش صاونه» — يعني الفهرس
+  // موجود وموصّل وبرضه مش مستخدم. دلوقتي بتتعرض بنفس صيغة التخمين: «فهمتها صابونه، عندي …، تقصده؟»،
+  // ومفيش حاجة بتتضاف للسلة من غير «أيوه».
+  const fixHit = (hits || []).find((h) => h && h._alias);
+  if (fixHit && (!basket || !(basket.items || []).length)) {
+    const fx = fixHit._alias;
+    const fxName = String(fixHit.name_ar || fixHit.name || '');
+    return questionOf(`فهمتها ${fx.to}، عندي ${fxName}، تقصده؟`, {
+      need: 'product',
+      options: [`أيوه ${fx.to}`, 'لا شكراً'],
+      pending: { need: 'product', ask: fx.to, approx: { from: fx.from, to: fx.to, product_id: fixHit.id || fixHit.product_id } },
     });
   }
   // The cart the screen holds is on this invoice too. A code-built answer that totals only the sentence he
