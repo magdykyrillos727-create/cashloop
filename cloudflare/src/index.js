@@ -11,7 +11,7 @@ import { classifyQuery, getCore, escalationFor, medGateFor, symptomFor } from '.
 import { serviceAnswer } from './service.mjs';
 import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
-import { segmentSentence, matchItem, suggestOne, decidePick, repairParts, hasName, CATALOG_TOKENS, normName, STOP, doseSig } from './segment.mjs';
+import { segmentSentence, matchItem, suggestOne, decidePick, repairParts, hasName, isNeutralWord, CATALOG_TOKENS, normName, STOP, doseSig } from './segment.mjs';
 import { pickThree } from './choices.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
@@ -2650,7 +2650,8 @@ async function symptomRows(env, sym, limit = 6) {
           // **«وجبنة» مش بند ضايع (٢٤ ديسمبر).** المقارنة كانت على التوكن الخام، و«وجبنة» في الجملة مقابل
           // «جبنه» في الجزء بتطلع «ناقصة» — فكل جملة متعددة كانت بتسأل سؤال وهمي («مش لاقي «هات وجبنه»»).
           // الواو في الأول بتتشال للمقارنة، وأفعال الطلب مش أصناف فمالهاش لازمة في العدّ.
-          const VERB = /^(هات|هاتلي|هاتلى|عايز|عاوز|محتاج|اديني|جيبلي|جبلي|ابعتلي|ابعتلى|ممكن|لو|سمحت|وكمان|كمان|مع|ثم|بعد|وبعدين|برضه)$/u;
+          // «٤ حاجات:» عدّ أصناف مش بند — كان بيطلع سؤال وهمي «مش لاقي «حاجات»» بعد ما البنود كلها دخلت.
+          const VERB = /^(هات|هاتلي|هاتلى|عايز|عاوز|محتاج|اديني|جيبلي|جبلي|ابعتلي|ابعتلى|ممكن|لو|سمحت|وكمان|كمان|مع|ثم|بعد|وبعدين|برضه|حاجات|حاجاتين|حاجه|حاجا|حوايج|اصناف)$/u;
           const missing = [];
           for (const t of normName(gateSaid).split(' ')) {
             if (!t || t.length < 2 || VERB.test(t)) continue;
@@ -3227,6 +3228,20 @@ async function symptomRows(env, sym, limit = 6) {
                 const rn = row.name_ar || (f.product && f.product.name_ar) || '';
                 const loose = matchItem(f.q, rn, { ignoreExtra: true, nameEn: row.name_en || null });
                 if (loose.match && _covers(f.q, rn)) { mi = { match: true, missing: [], reason: 'loose' }; f.match_reason = 'loose'; }
+              } catch (e) {}
+            }
+            // **«بيض» في المتعدد زي «هات بيض» في الفردي (٢٤ ديسمبر).** `matchItem` بيرفض الكلمة الواحدة
+            // اللي مش بداية الاسم (`generic_word`)، والمسار الفردي بيضيفها برضه: «هات بيض» →
+            // «سعودي بيض أبيض». فالبند المتعدد بقى بنفس الحكم: كلمة واحدة **اسم صنف** (مش وصف محايد زي
+            // «كبير») وموجودة في الاسم كلمة كاملة — مش جوه «أبيض» — تتضاف. الوصف المحايد بيفضل سؤال.
+            if (!mi.match && row && mi.reason === 'generic_word' && String(env.MULTI_SAME || '1') !== '0') {
+              try {
+                const _qt = norm(f.q).split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 1 && !/^\d+$/.test(x));
+                const _nw = norm(row.name_ar || '').split(/[^\p{L}\p{N}]+/u);
+                if (_qt.length === 1 && !isNeutralWord(_qt[0]) && _nw.includes(_qt[0])) {
+                  mi = { match: true, missing: [], reason: 'word_same_as_single' };
+                  f.match_reason = 'word_same_as_single';
+                }
               } catch (e) {}
             }
             // وبعد المطابقة السهلة، نفس المقيّم اللي المسار الفردي بيستخدمه: لو قال «ضيف»، البند بيتضاف

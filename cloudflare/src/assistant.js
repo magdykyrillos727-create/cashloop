@@ -16,6 +16,11 @@ import { siteIndexIds, wordInIndex } from './siteindex.js';
 // exactly what made «إيه اللي عندكم فيه» answer with a chicken wrap. `filler` and `nextQ` are the bundle's own
 // lists word for word; `assistant_only` holds the words only this file used, so nothing it knew is lost.
 import STOPWORDS from '../data/stopwords.mjs';
+// **كلمة الكتالوج مش عطف (٢٤ ديسمبر).** «هات كيلو ونص ويفر» كانت بتتقسم «ويفر» → «يفر»،
+// و«يفر» ما بتطابقش حاجة فالمطابقة الوسخة بترجّع «وابت صوص» و«فاير بيف باستا». الكلمة اللي
+// موجودة في الكتالوج بشكلها الكامل («ويفر»، «وندر»، «وايت») اسم مش عطف.
+import { CATALOG_TOKENS } from './catalog-tokens.js';
+const CATSET = new Set(CATALOG_TOKENS.split('\n'));
 import { lineCashbackCents } from './orders.js';
 import { TOOL_DECLS, createCart, runToolLoop } from './tools.js';
 
@@ -1536,6 +1541,7 @@ function asksOf(q) {
       for (let i = 0; i < w.length; i++) {
         const t = w[i], prev = w[i - 1] || '';
         const isConj = i > 0 && /^و(?=[\p{L}\p{Nd}])/u.test(t) && !/^وو/u.test(t)
+          && !(CATSET.has(norm(t)) && !CATSET.has(norm(t.slice(1))))
           && !(FRAC.test(t) && WUNIT.test(prev));
         if (isConj) { if (cur.length) out.push(cur.join(' ')); cur = [t.slice(1)]; }
         else cur.push(t);
