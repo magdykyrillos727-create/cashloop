@@ -64,6 +64,16 @@ function quantityOf(q) {
   // A number with a size unit after it - "3 كجم", "500 مل", "12.5 مجم", "10%" - belongs to the product's
   // name or the pack asked for. It is a size, never how many to buy. Weights and volumes are kept as a
   // size to match against the shelf; doses and lengths are only removed.
+  // **«كيلو ونص» قبل ما الوحدة تتاكل (٢٤ ديسمبر).** `SIZE` كان بيشيل «كيلو» الأول ويسيب «ونص» كلمة
+  // في البحث («مفيش ونص فطائر عندنا»). الوزن المركّب بيتقرا قبل شيل الوحدات، والنتيجة كسر واحد.
+  {
+    const _mix = n.match(/(^|\s)(كيلو|كيلوجرام|كيلوغرام|كجم)\s*و\s*(نص|نصف|ربع|تلت)(?=\s|$)/);
+    if (_mix) {
+      const _f = _mix[3] === 'ربع' ? 0.25 : _mix[3] === 'تلت' ? 0.33 : 0.5;
+      grams = Math.round((1 + _f) * 1000);
+      n = n.replace(_mix[0], ' ');
+    }
+  }
   const SIZE = /(\d+(?:[.,]\d+)?)\s*(كيلوجرام|كيلوغرام|كيلو|كجم|كج|جرامات|جرام|جم|لتر|ملي|مل|مجم|ملجم|سم|ملم|مم|وحده|%|kg|mg|ml|g|l)(?![\u0621-\u064A])/g;
   const SIZE_G = { كيلوجرام: 1000, كيلوغرام: 1000, كيلو: 1000, كجم: 1000, كج: 1000, جرامات: 1, جرام: 1, جم: 1, لتر: 1000, ملي: 1, مل: 1, kg: 1000, g: 1, ml: 1, l: 1000 };
   n = n.replace(SIZE, (m, num, u) => {
@@ -303,7 +313,9 @@ const isNumberWord = (w) => /^\p{Nd}+(?:[.,]\p{Nd}+)?$/u.test(w) || UNIT_WORDS.h
 // The content words that could name a product. A bare number or a unit word cannot name one.
 const productWords = (s) => words(s).filter((w) => !isNumberWord(w));
 const spokenTokens = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const REQUEST_VERB = /^(عايز|عاوز|عايزه|عاوزه|محتاج|محتاجه|هات|هاتلي|جيب|جيبلي|تجيب|تجيبلي|ابعتلي|تبعتلي|اطلب|اريد|بدي|ابغي|نفسي|رشحلي|رشحيلي|رشح|ارشحلي|اقترح|اقترحلي|انصحني|نصحني)$/;
+// «جبلي» = هاتلي بالمصري، وكانت مش في القايمة فبتتقري اسم منتج («جبلي» = جبلي/عسل جبلي)، والبند
+// اللي بعدها بيضيع. القايمة دي بتفرّق بين فعل طلب واسم صنف في نفس المكان.
+const REQUEST_VERB = /^(عايز|عاوز|عايزه|عاوزه|محتاج|محتاجه|هات|هاتلي|هاتلى|جيب|جيبلي|جبلي|جيبلى|تجيب|تجيبلي|ابعتلي|تبعتلي|اطلب|اريد|بدي|ابغي|نفسي|رشحلي|رشحيلي|رشح|ارشحلي|اقترح|اقترحلي|انصحني|نصحني)$/;
 // Money is piasters and a weight is a thousandth of a unit: a quarter kilo is 0.25, a third is 0.333.
 // The product is done on integers and rounded once, at the line, so a weight the customer typed can never
 // lose or gain a piaster to binary-float noise (1010 × 0.35 is 354, not 353). A count multiplies exactly,
@@ -4341,6 +4353,16 @@ async function respondCore(env, q, pending, caller, appCart) {
   // والمطابقة بعدها بترفض الصف الصح لأن الاسم مختلف في حرفين. التصحيح بيحصل هنا مرة واحدة، فالتقطيع
   // والمطابقة والاختيار كلهم بيشوفوا الاسم الصح — مش طبقة تصحيح في الآخر.
   query = fixConfusions(query);
+  // **فعل الطلب بيتشال من أول الجملة (٢٤ ديسمبر).** «جبلي كيلو ونص بروستانورم» كان بيتقري على إنه
+  // «جبلي» = عسل جبلي، فيرجّع «امتنان كشميري عسل سدر جبلي» ويسيب البند الحقيقي. نفس اللي التقطيع بيعمله،
+  // بس المسار الفردي كان بيبعت الفعل للبحث زي ما هو. بيتشال بس لو أول كلمة والجملة فيها كلام بعده.
+  // بس الأفعال اللي بتتلخبط مع اسم صنف («جبلي» = عسل جبلي). «هات/عايز» التقطيع والبحث بيتعاملوا معاهم
+  // خلاص، وشيلهم هنا كان بيغيّر نتيجة ١٧ جملة في بنك الـ١٠٠ (منها «هات شعرية» اللي كانت بتلاقي وبقت لأ).
+  {
+    const _w = query.split(/\s+/).filter(Boolean);
+    const COLLIDE = /^(جبلي|جيبلى|جيبلي|هاتلي|هاتلى|اديني|ديني|عاوزلي|ابعتلي)$/;
+    if (_w.length > 1 && COLLIDE.test(norm(_w[0]))) query = _w.slice(1).join(' ');
+  }
   if (strengthOnlyAsk(query)) return strengthOnlyQuestion(query, (q) => searchProducts(env, q, 12));
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {

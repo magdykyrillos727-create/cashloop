@@ -3212,10 +3212,21 @@ async function symptomRows(env, sym, limit = 6) {
             // و«هات سكر وجبنة» بتضيف جبنة وتسأل على سكر — نفس الكلمة، حكمين.
             // القاعدة: البند اللي كلماته كلها جوه اسم الصف الأول اللي المحرك رجّعه = مقبول (زي المسار
             // الفردي بالظبط). «لبن» قصاد «لبنان زعتر» مش مطابقة — لبنان مش لبن — فالبند يفضل سؤال.
+            // **كل كلمة في البند لازم تكون في اسم الصف (٢٤ ديسمبر).** «كيلو ونص بروستانورم» قصاد
+            // «امتنان كشميري عسل سدر جبلي» كان بيتقبل بـ`ignoreExtra` ويضيف منتج مالهوش علاقة، والبند
+            // الحقيقي يختفي من الرد. الشرط بقى: تغطية كاملة لكلمات البند (من غير كلمات الوزن والعدد).
+            const _covers = (q, name) => {
+              const UNITW = new Set(['كيلو', 'كيلوو', 'ونص', 'نص', 'نصف', 'ربع', 'تلت', 'كجم', 'كج', 'جرام', 'جم', 'لتر', 'مل', 'ملي', 'علبه', 'علب', 'كيس', 'اكياس', 'شريط', 'قطعه', 'عدد']);
+              const toks = norm(q).split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 1 && !UNITW.has(x) && !/^\d+$/.test(x));
+              if (!toks.length) return false;
+              const nm = norm(name);
+              return toks.every((x) => nm.includes(x));
+            };
             if (!mi.match && row && String(env.MULTI_LOOSE || '1') !== '0') {
               try {
-                const loose = matchItem(f.q, row.name_ar || (f.product && f.product.name_ar) || '', { ignoreExtra: true, nameEn: row.name_en || null });
-                if (loose.match) { mi = { match: true, missing: [], reason: 'loose' }; f.match_reason = 'loose'; }
+                const rn = row.name_ar || (f.product && f.product.name_ar) || '';
+                const loose = matchItem(f.q, rn, { ignoreExtra: true, nameEn: row.name_en || null });
+                if (loose.match && _covers(f.q, rn)) { mi = { match: true, missing: [], reason: 'loose' }; f.match_reason = 'loose'; }
               } catch (e) {}
             }
             // وبعد المطابقة السهلة، نفس المقيّم اللي المسار الفردي بيستخدمه: لو قال «ضيف»، البند بيتضاف
@@ -3290,7 +3301,7 @@ async function symptomRows(env, sym, limit = 6) {
                 // ومن غير نداء محرك تاني لكل بند (النداء ده كان بيضاعف الاستعلامات ٢.٦ مرة في الجمل الطويلة).
                 let _looseOk = mi.match;
                 if (!_looseOk && row) {
-                  try { _looseOk = !!matchItem(f.q, row.name_ar || '', { ignoreExtra: true, nameEn: row.name_en || null }).match; } catch (e) {}
+                  try { _looseOk = !!matchItem(f.q, row.name_ar || '', { ignoreExtra: true, nameEn: row.name_en || null }).match && _covers(f.q, row.name_ar || ''); } catch (e) {}
                 }
                 if (String(env.MULTI_SAME || '1') !== '0' && _looseOk && dec.reason === 'generic_many' && row) {
                   f._pick = null;
