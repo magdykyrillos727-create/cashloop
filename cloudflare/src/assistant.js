@@ -57,6 +57,17 @@ function quantityOf(q) {
   let n = norm(q)
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+  // **العدد قبل الوزن المركّب (٢٤ ديسمبر).** «اتنين كيلو ونص ارز» كانت بتتقرا ١.٥ («كيلو ونص» بس)
+  // و«اتنين» كلمة سايبة. القاعدة بقت تقرا العدد مع الوزن: اتنين كيلو ونص = ٢.٥، تلاتة كيلو وربع = ٣.٢٥.
+  n = n.replace(/(^|\s)(\d+(?:[.,]\d+)?|اتنين|اثنين|تنين|تلاته|ثلاثه|تلات|تلاتة|اربعه|أربعه|اربعة|خمسه|خمسة|سته|ستة|سبعه|سبعة|تمانيه|تمانية|تسعه|تسعة|عشره|عشرة)?\s*(كيلو|كيلوجرام|كيلوغرام|كجم)\s*و\s*(نص|نصف|ربع|تلت)(?=\s|$)/gu,
+    (m, pre, num, unit, fr) => {
+      const W = { اتنين: 2, اثنين: 2, تنين: 2, تلاته: 3, ثلاثه: 3, تلات: 3, تلاتة: 3, اربعه: 4, أربعه: 4, اربعة: 4,
+        خمسه: 5, خمسة: 5, سته: 6, ستة: 6, سبعه: 7, سبعة: 7, تمانيه: 8, تمانية: 8, تسعه: 9, تسعة: 9, عشره: 10, عشرة: 10 };
+      const base = num ? (W[num] != null ? W[num] : Number(String(num).replace(',', '.'))) : 1;
+      if (!Number.isFinite(base)) return m;
+      const f = fr === 'ربع' ? 0.25 : fr === 'تلت' ? 0.33 : 0.5;
+      return pre + String(Math.round((base + f) * 100) / 100) + ' ' + unit;
+    });
   let count = null, grams = null;
   // "مقاس 32" is a size, not thirty-two of them. Read as a quantity it turned one pair of jeans into a
   // 32-piece order, cashback and all.
@@ -1512,7 +1523,26 @@ function asksOf(q) {
     // A recogniser often writes the conjunction as its own word - "لبن و بيض" - and then it is not attached to
     // anything the next split can see. Alone between spaces it is always "and", never part of a name.
     .flatMap((x) => x.split(/\s+و\s+/u))
-    .flatMap((x) => x.split(/(?<=\s)و(?=[\p{L}\p{Nd}])/u))
+    // **الواو الملزوقة: مش كل «و» عطف (٢٤ ديسمبر).** «هاتلي كيلو ونص وودجج» كانت بتتقسم
+    // «كيلو» + «نص» + «ودجج»، فـ«كيلو» لوحده يطابق «ارز» والكمية تتوه. حارسان:
+    // (١) الواو المضعّفة «وو…» مش عطف أبدًا («وودجج» ماركة)، (٢) «ونص/ونصف/وربع/وتلت»
+    // بعد وحدة وزن هي كسر في نفس الكمية مش بند جديد.
+    .flatMap((x) => {
+      const WUNIT = /^(كيلو|كيلوجرام|كيلوغرام|كجم|كج)$/u;
+      const FRAC = /^(ونص|ونصف|وربع|وتلت)$/u;
+      const w = x.split(/\s+/u).filter(Boolean);
+      const out = [];
+      let cur = [];
+      for (let i = 0; i < w.length; i++) {
+        const t = w[i], prev = w[i - 1] || '';
+        const isConj = i > 0 && /^و(?=[\p{L}\p{Nd}])/u.test(t) && !/^وو/u.test(t)
+          && !(FRAC.test(t) && WUNIT.test(prev));
+        if (isConj) { if (cur.length) out.push(cur.join(' ')); cur = [t.slice(1)]; }
+        else cur.push(t);
+      }
+      if (cur.length) out.push(cur.join(' '));
+      return out;
+    })
     .map((x) => x.trim())
     .filter(Boolean);
   // A word can begin with و: "ورق عنب" must not become "رق عنب". When the piece before it is only the request
