@@ -214,8 +214,11 @@ R['/voice']=async()=>{const me=await loadMe();if(me&&me.assistant_name)AI2.name=
 window.ai2Render=async function(){
  const box=document.getElementById('ai2'); if(!box) return;
  const log=AI2.log.slice(-6);
- const bubbles=log.map(m=>m.me
-   ? `<div class="v-me"><span class="v-wave">${'<i></i>'.repeat(10)}</span><span>${esc(m.t)}</span></div>`
+ // النص اللي المساعد سمعه بيتعرض في فقاعة العميل، وفيه زرار «صحّح» على آخر جملة: بيرجّع النص للخانة
+ // عشان يتعدّل بكلمة واحدة. مابيبعتش حاجة لوحده — التعديل بيحصل قدام العميل.
+ const lastMe=(()=>{for(let i=log.length-1;i>=0;i--) if(log[i].me&&!log[i].draft) return i; return -1;})();
+ const bubbles=log.map((m,i)=>m.me
+   ? `<div class="v-me"><span class="v-wave">${'<i></i>'.repeat(10)}</span><span>${esc(m.t)}</span>${(i===lastMe&&m.t&&m.t!=='…')?`<button class="v-fix" type="button" onclick="ai2FixHeard()">${t('صحّح','Fix')}</button>`:''}</div>`
    : `<div class="v-ai">${esc(m.t)}</div>`).join('');
  // الكروت بتترسم هنا، في نفس الحاوية اللي بترسم الفقاعات (ده الـ renderer الحقيقي لـ #/voice).
  // الدالة التانية في voice2.js بترسم .v2-log ومش اللي بيظهر على الصفحة، فالكروت كانت بتتولد هناك وتضيع.
@@ -229,7 +232,9 @@ window.ai2Render=async function(){
      <div class="sugfoot"><b>${fmt(cents)}</b></div>
      <button class="sugadd" onclick="event.stopPropagation();ai2Pick(${i},this)">${t('أضف','Add')}</button>
    </div>`;}).join('')}</div>`:'';
- box.innerHTML=bubbles+sugRow+`<div id="v-cart"></div>`;
+ // أسئلة المساعد (ask_choices / dropped_ask / multi) بتترسم هنا كمان: الراسم الحقيقي للصفحة هو ده،
+ // والدالة في voice2.js بترسم .v2-log اللي مش بيظهر. نفس الدالة، نفس الشكل.
+ box.innerHTML=bubbles+sugRow+(typeof ai2AskBlock==='function'?ai2AskBlock():'')+`<div id="v-cart"></div>`;
  const host=document.getElementById('v-cart');
  // The lines the assistant would not invoice, shown with what it heard, the closest catalogue row and its
  // match score, and a quantity he can set himself before it goes in the basket. Nothing is added on his behalf.

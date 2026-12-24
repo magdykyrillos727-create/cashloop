@@ -44,13 +44,13 @@ const check = (name, ok, extra = '') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${na
     /اكتب/.test(String(body.error || '')) && !/الشبكة/.test(String(body.error || '')), String(body.error || '').slice(0, 60));
 }
 
-// 2. the page: the recogniser is started before any recording is made
+// 2. the page: the recording is started first, the recogniser is the fallback (كيرلس، ٢٤ ديسمبر)
 {
   const src = readFileSync(join(here, 'site', 'voice2.js'), 'utf8');
   const start = src.slice(src.indexOf('function ai2Start('), src.indexOf('function ai2CanRecord'));
   const recogAt = start.indexOf('ai2StartRecogniser(handsFree)');
   const recAt = start.indexOf('ai2StartRecorder()');
-  check('ai2Start starts the recogniser first', recogAt > -1 && (recAt === -1 || recogAt < recAt), `recogniser@${recogAt} recorder@${recAt}`);
+  check('ai2Start starts the recorder first, the recogniser is the fallback', recAt > -1 && (recogAt === -1 || recAt < recogAt), `recorder@${recAt} recogniser@${recogAt}`);
   check('a browser with no recogniser is told plainly that voice is not available here',
     /VOICE_UNAVAILABLE/.test(start), 'VOICE_UNAVAILABLE in ai2Start');
   check('the page handles stt_unavailable by handing the ear back to the phone',

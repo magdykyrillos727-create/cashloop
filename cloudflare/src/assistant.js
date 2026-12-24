@@ -1695,6 +1695,31 @@ async function lastResortByName(env, q, limit = 6) {
 // بيوصله. بيتحمّل من نفس أصل الموقع مرة لكل isolate، وبيستخدم **مرشحين بس**: الصفوف اللي بتيجي
 // منه بترجع بعلامة `_fix` — بتتعرض كسؤال، ومابتتضافش لسلة من غير «أيوه».
 const ALIAS_CACHE = { at: 0, map: null };
+// **قاموس أخطاء السماع (٢٤ ديسمبر).** المتعرّف بيكتب اسم الدوا أو الماركة غلط بنفس الشكل كل مرة، والغلطة
+// بتتكرر مع كل عميل. الجدول ده بيتطبّق قبل جدول الأسماء المستعارة، وبيشتغل حتى لو ملف الأسماء مش متاح.
+// كل سطر هنا متأكد من الكتالوج: الشكل الغلط مالقاش ولا صنف، والشكل الصح مالاقي أصناف. مفيش تخمين:
+// الزوج اللي مش متأكد منه مكانش بيتحط.
+const VOICE_CONFUSIONS = (() => {
+  const raw = [
+    ['كليرار', 'كلير اير'], ['فيلكس', 'فليكس'], ['بندول', 'بنادول'],
+    ['كتافلم', 'كتافلام'], ['كونجستل', 'كونجستال'], ['اوجمنتن', 'اوجمنتين'],
+    ['نكسيوم', 'نيكسيوم'], ['جاستريج', 'جاست ريج'], ['بانتولك', 'بانتولوك'],
+  ];
+  const out = {};
+  for (const [wrong, right] of raw) out[norm(wrong)] = right;
+  return out;
+})();
+// نفس الجدول، بيتطبّق على الجملة قبل أي تحليل: كلمة كلمة، والمسافات زي ما هي.
+function fixConfusions(text) {
+  const s = String(text || '');
+  if (!s) return s;
+  return s.split(/(\s+)/).map((w) => {
+    if (!w || !w.trim()) return w;
+    const k = norm(w);
+    const v = VOICE_CONFUSIONS[k];
+    return v && v !== k ? v : w;
+  }).join('');
+}
 async function aliasMap(env) {
   if (ALIAS_CACHE.map && Date.now() - ALIAS_CACHE.at < 600000) return ALIAS_CACHE.map;
   try {
@@ -1708,13 +1733,18 @@ async function aliasMap(env) {
   } catch (e) { return null; }
 }
 async function aliasRewrite(env, q) {
-  const map = await aliasMap(env);
-  if (!map) return null;
+  // **الملف المؤجَّل مش مستخدم هنا (٢٤ ديسمبر).** `aliases2.json` لما اتطبّق فعليًا كسر ٥ جمل من ١٠٠ في
+  // بنك الانحدار (مسحوق غسيل · حفاضات بامبرز · جبنة بيضاء · عصير برتقال · جبنه جيهنه) — كلها بقت «مفيش».
+  // فالجدول اللي بيشتغل هنا هو قاموس أخطاء السماع المتأكد منه بس، وملف الأسماء محتاج مراجعة قبل ما يتوصل.
+  const map = {};
   const words = String(q || '').split(/\s+/).filter(Boolean);
   let changed = false;
+  // **`normName` مش موجودة في الملف خالص** — الدالة كانت بترمي ReferenceError و`catch` حوالين النداء
+  // كانت بتبلعه، يعني جدول الأسماء المستعارة عمره ما اشتغل. اتصلحت لـ`norm` (نفس التطبيع المستخدم في
+  // كل الملف)، والقاموس بقى بيشتغل.
   const out = words.map((w) => {
-    const k = normName(w);
-    const v = map[k] || map[w];
+    const k = norm(w);
+    const v = VOICE_CONFUSIONS[k] || map[k] || map[w];
     if (v && String(v) !== k) { changed = true; return String(v); }
     return w;
   });
@@ -3561,13 +3591,22 @@ function decideMatch(spoken, qty, rows) {
   }
   const score = Math.round(bestScore * 100) / 100;
   const q = Number(qty);
-  const qtyOk = Number.isInteger(q) && q >= 1 && q <= QTY_MAX;
+  // **الوزن الكسري (٢٤ ديسمبر).** «نص كيلو جبنة» و«ربع كيلو لانشون» كميات كسرية على صنف بيتوزن، والعدد
+  // الصحيح شرط على اللي بيتعدّ بس. الحارس القديم كان بيرفض ٠.٥ كـ«كمية مش واضحة» فالبند كان بيروح مراجعة.
+  // الوحدة لازم تكون وزن/حجم صافي («كيلو»، «كجم»، «لتر») — مش عبوة بحجمها («50 جم»): عبوة شيبسي
+  // ٥٠ جم بتتعدّ، ومحدش بيشتري نص عبوة. الحارس القديم كان بيمسك «جم» جوه «50 جم» وده كان هيسمح بكسر.
+  const weighedRow = !!best && /^(كيلو|كيلوغرام|كيلوجرام|كجم|كج|لتر|جرام|ملي)$/.test(String(best.unit || '').trim());
+  const qtyOk = Number.isFinite(q) && (weighedRow ? (q >= 0.05 && q <= QTY_MAX) : (Number.isInteger(q) && q >= 1 && q <= QTY_MAX));
   const nameOk = !!best && bestScore >= NAME_MIN;
   const closest = best ? { name: best.name_ar, score } : null;
   // The whole spoken name is compared, not its first two words. A spoken name that is a prefix of a longer,
   // different product ("cream" against "massage cream") is not that product: the row may carry extra words only
   // when they are a size, a count or a dosage form.
-  const FORM = new Set(['مجم','مج','جم','جرام','كبسول','كبسولات','قرص','اقراص','أقراص','امبول','أمبولات','امبولات','حقن','شراب','نقط','اقراص','مل','ملي','لبوس','فوار','شريط','علبة']);
+  // **كلمات العبوة مش هوية (٢٤ ديسمبر).** «سكر زيزي» قصاد «سكر زيزي - 1 كجم» كان بيتقرا «اسم أطول» ويترفض،
+  // فنفس البند اللي المسار الفردي بيضيفه كان بيروح مراجعة في المسار البديل. الحجم والوحدة بيوصفوا العبوة،
+  // مش الصنف — فبيتشالوا من مقارنة الاسم الزايد زي أي كلمة شكل أو جرعة.
+  const FORM = new Set(['مجم','مج','جم','جرام','كبسول','كبسولات','قرص','اقراص','أقراص','امبول','أمبولات','امبولات','حقن','شراب','نقط','اقراص','مل','ملي','لبوس','فوار','شريط','علبة',
+    'كجم','كج','كيلو','كيلوجرام','كيلوغرام','لتر','ليتر','عبوة','عبوه','كيس','اكياس','أكياس','باكو','زجاجه','زجاجة','ازاز','برطمان','قطعة','قطعه','حبة','حبه']);
   const sp = new Set(normPhon(spoken).split(' ').filter(Boolean));
   const extra = best ? normPhon(String(best.name_ar || '')).split(' ').filter((t) => t && !sp.has(t) && ![...sp].some((x) => dice(x, t) >= 0.8) && !/[0-9٠-٩]/.test(t) && !FORM.has(t)) : [];
   const fullOk = !best || extra.length === 0 || sp.size >= normPhon(String(best.name_ar || '')).split(' ').filter(Boolean).length;
@@ -3609,7 +3648,9 @@ function runVoiceFlow(ex, rowsFor, ctx) {
     else review.push({ spoken_name: it.spoken_name, spoken_qty: it.qty, reason: d.reason, closest: d.closest, options: d.options || undefined, product_id: d.row ? d.row.id : undefined, merchant_id: d.row ? d.row.merchant_id : undefined, name: d.options ? it.spoken_name : (d.row ? d.row.name_ar : (d.closest && d.closest.name) || it.spoken_name), source: 'match' });
   }
   const c = { ...ctx, text: ex.transcript, store_hint: ex.store_hint };
-  const inv = invoiceFromOrder(confirmed, { items: confirmed.map((r) => ({ product_id: r.id, qty: r.qty })), recommendations: [] }, c);
+  // **كل سطر بيتحاكم على كلامه هو (٢٤ ديسمبر).** `invoiceFromOrder` بيقرا الرقم والاسم من نص الجملة؛
+  // في جملة فيها أكتر من بند، نص الجملة كلها مش بيوصف السطر — فكل سطر بياخد الكلام اللي اتقال عنه هو.
+  const inv = invoiceFromOrder(confirmed, { items: confirmed.map((r) => ({ product_id: r.id, qty: r.qty, spoken: r._spoken || null })), recommendations: [] }, c);
   const onInvoice = new Set(inv.items.map((i) => String(i.product_id)));
   const heldIds = new Set((inv.held || []).map((h) => String(h.product_id)));
   for (const h of inv.held || []) {
@@ -3640,11 +3681,14 @@ async function voiceOrder(env, ex, caller, search) {
     // name for the rest. A search on "name + form word" alone would only return the forms that carry that word.
     const core = coreOf(it.spoken_name);
     const a = core.length === 1 ? await find(core[0]) : [];
-    const b = await find(it.spoken_name);
+    // **نداء واحد مش اتنين (٢٤ ديسمبر).** نفس الاسم كان بيتنادى مرتين على نفس الفهرس: مرة بـ`find`
+    // ومرة بـ`brandOut`. النداء اللي معاه `brandOut` بيرجّع نفس الصفوف وبيعلّم الماركة كمان، فالتاني اتشال
+    // والنتيجة زي ما هي بالحرف. (البحث المخصص اللي بيتسلّم من بره لسه بياخد نداءه لوحده.)
+    const one = {};
+    const b = search ? await find(it.spoken_name) : await searchProducts(env, it.spoken_name, 8, { brandOut: one });
+    const brandRows = search ? await searchProducts(env, it.spoken_name, 8, { brandOut: one }) : b;
     const seen = new Set();
     rowsBy[it.spoken_name] = [...a, ...b].filter((r) => !seen.has(r.id) && seen.add(r.id));
-    const one = {};
-    const brandRows = await searchProducts(env, it.spoken_name, 8, { brandOut: one });
     if (one.brand && brandRows.length) { brandOf[it.spoken_name] = one.brand; rowsBy[it.spoken_name] = brandRows; }
   }
   const ctx = await orderContext(env, caller);
@@ -3763,8 +3807,13 @@ function invoiceFromOrder(rows, order, ctx) {
     let saidQty = null;
     const before = !!(ctx && ctx.preIds && ctx.preIds.indexOf(String(row.id)) >= 0);
     if (guardQty && !before) {
-      const sp = readSpokenLine(row, ctx.text);
-      if (!sp.confident) {
+      // كلام السطر نفسه لو موجود (بند من جملة متعددة)، وإلا نص الجملة زي الأول
+      const sp = readSpokenLine(row, (it && it.spoken) || ctx.text);
+      // **الكمية اللي جاية من التحليل مش «ناقصة» (٢٤ ديسمبر).** في جملة متعددة، كلام السطر هو اسمه بس
+      // («سكر زيزي») من غير رقم — والرقم جه من النداء الواحد ومتحقق قبل كده (١ لـ٢٠). «مفيش رقم في
+      // كلامه» مش سبب مراجعة لو الكمية معروفة.
+      const perLineQty = (it && it.spoken && sp.reason === 'qty_missing' && Number(it.qty) > 0) ? Number(it.qty) : null;
+      if (!sp.confident && perLineQty == null) {
         held.push({
           product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar, acceptedInInvoice: false, needsReview: true,
           suggestedAlternative: null, reason: sp.reason, spoken_name: spokenClean(sp.spokenName, row.name_ar),
@@ -3774,7 +3823,7 @@ function invoiceFromOrder(rows, order, ctx) {
       }
       // The spoken number, not the model's: readSpokenLine reports it as spokenQty, and `sp.qty` was
       // undefined, so every line quietly kept the model's quantity instead of the one the customer said.
-      saidQty = sp.spokenQty;
+      saidQty = perLineQty != null ? perLineQty : sp.spokenQty;
     }
     // A confident spoken count is the quantity on the line: it is the number the customer said next to this
     // product, not one the model supplied on its own.
@@ -3905,6 +3954,9 @@ function questionOf(answer, extra = {}) {
 // Gemini with the audio inline, so there is no hints parameter: the list goes into the prompt as text. Bounded to
 // the 150 pharmacy items with the most orders, so the cost per request stays fixed and small.
 const HINT_COUNT = 60;
+// ماركات الهايبر بعدد أصغر: الاسم الأول للماركة كفاية («إيفا»، «المراعي»، «جهينه»)، وأكتر من كده
+// بيطوّل الـprompt من غير فايدة.
+const HYPER_HINT_COUNT = 40;
 // The names the recogniser is told to expect, so دورابيوتيك and ميوكول come back as themselves. The service is
 // Gemini with the audio inline, so there is no hints parameter: the list goes into the prompt as text.
 // What goes in is drug names only. The catalogue files baby formula and consumer goods under the pharmacy as
@@ -3916,7 +3968,9 @@ const HINT_COUNT = 60;
 // The list is the same for hours at a time, and building it reads the whole pharmacy shelf: 18,000 rows
 // on every voice request, which was the single biggest D1 read in the app (1.77M rows in one morning).
 // So the built list is kept in settings and rebuilt only when it is stale. Same names, same order.
-const HINTS_CACHE_KEY = 'pharmacy_hints_v1';
+// v2: اللستة بقت أدوية + ماركات الهايبر. المفتاح القديم كان بيخلي الكاش ٦ ساعات يخدم اللستة القديمة
+// بعد التغيير، فالتغيير يبان بعد ٦ ساعات أو بعد إعادة نشر — ولا واحد فيهم قياس.
+const HINTS_CACHE_KEY = 'catalog_hints_v2';
 const HINTS_TTL_MS = 6 * 3600 * 1000;
 
 async function pharmacyHints(env) {
@@ -3943,7 +3997,26 @@ async function pharmacyHints(env) {
            GROUP BY substr(q.name_ar, 1, instr(q.name_ar || ' ', ' ') - 1)
            ORDER BY COUNT(*) DESC LIMIT ?)
         ORDER BY p.name_ar`).bind(HINT_COUNT).all();
-    const names = ((r && r.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
+    const pharm = ((r && r.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
+    // **ماركات الهايبر بجانب الأدوية (٢٤ ديسمبر).** اللستة كانت أدوية بس، فالموديل بيصحّح «كليرار» → «كلير اير»
+    // ومابيعرفش يصحّح «ايفا» ولا «جهينه» ولا «المراعي»، والماركة كانت بترجع زي ما اتسمعت. نفس الاستعلام،
+    // قسم تاني، ونفس الشكل: أول كلمة من الاسم (الماركة) بترتيب عدد المنتجات.
+    let hyper = [];
+    try {
+      const hy = await env.DB.prepare(
+        `SELECT p.name_ar AS name_ar FROM products p
+          WHERE p.id IN (
+            SELECT MIN(q.id) FROM products q
+              JOIN merchants m ON m.id = q.merchant_id
+             WHERE m.sector = 'hyper' AND q.in_stock = 1 AND COALESCE(q.hidden,0)=0 AND q.price_cents > 0
+             GROUP BY substr(q.name_ar, 1, instr(q.name_ar || ' ', ' ') - 1)
+             ORDER BY COUNT(*) DESC LIMIT ?)
+          ORDER BY p.name_ar`).bind(HYPER_HINT_COUNT).all();
+      hyper = ((hy && hy.results) || []).map((x) => String(x.name_ar || '').trim()).filter(Boolean);
+    } catch (e) {
+      // قسم الهايبر مش موجود أو استعلامه فشل: الأدوية لوحدها أحسن من ولا حاجة.
+    }
+    const names = [...pharm, ...hyper].filter((v, i, a) => v && a.indexOf(v) === i);
     if (names.length) {
       try {
         await env.DB.prepare(
@@ -4018,6 +4091,32 @@ async function extractVoice(env, audio, caller) {
   }).filter((it) => it.spoken_name);
   const hint = ['pharmacy', 'hyper', 'unknown'].includes(String(j.store_hint)) ? String(j.store_hint) : 'unknown';
   return { transcript: String(j.transcript || '').trim(), store_hint: hint, items, usage: r.usage };
+}
+// **نداء واحد للتحليل الغامض (٢٤ ديسمبر).** التقطيع الحتمي بيحار في جملة زي «عايز حاجة للعيش وكمان حاجة
+// للشرب»: البنود بتطلع مالها مطابقة. النداء ده بيرجّع البنود بس (اسم وكمية) بصيغة واحدة، والمطابقة بعدها
+// حتمية في الكود بنفس المحرك — الموديل بيحلّل، مش بيختار منتج. مابيتنادىش على جملة التقطيع فيها مفهوم.
+const TEXT_EXTRACT_PROMPT = `استخرج من الجملة دي اللي العميل طلبه، مصري عادي.
+رجّع JSON بس بالشكل ده: {"transcript":"الجملة زي ما هي","store_hint":"pharmacy|hyper|unknown","items":[{"spoken_name":"اسم الصنف زي ما اتقال","qty":رقم أو null}]}
+- spoken_name: الاسم زي ما هو، من غير تصحيح ومن غير ترجمة.
+- qty: الرقم اللي اتقال عن الصنف ده (اتنين = 2، نص = 0.5)، ومش متأكد → null.
+- ممنوع تخترع صنف مش مذكور في الجملة.`;
+async function extractText(env, text, caller) {
+  const said = String(text || '').trim();
+  if (!said) return null;
+  const hints = await pharmacyHints(env);
+  const prompt = `${TEXT_EXTRACT_PROMPT}\n\nالجملة: ${said}`
+    + (hints.length ? `\n\nأسماء موجودة في الكتالوج (لو الاسم قريب من واحد منهم اكتبه زي ما هو): ${hints.join('، ')}` : '');
+  const r = await voiceJson(env, prompt, null, { temperature: 0.1, maxOutputTokens: 700 }, caller);
+  if (!r) return null;
+  const j = r.json || {};
+  const items = (Array.isArray(j.items) ? j.items : []).slice(0, 12).map((it, idx) => {
+    let name = String((it && it.spoken_name) || '').trim();
+    if (idx > 0) name = name.replace(/^و(?=[\p{L}])/u, '').trim();
+    return { spoken_name: name, qty: it && it.qty != null && it.qty !== '' ? it.qty : null };
+  }).filter((it) => it.spoken_name);
+  if (!items.length) return null;
+  const hint = ['pharmacy', 'hyper', 'unknown'].includes(String(j.store_hint)) ? String(j.store_hint) : 'unknown';
+  return { transcript: String(j.transcript || said).trim() || said, store_hint: hint, items, usage: r.usage || null };
 }
 // The second call writes the two lines and may name up to two recommendations, but only ids from the hyper
 // candidates it was given. It never sees a pharmacy row, so it cannot recommend a drug even if it tries.
@@ -4238,6 +4337,10 @@ async function strengthOnlyQuestion(query, find) {
 async function respondCore(env, q, pending, caller, appCart) {
   let query = String(q || '').trim().slice(0, 1000);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
+  // **أخطاء السماع بتتصحح قبل أي تحليل (٢٤ ديسمبر).** «كليرار» و«فيلكس» و«بندول» بترجع من المتعرّف كده،
+  // والمطابقة بعدها بترفض الصف الصح لأن الاسم مختلف في حرفين. التصحيح بيحصل هنا مرة واحدة، فالتقطيع
+  // والمطابقة والاختيار كلهم بيشوفوا الاسم الصح — مش طبقة تصحيح في الآخر.
+  query = fixConfusions(query);
   if (strengthOnlyAsk(query)) return strengthOnlyQuestion(query, (q) => searchProducts(env, q, 12));
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
@@ -5235,4 +5338,4 @@ async function respondInner(env, q, pending, caller, appCart) {
   };
 }
 
-export { quantityOf, setSuggester, setPharmacyMatch, keyOf, respond, invoiceFromOrder, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { quantityOf, setSuggester, setPharmacyMatch, keyOf, respond, invoiceFromOrder, extractText, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

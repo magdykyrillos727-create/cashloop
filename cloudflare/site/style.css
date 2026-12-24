@@ -459,6 +459,10 @@ body{width:100%}
 .v-log{display:flex;flex-direction:column;gap:10px;margin:0 16px}
 #ai2{padding-bottom:190px}/* كروت المنتجات كانت بتغطيها خانة الكتابة */
 .v-me{align-self:flex-end;display:flex;align-items:center;gap:10px;max-width:84%;background:linear-gradient(135deg,#8d1830,#a01f38);color:#fff;font-size:14px;padding:13px 15px;border-radius:20px 20px 6px 20px}
+/* «صحّح» على آخر جملة: زرار صغير جوه فقاعة العميل، بيفتح النص في الخانة بدل إعادة الجملة كلها */
+.v-fix{margin-inline-start:8px;flex:0 0 auto;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.45);color:#fff;font:inherit;font-size:12px;line-height:1;padding:6px 9px;border-radius:999px;cursor:pointer}
+.v-fix:hover{background:rgba(255,255,255,.3)}
+.v-fix:active{transform:scale(.97)}
 .v-wave{display:flex;align-items:center;gap:2px;flex:none}
 .v-wave i{width:2.5px;border-radius:2px;background:rgba(255,255,255,.9)}
 .v-wave i:nth-child(1){height:7px}.v-wave i:nth-child(2){height:12px}.v-wave i:nth-child(3){height:17px}

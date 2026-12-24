@@ -2,7 +2,7 @@
 // then continuous conversation: the assistant keeps listening, speaks, and can be interrupted mid-sentence.
 // Platform limits handled honestly: the mic only works while the app is open and in the foreground, and
 // some browsers end recognition after a pause, so the recognizer is restarted while the assistant is armed.
-const AI2 = { opts: [], micError: null, micHint: null, oneshot: false, heard: false, handsFree: false, sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null };
+const AI2 = { opts: [], micError: null, micHint: null, oneshot: false, heard: false, handsFree: false, sug: [], seen: new Set(), newIds: [], rec: null, armed: false, awake: false, name: 'كاشلوب', token: null, busy: false, log: [], lastInvoice: null, speaking: false, history: [], consult: null, draft: '', sayBuf: '', sayTimer: null, askChoices: [], droppedAsk: [], multi: [] };
 
 // The orb is the assistant's face: idle, listening, thinking, speaking. One state for the whole app,
 // so the home entry point and the assistant page always show the same thing.
@@ -250,6 +250,11 @@ async function ai2Say(text, pick, typed, audio) {
     // Lines the assistant would not invoice: a name it could not match or a quantity it could not read. They
     // are shown for him to confirm or drop - a line that just disappears is a drop, not a review.
     AI2.held = Array.isArray(r.held) ? r.held.slice(0, 6) : [];
+    // الأسئلة اللي المساعد رجّعها باختياراتها، والبنود اللي اتسأل عليها، وتقطيع الجملة المتعددة.
+    // كانت بترجع من المحرك ومالهاش مكان على الشاشة: العميل بيسمع السؤال ومش شايف اختياراته.
+    AI2.askChoices = Array.isArray(r.ask_choices) ? r.ask_choices.slice(0, 4) : [];
+    AI2.droppedAsk = Array.isArray(r.dropped_ask) ? r.dropped_ask.slice(0, 4) : [];
+    AI2.multi = Array.isArray(r.multi) ? r.multi.slice(0, 8) : [];
     // What the assistant offered beyond the basket. It never sees a pharmacy row, so nothing here is a drug.
     AI2.recs = Array.isArray(r.recommendations) ? r.recommendations.slice(0, 2) : [];
     const wItems = Array.isArray(r.items) ? r.items : [];
@@ -413,13 +418,12 @@ function ai2MicFail(message, hint) {
   ai2Render();
   setTimeout(() => { try { const q = document.getElementById('a2q'); if (q) { q.scrollIntoView({ block: 'center' }); q.focus(); } } catch (e) {} }, 60);
 }
-// The phone's own recogniser (ar-EG in Chrome) is the ear. Its text goes to the assistant that answers from
-// the catalogue, so a spoken order costs no model quota at all and keeps working when the day's model quota
-// is spent - which is exactly when the old flow went silent with a 502.
+// The ear is chosen here, once: the recording through the model first, the phone's own recogniser (ar-EG in
+// Chrome) as the fallback. Both end at the same assistant; the difference is who hears the sentence.
 //
-// The recording through the model is the optional second ear: used only when this browser has no recogniser,
-// or when the recogniser heard nothing at all. It is never the first choice, and when it is unavailable the
-// customer is told plainly to type instead of being left on a listening screen.
+// **جيمناي هو اللي يسمع (قرار كيرلس):** التسجيل اللي بيروح لـ/assistant/voice هو المسار الأساسي، لأنه بيسمع
+// الجملة كاملة مرة واحدة وبيرجّع الكمية معاها. محرك المتصفح بديل: بيتنادى لو مفيش MediaRecorder، أو لو التسجيل
+// نفسه فشل. والاتنين مالهمش علاقة بالتجميع — التجميع بيخص المسار البديل (المتصفح بيقفل الجملة عند أول سكتة).
 function ai2Start(handsFree) {
   AI2.micError = null;
   AI2.micHint = null;
@@ -431,11 +435,13 @@ function ai2Start(handsFree) {
   AI2.audioTried = false;   // one tap gets one try of the second ear, never a loop
   AI2.heardAt = 0;
   ai2WarmVoice();
-  if (window.SpeechRecognition || window.webkitSpeechRecognition) { ai2StartRecogniser(handsFree); return; }
+  // جيمناي الأول: الصوت بيتبعت كامل لـ/assistant/voice. محرك المتصفح بديل لما مفيش تسجيل متاح.
   if (ai2CanRecord()) { ai2StartRecorder(); return; }
+  if (window.SpeechRecognition || window.webkitSpeechRecognition) { ai2StartRecogniser(handsFree); return; }
   ai2MicFail(VOICE_UNAVAILABLE);
 }
-// The second ear costs model quota, so it is offered only where it is the only ear, or as a single retry.
+// A browser can record: that is the first ear, because it sends the whole sentence once instead of one piece
+// per pause. It still costs model quota, so it is never used as a retry after the recogniser already worked.
 function ai2CanRecord() {
   return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 }
@@ -518,6 +524,42 @@ function ai2AfterNoSpeech() {
   ai2Render();
 }
 
+// ── تجميع المقاطع ───────────────────────────────────────────────────────────────
+// المتعرّف بيقفل الجملة عند أول سكتة: «هات لبن» و«وسكر» كانوا بيرجعوا مقطعين، والطلب بيتقسم على نداءين
+// والكمية بتضيع في التاني. العرض بيتحدّث مع كل مقطع، والإرسال بيستنى سكوت ١٣٠٠ مللي — نفس الجملة، نداء واحد.
+// العرض مفصول عن الإرسال: ai2Draft بترسم بس، وai2Say هي اللي بتبعت.
+const AI2_JOIN_MS = 1300;
+function ai2Draft(text) {
+  const line = String(text || '').replace(/\s+/g, ' ').trim();
+  AI2.draft = line;
+  const last = AI2.log[AI2.log.length - 1];
+  if (last && last.draft) last.t = line || '…';
+  else AI2.log.push({ me: true, t: line || '…', draft: true });
+  ai2Render();
+}
+function ai2DraftClear() {
+  AI2.draft = '';
+  if (AI2.log.length && AI2.log[AI2.log.length - 1].draft) AI2.log.pop();
+  ai2Render();
+}
+function ai2Queue(text) {
+  const add = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!add) return;
+  AI2.sayBuf = [AI2.sayBuf, add].filter(Boolean).join(' ');
+  ai2Draft(AI2.sayBuf);
+  clearTimeout(AI2.sayTimer);
+  AI2.sayTimer = setTimeout(() => ai2Flush(0), AI2_JOIN_MS);
+}
+function ai2Flush(tries) {
+  const text = String(AI2.sayBuf || '').trim();
+  if (!text) { ai2DraftClear(); return; }
+  // الرد اللي قبله لسه شغال: الجملة بتستنى دورها، مش بتضيع
+  if (AI2.busy && tries < 6) { AI2.sayTimer = setTimeout(() => ai2Flush(tries + 1), 400); return; }
+  AI2.sayBuf = '';
+  ai2DraftClear();
+  ai2Say(text);
+}
+
 function ai2StartRecogniser(handsFree) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { if (ai2CanRecord()) { ai2StartRecorder(); return; } ai2MicFail(VOICE_UNAVAILABLE); return; }
@@ -549,9 +591,16 @@ function ai2StartRecogniser(handsFree) {
   };
   rec.onresult = ev => {
     ai2BargeIn();
-    let fin = '';
-    for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) fin += ev.results[i][0].transcript + ' ';
-    if (fin.trim()) { AI2.heard = true; AI2.heardAt = Date.now(); ai2Say(fin); }
+    let fin = '', mid = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const alt = ev.results[i] && ev.results[i][0];
+      if (!alt) continue;
+      if (ev.results[i].isFinal) fin += alt.transcript + ' ';
+      else mid += alt.transcript + ' ';
+    }
+    if (fin.trim()) { AI2.heard = true; AI2.heardAt = Date.now(); ai2Queue(fin); return; }
+    // نص لسه بيتقال: بيتكتب على الشاشة بس، ومش بيتبعت
+    if (mid.trim()) ai2Draft([AI2.sayBuf, mid.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' '));
   };
   rec.onstart = () => { startedAt = Date.now(); orbSet('listening'); };
   rec.onerror = ev => {
@@ -615,6 +664,20 @@ function v2Line(l) {
 
 // Tapping a card says the product's own name, so the assistant answers exactly as if he had spoken it:
 // the weight question, the size choice, the alternatives all still happen through one path.
+// **تصحيح بلمسة (٢٤ ديسمبر).** النص اللي المساعد سمعه بيتعرض زي ما اتسمع في فقاعة العميل (نص التسجيل
+// نفسه، مش اللي اتخمّن). الزرار بيرجّعه للخانة زي ما هو، فالعميل يصلّح كلمة واحدة ويبعتها — بدل ما يعيد
+// الجملة كلها من الأول. مابيبعتش حاجة لوحده: التعديل بيحصل قدامه.
+if (typeof window !== 'undefined') {
+  window.ai2FixHeard = () => {
+    const last = [...(AI2.log || [])].reverse().find((m) => m.me && !m.draft);
+    const heard = String((last && last.t) || '').trim();
+    const q = document.getElementById('a2q');
+    if (!q || !heard || heard === '…') return;
+    q.value = heard;
+    try { q.setSelectionRange(heard.length, heard.length); } catch (e) {}
+    try { q.scrollIntoView({ block: 'center' }); q.focus(); } catch (e) {}
+  };
+}
 window.ai2Pick = (i, btn) => {
   const p = (AI2.sug || [])[i]; if (!p) return;
   const name = splitName(p.name_ar || p.name).ar || p.name;
@@ -663,6 +726,47 @@ function cashbackChip(p, price) {
   if (String(m.sector || p.sector || '') === 'pharmacy') return 0;
   return Math.floor((Number(price) || 0) * Number(m.cashback_bp) / 10000);
 }
+// ── أسئلة المساعد على الشاشة ─────────────────────────────────────────────────────
+// ask_choices: سؤال + اختياراته أزرار، والضغط بيقول الاسم فيروح نفس المسار.
+// dropped_ask: بند اتسأل عليه ومش لاقي له صنف — بيتعرض بنصه، ومش بيتكرر لو الرد قاله بالفعل.
+// multi: تقطيع الجملة المتعددة — كل بند بكميته، وعلامة على اللي مالوش صنف.
+function ai2AskBlock() {
+  const ac = Array.isArray(AI2.askChoices) ? AI2.askChoices : [];
+  const said = (AI2.log || []).filter((m) => !m.me && !m.draft).map((m) => String(m.t || '')).join(' ');
+  const dr = (Array.isArray(AI2.droppedAsk) ? AI2.droppedAsk : [])
+    .map((d) => String(d || '').trim()).filter((d) => d && !said.includes(d));
+  const mu = (Array.isArray(AI2.multi) ? AI2.multi : []).filter((m) => m && (m.q || m.qty));
+  if (!ac.length && !dr.length && mu.length < 2) return '';
+  const qrows = ac.map((a, ai) => {
+    const ch = (a.choices || []).slice(0, 6).map((o, oi) => {
+      const nm = o.name_ar || o.name || '';
+      const pr = o.price_cents != null ? fmt(Number(o.price_cents)) : (o.price != null ? fmt(Math.round(Number(o.price) * 100)) : '');
+      return `<button class="btn sm" type="button" onclick="ai2Choose(${ai},${oi})">${esc(nm)}${pr ? ' · ' + pr : ''}</button>`;
+    }).join('');
+    const near = (a.nearest || []).slice(0, 4).map((o) => esc(o.name_ar || o.name || '')).filter(Boolean).join(' · ');
+    return `<div class="v-rev">
+      <div class="v-rev-h"><b>${esc(a.q || '')}</b></div>
+      ${ch ? `<div class="row" style="gap:8px;flex-wrap:wrap;margin:6px 0">${ch}</div>` : ''}
+      ${near ? `<div class="v-rev-l">${t('أقرب حاجة عندنا','Closest we have')}: <b>${near}</b></div>` : ''}
+    </div>`;
+  }).join('');
+  const drows = dr.map((d) => `<div class="v-rev-l">${esc(d)}</div>`).join('');
+  const murows = mu.length >= 2 ? `<div class="v-rev-l">${mu.map((m) => `${esc(m.q || '')}${m.qty ? ' · ' + AR(m.qty) : ''}${m.match ? ' ✓' : ' ؟'}`).join(' · ')}</div>` : '';
+  return `<div class="v-cartcard v-review">
+    <div class="v-c-head"><span class="v-c-title">${t('محتاج أتأكد من دول','These need your check')}</span></div>
+    ${qrows}${drows}${murows}</div>`;
+}
+// ضغطة على اختيار = الجملة نفسها: الاسم بيتقال للمساعد بنفس مسار الكلام، والمنتج بيتبعت معاه لو معروف.
+// في المتصفح بالحرف زي ما هو، وفي Node (اختبارات بتقرا الملف) مابيتنفذش بدل ما يرمي ReferenceError.
+if (typeof window !== 'undefined') {
+  window.ai2Choose = (ai, oi) => {
+    const a = (AI2.askChoices || [])[ai]; if (!a) return;
+    const o = (a.choices || [])[oi]; if (!o) return;
+    const nm = o.name_ar || o.name || ''; if (!nm) return;
+    AI2.awake = true;
+    ai2Say(nm, o.product_id ? { product_id: o.product_id, merchant_id: o.merchant_id } : null);
+  };
+}
 function ai2Render() {
   // renderer واحد بس: على #/voice اللي بيرسم الفقاعات هو window.ai2Render في index.html، والدالة دي
   // كانت بترسم .v2-log في نفس العنصر فالكروت بتتولد في مسار والفوم بيظهر من مسار تاني. لو التاني موجود بنسلّمه.
@@ -673,6 +777,7 @@ function ai2Render() {
    <div class="v2-state ${AI2.armed ? 'on' : ''}">${AI2.armed ? 'بسمعك، قول طلبك' : 'المساعد جاهز'}<button class="v2-voice" onclick="ai2ToggleMute()" title="${ai2Muted() ? 'الصوت مقفول' : 'الصوت شغال'}">${ai2Muted() ? '🔇' : '🔊'}</button><button class="v2-voice" onclick="ai2ToggleVoice()" title="${ai2VoiceEngine() === 'gemini' ? 'صوت جيميني' : 'صوت الموبايل'}">${ai2VoiceEngine() === 'gemini' ? '🎙️ جيميني' : '📱 الموبايل'}</button></div>
    <div class="v2-log">${AI2.log.map(m => m.ui ? `<div class="cl-msg bot">${v2Answer(m.ui)}</div>` : `<div class="cl-msg ${m.me ? 'me' : 'bot'}">${esc(m.t)}</div>`).join('') || `<div class="cl-msg bot">أهلاً يا فندم. اضغط المايك وقول طلبك، وأنا أجهزه وأقرألك الفاتورة.</div>`}
    ${AI2.opts && AI2.opts.length ? `<div class="row" style="gap:8px;margin:8px 0 2px">${AI2.opts.map(o => `<button class="btn sm" onclick="ai2Say('${esc(o)}',null,true)">${esc(o)}</button>`).join('')}</div>` : ''}
+   ${ai2AskBlock()}
    ${AI2.sug && AI2.sug.length ? `<div class="sugrow">${AI2.sug.map((p, i) => {
      const cb = cashbackChip(p, p.price);
      const img = p.image_url || p.image_fallback || '';

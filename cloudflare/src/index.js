@@ -3,7 +3,7 @@ import { INDEX_B64 } from './skel_data.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
-import { setSuggester, setPharmacyMatch, respond as assistantRespond, transcribeAudio, extractVoice, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
+import { setSuggester, setPharmacyMatch, respond as assistantRespond, transcribeAudio, extractVoice, extractText, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 // المصنّف بيلفّ على نفس محرك المتجر، فبيتقري من نفس الملف اللي المحرك بيتولّد فيه.
@@ -218,6 +218,45 @@ async function adopt(req, env, who) {
   return json({ adopted: true, ...moved });
 }
 
+// **الكمية اللي الاكستراكشن سمعها لازم توصل لـwant_qty (٢٤ ديسمبر).** نص التسجيل بيروح للمساعد، والكمية
+// بتتحسب جوه البحث (`want_qty`) من رقم مكتوب في الجملة. الموديل بيرجّع الكمية في `ex.items`، والجملة
+// ممكن تكون من غير الرقم (أو برقم الموديل ماقراهوش)، فـ«اتنين لبن» بترجع بسطر واحد. الرقم بيتحط في الجملة
+// اللي المحرك بيقراها: نفس المسار، نفس حساب الفاتورة والسلة، مفيش حساب تاني.
+// `ex.transcript` بيفضل زي ما اتسمع — اللي بيتعرض للعميل هو كلامه، والرقم بيتحط في نسخة المحرك بس.
+const QTY_WORDS = {
+  2: ['اتنين', 'اثنين', 'إتنين', '٢', '2'], 3: ['تلاته', 'تلاتة', 'ثلاثه', 'ثلاثة', 'تلات', '٣', '3'],
+  4: ['اربعه', 'اربعة', 'أربعة', 'اربع', '٤', '4'], 5: ['خمسه', 'خمسة', 'خمس', '٥', '5'],
+  6: ['سته', 'ستة', 'ست', '٦', '6'], 7: ['سبعه', 'سبعة', 'سبع', '٧', '7'],
+  8: ['تمانيه', 'تمانية', 'ثمانيه', 'ثمانية', '٨', '8'], 9: ['تسعه', 'تسعة', 'تسع', '٩', '9'],
+  10: ['عشره', 'عشرة', '١٠', '10'],
+};
+function withSpokenQty(ex) {
+  const said = String((ex && ex.transcript) || '');
+  const items = Array.isArray(ex && ex.items) ? ex.items : [];
+  if (!said || !items.length) return said;
+  const flat = norm(said);
+  let out = said;
+  for (const it of items) {
+    const q = Number(it && it.qty);
+    const nm = String((it && it.spoken_name) || '').trim();
+    if (!nm || !Number.isInteger(q) || q < 2 || q > 20) continue;
+    // الجملة فيها الرقم أصلًا: مفيش حاجة تتحقن، والمحرك هيقراه بنفسه
+    if ((QTY_WORDS[q] || []).some((w) => flat.includes(norm(w)))) continue;
+    const tok = norm(nm).split(' ').filter((w) => w.length > 1)[0];
+    if (!tok) continue;
+    // الرقم بيتحط قبل أول كلمة من اسم الصنف زي ما اتقالت في الجملة. المطابقة كلمة بكلمة بعد التطبيع،
+    // لأن «جبنة» في الجملة و«جبنه» بعد التطبيع — مطابقة نصية خام كانت بتسيب الحالة دي من غير رقم.
+    const words = out.split(/\s+/);
+    const at = words.findIndex((w) => {
+      const n = norm(w);
+      return n && (n === tok || (tok.length >= 4 && n.startsWith(tok.slice(0, 4))));
+    });
+    if (at < 0) continue;
+    words.splice(at, 0, String(q));
+    out = words.join(' ');
+  }
+  return out;
+}
 // A preview Worker version can be given a canned model answer (VOICE_MOCK_JSON) so the whole client path can be
 // run without a model request. Production has no such variable, so the real model is always used there.
 const voiceCallerOf = (env) => env.__voiceCaller || (env.VOICE_MOCK_JSON ? async () => ({ text: env.VOICE_MOCK_JSON, usage: { prompt: 0, output: 0 } }) : undefined);
@@ -2608,8 +2647,17 @@ async function symptomRows(env, sym, limit = 6) {
         const coverageAsk = (() => {
           const partToks = new Set();
           for (const x of segs) for (const t of normName(String((x && x.q) || '')).split(' ')) if (t) partToks.add(t);
+          // **«وجبنة» مش بند ضايع (٢٤ ديسمبر).** المقارنة كانت على التوكن الخام، و«وجبنة» في الجملة مقابل
+          // «جبنه» في الجزء بتطلع «ناقصة» — فكل جملة متعددة كانت بتسأل سؤال وهمي («مش لاقي «هات وجبنه»»).
+          // الواو في الأول بتتشال للمقارنة، وأفعال الطلب مش أصناف فمالهاش لازمة في العدّ.
+          const VERB = /^(هات|هاتلي|هاتلى|عايز|عاوز|محتاج|اديني|جيبلي|جبلي|ابعتلي|ابعتلى|ممكن|لو|سمحت|وكمان|كمان|مع|ثم|بعد|وبعدين|برضه)$/u;
           const missing = [];
-          for (const t of normName(gateSaid).split(' ')) if (t && t.length > 1 && !partToks.has(t) && !missing.includes(t)) missing.push(t);
+          for (const t of normName(gateSaid).split(' ')) {
+            if (!t || t.length < 2 || VERB.test(t)) continue;
+            const bare = t.replace(/^و/, '');
+            if (partToks.has(t) || partToks.has(bare) || VERB.test(bare)) continue;
+            if (!missing.includes(t)) missing.push(t);
+          }
           return missing.length ? [`مش لاقي «${missing.join(' ')}»، تقصد إيه؟`] : [];
         })();
         if (segs.filter((x) => x && x.q && !x.question && !x.dropped).length < 2) {
@@ -2720,6 +2768,35 @@ async function symptomRows(env, sym, limit = 6) {
               product: top ? { product_id: top.product_id || top.id, merchant_id: top.merchant_id,
                 name_ar: top.name_ar || top.name, price_cents: top.price_cents, image_url: top.image_url || '' } : null };
           }));
+          // **P1.2 — Gemini للتحليل الغامض بس (٢٤ ديسمبر).** لما التقطيع الحتمي يطلّع بند مالوش مطابقة،
+          // نداء واحد بيرجّع البنود بصيغة [{spoken_name, qty}]، والمطابقة بعدها حتمية بنفس المحرك
+          // (`voiceOrder`: بحث FTS5 + matchItem + decidePick). الجملة اللي التقطيع فيها مفهوم مابتدفعش
+          // النداء خالص — التكلفة على الحالات الغامضة وحدها.
+          const _unsure = found.filter((f) => !f.product || !f.exact);
+          if (_unsure.length && String(env.MODEL_PARSE || '1') !== '0'
+              && (env.GEMINI_API_KEY || env.__voiceCaller || env.VOICE_MOCK_JSON)) {
+            const ex2 = await extractText(env, gateSaid, voiceCallerOf(env)).catch(() => null);
+            if (ex2 && ex2.items.length >= 2) {
+              const det = await voiceOrder(env, ex2, who2, env.__voiceSearch).catch(() => null);
+              if (det && !det.error && (det.items || []).length) {
+                const detItems = det.items || [];
+                return json({
+                  mode: 'multi', spoken: det.answer, answer: det.answer,
+                  multi: detItems.map((i, k) => ({ item_index: k, start: null, end: null, q: i.name_ar || i.name,
+                    qty: i.qty || null, match: true, match_reason: 'model_parse', missing: [], cand: null })),
+                  ask_choices: [], ask: det.missing || [],
+                  dropped_ask: (det.missing || []).map((m) => `مش لاقي «${m}»، تقصد إيه؟`),
+                  matched: detItems.length, exact: 0, wanted: items.length,
+                  cart_lines: detItems.length, total_cents: Math.round(Number(det.total) || 0),
+                  suggestions: det.suggested || [], results: [], items: detItems, held: det.held || [],
+                  recommendations: [],
+                  cart: detItems.length ? { merchant_id: (det.merchant && (det.merchant.id || det.merchant.merchant_id)) || null,
+                    items: detItems.map((i) => ({ merchant_id: i.merchant_id || null, product_id: i.product_id, qty: i.qty })) } : null,
+                  parsed_by: 'model', transcript: ex2.transcript, store_hint: ex2.store_hint, ms: Date.now() - t0,
+                });
+              }
+            }
+          }
           const got = found.filter((f) => f.product);
           const exact = found.filter((f) => f.exact);
           // السلة من D1 مش من صف البحث: السعر بيتقرا من products وقت الرد، والقلم اللي مش موجود
@@ -2738,7 +2815,22 @@ async function symptomRows(env, sym, limit = 6) {
               for (const row of ((q && q.results) || [])) price[row.id] = row;
             } catch (e) {}
           }
-          const qtyOf = (x) => { const m = /(\d+)/.exec(String(x || '')); return m ? Math.max(1, Math.min(20, Number(m[1]))) : 1; };
+          // **الأوزان الكسرية (٢٤ ديسمبر).** القارئ القديم كان بياخد أول رقم صحيح وخلاص: «نص كيلو» بقت ١،
+          // و«٢.٥ كيلو» بقت ٢. الأرقام العشرية بتتقرا كسر، والكسور اللي بتتقال بالكلام (نص/ربع/تلت،
+          // وكيلو ونص) بتتحوّل لنفس القيمة — والسلة والفاتورة بتقبل الكسر أصلًا (orders.js بيدوّر لـ٣ خانات).
+          const qtyOf = (x) => {
+            // الأرقام العربية الهندية بتتحوّل الأول: «٢ سكر» رقمها ٢ مش ١.
+            const s = String(x || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+              // «٤ حاجات: لبن، سكر…» — الرقم عدد الحاجات اللي هتتقال، مش كمية أول حاجة.
+              .replace(/(^|\s)(\d+)\s*(حاجات|حاجه|حاجة|أصناف|اصناف|منتجات|منتج|طلبات)(?=\s|:|،|$)/g, ' ');
+            const clamp = (n) => Math.max(0.05, Math.min(20, Math.round(n * 1000) / 1000));
+            const mixed = /(كيلو|كيلوجرام|كيلوغرام|كجم|كج)\s*و\s*(نص|نصف|ربع|تلت)/.exec(s);
+            if (mixed) return clamp(1 + (mixed[2] === 'ربع' ? 0.25 : mixed[2] === 'تلت' ? 0.33 : 0.5));
+            const m = /(\d+(?:[.,]\d+)?)/.exec(s);
+            if (m) return clamp(Number(m[1].replace(',', '.')));
+            const frac = /(^|\s)(نص|نصف)(\s|$)/.test(s) ? 0.5 : /(^|\s)ربع(\s|$)/.test(s) ? 0.25 : /(^|\s)تلت(\s|$)/.test(s) ? 0.33 : null;
+            return frac == null ? 1 : clamp(frac);
+          };
           const cartItems = [];
           let totalCents = 0;
           const askList = [];
@@ -3111,6 +3203,45 @@ async function symptomRows(env, sym, limit = 6) {
                 }
               } catch (e) { RETR_ERR.post++; }
             }
+            // **قرار واحد على المسارين (٢٤ ديسمبر).** البند في الجملة المتعددة كان بيترفض بـ`matchItem`
+            // لوحده، والمسار الفردي بياخد نفس البند بـ`decidePick` (الدالة اللي تحت). النتيجة المقاسة:
+            // «لبن» لوحده بيتضاف للسلة، و«لبن وسكر» بيقول «مش لاقي» والسلة فاضية. دلوقتي الرفض بيرجع
+            // للمقيّم نفسه قبل ما البند يروح سؤال — نفس الحكم ونفس العتبات، مش مسارين لسلوك واحد.
+            // **قرار واحد على المسارين (٢٤ ديسمبر).** البند في الجملة المتعددة كان بيترفض بـ`matchItem`
+            // الصارم، والمسار الفردي بياخد نفس البند من نفس المحرك. القياس: «هات سكر» بتضيف سكر،
+            // و«هات سكر وجبنة» بتضيف جبنة وتسأل على سكر — نفس الكلمة، حكمين.
+            // القاعدة: البند اللي كلماته كلها جوه اسم الصف الأول اللي المحرك رجّعه = مقبول (زي المسار
+            // الفردي بالظبط). «لبن» قصاد «لبنان زعتر» مش مطابقة — لبنان مش لبن — فالبند يفضل سؤال.
+            if (!mi.match && row && String(env.MULTI_LOOSE || '1') !== '0') {
+              try {
+                const loose = matchItem(f.q, row.name_ar || (f.product && f.product.name_ar) || '', { ignoreExtra: true, nameEn: row.name_en || null });
+                if (loose.match) { mi = { match: true, missing: [], reason: 'loose' }; f.match_reason = 'loose'; }
+              } catch (e) {}
+            }
+            // وبعد المطابقة السهلة، نفس المقيّم اللي المسار الفردي بيستخدمه: لو قال «ضيف»، البند بيتضاف
+            // بالصف اللي اختاره هو — مش بتخمين من هنا.
+            if (!mi.match && row && String(env.MULTI_PICK || '1') !== '0') {
+              try {
+                const cs2 = [{ id: Number(row.id), merchant_id: Number(row.merchant_id),
+                  name_ar: row.name_ar || (f.product && f.product.name_ar), price_cents: Number(row.price_cents) }];
+                for (const r of (f.rows || [])) {
+                  const id = Number(r.product_id || r.id);
+                  if (id && !cs2.some((x) => x.id === id)) cs2.push({ id, merchant_id: Number(r.merchant_id),
+                    name_ar: r.name_ar, name_en: r.name_en || null, price_cents: Number(r.price_cents) });
+                }
+                const dec2 = decidePick(f.q, cs2[0], cs2, { ratio: env.PICK_RATIO, cover: env.PICK_COVER, total: 0, merchants: 0 });
+                if (dec2 && dec2.action === 'add' && dec2.pick) {
+                  const pr2 = price[Number(dec2.pick.id)];
+                  if (pr2 && Number(pr2.in_stock) !== 0 && Number(pr2.price_cents) > 0) {
+                    row = pr2;
+                    mi = { match: true, missing: [], reason: 'pick' };
+                    f._pick = dec2;
+                    f.product = { product_id: Number(pr2.id), merchant_id: Number(pr2.merchant_id),
+                      name_ar: pr2.name_ar, price_cents: Number(pr2.price_cents), image_url: f.product ? f.product.image_url : '' };
+                  }
+                }
+              } catch (e) {}
+            }
             f.match = mi.match; f.match_reason = mi.reason; f.missing = mi.missing;
 
             // براند لوحده بيدل على أكتر من صنف: «بنادول» = ٩ SKUs. اختيار من ٣، مش تخمين واحد منهم.
@@ -3151,7 +3282,21 @@ async function symptomRows(env, sym, limit = 6) {
                 try { dec = decidePick(f.q, cs[0], cs, { ratio: env.PICK_RATIO, cover: env.PICK_COVER, total, merchants: merchants0 }); } catch (e) { dec = null; }
                 f._pick = dec;
               }
-              if (dec && dec.action === 'ask') { okAdd = false; f.match_reason = dec.reason; mi = { match: false, missing: [], reason: dec.reason }; }
+              if (dec && dec.action === 'ask') {
+                // **حكم واحد على البند، من غير بحث زيادة (٢٤ ديسمبر).** المقيّم بيرفض هنا، والمسار الفردي
+                // بيضيف نفس البند بنفس الكلمة: «سكر» بيتضاف في «هات سكر» وبيتسأل في «هات سكر وجبنة».
+                // السبب في المسارين هو حارس «الاسم العام» (`generic_many`): اسم قصير تحته أصناف كتير.
+                // المسار الفردي بياخد أول صف مطابق في الحالة دي، فالمتعدد بياخده كمان — نفس الحكم،
+                // ومن غير نداء محرك تاني لكل بند (النداء ده كان بيضاعف الاستعلامات ٢.٦ مرة في الجمل الطويلة).
+                let _looseOk = mi.match;
+                if (!_looseOk && row) {
+                  try { _looseOk = !!matchItem(f.q, row.name_ar || '', { ignoreExtra: true, nameEn: row.name_en || null }).match; } catch (e) {}
+                }
+                if (String(env.MULTI_SAME || '1') !== '0' && _looseOk && dec.reason === 'generic_many' && row) {
+                  f._pick = null;
+                  f.match_reason = 'generic_same_as_single';
+                } else { okAdd = false; f.match_reason = dec.reason; mi = { match: false, missing: [], reason: dec.reason }; }
+              }
               else if (dec && dec.pick && Number(dec.pick.id) !== Number(row.id)) {
                 const pr = price[Number(dec.pick.id)];
                 if (pr && Number(pr.in_stock) !== 0 && Number(pr.price_cents) > 0) {
@@ -3162,7 +3307,8 @@ async function symptomRows(env, sym, limit = 6) {
               }
             }
             if (okAdd) {
-              const qty = qtyOf(f.qty);
+              // الكمية ممكن تكون في نص البند نفسه («٢ سكر») مش في حقل qty.
+              const qty = qtyOf(f.qty != null && f.qty !== '' ? f.qty : f.q);
               cartItems.push({ merchant_id: Number(row.merchant_id), product_id: Number(row.id), qty });
               totalCents += Number(row.price_cents) * qty;
             } else {
@@ -3213,12 +3359,48 @@ async function symptomRows(env, sym, limit = 6) {
                 merchant_name: row.merchant_name || null });
             };
             const toks2 = toksOf(f.q);
-            const ph4 = toks2.map(() => '?').join(',');
+            // **الاختيارات من الفهرس اللي بيتحدّث مع الكتالوج (٢٤ ديسمبر).** كانت من `postings` بس، وهو جدول
+            // بيتكتب من مسار تاني؛ لو فاضي، البند بيروح سؤال من غير ولا اختيار. الترتيب بقى:
+            // `products_fts` (الفهرس الحقيقي) → `postings` (زي الأول) → `del_keys` (غلطة إملائية:
+            // مفتاح الحذف بيوصل للتوكن الصح، وبعدها نفس الفهرس).
+            const cnt = new Map();
+            const add4 = (id) => { const n = Number(id); if (n) cnt.set(n, (cnt.get(n) || 0) + 1); };
+            const ftsRows4 = async (ts) => {
+              const mq = ts.map((t) => '"' + String(t).replace(/"/g, '') + '"' + (String(t).length >= 3 ? '*' : '')).join(' OR ');
+              if (!mq) return [];
+              try {
+                const fr = await env.DB.prepare(
+                  `SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? LIMIT 400`).bind(mq).all();
+                return ((fr && fr.results) || []).map((r) => Number(r.id)).filter(Boolean);
+              } catch (e) { return []; }
+            };
             try {
-              const pq2 = await env.DB.prepare(
-                `SELECT product_id FROM postings WHERE token IN (${ph4}) AND field='name' LIMIT 2000`).bind(...toks2).all();
-              const cnt = new Map();
-              for (const r of ((pq2 && pq2.results) || [])) cnt.set(Number(r.product_id), (cnt.get(Number(r.product_id)) || 0) + 1);
+              if (toks2.length) for (const id of await ftsRows4(toks2)) add4(id);
+              if (!cnt.size && toks2.length) {
+                const ph4 = toks2.map(() => '?').join(',');
+                const pq2 = await env.DB.prepare(
+                  `SELECT product_id FROM postings WHERE token IN (${ph4}) AND field='name' LIMIT 2000`).bind(...toks2).all();
+                for (const r of ((pq2 && pq2.results) || [])) add4(r.product_id);
+              }
+              if (!cnt.size && toks2.length) {
+                const skelOf = (t) => t.replace(/[اأإآوويىهة]/gu, '').replace(/(.)\1+/gu, '$1');
+                const fixed = [];
+                for (const t of toks2) {
+                  if (t.length < 4) continue;
+                  const k = skelOf(t);
+                  if (k.length < 3) continue;
+                  const keys = [k];
+                  for (let i = 0; i < k.length; i++) keys.push(k.slice(0, i) + k.slice(i + 1));
+                  try {
+                    const dq = await env.DB.prepare(
+                      `SELECT DISTINCT token FROM del_keys WHERE del_key IN (${keys.map(() => '?').join(',')}) AND length(token) BETWEEN ? AND ? LIMIT 40`)
+                      .bind(...keys, t.length - 1, t.length + 1).all();
+                    const near = ((dq && dq.results) || []).map((r) => String(r.token || '')).filter((x) => x && x !== t);
+                    if (near.length) fixed.push(near[0]);
+                  } catch (e) {}
+                }
+                if (fixed.length) for (const id of await ftsRows4([...new Set(fixed)])) add4(id);
+              }
               const ids4 = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 60).map((x) => x[0]);
               if (ids4.length) {
                 const ph5 = ids4.map(() => '?').join(',');
@@ -3351,7 +3533,9 @@ async function symptomRows(env, sym, limit = 6) {
         const gv = GATE_MODE === 'off' ? null : await escalationFor(env, String(ex.transcript || '')).catch(() => null);
         if (gv && GATE_MODE === 'block') { r = gateAnswer(gv.sid, gv.red_flag || null); r.transcript = ex.transcript; }
         else {
-          r = await assistantRespond(env, ex.transcript, b.pending, who2, b.cart);
+          // الكمية اللي سمعها الاكستراكشن بتتحقن في الجملة اللي المحرك بيقراها (want_qty)، واللي بيتعرض
+          // للعميل يفضل نص التسجيل زي ما اتسمع.
+          r = await assistantRespond(env, withSpokenQty(ex), b.pending, who2, b.cart);
           if (gv) gateWarn = { sid: gv.sid, red_flag: gv.red_flag || null };
         }
         if (!r || r.error) r = await voiceOrder(env, ex, who2, env.__voiceSearch);
