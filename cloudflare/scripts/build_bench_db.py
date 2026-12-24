@@ -19,6 +19,11 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/bench.db'
+# --seed PATH: a seed.sql made from the live catalogue (make_seed.py catalogue.json), for a bench database that
+# holds the real shelf instead of the snapshot the repository carries.
+SEED = None
+if '--seed' in sys.argv:
+    SEED = sys.argv[sys.argv.index('--seed') + 1]
 
 
 def main():
@@ -33,7 +38,7 @@ def main():
         except Exception as exc:  # noqa: BLE001 - a D1-only statement, reported not hidden
             skipped += 1
             print('skip %s: %s' % (os.path.basename(f), exc))
-    con.executescript(open(os.path.join(ROOT, 'seed.sql'), encoding='utf-8').read())
+    con.executescript(open(SEED or os.path.join(ROOT, 'seed.sql'), encoding='utf-8').read())
     con.commit()
     n = con.execute('SELECT count(*) FROM products').fetchone()[0]
     m = con.execute('SELECT count(*) FROM merchants').fetchone()[0]
