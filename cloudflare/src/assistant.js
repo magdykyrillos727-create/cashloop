@@ -4005,7 +4005,7 @@ const EXTRACT_PROMPT = `اسمع التسجيل ده، مصري عادي، وا�
 أسماء أدوية شائعة في الكتالوج، للنطق بس ومش لازم تختار منها: `;
 async function extractVoice(env, audio, caller) {
   const hints = await pharmacyHints(env);
-  const r = await voiceJson(env, EXTRACT_PROMPT + hints.join('، '), audio, { temperature: 0.1, maxOutputTokens: 300 }, caller);
+  const r = await voiceJson(env, EXTRACT_PROMPT + hints.join('، '), audio, { temperature: 0.1, maxOutputTokens: 700 }, caller);
   if (!r) return null;
   const j = r.json || {};
   const items = (Array.isArray(j.items) ? j.items : []).slice(0, 12).map((it, idx) => {
@@ -4236,16 +4236,16 @@ async function strengthOnlyQuestion(query, find) {
 }
 
 async function respondCore(env, q, pending, caller, appCart) {
-  let query = String(q || '').trim().slice(0, 300);
+  let query = String(q || '').trim().slice(0, 1000);
   if (!query) return { error: 'اكتب سؤالك', code: 400 };
   if (strengthOnlyAsk(query)) return strengthOnlyQuestion(query, (q) => searchProducts(env, q, 12));
   // The reply to "رجالي ولا نسائي؟" is one word. It is joined to the ask that was waiting for it.
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
-    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 1000);
   }
   // "دابل" alone answers "تحب أنهي حجم؟": the size is joined to the dish the question was about.
   if (pending && pending.need === 'size' && pending.ask && sizeAskedIn(query)) {
-    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 1000);
   }
   // "حبوب" on its own answers "حبوب ولا شراب؟": the form is joined to the words the question was about.
   const form = formAnswer(query, pending);
@@ -5211,13 +5211,13 @@ function neverSilent(out) {
 }
 
 async function respondInner(env, q, pending, caller, appCart) {
-  let query = String(q || '').trim().slice(0, 300);
+  let query = String(q || '').trim().slice(0, 1000);
   if (!query) return respondCore(env, q, pending, caller, appCart);
   // A one-word reply that finishes the waiting ask is joined here, and then the waiting ask is spent: the
   // answer may not read the same reply a second time.
   let waiting = pending;
   if (pending && pending.need === 'audience' && pending.ask && audienceOf(norm(query))) {
-    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 300);
+    query = `${String(pending.ask).slice(0, 200)} ${query}`.slice(0, 1000);
     waiting = null;
   }
   const parts = asksOf(query).length ? asksOf(query) : [query];
