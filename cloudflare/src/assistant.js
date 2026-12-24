@@ -1799,6 +1799,9 @@ const VOICE_CONFUSIONS = (() => {
     ['كليرار', 'كلير اير'], ['فيلكس', 'فليكس'], ['بندول', 'بنادول'],
     ['كتافلم', 'كتافلام'], ['كونجستل', 'كونجستال'], ['اوجمنتن', 'اوجمنتين'],
     ['نكسيوم', 'نيكسيوم'], ['جاستريج', 'جاست ريج'], ['بانتولك', 'بانتولوك'],
+    // **«بخاخ فليكس» اتسمعت «بخاخ استال» في جلسة Live (٢٤ ديسمبر).** السماع الغلط بيتبدّل هنا قبل
+    // أي بحث، في نفس المسارين (الحي و/assistant/voice) بدل ما كل مسار يصلّح لوحده.
+    ['استال', 'فليكس'], ['ستال', 'فليكس'],
   ];
   const out = {};
   for (const [wrong, right] of raw) out[norm(wrong)] = right;
@@ -5443,4 +5446,4 @@ async function respondInner(env, q, pending, caller, appCart) {
   };
 }
 
-export { quantityOf, setSuggester, setPharmacyMatch, keyOf, respond, invoiceFromOrder, extractText, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };
+export { fixConfusions, quantityOf, setSuggester, setPharmacyMatch, keyOf, respond, invoiceFromOrder, extractText, searchProducts, priceOnRequestMatches, extraStrengthsOk, looseSearch, looseNorm, readSpokenLine, strengthIn, strengthOk, strengthAsk, strengthIsTheName, toolDispatcher, orderWithTools, asksOf, basketOf, cashbackOf, answerFor, norm, words, bare, shelfOf, SHELVES, STAPLES, VARIETIES, CONFIRM_LINE, transcribeAudio, decideMatch, normPhon, dice, extractVoice, replyVoice, resolveRecs, EXTRACT_PROMPT, REPLY_PROMPT, orderContext, runVoiceFlow, voiceOrder, loadCart, saveCart, wantsTools };

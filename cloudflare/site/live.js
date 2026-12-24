@@ -233,7 +233,7 @@
   }
   function beginTrace() {
     if (typeof performance === 'undefined') return;
-    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0,ringDepth:0,ringUnder:0,ringWrittenMs:0,ringPlayedMs:0,echoPeak:0,bargein:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, cuts:{}, lastPcm:0 };
+    trace = { at:wall(), events:[], resume:{out:[0,0,0],in:[0,0,0]}, pcm:{received:0,invalid:0,nonPcm:0,scheduled:0,naturalEnds:0,endedAfterCancel:0,bytes:0,scheduledMs:0,rates:{},maxGapMs:0,minLeadMs:null,maxLeadMs:0,underruns:0,maxLateMs:0,maxSources:0,suppressed:0,dropped:0,snaps:0,ringDepth:0,ringUnder:0,ringWrittenMs:0,ringPlayedMs:0,echoPeak:0,bargein:0}, echoFrames:0, appFallback:0, heardFromModel:0, modelExec:0, toolMs:{}, thinkMs:0, cuts:{}, lastPcm:0 };
     traceEvent('tap', [navigator.userActivation?.isActive ?? null, document.visibilityState || null, outCtx?.state || null, inCtx?.state || null, outCtx?.sampleRate || null]);
   }
   function resumeOnReturn(event) {
@@ -278,7 +278,7 @@
   window.liveCopyAudioTrace = async function (button) {
     const t = trace;
     if (!t) { button.textContent = 'افتح اللايف الأول'; return; }
-    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || lastInputRate, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, sink:sinkEl ? {paused:!!sinkEl.paused, muted:!!sinkEl.muted, volume:sinkEl.volume} : null, audioSession:(navigator.audioSession && navigator.audioSession.type) || null, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, modelExec:t.modelExec, resume:t.resume, cuts:t.cuts, events:t.events};
+    const summary = {version:1, standalone:!!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches), outputRate:outCtx?.sampleRate || null, inputRate:inCtx?.sampleRate || lastInputRate, outputLatencyMs:outCtx?.outputLatency == null ? null : ms(outCtx.outputLatency), wallMs:Math.round(wall()-t.at), audioMs:outCtx ? ms(outCtx.currentTime) : null, outputState:outCtx?.state || null, activeSources:playing.length, sink:sinkEl ? {paused:!!sinkEl.paused, muted:!!sinkEl.muted, volume:sinkEl.volume} : null, audioSession:(navigator.audioSession && navigator.audioSession.type) || null, pcm:t.pcm, echoFrames:t.echoFrames, appFallback:t.appFallback, heardFromModel:t.heardFromModel, modelExec:t.modelExec, resume:t.resume, cuts:t.cuts, toolMs:t.toolMs, thinkMs:t.thinkMs, events:t.events};
     const text = JSON.stringify(summary);
     try {
       await navigator.clipboard.writeText(text);
@@ -327,6 +327,25 @@
 
   function ui() { return document.getElementById('lv-state'); }
   function setState(s) { const el = ui(); if (el) el.textContent = s; }
+  // **ساعة الصمت (٢٤ ديسمبر).** جلسة Live سابت ٩.٩ ثانية من غير أي صوت وهو مستني — من غير أي إشارة
+  // على الشاشة، فالشاشة بتبان معلّقة. لو مفيش صوت وصل ٢.٥ ثانية والعميل مستني (بند أو أداة شغالة)،
+  // السطر بيكتب «بفكر…» ويرجع «اتكلم عادي» أول ما أول حزمة صوت توصل.
+  let thinkTimer = null, toolInFlight = 0, thinkSince = 0;
+  function clearThink() {
+    if (thinkTimer) { clearTimeout(thinkTimer); thinkTimer = null; }
+    if (thinkSince && trace) { trace.thinkMs = (trace.thinkMs || 0) + Math.round(wall() - thinkSince); }
+    thinkSince = 0;
+  }
+  function armThink() {
+    if (thinkTimer) return;
+    thinkTimer = setTimeout(() => {
+      thinkTimer = null;
+      if (toolInFlight > 0 || (trace && trace.lastPcm && wall() - trace.lastPcm > 2000)) {
+        thinkSince = wall(); setState('بفكر…');
+        if (trace) traceEvent('think.on', [toolInFlight, trace.lastPcm ? Math.round(wall() - trace.lastPcm) : -1]);
+      }
+    }, 2500);
+  }
   // A failure is shown where the customer is looking - a yellow row in the conversation - and not only in the small
   // grey line under the button, which a thumb covers. Every failure path ends here, so none is silent.
   function problem(msg, err) {
@@ -1021,7 +1040,20 @@
     if (state.refresh) void readCart(true, true);
   }
 
+  // **كل أداة بقت بتقاس (٢٤ ديسمبر).** `tool.result` كان بيقول الأداة نجحت، مش قعدت قد إيه — فالفراغ
+  // ٩.٩ ثانية في اللوج مكانش ينفع يتنسب لنداء أداة ولا لصمت الموديل. الغلاف ده بيسجّل المدة في الـtrace
+  // وبيسلّح ساعة الصمت طول ما الأداة شغالة.
   async function runTool(fc, localDisplay = false) {
+    const t0 = wall(); toolInFlight++; armThink();
+    try { return await runToolInner(fc, localDisplay); }
+    finally {
+      toolInFlight--;
+      const d = Math.round(wall() - t0);
+      if (trace) { const k = String(fc && fc.name || '?'); trace.toolMs[k] = Math.max(trace.toolMs[k] || 0, d); }
+      traceEvent('tool.ms', [String(fc && fc.name || '?'), d]);
+    }
+  }
+  async function runToolInner(fc, localDisplay = false) {
     const a = fc.args || {};
     // On the phone the transcriber sometimes hands back nothing while the model heard him clearly. The model may
     // repeat the customer's words in the call; the page still checks them against the same anchored patterns, so it
@@ -1077,8 +1109,12 @@
             return hit ? String(hit.sector) : '';
           } catch (e) { return ''; }
         })();
+        // **زمن البحث بقى في الـtrace (٢٤ ديسمبر).** الرد بيرجّع `timing` (search/skeleton/total) لما
+        // LIVE_TEST=1؛ تسجيله هو اللي يخلي «زمن الرد» رقم من اللوج مش إحساس.
+        const tSearch = wall();
         const r = await fetch(API + '/live/search?q=' + encodeURIComponent(requestQuery) + (rawSaid ? '&raw=' + encodeURIComponent(rawSaid) : '') + (sectorNow ? '&sector=' + encodeURIComponent(sectorNow) : ''), { headers: authHeaders() });
         const j = await r.json().catch(() => ({}));
+        traceEvent('search.ms', [Math.round(wall() - tSearch), (j && j.timing) || null, requestQuery.slice(0, 30)]);
         result = r.ok ? {items:(j.items || []), onRequest: !!j.on_request, qtyQuestion: j.qty_question || null, correction:j.correction, corrected:j.corrected || null, askCount:j.ask_count, families: j.families || null, didYouMean: j.did_you_mean || null, semanticIds: j.semantic_ids || null, semanticSection: j.semantic_section || null, escalate: !!j.escalate, say: j.say || null} : {items:[],error:'search_failed',status:r.status};
       } catch (_) { result = {items:[],error:'search_failed'}; }
       if (seq !== searchSeq || liveState.invoice || checkout) return {status:'search_superseded'};
@@ -1921,7 +1957,14 @@
     if (t) {
       const p=t.pcm;
       if (++p.received === 1) { traceEvent('pcm.first', [outCtx.state, rate, /rate=/.test(mime || ''), outCtx.sampleRate]); armSinkCheck(); }
-      if (t.lastPcm) p.maxGapMs=Math.max(p.maxGapMs,Math.round(now-t.lastPcm));
+      if (t.lastPcm) {
+        const gap = Math.round(now - t.lastPcm);
+        p.maxGapMs = Math.max(p.maxGapMs, gap);
+        // **الفراغ بيتنسب لسببه (٢٤ ديسمبر).** فراغ > ٢ ثانية بيتسجّل ومعاه: أداة شغالة وقتها؟ وكام
+        // حزمة كانت لسه بتتشغل؟ من غير الرقمين دول الفراغ ٩.٩ ثانية مكانش يتفسّر.
+        if (gap > 2000) traceEvent('pcm.gap', [gap, toolInFlight, playing.length, ringDepth]);
+      }
+      if (!t.lastPcm || now - t.lastPcm > 400) clearThink();
       // فراغ كبير بين حِزم = رد جديد، فالفحص بيتعاد من أول وجديد (العنصر ممكن يكون مات بين الردين).
       if (t.lastPcm && (now - t.lastPcm) > 2000) armSinkCheck(true);
       t.lastPcm=now;

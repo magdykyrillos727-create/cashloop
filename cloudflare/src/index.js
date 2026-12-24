@@ -3,7 +3,7 @@ import { INDEX_B64 } from './skel_data.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
-import { setSuggester, setPharmacyMatch, respond as assistantRespond, transcribeAudio, extractVoice, extractText, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
+import { fixConfusions, setSuggester, setPharmacyMatch, respond as assistantRespond, transcribeAudio, extractVoice, extractText, searchProducts, priceOnRequestMatches, orderContext, runVoiceFlow, voiceOrder, fullScanAllowed, reserveFullScan, noteFullScanMiss, dailyScanCap, looseSearch, words, norm, asksOf } from './assistant.js';
 import { passLeft, passesFor, PASS_PRICE_CENTS } from './passes.js';
 import { logRequest, toolsFrom, prune, totals, ready as consoleReady, rows as consoleRows, page as consolePage } from './console.js';
 // المصنّف بيلفّ على نفس محرك المتجر، فبيتقري من نفس الملف اللي المحرك بيتولّد فيه.
@@ -1757,6 +1757,14 @@ async function handle(req, env, url) {
       if (!q) return bad('السؤال ناقص', 400);
       // «سيفن» مش اسم منتج، هي «سفن» متسمّعة: نفس تصحيح المتجر، قبل أي بحث، عشان المساعد ميروحش يدوّر
       // الكلمة الغلط ويلاقي حاجة تانية خالص.
+      // **قاموس أخطاء السماع قبل أي بحث (٢٤ ديسمبر).** المسار الحي كان بيبعت اللي الموديل سمعه على
+      // طول: «بخاخ فليكس» اتسمعت «بخاخ استال» فراح يدوّر على «استال» ورجع صفر، وقال للعميل «مفيش».
+      // نفس القاموس اللي /assistant/voice بيستخدمه بقى بيتطبق هنا كمان.
+      // عيلة «فليكس/فيلكس/فلكس» ليها معالجة خاصة تحت (liveFlixRows + corrected)، فالقاموس مابيلمسهاش
+      // عشان مايغيّرش سلوكها المقاس؛ أي كلمة تانية بتعدي على القاموس.
+      const isFlixWord = (w) => /^(?:فيلكس|فلكس|فليكس)$/u.test(normName(w));
+      const heardFix = q.split(/(\s+)/u).map((w) => (!w || !w.trim() || isFlixWord(w)) ? w : fixConfusions(w)).join('');
+      if (heardFix && heardFix !== q) { T.confusion = [q.slice(0, 40), heardFix.slice(0, 40)]; q = heardFix; }
       const promo = await promoFix(env, q);
       // المصنّف: أربعة مسارات. search = البحث زي ما هو بالحرف. search_weak = نفس الصفوف + جملة «ده اللي
       // عندنا». need = مفيش بحث أعمى: سؤال توضيحي. talk = كلام مش طلب: رد محادثة. مفيش رفض في أي مسار،
@@ -2218,7 +2226,7 @@ async function handle(req, env, url) {
       await countLive(env, outItems.length ? 'live-search' : 'live-search-miss');
       const who = await consoleOwner(req, env);
       env.__console = { tools: 'search_products:' + outItems.length, userId: who && who.userId, text: null };
-      const timing = env.LIVE_TEST === '1' ? { search: T.search || 0, skeleton: T.skeleton || 0, total: Date.now() - T.start, levels: outItems.map((x) => x._level || '') } : undefined;
+      const timing = env.LIVE_TEST === '1' ? { search: T.search || 0, skeleton: T.skeleton || 0, total: Date.now() - T.start, confusion: T.confusion || null, levels: outItems.map((x) => x._level || '') } : undefined;
       // The family cards ride on this answer instead of a second request: the voice page cannot spend a round trip per
       // spoken word, and the card has to be there when the rows are. Same field name and same shape as the page's own
       // search, so both surfaces draw it the same way.
