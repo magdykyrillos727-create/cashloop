@@ -56,7 +56,7 @@ check('the pack reaches the row', items.every((i) => i.pack === 7));
 check('the strength reaches the row', items.every((i) => i.strength === '4 mg'));
 
 const src = readFileSync(join(here, 'src', 'index.js'), 'utf8');
-check('the live search route fills the fields before answering', /await enrichItems\(env, outItems\);/.test(src));
+check('the live search route fills the fields before answering', /(?:await\s+enrichItems\(env,\s*outItems\)|Promise\.all\([\s\S]{0,400}enrichItems\(env,\s*outItems\))/.test(src));
 
 db.close();
 for (const l of out) if (l.startsWith('FAIL')) console.log(l);

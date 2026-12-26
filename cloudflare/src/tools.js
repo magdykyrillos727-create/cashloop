@@ -174,8 +174,11 @@ export async function runToolLoop({ question, callModel, dispatch, maxRounds = 3
     // The model's own turn goes back in as it came, function calls and all, or the next call has no
     // record of what it asked for.
     contents.push({ role: 'model', parts });
-    const responses = [];
-    for (const part of calls) {
+    const READ_ONLY_TOOLS = new Set([
+      'search_products', 'view_cart', 'query_products', 'recommendation',
+      'suggest_alternatives', 'get_store_and_item_info', 'read_cart', 'read_cashback',
+    ]);
+    const runOne = async (part) => {
       const name = part.functionCall.name;
       const args = part.functionCall.args || {};
       let out;
@@ -184,10 +187,27 @@ export async function runToolLoop({ question, callModel, dispatch, maxRounds = 3
       } catch (e) {
         out = { error: String((e && e.message) || e).slice(0, 120) };
       }
-      trace.push({ name, args, result: out });
+      return { name, args, out };
+    };
+    const results = new Array(calls.length);
+    let idx = 0;
+    while (idx < calls.length) {
+      if (READ_ONLY_TOOLS.has(calls[idx].functionCall.name)) {
+        const start = idx;
+        while (idx < calls.length && READ_ONLY_TOOLS.has(calls[idx].functionCall.name)) idx++;
+        const batch = await Promise.all(calls.slice(start, idx).map(runOne));
+        for (let k = 0; k < batch.length; k++) results[start + k] = batch[k];
+      } else {
+        results[idx] = await runOne(calls[idx]);
+        idx++;
+      }
+    }
+    const responses = [];
+    for (const r of results) {
+      trace.push({ name: r.name, args: r.args, result: r.out });
       // One functionResponse per call, all of them in a single user turn: that is what makes three
       // products in one sentence three parallel calls instead of three round trips.
-      responses.push({ functionResponse: { name, response: out } });
+      responses.push({ functionResponse: { name: r.name, response: r.out } });
     }
     contents.push({ role: 'user', parts: responses });
   }

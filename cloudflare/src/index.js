@@ -20,9 +20,7 @@ import { pickThree } from './choices.mjs';
 
 const DELIVERY_FEE = 2000;   // the 20 EGP delivery line, same number the order charges
 const ALLOWED = ['https://cashloop.pages.dev', 'https://cashloop-checkout.pages.dev', 'http://localhost:8787', 'http://127.0.0.1:8787'];
-// هل جدول postings موجود في القاعدة اللي بنتكلم معاها؟ علم على مستوى العزل عشان
-// ماندفعش تمن محاولة فاشلة في كل بند (ده اللي عمل 1102 على اللايف).
-let HAS_POSTINGS = null;
+// Note: posting table availability is tracked per item/request to avoid cross-request races.
 const CATALOG_TOKENS_SET = new Set((CATALOG_TOKENS || '').split('\n'));
 
 const cors = (req) => {
@@ -1876,10 +1874,11 @@ async function handle(req, env, url) {
         const shelf = await liveFlixRows(env, false);
         if (shelf.length) { rows = shelf; corrected = { from: 'فلكس', to: 'فليكس' }; await countLive(env, 'live-search-correction'); }
       }
+      const askedParts0 = asksOf(q);
+      const liveSearchLimit = askedParts0.length > 1 ? Math.min(18, Math.max(6, askedParts0.length * 3)) : 6;
       const bareFlix = /^(?:فلكس)$/u.test(flix);
       if (!rows && bareFlix) {
-        const cream = await searchProducts(env, 'فلكس', 6);
-        const spray = await liveFlixRows(env, false);
+        const [cream, spray] = await Promise.all([searchProducts(env, 'فلكس', 6), liveFlixRows(env, false)]);
         if ((cream || []).length && spray.length) { rows = [...cream, ...spray]; multiReading = true; }
       }
       if (rows) { /* settled above */ }
@@ -1889,7 +1888,7 @@ async function handle(req, env, url) {
         rows = shelf; corrected = { from: 'فيلكس', to: 'فليكس' };
         await countLive(env, 'live-search-correction');
       } else {
-        rows = exactFlix || exactFlixonase ? await liveFlixRows(env, exactFlixonase) : await searchProducts(env, q, 6, { cheap: true });
+        rows = exactFlix || exactFlixonase ? await liveFlixRows(env, exactFlixonase) : await searchProducts(env, q, liveSearchLimit, { cheap: true });
         T.search = Date.now() - T.start;
       }
       // A bare number at the end is boxes or a strength: «باراسيتامول 4». With it in the name nothing is found, so the
@@ -1990,7 +1989,7 @@ async function handle(req, env, url) {
       const exactHit = exactFlix || exactFlixonase || !!corrected || multiReading || exactPhrase;
       // A medicine is never exempt from the name compare, not even when the phrase rule fired: «اي وان صابونة
       // 100 جم» came back with «اي ال بي مالتيفيت 30 قرص» because the exact-phrase hit waved every row through.
-      let items = (rows || []).filter(row => livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, 6).map((r) => ({
+      let items = (rows || []).filter(row => livePharmacyMatch(row,q)).filter(row => !displayTerms.length || (!row._approx && displayTerms.every(term => words(`${row.name_ar || ''} ${row.name_en || ''}`).includes(term)))).slice(0, liveSearchLimit).map((r) => ({
         // The id is what the cart tools take, so the model can go from "which sugar" to "add two" without
         // the page having to guess which row it meant.
         product_id: r.id,
@@ -2223,18 +2222,20 @@ async function handle(req, env, url) {
       const correctedOut = corrected && outItems.length ? corrected : null;
       // A counter, never the words: how often the shelf answers the voice, and how often it answers nothing.
       // That is what makes a "not found" explainable later without keeping anything the customer said.
-      await countLive(env, outItems.length ? 'live-search' : 'live-search-miss');
-      const who = await consoleOwner(req, env);
-      env.__console = { tools: 'search_products:' + outItems.length, userId: who && who.userId, text: null };
-      const timing = env.LIVE_TEST === '1' ? { search: T.search || 0, skeleton: T.skeleton || 0, total: Date.now() - T.start, confusion: T.confusion || null, levels: outItems.map((x) => x._level || '') } : undefined;
       // The family cards ride on this answer instead of a second request: the voice page cannot spend a round trip per
       // spoken word, and the card has to be there when the rows are. Same field name and same shape as the page's own
       // search, so both surfaces draw it the same way.
-      await enrichItems(env, outItems);
-      // جدول النية بنفس شرط المتجر بالحرف: بيرد بس لما الرف نفسه ملقاش غير صف واحد أو اتنين. لو الرف رد
-      // بعشرين صف، القسم مش محتاج يتدخل - وقراءة الشرائح برضه مش على كل سؤال.
-      const sem = outItems.length <= 2 ? await semFix(env, q) : null;
-      const famCards = outItems.length > 1 ? familyCardsFor(await loadFamilies(env), outItems) : null;
+      // جدول النية بنفس شرط المتجر بالحرف: بيرد بس لما الرف نفسه ملقاش غير صف واحد أو اتنين.
+      const [, who, , sem, famData] = await Promise.all([
+        countLive(env, outItems.length ? 'live-search' : 'live-search-miss'),
+        consoleOwner(req, env),
+        enrichItems(env, outItems),
+        outItems.length <= 2 ? semFix(env, q) : Promise.resolve(null),
+        outItems.length > 1 ? loadFamilies(env) : Promise.resolve(null),
+      ]);
+      env.__console = { tools: 'search_products:' + outItems.length, userId: who && who.userId, text: null };
+      const timing = env.LIVE_TEST === '1' ? { search: T.search || 0, skeleton: T.skeleton || 0, total: Date.now() - T.start, confusion: T.confusion || null, levels: outItems.map((x) => x._level || '') } : undefined;
+      const famCards = outItems.length > 1 && famData ? familyCardsFor(famData, outItems) : null;
       return json({ q, route: (cls && cls.route) || 'search', route_why: (cls && cls.why) || null, ask_count: askedParts.length, count: outItems.length, items: outItems, loose, on_request: onRequest.length > 0, qty_question: qtyQuestion, approximate: outItems.some((x) => x.approximate), timing, ...(promo ? { did_you_mean: promo } : {}), ...(sem ? { semantic_ids: sem.ids, semantic_section: sem.section, semantic_phrase: sem.phrase } : {}), // «ده اللي عندنا» بتتقال لما الجملة كانت نية من غير كلمة صنف (search_weak الحقيقي)، مش لكل كلمة
       // واحدة على الرف: «بنادول» إجابة كاملة، ومش محتاجة سطر زيادة.
       ...(cls && cls.route === 'search_weak' && cls.why === 'intent only' ? { say: 'ده اللي عندنا.' } : {}), ...(famCards ? { families: famCards } : {}), ...(correctedOut ? { corrected: correctedOut } : {}), ...(medRefer ? { med_refer: medRefer } : {}), ...(medRxInfo ? { rx_info: medRxInfo } : {}) });
@@ -2844,9 +2845,8 @@ async function symptomRows(env, sym, limit = 6) {
           let totalCents = 0;
           const askList = [];
           for (const f of found) {
-            // HAS_POSTINGS على مستوى الموديول: بند فشل بيحوّله false، والبند اللي بعده على نفس
-            // العزل بيشوف false فيتخطى الاسترجاع كله. التصفير لكل بند بيقفل التسريب بين البنود.
-            HAS_POSTINGS = null;
+            // Local per-item flag so concurrent requests/items cannot clobber each other.
+            let hasPostings = null;
             let row = f.product ? price[Number(f.product.product_id)] : null;
             // حارس المطابقة بعد الإضافة (طلب كيرلس): المنتج اللي في السلة نفسه بيتطابق مع البند،
             // بالكلمات المهمة والمرادفات. مش مطابق → مايدخلش السلة، يروح «تقصد كذا؟».
@@ -2854,7 +2854,7 @@ async function symptomRows(env, sym, limit = 6) {
               { noDose: String(env.LEGACY_MATCH || '0') === '1', nameEn: row.name_en || null }) : { match: false, missing: [], reason: 'no_row' };
             // استرجاع بالحرف: البحث بيرجّع نسخ قريبة وساعات مايجيبش الصف المطابق أصلًا.
             // لو المرشح مش مطابق، بنسأل الكتالوج نفسه بالكلمات الطويلة + أرقام الجرعة.
-            if (!mi.match && HAS_POSTINGS !== false && String(env.MATCH_VERIFY || '1') !== '0') {
+            if (!mi.match && hasPostings !== false && String(env.MATCH_VERIFY || '1') !== '0') {
               const words = toksOf(f.q).filter((t) => t.length >= 3).sort((a, b) => b.length - a.length).slice(0, 3);
               const nums = (norm(f.q).match(/\d+([.,]\d+)?/gu) || []).slice(0, 3);
               if (words.length) {
@@ -2987,7 +2987,7 @@ async function symptomRows(env, sym, limit = 6) {
                         `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE id IN (${phI})`).bind(...ids).all();
                       const byId = new Map(((pr && pr.results) || []).map((r) => [Number(r.id), r]));
                       cands = ids.map((id) => byId.get(id)).filter(Boolean);
-                      HAS_POSTINGS = true;
+                      hasPostings = true;
                     }
                     f._ftsIds = ids;
                     f._ftsQ = mqUsed;
@@ -3023,7 +3023,7 @@ async function symptomRows(env, sym, limit = 6) {
                           `SELECT id, merchant_id, name_ar, price_cents, in_stock FROM products WHERE id IN (${phI})`).bind(...ids).all();
                         const byId = new Map(((pr && pr.results) || []).map((r) => [Number(r.id), r]));
                         cands = ids.map((id) => byId.get(id)).filter(Boolean);
-                        HAS_POSTINGS = true;
+                        hasPostings = true;
                       }
                     } catch (e) { cands = []; }
                   }
@@ -3102,8 +3102,8 @@ async function symptomRows(env, sym, limit = 6) {
                       env.DB.prepare(`SELECT product_id, field, tf, token FROM postings WHERE token = ? AND field IN ('name','name_en','ingredient','skel') LIMIT 200`).bind(t).all()
                         .catch(() => ({ results: [] }))));
                     for (const r of perTok) rowsP.push(...((r && r.results) || []));
-                    if (rowsP.length) HAS_POSTINGS = true;
-                  } catch (e) { HAS_POSTINGS = false; }
+                    if (rowsP.length) hasPostings = true;
+                  } catch (e) { hasPostings = false; }
                   const pq = { results: rowsP };
                   // ترجيح idf: التوكنز الشائعة («مجم» ٢٩١٥ صف · «10» ٣٣٧٩ صف) كانت بتزحم الترتيب
                   // فالصف الصح يقع برّه أول ٢٠٠.
@@ -3130,7 +3130,7 @@ async function symptomRows(env, sym, limit = 6) {
                     const byId = new Map(((q3 && q3.results) || []).map((r) => [Number(r.id), r]));
                     if (String(env.SQL_RETR || '2') !== '1') cands = topIds.map((id) => byId.get(id)).filter(Boolean).map((r) => ({ ...r, score: sc.get(Number(r.id)) || 0 }));
                   }
-                  if (!cands.length && HAS_POSTINGS === true) {
+                  if (!cands.length && hasPostings === true) {
                     const where = words.map(() => 'name_ar LIKE ?').join(' AND ');
                     const args = words.map((w) => '%' + w + '%');
                     const q2 = await env.DB.prepare(
@@ -3472,8 +3472,7 @@ async function symptomRows(env, sym, limit = 6) {
           if (tr.missing || tr.extra || tr.merged) {
             try { console.log(JSON.stringify({ e: 'drop', missing: tr.missing, extra: tr.extra, merged: tr.merged, said: tr.said, segs: tr.in, out: tr.out })); } catch (x) {}
           }
-          const askChoices = [];
-          for (const f of askList) {
+          const askChoices = await Promise.all(askList.map(async (f) => {
             const cands = await nearChoices(f);
             const pick = pickThree(f.q, cands);
             // اقتراح واحد بشرط: البند اللي رجع «كلمة زيادة» بس الفرق شكلي ومرشح واحد ونفس المتجر
@@ -3483,12 +3482,12 @@ async function symptomRows(env, sym, limit = 6) {
               try { sug = suggestOne(f.q, f.rows, { merchantId: f.product && f.product.merchant_id }); } catch (e) { sug = null; }
             }
             f.suggest = sug;
-            askChoices.push({ q: f.q, qty: f.qty || null, why: f.match_reason || 'no_match',
+            return { q: f.q, qty: f.qty || null, why: f.match_reason || 'no_match',
               kind: pick.kind, axis: pick.axis || null, more: pick.more || 0,
               choices: pick.kind === 'choose' ? pick.options : [],
               nearest: pick.kind === 'none' ? (pick.nearest || []) : [],
-              ...(sug ? { suggest: sug } : {}) });
-          }
+              ...(sug ? { suggest: sug } : {}) };
+          }));
           // مواضع البنود في الجملة الأصلية (حرف): المحاذاة بقت قطعية حتى لو بند سقط —
           // `item_index` بيرقّم بنود المحرك بعد الإسقاط فبيزحزح اللي بعده.
           const offs = (() => {
@@ -4116,10 +4115,13 @@ const LIVE_SYSTEM = `انت مساعد كاش لوب الصوتي في بني م
 const LIVE_TOOLS = [{
   name: 'search_products',
   behavior: 'BLOCKING',
-  description: 'يدور على منتج في كتالوج كاش لوب ويرجّع الأسماء والأسعار الحقيقية. استخدمها قبل أي كلام عن منتج أو سعر.',
+  description: 'يدور على منتج في كتالوج كاش لوب ويرجّع الأسماء والأسعار الحقيقية. استخدمها قبل أي كلام عن منتج أو سعر. لو العميل طلب أكتر من صنف، ابعتهم متفصلين بفاصلة أو نادي search_products لكل صنف في نفس الدور بالتوازي.',
   parameters: {
     type: 'OBJECT',
-    properties: { q: { type: 'STRING', description: 'اسم المنتج كما قاله العميل، مع أي نوع أو حجم أو قوة مطلوبة، من غير جملة الطلب' } },
+    properties: {
+      q: { type: 'STRING', description: 'اسم المنتج كما قاله العميل، مع أي نوع أو حجم أو قوة مطلوبة، من غير جملة الطلب' },
+      heard: { type: 'STRING', description: 'كلام العميل بالحرف من آخر جملة قالها (اختياري، للحاجز الطبي)' },
+    },
     required: ['q'],
   },
 }, {

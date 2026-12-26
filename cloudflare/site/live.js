@@ -1047,9 +1047,9 @@
   // **كل أداة بقت بتقاس (٢٤ ديسمبر).** `tool.result` كان بيقول الأداة نجحت، مش قعدت قد إيه — فالفراغ
   // ٩.٩ ثانية في اللوج مكانش ينفع يتنسب لنداء أداة ولا لصمت الموديل. الغلاف ده بيسجّل المدة في الـtrace
   // وبيسلّح ساعة الصمت طول ما الأداة شغالة.
-  async function runTool(fc, localDisplay = false) {
+  async function runTool(fc, localDisplay = false, batch = null) {
     const t0 = wall(); toolInFlight++; armThink();
-    try { return await runToolInner(fc, localDisplay); }
+    try { return await runToolInner(fc, localDisplay, batch); }
     finally {
       toolInFlight--;
       const d = Math.round(wall() - t0);
@@ -1057,7 +1057,7 @@
       traceEvent('tool.ms', [String(fc && fc.name || '?'), d]);
     }
   }
-  async function runToolInner(fc, localDisplay = false) {
+  async function runToolInner(fc, localDisplay = false, batch = null) {
     const a = fc.args || {};
     // On the phone the transcriber sometimes hands back nothing while the model heard him clearly. The model may
     // repeat the customer's words in the call; the page still checks them against the same anchored patterns, so it
@@ -1097,9 +1097,14 @@
       traceEvent('search.q', [requestQuery.slice(0,40), (rawSaid || '').slice(0,40)]);
       if (!query) return { items: [] };
       if (explicit || spokenTypo) displaySearchStarted = true;
-      if (liveState.invoice) closeInvoice();
-      const seq = ++searchSeq;
-      offered = null; offeredGroup = []; offeredThisTurn = false; weightedOffer=false; lastHits.clear(); renderLive();
+      const isBatch = !!(batch && batch.count > 1);
+      const seq = isBatch ? batch.seq : ++searchSeq;
+      if (!isBatch || !batch.started) {
+        if (isBatch) batch.started = true;
+        offered = null; offeredGroup = []; offeredThisTurn = false; weightedOffer=false; lastHits.clear();
+        if (isBatch) liveState.hits = [];
+        renderLive();
+      }
       let result;
       try {
         // The shop he is standing in, when the page knows it: the cart's shop, or the shop of the last result. The
@@ -1137,17 +1142,29 @@
       // الحاجز الطبي: الـAPI بيرجّع escalate بصفر صفوف. الصفحة كانت بتاخد الصفوف بس وترمي escalate،
       // فكانت بتكمل بحث وتوري منتجات لحالة خطرة. دلوقتي الجملة بتوصل زي ما هي ومفيش صف ولا «أقرب حاجة».
       if (result.escalate) {
-        liveState.hits = []; lastHits.clear();
+        if (!isBatch) { liveState.hits = []; lastHits.clear(); }
         liveState.family = null;
         return { status: 'escalated', escalate: true, items: [],
           say: result.say || 'الحالة دي محتاجة دكتور. استشير دكتور قبل أي دوا.' };
       }
-      liveState.hits = result.items.filter(it => !it.approximate); lastHits.clear();
+      const thisHits = result.items.filter(it => !it.approximate);
+      if (isBatch) {
+        const merged = Array.isArray(liveState.hits) ? liveState.hits.slice() : [];
+        const seenIds = new Set(merged.map(x => Number(x.product_id)));
+        for (const it of thisHits) {
+          const pid = Number(it.product_id);
+          if (!seenIds.has(pid)) { merged.push(it); seenIds.add(pid); }
+        }
+        liveState.hits = merged;
+        batch.groups.push(thisHits);
+      } else {
+        liveState.hits = result.items.filter(it => !it.approximate); lastHits.clear();
+      }
       // كارت العيلة: الـWorker بيرجّعه في نفس رد البحث (`families`)، فمفيش طلب زيادة لكل كلمة اتقالت. الكارت
       // بيظهر بس لما العيلة فيها أكتر من صنف واحد من اللي على الشاشة - كارت لصنف لوحده ضوضاء.
       liveState.family = null;
-      if (liveState.hits.length && result.families) {
-        const shown = String((liveState.hits[0] || {}).name || '');
+      if (thisHits.length && result.families) {
+        const shown = String((thisHits[0] || {}).name || '');
         for (const [k, v] of Object.entries(result.families)) {
           if (!v || Number(v.count) < 2) continue;
           const mine = (v.sizes || []).some((n) => String(n) === shown);
@@ -1157,57 +1174,76 @@
       // A weight he said a moment ago still stands while he is choosing which row he meant: answering the
       // question with a brand name («ميزة») must not quietly turn a quarter kilo into a whole pack. It is
       // re-applied only to a row he was already shown for that same ask, and only until the offer is made.
-      const askedGrams = liveState.hits.map(p=>p.requested_grams).find(g=>g>0) || null;
-      if (!askedGrams && weightAsk) for (const it of liveState.hits) if (!it.requested_grams && weightAsk.ids.has(Number(it.product_id))) it.requested_grams = weightAsk.grams;
-      for (const it of liveState.hits) if (!spelling && !result.qtyQuestion && it.merchant_id != null && it.in_stock && it.price_egp != null && offerQuantity(it) != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
+      const askedGrams = thisHits.map(p=>p.requested_grams).find(g=>g>0) || null;
+      if (!askedGrams && weightAsk) for (const it of thisHits) if (!it.requested_grams && weightAsk.ids.has(Number(it.product_id))) it.requested_grams = weightAsk.grams;
+      for (const it of thisHits) if (!spelling && !result.qtyQuestion && it.merchant_id != null && it.in_stock && it.price_egp != null && offerQuantity(it) != null) lastHits.set(Number(it.product_id), Number(it.merchant_id));
       if (result.correction?.from === 'فيلكس' && result.correction?.to === 'فليكس') spelling={prompt:'ملقتش فيلكس، تقصد فليكس؟',q:'فليكس بخاخ',ready:localDisplay};
       // One clear family: the card is shown and the page says what it understood, instead of asking him first.
-      if (result.corrected?.to === 'فليكس' && (result.items || []).length) line('note', 'فهمتها فليكس. لو مش هو، قول مش هو.');
+      if (result.corrected?.to && (result.items || []).length) line('note', `فهمتها ${result.corrected.to}. لو مش هو، قول مش هو.`);
       // نفس اللي المتجر بيقوله: الكلمة اللي اتصلحت بتتقال قبل الصفوف، مش بدل ما تتقال. «سيفن» كان بيروح يدوّر
       // على كريم اسمه «ايجي سيفن» ويقوله كأنه هو اللي اتقال.
-      if (result.didYouMean?.to && liveState.hits.length) line('note', `هل تقصد ${result.didYouMean.to}؟`);
+      if (result.didYouMean?.to && thisHits.length) line('note', `هل تقصد ${result.didYouMean.to}؟`);
       // A near spelling of a drug name is offered as the storefront offers it: a «تقصد ده؟» card he answers, and
       // never a substitution made for him. «مش هو» drops it, and nothing is added until he says yes.
       const near = result.items.find(it => it.approximate);
-      if (!liveState.hits.length && near && !spelling) spelling = { prompt: `ملقتش «${String(heard || '').trim()}»، تقصد «${near.name}»؟`, q: near.name, ready: localDisplay };
+      if (!thisHits.length && near && !spelling) spelling = { prompt: `ملقتش «${String(heard || '').trim()}»، تقصد «${near.name}»؟`, q: near.name, ready: localDisplay };
       // A search that found nothing keeps the rows already drawn and adds its own empty batch, which is what the
       // page's own test requires: a miss marks itself as unavailable instead of wiping what he was looking at. What
       // fixes the trace's contradiction is the payload below - the model is told the rows still on screen.
-      resultBatches.push({query,items:liveState.hits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.',family:liveState.family});
+      resultBatches.push({query,items:thisHits,correction:!!spelling,error:result.error && 'مش قادرين نجيب نتيجة البحث دلوقتي. جرّب تاني.',family:liveState.family});
 
-      weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
-      const groups = Array.from({length:Math.min(6, Math.max(0,Number(result.askCount)||0))}, () => []);
-      for (const p of liveState.hits) if (Number.isInteger(p.ask_index) && groups[p.ask_index]) groups[p.ask_index].push(p);
-      // Two variants of one item are not two requested products. Only a complete,
-      // unambiguous match across distinct asks can be confirmed in one go.
-      if (!weightedOffer && groups.length > 1 && groups.length === result.askCount && groups.every(g => g.length === 1 && lastHits.has(Number(g[0].product_id)))) {
-        const ids = groups.map(g => Number(g[0].product_id));
-        if (new Set(ids).size === ids.length) offeredGroup = ids;
+      if (isBatch) {
+        batch.done = (batch.done || 0) + 1;
+        if (batch.done === batch.count) {
+          weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null);
+          const allSingle = batch.groups.length === batch.count && batch.groups.every(g => g.length === 1 && lastHits.has(Number(g[0].product_id)));
+          if (!weightedOffer && allSingle) {
+            const ids = batch.groups.map(g => Number(g[0].product_id));
+            if (new Set(ids).size === ids.length) offeredGroup = ids;
+          }
+          offered = !weightedOffer && !offeredGroup.length && lastHits.size === 1 ? [...lastHits.keys()][0] : null;
+          offeredThisTurn = !localDisplay;
+          renderLive(true);
+          if (!localDisplay && !spelling && (offered != null || offeredGroup.length)) announce(offerPrompt(), undefined, false);
+          if (cashReply) { const reply = cashReply; cashReply = null; announce(reply); }
+        } else {
+          renderLive(true);
+        }
+      } else {
+        weightedOffer = liveState.hits.some(p=>p.requested_grams && offerQuantity(p)==null) || (!liveState.hits.some(p=>p.requested_grams) && /(?:ربع|نص|نصف|تلت|نصفين|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?)\s*(?:كيلو|كجم|جرام)(?![\p{L}])/u.test(heard));
+        const groups = Array.from({length:Math.min(6, Math.max(0,Number(result.askCount)||0))}, () => []);
+        for (const p of liveState.hits) if (Number.isInteger(p.ask_index) && groups[p.ask_index]) groups[p.ask_index].push(p);
+        // Two variants of one item are not two requested products. Only a complete,
+        // unambiguous match across distinct asks can be confirmed in one go.
+        if (!weightedOffer && groups.length > 1 && groups.length === result.askCount && groups.every(g => g.length === 1 && lastHits.has(Number(g[0].product_id)))) {
+          const ids = groups.map(g => Number(g[0].product_id));
+          if (new Set(ids).size === ids.length) offeredGroup = ids;
+        }
+        offered = !weightedOffer && lastHits.size === 1 && !(result.askCount > 1) ? [...lastHits.keys()][0] : null;
+        // The weight stays live only while the choice is still open. Once an offer names the weight, the offer
+        // itself carries it, and a new sentence starts from whatever he says next.
+        weightAsk = askedGrams && !offered && !offeredGroup.length
+          ? { grams: askedGrams, ids: new Set(liveState.hits.map(p=>Number(p.product_id))) }
+          : null;
+        offeredThisTurn = !localDisplay;
+        renderLive(true);
+        // The page still speaks its own lines - the offer question, the spelling question, the cashback answer - but the
+        // decision to speak them comes from the tool that produced the result, never from matching his sentence.
+        if (!localDisplay && !spelling && (offered != null || offeredGroup.length)) announce(offerPrompt(), undefined, false);
+        if (!localDisplay && spelling && !spelling.ready) { spelling.ready = true; announce(spelling.prompt, undefined, false); }
+        if (cashReply) { const reply = cashReply; cashReply = null; announce(reply); }
+        if (localDisplay && spelling) announce(spelling.prompt, undefined, false);
+        if (localDisplay && !spelling && result.qtyQuestion) announce(result.qtyQuestion, undefined, false);
+        if (localDisplay && !spelling && !result.qtyQuestion && result.onRequest) announce(`موجود بس سعره عند الطلب، الصيدلي بيأكده: ${liveState.hits.map(p=>p.name).join('، ')}`, undefined, false);
+        if (localDisplay && !spelling && !result.qtyQuestion && !result.onRequest) announce(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
       }
-      offered = !weightedOffer && lastHits.size === 1 && !(result.askCount > 1) ? [...lastHits.keys()][0] : null;
-      // The weight stays live only while the choice is still open. Once an offer names the weight, the offer
-      // itself carries it, and a new sentence starts from whatever he says next.
-      weightAsk = askedGrams && !offered && !offeredGroup.length
-        ? { grams: askedGrams, ids: new Set(liveState.hits.map(p=>Number(p.product_id))) }
-        : null;
-      offeredThisTurn = !localDisplay;
-      renderLive(true);
-      // The page still speaks its own lines - the offer question, the spelling question, the cashback answer - but the
-      // decision to speak them comes from the tool that produced the result, never from matching his sentence.
-      if (!localDisplay && !spelling && (offered != null || offeredGroup.length)) announce(offerPrompt(), undefined, false);
-      if (!localDisplay && spelling && !spelling.ready) { spelling.ready = true; announce(spelling.prompt, undefined, false); }
-      if (cashReply) { const reply = cashReply; cashReply = null; announce(reply); }
-      if (localDisplay && spelling) announce(spelling.prompt, undefined, false);
-      if (localDisplay && !spelling && result.qtyQuestion) announce(result.qtyQuestion, undefined, false);
-      if (localDisplay && !spelling && !result.qtyQuestion && result.onRequest) announce(`موجود بس سعره عند الطلب، الصيدلي بيأكده: ${liveState.hits.map(p=>p.name).join('، ')}`, undefined, false);
-      if (localDisplay && !spelling && !result.qtyQuestion && !result.onRequest) announce(offerPrompt() || (result.error ? 'مش قادر أجيب نتيجة البحث دلوقتي.' : 'مش لاقي الصنف ده عندنا.'), undefined, false);
       // Only the rows he can actually act on go back to the model. A row the shelf matched approximately is a
       // suggestion, never a candidate: it is named here so the model can offer it, and the page will refuse to add it
       // until he says that is the one.
-      return { ...result, items: liveState.hits.map(({ merchant_id, ...rest }) => rest),
+      return { ...result, items: thisHits.map(({ merchant_id, ...rest }) => rest),
         // The same rows, in the same order, as the screen is drawing them: the model was answering about a search whose
         // results were never on screen, so its «مش موجود» contradicted what he could see.
-        on_screen: liveState.hits.length, screen_names: liveState.hits.slice(0, 6).map((p) => p.name),
+        on_screen: liveState.hits.length, screen_names: liveState.hits.slice(0, 12).map((p) => p.name),
         suggested: spelling ? String(spelling.prompt || '') : undefined };
     }
     // A read the model asks for is a fresh read, and with the invoice on screen it is also the retry he asked for.
@@ -1236,7 +1272,14 @@
       if (checkout) return { status: 'checkout_in_progress', opened: false };
       if (appActedNow()) return { status: 'already_handled_by_app', opened: true };
       toolActed = true; toolActedAt = Date.now(); modelExec('show_invoice');
+      const warm = window.basketQuote && window.basketQuote.peek(checkoutCart(), false);
       try { void readCart(true)?.catch?.(() => {}); } catch (e) {}
+      if (warm && warm.stores) {
+        const itemsCount = warm.stores.reduce((s, st) => s + ((st.lines || []).length), 0);
+        return { status: 'opening', opened: true, silent: true, items_count: itemsCount,
+          total_egp: (warm.cash_to_pay ?? (warm.subtotal + warm.delivery_fee)) / 100,
+          cashback_egp: Number(warm.new_cashback || 0) / 100 };
+      }
       return { status: 'opening', opened: true, silent: true };
     }
     if (fc.name === 'place_order') {
@@ -1377,7 +1420,7 @@
       toolActed = true; toolActedAt = Date.now();
       const before = Object.keys(localCart()?.i || {}).length;
       modelExec('remove_from_cart');
-      removeFromSpeech(intent, !!liveState.invoice);
+      removeFromSpeech(intent, !!liveState.invoice, Number(a.product_id) || null);
       const removed = Object.keys(localCart()?.i || {}).length < before;
       if (removed && liveState.invoice) void readCart(true, false, true);   // the open invoice re-prices without the row
       return { status: removed ? 'removed' : 'not_in_cart', removed };
@@ -1486,13 +1529,40 @@
     if (m.setupComplete) { traceEvent('socket.setup'); gotSetup = true; clearTimeout(setupTimer); setState('اتكلم عادي'); await startMic(primedMic); return; }
     if (m.goAway) { setState('الجلسة هتتقفل بعد شوية، اضغط المايك تاني لو وقفت'); return; }
     if (m.toolCall) {
-      const responses = [];
-      for (const fc of (m.toolCall.functionCalls || [])) {
+      const fcs = m.toolCall.functionCalls || [];
+      const READ_ONLY = new Set(['search_products', 'read_cart', 'read_cashback']);
+      const searchCount = fcs.filter((fc) => fc && fc.name === 'search_products').length;
+      const searchBatch = searchCount > 1 ? { seq: ++searchSeq, count: searchCount, done: 0, started: false, groups: [] } : null;
+      const runOne = async (fc) => {
         let out;
-        try { out = await runTool(fc); } catch (e) { out = { error: 'tool_failed' }; try { console.error('[live] tool', fc.name, e); } catch (_) {} }
+        try { out = await runTool(fc, false, fc.name === 'search_products' ? searchBatch : null); }
+        catch (e) { out = { error: 'tool_failed' }; try { console.error('[live] tool', fc.name, e); } catch (_) {} }
         // What the tool answered, so a refusal is visible in the next diagnostic instead of guessed at.
         traceEvent('tool.result', [fc.name, String((out && (out.status || out.error)) || 'ok')]);
-        responses.push({ id: fc.id, name: fc.name, response: out });
+        return { id: fc.id, name: fc.name, response: out };
+      };
+      const responses = new Array(fcs.length);
+      let idx = 0;
+      while (idx < fcs.length) {
+        if (fcs[idx] && READ_ONLY.has(fcs[idx].name)) {
+          const start = idx;
+          while (idx < fcs.length && fcs[idx] && READ_ONLY.has(fcs[idx].name)) idx++;
+          const batchRes = await Promise.all(fcs.slice(start, idx).map(runOne));
+          for (let k = 0; k < batchRes.length; k++) responses[start + k] = batchRes[k];
+        } else {
+          responses[idx] = await runOne(fcs[idx]);
+          idx++;
+        }
+      }
+      if (searchBatch && !liveState.invoice && !checkout && searchBatch.seq === searchSeq) {
+        const finalCount = (liveState.hits || []).length;
+        const finalNames = (liveState.hits || []).slice(0, 12).map((p) => p.name);
+        for (const r of responses) {
+          if (r && r.name === 'search_products' && r.response && !r.response.error && r.response.status !== 'search_superseded') {
+            r.response.on_screen = finalCount;
+            r.response.screen_names = finalNames;
+          }
+        }
       }
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
       return;
@@ -1546,21 +1616,40 @@
   let appActedAt = 0;
   const appActedNow = () => Date.now() - appActedAt < 4000;
   const noteAppActed = () => { appActedAt = Date.now(); };
-  function removeFromSpeech(intent, silent = false) {
+  function removeFromSpeech(intent, silent = false, preferredPid = null) {
     const c = localCart();
     if (!c || !intent || checkout) return;
     const Q = window.basketQuote.peek(checkoutCart(), false);
     const identify = s => normalizeVoice(s).split(' ').map(w=>w.replace(/^ال(?=.{2})/u,'')).join(' ');
     const wanted = identify(intent.target);
+    const wantedToks = wanted ? wanted.split(' ').filter(Boolean) : [];
     const candidates = cartLines().map(l => {
       const p = basketCards.get(l.key) || Q?.stores.find(st=>Number(st.id)===l.merchant_id)?.lines.find(x=>x.product_id===l.product_id && (x.variant_id||null)===l.variant_id);
       return {...l, name:p ? productWords(p).title : (typeof localLine === 'function' ? localLine(l.key,l.qty).name : '')};
     });
-    const matching = candidates.filter(l => {
+    let matching = candidates.filter(l => {
       if (!wanted) return l.key === lastAddedKey;
       const name=identify(l.name);
       return name===wanted || name.startsWith(wanted+' ');
     });
+    if (matching.length !== 1 && preferredPid) {
+      const byPid = candidates.filter(l => Number(l.product_id) === Number(preferredPid));
+      if (byPid.length === 1) {
+        if (!wanted) {
+          if (byPid[0].key === lastAddedKey) matching = byPid;
+        } else {
+          const nameToks = identify(byPid[0].name).split(' ').filter(Boolean);
+          if (wantedToks.length && wantedToks.every(w => nameToks.includes(w))) matching = byPid;
+        }
+      }
+    }
+    if (matching.length !== 1 && wantedToks.length) {
+      const byWord = candidates.filter(l => {
+        const nameToks = identify(l.name).split(' ').filter(Boolean);
+        return wantedToks.every(w => nameToks.includes(w));
+      });
+      if (byWord.length === 1) matching = byWord;
+    }
     if (matching.length !== 1) { if (!silent) announce('مفيش صنف اتشال. قول اسم الصنف بالتحديد.'); return; }
     const row=matching[0];
     delete c.i[row.key]; basketCards.delete(row.key);
@@ -1675,15 +1764,15 @@
   const isConfirm = (text) => { const t = normalizeVoice(text); return confirmWords.test(t) || confirmAny.test(t) || yesOnly.test(t); };
   const offerReject = /^(?:لا|لأ|لاء|لا شكرا|لا مش (?:عايز|عاوز)(?:ه|ها)?|مش (?:عايز|عاوز)(?:ه|ها)?|مش محتاج(?:ه|ها)?)$/u;
   const offerAccept = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|اوك|طيب) )?(?:(?:ضيف|اضيف|هات|خد|عايز|عاوز)(?:ه|ها|هولي|لي)?(?: (?:ده|دي))?(?: (?:لل|(?:في|علي) ال)(?:فاتوره|سله))?|ايوه|اه|نعم|ماشي|تمام|اوكي|اوك)$/u;
-  const pluralAnswer = /^(?:(?:ايوه|اه|تمام|ماشي) )?(?:ضيفهم|ضفهم|اضيفهم|اضفهم|ضيفهوم|ضفهم كلهم|ضيفهم كلهم|ضيف الاتنين|ضف الاتنين|ضيف دول|حطهم|حطهم في السله)(?: (?:في السله|للفاتوره|للسله))?$/u;
+  const pluralAnswer = /^(?:(?:ايوه|اه|تمام|ماشي) )?(?:ضيفهم|ضفهم|اضيفهم|اضفهم|ضيفهوم|ضفهم كلهم|ضيفهم كلهم|ضيف الاتنين|ضف الاتنين|ضيف التلاته|ضف التلاته|ضيف الثلاثه|ضف الثلاثه|ضيف الكل|ضف الكل|ضيف دول|حطهم|حطهم كلهم|حطهم في السله)(?: (?:في السله|للفاتوره|للسله))?$/u;
   const offerAnswer = { test: (x) => offerAccept.test(x) || offerReject.test(x) || pluralAnswer.test(x) };
   const isOfferAnswer = phrase => offerAnswer.test(phrase);
   // «Add» spoken by the customer. A verb that merely appears somewhere in the sentence is not enough: a negation
   // («ماتضيفش الرز»، «لا تضيف حاجة»، «مش عايز اضيف») or a question («هات سعر اللبن»، «هاتلي الكاش باك») must not fill
   // the basket. The verb opens the sentence (after a yes or an «I want to»), and a negation or a question word
   // anywhere vetoes it.
-  const addVerb = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|طيب|يلا) )?(?:(?:عايز|عاوز|ممكن|تقدر|اقدر) )?ت?(?:ضيف|اضيف|ضف|اضف|هات|حط|خد)(?:ه|ها|هم|هولي|لي)?(?: .+)?$/u;
-  const notAnAdd = /(?:^| )(?:لا|لأ|لاء|مش|بلاش|من غير)(?: |$)|(?:^| )(?:ما|م)ت?(?:ضيف|ضف|اضيف|اضف|حط|هات|خد)\S*ش(?: |$)|سعر|بكام|بكم|كاش ?باك|فين|وريني|ورني|اعرض|اشوف|هل |ليه|ايه |امتي/u;
+  const addVerb = /^(?:(?:ايوه|اه|نعم|ماشي|تمام|اوكي|طيب|يلا) )?(?:(?:عايز|عاوز|ممكن|تقدر|اقدر) )?ت?(?:ضيف|اضيف|ضف|اضف|هات|حط|خد|جيب|جب|ابعت|ادين|اطلب)(?:ه|ها|هم|هولي|هالي|ي|لي)?(?: .+)?$/u;
+  const notAnAdd = /(?:^| )(?:لا|لأ|لاء|مش|بلاش|من غير)(?: |$)|(?:^| )(?:ما|م)ت?(?:ضيف|ضف|اضيف|اضف|حط|هات|خد|جيب|جب|ابعت|ادين|اطلب)\S*ش(?: |$)|سعر|بكام|بكم|كاش ?باك|فين|وريني|ورني|اعرض|اشوف|هل |ليه|ايه |امتي/u;
   // What the model is told after place_order, decided from what the page actually did rather than from the fact that
   // the call happened. A blocked preparation is the block's own sentence (write the address, the basket is empty), an
   // armed invoice is the prompt for his yes, and anything still preparing is told to wait - the old answer said

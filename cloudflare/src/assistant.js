@@ -908,9 +908,8 @@ export function dailyScanCap(env) {
 // Was a module-level flag, and a Worker isolate serves many requests at once: a cheap call set it for every
 // other request in the same isolate until it was reset, so the same question answered mode=search on one tap and
 // mode=question on the next. It belongs to the request, so it lives on env.
-let CHEAP_SEARCH = false;
-export async function reserveFullScan(env, key) {
-  if ((env && env.__cheap) || CHEAP_SEARCH) return false;
+export async function reserveFullScan(env, key, cheap = false) {
+  if (cheap || (env && env.__cheap)) return false;
   if (!fullScanAllowed(env, key)) return false;
   const cap = dailyScanCap(env);
   if (cap === 0) return false;
@@ -934,7 +933,7 @@ export function noteFullScanMiss(key) {
   if (SCAN.misses.size > 500) SCAN.misses.clear();
   SCAN.misses.set(key, Date.now());
 }
-async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact) {
+async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact, cheap = false) {
   if (ids === undefined) {
     const cand = await ftsIds(env, seg);
     ids = cand.ids;
@@ -967,17 +966,17 @@ async function searchSegment(env, seg, limit, onlyMerchant, sector, sym, want, p
     const sem = await semRescue(env, seg, limit, sector, onlyMerchant).catch(() => null);
     return sem && sem.length ? sem : r;
   };
-  if (ids && ids.length) return withSem(await searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact));
+  if (ids && ids.length) return withSem(await searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact, cheap));
   const key = ['seg', norm(seg), onlyMerchant || '', sector || '', sym && sym.terms ? sym.terms.join(',') : '', pruned ? 1 : 0, relaxed ? 1 : 0].join('|');
   if (scanKnownMiss(env, key)) return [];
-  const res = await searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact);
+  const res = await searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact, cheap);
   // **الفشل مش فشل لو إحنا ماجربناش:** رفض الميزانية مابيتسجّلش كـ«مفيش نتايج».
   if (res && res._budget) return res;
   if (!(res && res.length) && !(res && res.ambiguous)) noteFullScanMiss(key);
   return withSem(res);
 }
 
-async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact) {
+async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, want, pruned, relaxed, ids, exact, cheap = false) {
   // The candidates for this ask, worked out once per call when the caller does not hold them: a rewritten
   // ask (a typo fixed, a colour set aside) is a different ask and needs its own.
   if (ids === undefined) {
@@ -1018,15 +1017,15 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
       const verdict = new Map();
       let indexed = await triAvailable(env);
       if (indexed) {
-        for (const t of probes) {
-          const v = await triExists(env, variants(t));
+        const probeRes = await Promise.all(probes.map(async (t) => [t, await triExists(env, variants(t))]));
+        for (const [t, v] of probeRes) {
           if (v === null) { indexed = false; break; }
           verdict.set(t, v);
         }
       }
       if (indexed) {
         probes.forEach((t) => { if (!verdict.get(t)) unknown.push(t); });
-      } else if (await reserveFullScan(env, 'probe|' + probes.join(','))) {
+      } else if (await reserveFullScan(env, 'probe|' + probes.join(','), cheap)) {
         const cols = probes.map((t, i) => {
           const vs = variants(t);
           return `MAX(CASE WHEN ${vs.map(() => `(${NAMEX.replace(/p\.name_ar/g, 'name_ar')} LIKE ? OR name_en LIKE ?)`).join(' OR ')} THEN 1 ELSE 0 END) AS t${i}`;
@@ -1226,7 +1225,7 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
   const readRows = async (sqlText) => {
     // **ميزانية الفحص مش «مفيش منتجات» (جيمناي ٢١ ديسمبر):** لما الرفض يحصل، النتيجة بترجع
     // فاضية بنفس شكل «مفيش صفوف» — فالمستدعي بيقول للعميل «مش موجود». العلامة `_budget` بتفرّق.
-    if (!idArgs.length && !(await reserveFullScan(env, 'sql|' + sqlText.length + '|' + args.join('|')))) {
+    if (!idArgs.length && !(await reserveFullScan(env, 'sql|' + sqlText.length + '|' + args.join('|'), cheap))) {
       const out = [];
       out._budget = true;
       return { results: out, _budget: true };
@@ -1588,7 +1587,7 @@ function asksOf(q) {
     // (١) الواو المضعّفة «وو…» مش عطف أبدًا («وودجج» ماركة)، (٢) «ونص/ونصف/وربع/وتلت»
     // بعد وحدة وزن هي كسر في نفس الكمية مش بند جديد.
     .flatMap((x) => {
-      const WUNIT = /^(كيلو|كيلوجرام|كيلوغرام|كجم|كج)$/u;
+      const WUNIT = /^(كيلو|كيلوجرام|كيلوغرام|كجم|كج|لتر|ليتر)$/u;
       const FRAC = /^(ونص|ونصف|وربع|وتلت)$/u;
       const w = x.split(/\s+/u).filter(Boolean);
       const out = [];
@@ -1597,7 +1596,7 @@ function asksOf(q) {
         const t = w[i], prev = w[i - 1] || '';
         const isConj = i > 0 && /^و(?=[\p{L}\p{Nd}])/u.test(t) && !/^وو/u.test(t)
           && !(CATSET.has(norm(t)) && !CATSET.has(norm(t.slice(1))))
-          && !(FRAC.test(t) && WUNIT.test(prev));
+          && !(FRAC.test(norm(t)) && WUNIT.test(norm(prev)));
         if (isConj) { if (cur.length) out.push(cur.join(' ')); cur = [t.slice(1)]; }
         else cur.push(t);
       }
@@ -2102,7 +2101,6 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     if (!_aliasNote || !rs || !rs.length) return rs;
     return Object.assign(rs.map((r) => ({ ...r, _fix: r._fix || _aliasNote, _alias: _aliasNote })), {});
   };
-  if (opts.cheap) { CHEAP_SEARCH = true; env.__cheap = true; }
   try {
     const rows = await searchProductsInner(env, q, limit, opts);
     // The retry that re-worded the question is gone. What is left is one fallback on the name key, where the units and
@@ -2206,8 +2204,8 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
       if (sem && sem.length) return withAlias(sem);
     }
     return withAlias(rows);
-  } finally {
-    CHEAP_SEARCH = false; if (env) env.__cheap = false;
+  } catch (err) {
+    throw err;
   }
 }
 async function searchProductsInner(env, q, limit = 6, opts = {}) {
@@ -2250,19 +2248,20 @@ async function searchProductsInner(env, q, limit = 6, opts = {}) {
     const merged = [...new Set((await siteIndexIds(env, toks, 300)) || [])];
     return merged.length ? merged : null;
   };
-  for (let i = 0; i < parts.length; i++) {
+  const cheap = !!opts.cheap;
+  const partResults = await Promise.all(parts.map(async (part) => {
     // A question that names a unit asks the name key first, where the unit is already out, so the row he named is
     // found by the words he used and not by the pack size the shelf writes it with. It is a first pass, not a gate:
     // when it finds nothing the search falls through to the same index and the same full read as before.
     const keyIds = opts.__keyIds || null;
-    const siteIds = keyIds ? null : await siteIdsFor(parts[i]);
+    const siteIds = keyIds ? null : await siteIdsFor(part);
     // The candidate ids belong to the ask they came from: one sentence's words must not narrow another
     // sentence's shelf. «وحاجة ساقعة للعيال» is answered by the drinks shelf, and the milk and the eggs it
     // was said with are in no drink's name.
-    const found = keyIds ? { ids: keyIds, exact: false } : siteIds ? { ids: siteIds, exact: false } : await ftsIds(env, parts[i]);
+    const found = keyIds ? { ids: keyIds, exact: false } : siteIds ? { ids: siteIds, exact: false } : await ftsIds(env, part);
     const ids = found.ids;
-    const want = quantityOf(parts[i]);
-    let res = await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, ids, found.exact);
+    const want = quantityOf(part);
+    let res = await searchSegment(env, part, limit, null, sectorFor(part), null, want, false, false, ids, found.exact, cheap);
     // The index is a shortcut, never a gate: if it narrowed the search to nothing, the full scan answers.
     // That is only true of an index that can miss a word - the trigram one answers the same question the
     // LIKE does, so an empty result from it is the answer, not a reason to read the catalogue again.
@@ -2270,17 +2269,21 @@ async function searchProductsInner(env, q, limit = 6, opts = {}) {
     let fullRes = null;
     // A whole-catalogue read costs a second and a half on a miss. The voice route asks for a cheap search instead and
     // answers a miss from the consonant index, which is a lookup; the assistant's own path keeps the full read.
-    const fullRead = async () => (opts.cheap ? [] : (fullRes = fullRes || await searchSegment(env, parts[i], limit, null, sectorFor(parts[i]), null, want, false, false, null)));
+    const fullRead = async () => (cheap ? [] : (fullRes = fullRes || await searchSegment(env, part, limit, null, sectorFor(part), null, want, false, false, null, false, cheap)));
     if (!res.length && ids && !found.exact) res = await fullRead();
     // A strength said without its unit is decided by the rows, and the index can narrow the search to another
     // strength before the rows are seen: "ارموويك 50" came back as the 150 mg row that way. When no row in
     // hand carries the number he said, the part is searched again without the index, so the strength he named
     // is looked for instead of a different one being accepted in its place.
-    const bareWant = bareStrengthIn(parts[i]);
+    const bareWant = bareStrengthIn(part);
     if (ids && !found.exact && bareWant && !res.some((r) => strengthIsTheName(r, bareWant.value))) {
       const full = await fullRead();
       if (full.length) res = full;
     }
+    return { res, want };
+  }));
+  for (let i = 0; i < partResults.length; i++) {
+    const { res, want } = partResults[i];
     if (res.ambiguous) { ambiguous = ambiguous || res.ambiguous; }
     for (const r of res) {
       if (seen.has(r.id)) continue;
@@ -3027,13 +3030,19 @@ async function saveCart(env, caller, lines, merchantId) {
         .bind(id, uid || null, dev || null, merchantId).run();
       cart = { id };
     }
-    await env.DB.prepare('DELETE FROM cart_items WHERE cart_id=?').bind(cart.id).run();
-    for (const l of (lines || []).slice(0, 12)) {
+    const delStmt = env.DB.prepare('DELETE FROM cart_items WHERE cart_id=?').bind(cart.id);
+    const insStmts = (lines || []).slice(0, 12).map((l) => {
       const qty = Math.max(0.05, Math.min(20, Number(l.qty) || 1));
-      await env.DB.prepare(
+      return env.DB.prepare(
         `INSERT INTO cart_items (cart_id, product_id, variant_id, qty, unit_price_cents)
          SELECT ?, id, NULL, ?, price_cents FROM products WHERE id=?`
-      ).bind(cart.id, qty, Number(l.product_id)).run();
+      ).bind(cart.id, qty, Number(l.product_id));
+    });
+    if (typeof env.DB.batch === 'function') {
+      await env.DB.batch([delStmt, ...insStmts]);
+    } else {
+      await delStmt.run();
+      for (const s of insStmts) await s.run();
     }
     return true;
   } catch (e) {
@@ -3455,7 +3464,8 @@ async function orderWithTools(env, query, rows, ctx) {
     }
     return { ok: false, down: !!r.down };
   });
-  if (!run || !made.cart.size()) return null;
+  const didRemove = !!(run && (run.trace || []).some((t) => t.name === 'remove_from_cart' && t.result && t.result.removed === true));
+  if (!run || (!made.cart.size() && !didRemove)) return null;
   return {
     order: { reply: String(run.text || '').trim(), items: made.cart.lines(), recommendations: [], model: run.model, usage: run.usage || null },
     rows: [...made.byId.values()],
@@ -4742,10 +4752,17 @@ async function respondCore(env, q, pending, caller, appCart) {
   // The storefront only promotes a spelling when the question IS the brand, and the sentence's own order puts the
   // strip before the box. The sentence is read word by word here instead: the word the list resolves answers the
   // whole turn, and the rows are the list's order, so the line is the row the card draws.
-  for (const w of itemWords(query).map(norm).filter((x) => x && x.length >= 4).slice(0, 4)) {
-    const one = {};
-    const rows = await searchProducts(env, w, 12, { brandOut: one });
-    if (one.brand && rows.length) { brand = one.brand; hits = rows; break; }
+  if (!brand && env && env.SEARCH_CORE === '1') {
+    const brandWords = itemWords(query).map(norm).filter((x) => x && x.length >= 4).slice(0, 4);
+    if (brandWords.length) {
+      const checked = await Promise.all(brandWords.map(async (w) => {
+        const one = {};
+        const rows = await searchProducts(env, w, 12, { brandOut: one });
+        return { brand: one.brand, rows };
+      }));
+      const found = checked.find((c) => c.brand && c.rows.length);
+      if (found) { brand = found.brand; hits = found.rows; }
+    }
   }
   // **الباب التالت (كيرلس، ٢١ ديسمبر): قبل أي جملة «مفيش».** البحث بيرجّع صفوف وكلها تخمين
   // (`_approx`)، والسلة بتقع فبيرد «مفيش … عندنا» على نية معروفة. مقيس: «حاجة للفيتامينات» و
@@ -4913,30 +4930,34 @@ async function respondCore(env, q, pending, caller, appCart) {
   if (multiParts.length >= 2) {
     const found = [];
     const gone = [];
-    for (const pt of multiParts) {
+    const partLookups = await Promise.all(multiParts.map(async (pt) => {
       const ws = itemWords(pt).map(norm).filter(Boolean);
-      let row = (hits || []).find((h) => {
+      let row = null;
+      let bestScore = 0;
+      for (const h of (hits || [])) {
         const n = norm(String(h.name_ar || ''));
-        return ws.length > 0 && ws.some((w) => n.includes(w));
-      });
-      if (!row) {
-        try {
-          const rs = await searchProducts(env, pt, 3, { cheap: true });
-          row = (rs || [])[0];
-        } catch (e) { row = null; }
+        if (!ws.length) break;
+        const matched = ws.filter((w) => n.includes(w)).length;
+        if (!matched) continue;
+        // Prefer rows covering all words of this part, then highest word count.
+        const score = matched * 10 + (matched === ws.length ? 5 : 0);
+        if (score > bestScore) { bestScore = score; row = h; }
       }
-      // How clear this part is decides who acts: a row the search already matched, or a single candidate whose
-      // name carries every word he said, is clear; anything else is a question about that part alone.
-      const ws0 = itemWords(pt).map(norm).filter(Boolean);
-      let isClear = !!row;
-      if (!row) {
+      let isClear = !!row && ws.length > 0 && ws.every((w) => norm(String(row.name_ar || '')).includes(w));
+      if (!row || !isClear) {
         try {
           const rs = (await searchProducts(env, pt, 3, { cheap: true })) || [];
-          row = rs[0];
-          const nm = norm(String((row && row.name_ar) || ''));
-          isClear = !!row && (rs.length === 1 || (ws0.length > 0 && ws0.every((w) => nm.includes(w))));
-        } catch (e) { row = null; isClear = false; }
+          if (rs.length) {
+            const top = rs[0];
+            const nm = norm(String((top && top.name_ar) || ''));
+            const topClear = rs.length === 1 || (ws.length > 0 && ws.every((w) => nm.includes(w)));
+            if (!row || topClear) { row = top; isClear = topClear; }
+          }
+        } catch (e) { if (!row) isClear = false; }
       }
+      return { pt, row, isClear };
+    }));
+    for (const { pt, row, isClear } of partLookups) {
       if (row && !found.some((f) => String(f.product_id) === String(row.id))) {
         found.push({ product_id: row.id, merchant_id: row.merchant_id, name: row.name_ar,
           price: Number(row.price_cents) || 0, cashback_bp: Number(row.cashback_bp) || 0,
@@ -4967,12 +4988,12 @@ async function respondCore(env, q, pending, caller, appCart) {
     if (!(env && env.GEMINI_API_KEY) && saysAdd(query) && clear.length) {
       const items = clear.map((f) => ({ product_id: f.product_id, name: f.name, qty: f.qty, merchant_id: f.merchant_id,
         price: f.price, line_total: Math.round(f.price * f.qty) }));
-      await saveCart(env, caller, items.map((i) => ({ product_id: i.product_id, qty: i.qty })), items[0].merchant_id);
+      const [, octx] = await Promise.all([
+        saveCart(env, caller, items.map((i) => ({ product_id: i.product_id, qty: i.qty })), items[0].merchant_id),
+        orderContext(env, caller).catch(() => null),
+      ]);
       const goods = items.reduce((a, i) => a + i.line_total, 0);
-      // The delivery price belongs to the request context, which is built further down this function: read it
-      // when it is there, and say nothing about it when it is not - a made-up delivery figure is worse than none.
-      let delivery = 0;
-      try { delivery = ctx && ctx.pass ? 0 : Number((ctx && ctx.delivery_fee) || 0); } catch (e) { delivery = 0; }
+      const delivery = octx && octx.pass ? 0 : Number((octx && octx.delivery_fee) || 0);
       const cashback = clear.reduce((a, f) => a + Math.floor((Math.round(f.price * f.qty) * (f.cashback_bp || 0)) / 10000), 0);
       const ask = unsure.length ? ` ومحتاج أتأكد من ${unsure.map((f) => f.ask).join(' و')}: تقصد إيه بالظبط؟` : '';
       const missNote = gone.length ? ` وملقتش ${gone.join(' و')}.` : '';
@@ -5113,7 +5134,7 @@ async function respondCore(env, q, pending, caller, appCart) {
       ? ` وهيرجعلك ${money(inv.cashback)} جنيه على المحفظة.` : '';
     // جدول النية في مسار الأدوات كمان (ده المسار اللي الموديل بيشتغل فيه): نفس السطر، ونفس القاعدة —
     // الصيدلية ملهاش سطر وملهاش صفوف.
-    const semTool = await semLookup(env, query);
+    const semTool = sem;
     const semToolOk = !!(semTool && semTool.section && (await semSector(env, semTool.ids)) !== 'pharmacy');
     const semPre = semToolOk ? `القسم: ${semTool.section}. ` : '';
     return {
