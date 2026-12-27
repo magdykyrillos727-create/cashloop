@@ -30,21 +30,42 @@ from _prodguard import require_prod, strip_flags
 
 
 def load_from_d1():
-    """Every product row the shelf is built from, straight from the live database."""
+    """Every product row the shelf is built from, straight from the live database (paginated to stay under D1 response limits)."""
+    import time
     env = dict(os.environ)
     token = os.path.expanduser('~/.vault/cloudflare-api-token-cashloop-pages-deploy-b3a01f/password')
     if os.path.exists(token) and not env.get('CLOUDFLARE_API_TOKEN'):
         env['CLOUDFLARE_API_TOKEN'] = open(token).read().strip()
     env.setdefault('CLOUDFLARE_ACCOUNT_ID', '219423902723dc3f9f042ebc8a9d6516')
-    sql = 'SELECT id, name_ar, price_cents, hidden FROM products'
-    p = subprocess.run(['npx', '--yes', 'wrangler@3.114.0', 'd1', 'execute', 'cashloop', '--remote', '--json',
-                        '--command=' + sql], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                       env=env, capture_output=True, text=True)
-    i = p.stdout.find('[')
-    if i < 0:
-        raise SystemExit('could not read the catalogue: ' + (p.stderr or p.stdout)[:300])
-    obj, _ = json.JSONDecoder().raw_decode(p.stdout[i:])
-    return obj[0]['results']
+    cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    all_rows = []
+    last_id = -1
+    batch_size = 20000
+    while True:
+        sql = f'SELECT id, name_ar, price_cents, hidden FROM products WHERE id > {last_id} ORDER BY id LIMIT {batch_size}'
+        batch = None
+        last_err = ''
+        for attempt in range(3):
+            p = subprocess.run(['npx', '--yes', 'wrangler@3.114.0', 'd1', 'execute', 'cashloop', '--remote', '--json',
+                                '--command=' + sql], cwd=cwd, env=env, capture_output=True, text=True)
+            try:
+                obj = json.loads(p.stdout)
+                if isinstance(obj, list) and obj and isinstance(obj[0], dict) and 'results' in obj[0]:
+                    batch = obj[0]['results']
+                    break
+                last_err = json.dumps(obj)[:300]
+            except Exception:
+                last_err = (p.stderr or p.stdout)[-300:]
+            time.sleep(2 * (attempt + 1))
+        if batch is None:
+            raise SystemExit('could not read the catalogue from D1: ' + last_err)
+        if not batch:
+            break
+        all_rows.extend(batch)
+        last_id = max(int(r['id']) for r in batch)
+        if len(batch) < batch_size:
+            break
+    return all_rows
 
 
 def built_prices(out_dir):
