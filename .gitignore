@@ -12,7 +12,9 @@ __pycache__/
 # the handover archive is built by handover/build_release.sh and attached to the release, not committed
 dist/
 
-# شرائح بنك الأسئلة (٢٥٦ شريحة) — كانت مستثناة، وبقت متكومنة ٢٧ ديسمبر عشان أي جهاز يشغّل القياس من غير تسليم يدوي.
-# بتتفك في البناء وتتنشر في out/. 53 ميجا خام مش متكومتين بقرار الوالد.
+# شرائح بنك الأسئلة (٢٥٦ شريحة): الأصل المضغوط المتكومن هو reference/qbank/qbank-hash256.tar.gz
+# (٧.٧٨ ميجا). الشرائح المفكوكة (٥٣ ميجا) مش متكومنة — تفكها لو احتجتها للقياس:
+#   tar -xzf reference/qbank/qbank-hash256.tar.gz -C cloudflare/data
+cloudflare/data/qbank/
 cloudflare/bench/catalog.json
 cloudflare/pkg/
