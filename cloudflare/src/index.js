@@ -1,5 +1,5 @@
 import { placeOrder, markDelivered, cancelOrder, returnOrder, adoptGuestWallet, deliverGuard, lineCashbackCents } from './orders.js';
-import { INDEX_B64 } from './skel_data.js';
+import { loadIndexB64 } from './skel_data.js';
 import { staffRoute, staffWho } from './staff.js';
 import { registerUser, loginUser, userForToken, logoutUser, tokenFrom, publicUser } from './auth.js';
 import { synthesize, TTS_VOICE, TTS_STYLE, noteTtsCall } from './tts.js';
@@ -915,11 +915,13 @@ function indexFromBinary(b64) {
   // substring scan, which cost cases like «جبة رومي» its own row.
   return { map, names };
 }
-const MODULE_INDEX = INDEX_B64 ? indexFromBinary(INDEX_B64) : null;
-// Adopting it is two assignments: the parse already happened while the module was imported. A database that is not
-// the one the module was built from - every test with its own catalogue - asks for SKEL_FROM_DB and gets the old
-// path, so a test can never be measuring the deploy's shelf.
-function adoptModuleIndex() {
+let MODULE_INDEX = undefined;
+async function adoptModuleIndex() {
+  if (MODULE_INDEX === undefined) {
+    const b64 = await loadIndexB64();
+    MODULE_INDEX = b64 ? indexFromBinary(b64) : null;
+  }
+  if (!MODULE_INDEX) return null;
   SKEL_IDX = MODULE_INDEX.map;
   SKEL_NAMES = MODULE_INDEX.names;
   buildTokIndex(SKEL_NAMES);
@@ -1115,7 +1117,10 @@ function familyCardsFor(file, items) {
 }
 async function loadSkelIndex(env) {
   if (SKEL_IDX) return SKEL_IDX;
-  if (MODULE_INDEX && String((env && env.SKEL_FROM_DB) || '') !== '1') return adoptModuleIndex();
+  if (String((env && env.SKEL_FROM_DB) || '') !== '1') {
+    const adopted = await adoptModuleIndex();
+    if (adopted) return adopted;
+  }
   // فشل التحميل مايقفلش العزل للأبد: الوعد الفاشل كان بيفضل محفوظ فكل طلب بعد كده
   // بياخد null على طول. بنصفّره عند الفشل، ومهلة دقيقة قبل إعادة المحاولة.
   if (!SKEL_LOADING) {
@@ -2566,12 +2571,20 @@ async function symptomRows(env, sym, limit = 6) {
           .replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
         const toks = nrm(txt).split(' ').filter(Boolean);
         if (toks.length < 4) return null;
+        // Guard against single-item sentences padded with verbs/quantities («عايز كيلو ونص فطائر»):
+        // if fewer than 3 real product tokens remain after stripping request verbs, units, and digits,
+        // there cannot be two unpunctuated multi-word catalog names to split — skip expensive window probes.
+        const SKIP_SPLIT = /^(?:عايز|عاوز|عايزه|محتاج|محتاجه|هات|هاتلي|هاتلى|جبلي|جيبلي|اديني|ديني|ابعتلي|لو|سمحت|من|فضلك|معايا|طلب|كيلو|ونص|ونصف|وربع|وتلت|نص|نصف|ربع|تلت|كجم|جم|جرام|لتر|مل|مجم|علبه|علب|علبتين|كيس|اكياس|كيسين|شريط|شريطين|زجاجه|زجاجتين|قرص|اقراص|واحد|اتنين|تلاته|تلات|اربعه|خمسه|\d+)$/u;
+        const contentToks = toks.filter((t) => t.length > 1 && !STOP.has(t) && !SKIP_SPLIT.test(t));
+        if (contentToks.length < 3) return null;
         // **مقيس:** استعلام FTS على الجملة كلها بيرجع صفر صفوف (AND على كلمات كتير).
-        // فبناخد نوافذ ٣ كلمات كل خطوتين، بحد أقصى ٨ استعلامات للجملة.
+        // فبناخد نوافذ ٣ كلمات كل خطوتين، بحد أقصى ٨ استعلامات خفيفة (بدون search-core الثقيل).
         const rows = [];
         for (let i = 0; i + 2 < toks.length && i < 16; i += 2) {
+          const win = toks.slice(i, i + 3);
+          if (!win.some((t) => t.length > 1 && !STOP.has(t) && !SKIP_SPLIT.test(t))) continue;
           let r = [];
-          try { r = await searchProducts(env, toks.slice(i, i + 3).join(' '), 8, { cheap: true }); } catch (e) { r = []; }
+          try { r = await searchProducts(env, win.join(' '), 8, { cheap: true, noCore: true }); } catch (e) { r = []; }
           for (const x of r || []) rows.push(x);
           if (rows.length >= 40) break;
         }
@@ -2624,7 +2637,9 @@ async function symptomRows(env, sym, limit = 6) {
       // جملة فيها أكتر من منتج: تتقطّع لبنود، وكل بند ياخد بحثه بالتوازي.
       // مفيش كتابة في السلة هنا: المطابقة التامة بس هي اللي تدخل، والباقي «تقصد كذا؟».
       if (!b.audio && String(env.MULTI_ITEMS || '1') === '1' && gateSaid) {
-        let segs = segmentSentence(gateSaid, null, null);
+        const multiSaid = fixConfusions(gateSaid);
+        let segs = segmentSentence(multiSaid, null, null)
+          .map((s) => (s && s.q ? { ...s, q: fixConfusions(s.q) } : s));
         // جملة من غير أداة عطف: التقطيع بيرجع بند واحد بالجملة كلها. بنحاول أطول تطابق
         // على الكتالوج؛ لو لقينا بندين على الأقل بنستخدمهم، وإلا نسيب التقطيع زي ما هو.
         // **خطوة جيمناي ١ (٢١ ديسمبر): الضايع مستحيل بنيويًا.** كل توكن في الجملة لازم يظهر
@@ -2632,10 +2647,10 @@ async function symptomRows(env, sym, limit = 6) {
         // التقطيع بينضّف ويشيل كلمات العدد، فالمقارنة على مستوى التوكنز.)
         // **قرار جيمناي (٢١ ديسمبر): البند اللي التقطيع ضيّعه لازم يتسأل باسمه.**
         // المصدر: تقسيم الجملة على أدوات العطف — مش tr.drop (فاضي) ولا splitByCatalog (اتجرب تحت وفشل).
-        const CONJ_TOK = /^(?:و|وكمان|ومعاهم|ومعاها|ومعايا|وبرضه|وبعدين|وكذلك|وكل|وكذا)$/u;
+        const CONJ_TOK = /^(?:و|وكمان|ومعاهم|ومعاها|ومعاه|ومعايا|وبرضه|وبعدين|وكذلك|وكل|وكذا)$/u;
         const FILLER = new Set(['لو', 'سمحت', 'من', 'فضلك', 'عايز', 'عاوز', 'محتاج', 'هات', 'لي', 'معايا', 'طلب', 'ياريت', 'ممكن', 'بعدين']);
         const conjAsks = (() => {
-          const words = String(gateSaid).split(/\s+/u).filter(Boolean);
+          const words = String(multiSaid).split(/\s+/u).filter(Boolean);
           const chunks = [];
           let cur = [];
           for (const w of words) {
@@ -2660,18 +2675,18 @@ async function symptomRows(env, sym, limit = 6) {
           // «جبنه» في الجزء بتطلع «ناقصة» — فكل جملة متعددة كانت بتسأل سؤال وهمي («مش لاقي «هات وجبنه»»).
           // الواو في الأول بتتشال للمقارنة، وأفعال الطلب مش أصناف فمالهاش لازمة في العدّ.
           // «٤ حاجات:» عدّ أصناف مش بند — كان بيطلع سؤال وهمي «مش لاقي «حاجات»» بعد ما البنود كلها دخلت.
-          const VERB = /^(هات|هاتلي|هاتلى|عايز|عاوز|محتاج|اديني|جيبلي|جبلي|ابعتلي|ابعتلى|ممكن|لو|سمحت|وكمان|كمان|مع|ثم|بعد|وبعدين|برضه|حاجات|حاجاتين|حاجه|حاجا|حوايج|اصناف)$/u;
+          const VERB = /^(هات|هاتلي|هاتلى|عايز|عاوز|محتاج|اديني|جيبلي|جبلي|ابعتلي|ابعتلى|ممكن|لو|سمحت|وكمان|كمان|مع|ومعاه|ومعاهم|معاه|معاهم|ثم|بعد|وبعدين|برضه|حاجات|حاجاتين|حاجه|حاجا|حوايج|اصناف|بص|يا|باشا|عم|فندم)$/u;
           const missing = [];
-          for (const t of normName(gateSaid).split(' ')) {
-            if (!t || t.length < 2 || VERB.test(t)) continue;
+          for (const t of normName(multiSaid).split(' ')) {
+            if (!t || t.length < 2 || VERB.test(t) || STOP.has(t)) continue;
             const bare = t.replace(/^و/, '');
-            if (partToks.has(t) || partToks.has(bare) || VERB.test(bare)) continue;
+            if (partToks.has(t) || partToks.has(bare) || VERB.test(bare) || STOP.has(bare)) continue;
             if (!missing.includes(t)) missing.push(t);
           }
           return missing.length ? [`مش لاقي «${missing.join(' ')}»، تقصد إيه؟`] : [];
         })();
         if (segs.filter((x) => x && x.q && !x.question && !x.dropped).length < 2) {
-          const alt = await splitByCatalog(gateSaid).catch(() => null);
+          const alt = await splitByCatalog(multiSaid).catch(() => null);
           if (alt && alt.length >= 2) segs = alt;
         }
         // **قرار كيرلس: صفر بند يختفي.** جملة طويلة فشل تقسيمها = سؤال واحد بالجملة كلها،
@@ -2685,20 +2700,20 @@ async function symptomRows(env, sym, limit = 6) {
           if (_usable.length !== 1) return 0;
           const content = (t) => String(t || '').split(/\s+/u).map(normName)
             .filter((w) => w && w.length > 1 && !STOP.has(w) && !/^(عايز|عاوز|محتاج|هاتلي|اديني|علبه|علب|من|في|لو|سمحت)$/u.test(w));
-          const said = new Set(content(gateSaid));
+          const said = new Set(content(multiSaid));
           const got = content(_usable[0].q);
           if (!said.size || !got.length) return 0;
           return got.filter((w) => said.has(w)).length / said.size;
         })();
         // **وشرط تالت: مفيش أداة عطف.** جملة متعددة فيها «و/وكمان/وبعدين» — حتى لو بند واحد غطى أكترها،
         // فيه بند ضاع. (أ) جملة صنف واحد مالهاش عطف خالص.
-        const _hasConj = String(gateSaid).split(/\s+/u).some((t) => /^(و|وكمان|ومعاهم|ومعاها|ومعايا|وبرضه|وبعدين|وكذلك|وكل|وكذا)$/u.test(t));
+        const _hasConj = String(multiSaid).split(/\s+/u).some((t) => CONJ_TOK.test(t));
         // **وشرط رابع: طول البند.** اسم صنف واحد ≤٨ كلمات محتوى. جملة من غير واو فيها ٤ أصناف
         // بتتقطّع بند واحد طويل — دي (ب) مش (أ)، وطولها هو اللي بيفرّق.
         const _gotLen = _usable.length === 1 ? String(_usable[0].q || '').split(/\s+/u).filter(Boolean).length : 99;
         if (_usable.length === 1 && _cover >= 0.8 && !_hasConj && _gotLen <= 8) { /* (أ) */ }
         else if (_usable.length < 2
-          && String(gateSaid).split(/\s+/u).filter(Boolean).length >= 5) {
+          && String(multiSaid).split(/\s+/u).filter(Boolean).length >= 5) {
           // **الأسئلة بأسماء البنود الأول، والسؤال العام fallback بس** — ومابيتنشروش مع بعض أبدًا.
           if (conjAsks.length) {
             return json({ mode: 'multi', spoken: conjAsks[0], answer: conjAsks.join(' '),

@@ -180,6 +180,8 @@ async function semReady(tokens){
 // other letters reads its own shard: the list is per letter, so holding the first one would answer the second
 // question with the first question's letters and nothing else.
 const promoLoaded = new Set();
+let VAR_NONEMPTY = false;
+let PK_VER = 0;
 async function promoReady(tokens){
   const ids = VAR || (VAR = {}), names = VARB || (VARB = {});
   const seen = new Set();
@@ -188,10 +190,10 @@ async function promoReady(tokens){
     const sh = await promoFor(t);
     promoLoaded.add(h);
     if(!sh) continue;
-    for(const v in sh.v){ const b = sh.v[v]; const list = (sh.b && sh.b[b]) || []; if(!list.length || ids[v]) continue; ids[v] = list; names[v] = b; }
+    for(const v in sh.v){ const b = sh.v[v]; const list = (sh.b && sh.b[b]) || []; if(!list.length || ids[v]) continue; ids[v] = list; names[v] = b; VAR_NONEMPTY = true; }
     if(sh.x) for(const v in sh.x){ if(!XC) XC = {}; if(!XC[v]) XC[v] = sh.x[v]; }
   }
-  return Object.keys(ids).length ? VAR : null;
+  return VAR_NONEMPTY ? VAR : null;
 }
 let ALIAS_P_DONE = false, SW_FROM_BOOT = null;
 // The key index ships split by the first letter of the folded word, so a question reads only the letters it uses.
@@ -202,7 +204,7 @@ async function pkLoadShard(w){
   const b = pkBucket(w); if(!b) return;
   if(!pkShardCache.has(b)) pkShardCache.set(b, Promise.resolve(null));   // the split was measured and rejected: one packed file, no 404
   const m = await pkShardCache.get(b);
-  if(m){ PK = PK || {}; for(const k in m) PK[k] = pkDecode(m[k]); PKL = Object.keys(PK); }
+  if(m){ PK = PK || {}; for(const k in m) PK[k] = pkDecode(m[k]); PKL = Object.keys(PK); PK_VER++; }
 }
 async function pkReady(tokens){
   if(PK) return PK;
@@ -212,9 +214,9 @@ async function pkReady(tokens){
   }
   if(!PK_BOOT) PK_BOOT = (async () => {
     const packed = await j('/data/pk_v.json').catch(() => null);
-    if(packed){ const o = {}; for(const k in packed) o[k] = pkDecode(packed[k]); PK = Object.assign(PK || {}, o); PKL = Object.keys(PK); return PK; }
+    if(packed){ const o = {}; for(const k in packed) o[k] = pkDecode(packed[k]); PK = Object.assign(PK || {}, o); PKL = Object.keys(PK); PK_VER++; return PK; }
     const m = await pkP();
-    PK = Object.assign(PK || {}, m || {}); PKL = Object.keys(PK); return PK;
+    PK = Object.assign(PK || {}, m || {}); PKL = Object.keys(PK); PK_VER++; return PK;
   })().catch(() => ({}));
   return PK || {};
 }
@@ -225,10 +227,12 @@ async function pkReadyBlocking(){
     PK = {};
     for(const k in packed) PK[k] = pkDecode(packed[k]);
     PKL = Object.keys(PK);
+    PK_VER++;
     return PK;
   }
   const m = await pkP();
   PK = m || {}; PKL = Object.keys(PK);
+  PK_VER++;
   return PK;
 }
 function pkIds(tok){
@@ -704,12 +708,10 @@ async function idsForToken(tok, fresh, mid, man){
   let maps;
   if(!mid){
     const mm = await Promise.all(chars.map(ch => idxMerged(ch, fresh).catch(() => null)));
-    if(mm.some(Boolean)){
-      maps = [];
-      for(const m of man.merchants){ if(mid && Number(m.id)!==Number(mid)) continue; for(let i = 0; i < chars.length; i++) maps.push(mm[i]); }
-    } else maps = await Promise.all(pairs.map(([id, ch]) => idxChar(id, ch, fresh).catch(() => null)));
+    if(mm.some(Boolean)) maps = mm;
+    else maps = await Promise.all(pairs.map(([id, ch]) => idxChar(id, ch, fresh).catch(() => null)));
   } else maps = await Promise.all(pairs.map(([id, ch]) => idxChar(id, ch, fresh).catch(() => null)));
-  for(let pi = 0; pi < pairs.length; pi++){
+  for(let pi = 0; pi < maps.length; pi++){
     {
       const mp = maps[pi];
       if(!mp) continue;
@@ -851,8 +853,9 @@ async function loadProds(ids, limit, fresh, full){
   const take = take0;
   const buckets = [...new Set(take.map(i=>i%NB))];
   const maps = await Promise.all(buckets.map(b=>j(`/data/p/${b}.json`, fresh).catch(() => j(`/data/p2/${b}.json`, fresh))));
-  const all = Object.assign({}, ...maps);
-  return take.map(i=>all[String(i)]).filter(Boolean).map(p => {
+  const byBucket = new Map();
+  for(let bi = 0; bi < buckets.length; bi++) if(maps[bi]) byBucket.set(buckets[bi], maps[bi]);
+  return take.map(i => { const mp = byBucket.get(i % NB); return mp ? mp[String(i)] : null; }).filter(Boolean).map(p => {
     const n = String(p.name_ar || p.name || '');
     if(/[٠-٩]/.test(n)){ const fixed = n.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); return Object.assign({}, p, { name_ar: fixed, name: p.name_ar ? p.name : fixed }); }
     return p;
@@ -1026,12 +1029,37 @@ function ed(a, b, maxD){
   }
   return prev[b.length];
 }
+let PK_BY_LEN = null, PK_BY_LEN_VER = -1;
+const PK_NEAR_MEMO = new Map();
 function pkNear(tok, maxD){
   if(!PK) return [];
   const f = pkFold(tok);
   if(f.length < 3) return [];
+  if(PK_BY_LEN_VER !== PK_VER || !PK_BY_LEN){
+    PK_BY_LEN = new Map();
+    PK_NEAR_MEMO.clear();
+    for(const k of PKL){
+      if(k.length < 3) continue;
+      let arr = PK_BY_LEN.get(k.length);
+      if(!arr){ arr = []; PK_BY_LEN.set(k.length, arr); }
+      arr.push(k);
+    }
+    PK_BY_LEN_VER = PK_VER;
+  }
+  const mkey = f + ':' + maxD;
+  if(PK_NEAR_MEMO.has(mkey)) return PK_NEAR_MEMO.get(mkey);
   const out = [];
-  for(const k of PKL){ if(k.length < 3) continue; if(ed(f, k, maxD) <= maxD) out.push(k); }
+  const lo = Math.max(3, f.length - maxD), hi = f.length + maxD;
+  for(let len = lo; len <= hi; len++){
+    const bucket = PK_BY_LEN.get(len);
+    if(!bucket) continue;
+    for(let i = 0; i < bucket.length; i++){
+      const k = bucket[i];
+      if(ed(f, k, maxD) <= maxD) out.push(k);
+    }
+  }
+  if(PK_NEAR_MEMO.size >= 1024) PK_NEAR_MEMO.clear();
+  PK_NEAR_MEMO.set(mkey, out);
   return out;
 }
 async function stageLadder(prods, ctx){

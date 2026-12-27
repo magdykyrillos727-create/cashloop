@@ -29,6 +29,8 @@ binding = "AI"
 # it had before answers, and that fallback is kept either way.
 SEARCH_CORE = "1"
 AI_SEARCH_INDEX = "1"
+HYBRID_SEARCH = "1"
+BGE_VECTOR = "1"
 SITE_ORIGIN = "https://cashloop.pages.dev"
 # The TTS route is off unless this is "1": a deploy should never switch on a route that spends quota.
 # It is turned on for a proof run and back off in the same run, so the public Worker never carries an open

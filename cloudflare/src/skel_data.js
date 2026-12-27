@@ -5,6 +5,15 @@
 // A fresh clone has no generated file, so this wrapper imports it when it is there and reports nothing when it is
 // not. With nothing there the Worker builds the same index from D1 on first use - the path every test already takes
 // with SKEL_FROM_DB - so `git clone && npm i && node run_tests.mjs` works before anything is built.
-let generated = { INDEX_B64: '' };
-try { generated = await import('./skel_data.generated.js'); } catch { /* not built yet: D1 builds it instead */ }
-export const INDEX_B64 = generated.INDEX_B64 || '';
+let _loaded = null;
+export const INDEX_B64 = '';
+export async function loadIndexB64() {
+  if (_loaded !== null) return _loaded;
+  try {
+    const mod = await import('./skel_data.generated.js');
+    _loaded = (mod && mod.INDEX_B64) || '';
+  } catch {
+    _loaded = '';
+  }
+  return _loaded;
+}

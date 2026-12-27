@@ -15,7 +15,7 @@ OUT = os.environ.get("SITE_OUT", "/tmp/cl/cloudflare/site/out")
 BUNDLE = os.environ.get("SITE_BUNDLE", "static-api.js")
 
 SRC_DIR = os.environ.get("SRC_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-CHAIN = ["assistant.js", "search-core-worker.mjs", "index.js", "segment.mjs",
+CHAIN = ["assistant.js", "search-core-worker.mjs", "index.js", "segment.mjs", "hybrid-search.mjs",
          "search-core-43c82e31.mjs", "symptom-index.mjs", "symptom-match-v2.mjs", "classify.mjs"]
 
 

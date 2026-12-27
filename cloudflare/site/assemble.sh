@@ -113,6 +113,15 @@ else
 node ../scripts/build_promo.mjs --variants ../../data/catalogue_variants.json --data "$OUT/data" --out "$OUT/data/promo" || {
   rm -rf "$OUT"; echo "تقسيم الصيغ فشل — البناء وقف"; exit 1; }
 fi
+# شرائح متجهات البحث الهجين (@cf/baai/bge-m3 IVF-128 int8): ١٢٨ شريحة ثابتة تحت /data/vec/
+if [ -f ../bank/emb/emb-v1.tar.gz ] && [ -f ../bank/emb/vec-v1-centroids.bin ]; then
+  VEC_TMP=$(mktemp -d)
+  tar -xzf ../bank/emb/emb-v1.tar.gz -C "$VEC_TMP"
+  node ../scripts/build_vec_shards.mjs --emb "$VEC_TMP" --centroids ../bank/emb/vec-v1-centroids.bin --out "$OUT/data/vec" || {
+    rm -rf "$VEC_TMP" "$OUT"; echo "بناء شرائح المتجهات فشل — البناء وقف"; exit 1; }
+  rm -rf "$VEC_TMP"
+  echo "vec: $(ls "$OUT/data/vec"/*.bin 2>/dev/null | wc -l) شريحة متجهات IVF-128"
+fi
 # Every photo the built catalogue actually names, from whichever tree has it. The repository's public/img
 # and this project's copy had drifted apart, so a photo that lived only in the repository's copy was named
 # by the data and missing from the deploy, and its card fell back to a grey placeholder. Copying what the

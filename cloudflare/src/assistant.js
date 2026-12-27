@@ -28,6 +28,7 @@ import { memo } from './cache.js';
 // **خطوة ١٤ (جيمناي ٢١ ديسمبر):** `matchItem` هو الحكم الوحيد على القبول. المسار ده كان بيسجّل
 // تشابه حروف ويقبل من غير فحص جرعة/رقم/هوية — فكان بيقبل «… 1 لبن» لبند «… 2 لبن».
 import { matchItem } from './segment.mjs';
+import { unglueQuery, hybridAugment } from './hybrid-search.mjs';
 
 const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
@@ -1576,12 +1577,7 @@ async function searchSegmentInner(env, seg, limit, onlyMerchant, sector, sym, wa
 function asksOf(q) {
   const chunks = String(q || '')
     .split(/[،,؛;\n]+/)
-    // Split at every "and" that is its own word, including one attached to a number: "وخمسه انكريسينك" and
-    // "و3 دورابيوتيك" are two more things to buy, and splitting only at the first left three items as two
-    // asks - the second ask then had two products ANDed and could only ever match one of them.
-    // A recogniser often writes the conjunction as its own word - "لبن و بيض" - and then it is not attached to
-    // anything the next split can see. Alone between spaces it is always "and", never part of a name.
-    .flatMap((x) => x.split(/\s+و\s+/u))
+    .flatMap((x) => x.split(/\s+(?:و|و?(?:معاه|معاهم|معاها|معايا)|مع|ثم|بعد\s+كده|وبعدين|و?(?:كمان|برضه|برضو)|و(?:هات|هاتلي|هاتلى|جبلي|جيبلي|اديني|ضيف|زود))\s+/u))
     // **الواو الملزوقة: مش كل «و» عطف (٢٤ ديسمبر).** «هاتلي كيلو ونص وودجج» كانت بتتقسم
     // «كيلو» + «نص» + «ودجج»، فـ«كيلو» لوحده يطابق «ارز» والكمية تتوه. حارسان:
     // (١) الواو المضعّفة «وو…» مش عطف أبدًا («وودجج» ماركة)، (٢) «ونص/ونصف/وربع/وتلت»
@@ -1594,8 +1590,10 @@ function asksOf(q) {
       let cur = [];
       for (let i = 0; i < w.length; i++) {
         const t = w[i], prev = w[i - 1] || '';
+        const nt = norm(t).replace(/ئ/g, 'ي').replace(/ؤ/g, 'و');
+        const nr = norm(t.slice(1)).replace(/ئ/g, 'ي').replace(/ؤ/g, 'و');
         const isConj = i > 0 && /^و(?=[\p{L}\p{Nd}])/u.test(t) && !/^وو/u.test(t)
-          && !(CATSET.has(norm(t)) && !CATSET.has(norm(t.slice(1))))
+          && !(CATSET.has(nt) && !CATSET.has(nr))
           && !(FRAC.test(norm(t)) && WUNIT.test(norm(prev)));
         if (isConj) { if (cur.length) out.push(cur.join(' ')); cur = [t.slice(1)]; }
         else cur.push(t);
@@ -2052,46 +2050,42 @@ async function semRescue(env, seg, limit = 6, sector = '', onlyMerchant = null) 
     _approx: { from: String(seg || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '', by: 'sem' } }));
 }
 
+const DUAL_QTY_SET = new Set([
+  'طبقين', 'علبتين', 'كيسين', 'لترين', 'كرتونتين', 'كارتونتين', 'زجاجتين', 'ازازتين',
+  'قطعتين', 'حبتين', 'شريطين', 'باكتين', 'عبوتين', 'كوبايتين', 'رغيفين', 'برطمانين',
+  'دستتين', 'كيلوين', 'كجمين',
+]);
+
+const SPOKEN_IGNORE_SET = new Set([
+  'عايز', 'عاوز', 'عايزه', 'محتاج', 'محتاجه', 'هات', 'هاتي', 'هاتلي', 'هاتلى', 'جبلي', 'جيبلي',
+  'اديني', 'ديني', 'ابعت', 'ابعتلي', 'اضف', 'ضيف', 'ضيفي', 'اطلب', 'ياريت', 'ممكن', 'سمحت', 'فضلك',
+  'كيلو', 'كجم', 'جرام', 'جم', 'لتر', 'ليتر', 'مل', 'ملي', 'مجم', 'ملجم', 'مج', 'ونص', 'ونصف', 'وربع', 'وتلت',
+  'نص', 'نصف', 'ربع', 'تلت', 'علبه', 'علب', 'كيس', 'اكياس', 'شريط', 'شرايط', 'زجاجه', 'ازازه', 'برطمان', 'كرتونه',
+]);
+
 async function searchProducts(env, q, limit = 6, opts = {}) {
-  // One engine. The storefront's own search answers the assistant when SEARCH_CORE is on: the same file the page
-  // runs, generated from the same bundle, so a question cannot be answered two ways. If the engine cannot start -
-  // the site is unreachable, the data is not JSON, the build is mid-deploy - the code below is unchanged and
-  // answers exactly as it did before. Nothing here can take the assistant down.
-  if (env && env.SEARCH_CORE === '1' && !opts.__fromCore) {
-    try {
-      const core = await getCore(env);
-      if (core) {
-        const res = await core.search(q);
-        let rows = (res && res.products) || [];
-        // The spelling list answers a word the shelf does not carry: «كليرار» is «كلير اير». Those rows are the
-        // answer to the word he already said, so they go first: the assistant shows the card and names the brand,
-        // and never asks him what he meant. The page keeps its «هل تقصد؟» chip - that is the written path.
-        const dym = (res && res.did_you_mean && res.did_you_mean.brand) ? res.did_you_mean : null;
-        if (dym) {
-          const ids = new Set((((res.variant_brand || {}).ids) || []).map(String));
-          const named = rows.filter((r) => ids.has(String(r.id)));
-          if (named.length) rows = [...named, ...rows.filter((r) => !ids.has(String(r.id)))];
-        }
-        if (opts && opts.brandOut) opts.brandOut.brand = dym;
-        // جدول النية بيرجع مع نفس المحرك: العبارة اللي مش اسم صنف («حاجة للصداع») والقسم اللي بيرد عليها.
-        // المساعد بيوصّلها زي ما هي، وبيسيب الصفوف للمتجر: مفيش دوا بيتوصّف لحالة.
-        if (opts && opts.semOut) { opts.semOut.ids = (res && res.semantic_ids) || null; opts.semOut.section = (res && res.semantic && res.semantic.category) || null; }
-        if (rows.length) return rows.slice(0, limit);
-      }
-    } catch (e) { /* the engine is a shortcut, never a dependency */ }
-  }
+  const rawSpokenQ = String(q || '');
+  const ungluedQ = unglueQuery(rawSpokenQ);
+  const useHybrid = !!(env && String(env.HYBRID_SEARCH || '0') === '1' && !opts.cheap && !opts.__fromHybrid);
   // **الصيغة قبل البحث (كيرلس ٣:٠٦م):** لو كلمة في الطلب ليها صيغة في الجدول، البحث بيتعمل
   // بالصيغة الأول. اللي يرجع منها صفوف بيتعرض كسؤال (`_fix`) ومابيتضافش لوحده.
-  // **باس الصيغة بيشتغل على الكلمة اللي الكتالوج مايعرفهاش بس (٢٤ ديسمبر).** كان بيشتغل على كل
-  // استعلام: بحث تاني كامل لكل جملة فيها كلمة ليها صيغة. لو كل كلمة في الجملة موجودة في الكتالوج
-  // مفيش حاجة تتصحح أصلاً — والفحص هنا Set lookup محلي من غير أي استعلام.
+  // يتطبّق قبل SEARCH_CORE كمان عشان «بنادوول»→«بنادول» ترجع بعلامة `_alias` وتتسأل بدل الإضافة الصامتة.
+  const isKnownCatWord = (nw) => {
+    const f = nw.replace(/ئ/g, 'ي').replace(/ؤ/g, 'و');
+    if (CATSET.has(nw) || CATSET.has(f)) return true;
+    if (nw.startsWith('ال') && nw.length > 3 && (CATSET.has(nw.slice(2)) || CATSET.has(f.slice(2)))) return true;
+    return false;
+  };
   const _hasUnknownWord = (() => {
-    try { return words(q).some((w) => w.length > 1 && !CATSET.has(norm(w))); } catch (e) { return true; }
+    try {
+      return words(ungluedQ).some((w) => {
+        const nw = norm(w);
+        return w.length > 1 && !/^\d+$/.test(nw) && !/[a-z]/i.test(nw)
+          && !DUAL_QTY_SET.has(nw) && !SPOKEN_IGNORE_SET.has(nw) && !(nw in NUM_WORDS)
+          && !isKnownCatWord(nw);
+      });
+    } catch (e) { return true; }
   })();
-  // **بحث واحد مش اتنين (٢٤ ديسمبر).** الباس كان بيعمل بحث كامل بالصيغة قبل البحث العادي: كل جملة
-  // فيها كلمة مش في الكتالوج كانت بتدفع بحثين. الحارسان في `aliasRewrite` بيمنعوا أي استبدال لكلمة
-  // موجودة في الكتالوج، فالصيغة بتتطبّق على السؤال قبل البحث مرة واحدة، والصفوف بتخرج بعلامة `_alias`
-  // (تتعرض سؤال زي الأول، مابتتضافش لوحدها).
   let _aliasNote = null;
   if (!opts.__aliasPass && _hasUnknownWord) {
     const alt = await aliasRewrite(env, q).catch(() => null);
@@ -2101,8 +2095,89 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     if (!_aliasNote || !rs || !rs.length) return rs;
     return Object.assign(rs.map((r) => ({ ...r, _fix: r._fix || _aliasNote, _alias: _aliasNote })), {});
   };
+  // One engine. The storefront's own search answers the assistant when SEARCH_CORE is on: the same file the page
+  // runs, generated from the same bundle, so a question cannot be answered two ways. If the engine cannot start -
+  // the site is unreachable, the data is not JSON, the build is mid-deploy - the code below is unchanged and
+  // answers exactly as it did before. Nothing here can take the assistant down.
+  if (env && env.SEARCH_CORE === '1' && !opts.__fromCore && !opts.noCore) {
+    try {
+      const core = await getCore(env);
+      if (core) {
+        const singleAsk = asksOf(q).length <= 1;
+        const want = singleAsk ? quantityOf(rawSpokenQ) : { count: null, grams: null };
+        // Strip leading spoken order verbs & count/weight prefixes before search-core so words like
+        // «كيلو ونص» or «خمسه علب» neither scan thousands of unit rows (CPU 1102) nor hijack «ميه» as 100.
+        let coreQ = String(q || '').trim();
+        if (singleAsk) {
+          let cleaned = coreQ
+            .replace(/^(?:(?:لو\s+سمحت|من\s+فضلك|بص\s+يا\s+\S+|يا\s+\S+|ممكن|ياريت)\s+)+/u, '')
+            .replace(/^(?:عايز|عاوز|عايزة|محتاج|محتاجة|هاتلي|هاتلى|جبلي|جيبلي|اديني|ديني|عاوزلي|ابعتلي|هات|هاتي|أضف|اضف|ضيف|ضيفي|اطلب|ابعت)\s+/u, '')
+            .replace(/^(?:(?:اتنين|اثنين|تنين|تلاته|تلاتة|ثلاثه|تلات|اربعه|اربعة|أربعة|خمسه|خمسة|سته|ستة|سبعه|سبعة|تمانيه|تمانية|تسعه|تسعة|عشره|عشرة|\d+(?:[.,]\d+)?|[٠-٩]+)\s+)?(?:كيلو\s*و\s*(?:نص|نصف|ربع|تلت)|(?:نص|نصف|ربع|تلت)\s*كيلو|علبتين|كيسين|شريطين|زجاجتين|ازازتين|كيلوين|طبقين|برطمانين|كرتونتين|علبة|علبه|علب|كيس|اكياس|أكياس|شريط|شرايط|زجاجة|زجاجه|ازازة|ازازه|برطمان|كرتونة|كرتونه|كيلو|كجم)\s+/u, '')
+            .replace(/^(?:واحد|واحدة|واحده|اتنين|اثنين|تنين|تلاته|تلاتة|ثلاثه|تلات|اربعه|اربعة|أربعة|خمسه|خمسة|سته|ستة|سبعه|سبعة|تمانيه|تمانية|تسعه|تسعة|عشره|عشرة|\d+|[٠-٩]+)\s+(?=[\u0621-\u064A]{2})/u, '')
+            .trim();
+          if (/^ميه$/u.test(norm(cleaned))) cleaned = 'مياه';
+          if (cleaned && cleaned.length >= 2) coreQ = cleaned;
+        }
+        let res = await core.search(coreQ);
+        const ugCore = unglueQuery(coreQ);
+        if (ugCore && ugCore !== coreQ && (!(res && res.products && res.products.length) || res.products.length < limit)) {
+          const res2 = await core.search(ugCore);
+          if (res2 && res2.products && res2.products.length) {
+            if (!(res && res.products && res.products.length)) {
+              coreQ = ugCore;
+              res = res2;
+            } else {
+              const seenIds = new Set(res.products.map((p) => String(p.id)));
+              res = { ...res, products: [...res.products, ...res2.products.filter((p) => !seenIds.has(String(p.id)))] };
+            }
+          }
+        }
+        if ((!(res && res.products && res.products.length)) && coreQ !== String(q || '').trim()) {
+          res = await core.search(q);
+        }
+        const dym = (res && res.did_you_mean && res.did_you_mean.brand) ? res.did_you_mean : null;
+        // كلمة دواء مش في القاموس ومالهاش تصحيح معتمد في did_you_mean («بنادوول»→«بنادول» بطيّ الحروف المكررة):
+        // تفضل في نتايج البحث بنفس الترتيب، بس تاخد `_approx` عشان السلة تسأل «تقصده؟» بدل الإضافة الصامتة.
+        const unkWords = (singleAsk && !dym && !_aliasNote)
+          ? words(unglueQuery(coreQ)).map(norm).filter((w) => w.length > 2 && !/^\d+$/.test(w) && !/[a-z]/i.test(w)
+            && !DUAL_QTY_SET.has(w) && !SPOKEN_IGNORE_SET.has(w) && !(w in NUM_WORDS)
+            && !isKnownCatWord(w))
+          : [];
+        let rows = ((res && res.products) || []).map((r) => {
+          const isSpellingGuess = typeof r.loosened === 'string' && r.loosened.startsWith('spelling:');
+          const isPharm = Number(r.merchant_id) === 3 || r.merchant_sector === 'pharmacy';
+          const rHay = unkWords.length && isPharm ? norm(`${r.name_ar || ''} ${r.name_en || ''}`) : '';
+          const missedUnk = unkWords.length && isPharm ? unkWords.find((uw) => !rHay.includes(uw)) : null;
+          return {
+            ...r,
+            ...(singleAsk ? { ask: 0, want_qty: want.count || 1, want_grams: want.grams || null } : {}),
+            ...((isSpellingGuess || missedUnk) && !r._approx
+              ? { _approx: { from: String(missedUnk || coreQ || q || '').slice(0, 60), to: String(r.name_ar || ''), unit: r.unit || '' } }
+              : {}),
+          };
+        });
+        // The spelling list answers a word the shelf does not carry: «كليرار» is «كلير اير». Those rows are the
+        // answer to the word he already said, so they go first: the assistant shows the card and names the brand,
+        // and never asks him what he meant. The page keeps its «هل تقصد؟» chip - that is the written path.
+        if (dym) {
+          const ids = new Set((((res.variant_brand || {}).ids) || []).map(String));
+          const named = rows.filter((r) => ids.has(String(r.id)));
+          if (named.length) rows = [...named, ...rows.filter((r) => !ids.has(String(r.id)))];
+        }
+        if (opts && opts.brandOut) opts.brandOut.brand = dym;
+        // جدول النية بيرجع مع نفس المحرك: العبارة اللي مش اسم صنف («حاجة للصداع») والقسم اللي بيرد عليها.
+        // المساعد بيوصّلها زي ما هي، وبيسيب الصفوف للمتجر: مفيش دوا بيتوصّف لحالة.
+        if (opts && opts.semOut) { opts.semOut.ids = (res && res.semantic_ids) || null; opts.semOut.section = (res && res.semantic && res.semantic.category) || null; }
+        if (useHybrid && (!rows.length || rows.every((r) => r._approx) || (_hasUnknownWord && rows.length < limit) || env.HYBRID_MODE === 'always')) {
+          rows = await hybridAugment(env, unglueQuery(coreQ || q), rows, Math.max(limit, 20), { want: singleAsk ? want : null }).catch(() => rows);
+        }
+        if (rows.length) return withAlias(rows.slice(0, limit));
+      }
+    } catch (e) { /* the engine is a shortcut, never a dependency */ }
+  }
+  q = ungluedQ;
   try {
-    const rows = await searchProductsInner(env, q, limit, opts);
+    let rows = await searchProductsInner(env, q, limit, opts);
     // The retry that re-worded the question is gone. What is left is one fallback on the name key, where the units and
     // pack counters are already out (migration 0029): «قطرة هاي فريش 10 مل» is answered there when the passes above
     // came back empty, and nothing that already found a row is touched.
@@ -2184,8 +2259,12 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     if (!(rows && rows.length) && !opts.__lastResort) {
       try {
         const near = await lastResortByName(env, q, limit);
-        if (near && near.length) return withAlias(near);
+        if (near && near.length) rows = near;
       } catch (e) { /* the last resort never breaks an answer */ }
+    }
+    if (useHybrid && (!(rows && rows.length) || _hasUnknownWord || rows.every((r) => r._approx) || env.HYBRID_MODE === 'always')) {
+      rows = await hybridAugment(env, q, rows || [], Math.max(limit, 12)).catch(() => rows);
+      if (rows && rows.length > limit) rows = rows.slice(0, limit);
     }
     // One exit point, so no search path escapes the band: the exact pass, the loose letters and the consonant index
     // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot
@@ -3631,13 +3710,16 @@ const PACK_DESCRIPTORS = new Set(['مجم', 'مج', 'جم', 'جرام', 'مل', 
 // as a count, so "شرايط" with no number still asks.
 const SINGLE_UNITS = ['شريط', 'علبة', 'علبه', 'كرتونة', 'كرتونه', 'باكيت', 'زجاجة', 'زجاجه', 'برطمان', 'كيس'];
 function readSpokenLine(row, text) {
-  const toks = normPhon(text).split(' ').filter(Boolean);
-  const name = normPhon(row && row.name_ar).split(' ').filter(Boolean).slice(0, 2).join(' ');
+  const SPOKEN_SYN = { ميه: 'مياه', مية: 'مياه', حليب: 'لبن', رز: 'ارز', عيش: 'خبز' };
+  const toks = normPhon(text).split(' ').filter(Boolean).map((t) => SPOKEN_SYN[t] || t);
+  const nameWords = normPhon(row && row.name_ar).split(' ').filter(Boolean);
+  const name = nameWords.slice(0, 2).join(' ');
   let best = 0, bestAt = -1, bestTok = '';
   for (let i = 0; i < toks.length; i++) {
     const cands = [toks[i], toks[i + 1] ? toks[i] + ' ' + toks[i + 1] : toks[i]];
     for (const cand of cands) {
-      const sc = dice(name, cand);
+      let sc = dice(name, cand);
+      if (sc < NAME_MIN && nameWords.includes(toks[i]) && toks[i].length >= 3) sc = Math.max(sc, dice(toks[i], cand));
       if (sc > best) { best = sc; bestAt = i; bestTok = cand; }
     }
   }
@@ -4753,7 +4835,10 @@ async function respondCore(env, q, pending, caller, appCart) {
   // strip before the box. The sentence is read word by word here instead: the word the list resolves answers the
   // whole turn, and the rows are the list's order, so the line is the row the card draws.
   if (!brand && env && env.SEARCH_CORE === '1') {
-    const brandWords = itemWords(query).map(norm).filter((x) => x && x.length >= 4).slice(0, 4);
+    const inCat = (w) => DUAL_QTY_SET.has(w) || CATSET.has(w) || CATSET.has(w.replace(/ئ/g, 'ي').replace(/ؤ/g, 'و'));
+    const brandWords = itemWords(query).map(norm)
+      .filter((x) => x && x.length >= 4 && !inCat(x) && !(x in NUM_WORDS))
+      .slice(0, 3);
     if (brandWords.length) {
       const checked = await Promise.all(brandWords.map(async (w) => {
         const one = {};
@@ -5200,6 +5285,7 @@ async function respondCore(env, q, pending, caller, appCart) {
       need: 'product',
       options: [`أيوه ${ap.to}`, 'لا شكراً'],
       pending: { need: 'product', ask: ap.to, approx: { from: ap.from, to: ap.to, product_id: approxHit.id } },
+      debug_hits: (hits || []).slice(0, 12).map((h) => ({ id: h.id, name: h.name_ar, price: h.price_cents })),
     });
   }
   // **الصيغة بتتعرض سؤال، مش إضافة (٢٤ ديسمبر).** فهرس الصيغ (aliases2) بيرجّع صفوف بعلامة `_fix`
@@ -5214,6 +5300,7 @@ async function respondCore(env, q, pending, caller, appCart) {
       need: 'product',
       options: [`أيوه ${fx.to}`, 'لا شكراً'],
       pending: { need: 'product', ask: fx.to, approx: { from: fx.from, to: fx.to, product_id: fixHit.id || fixHit.product_id } },
+      debug_hits: (hits || []).slice(0, 12).map((h) => ({ id: h.id, name: h.name_ar, price: h.price_cents })),
     });
   }
   // The cart the screen holds is on this invoice too. A code-built answer that totals only the sentence he

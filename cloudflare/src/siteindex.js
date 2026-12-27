@@ -41,24 +41,53 @@ export function stemOf(w) {
 // Kept for callers and tests that used the first version: the word folded, then without its article.
 export function foldToken(t) { return stemOf(foldWord(t)); }
 
-// One fetch per file per isolate. The buckets are a few KB each and never change inside a deployment.
+// One fetch per file per isolate, keyed by origin + manifest build so countingDb({ ...env, DB })
+// never discards cached buckets between requests.
+const ISOLATE_STORES = new Map();
+const MAN_TS = new Map();
+
+function storeFor(env) {
+  if (env && env.__siteIndexCache) return env.__siteIndexCache;
+  const origin = String((env && env.SITE_ORIGIN) || '').replace(/\/$/, '');
+  if (!ISOLATE_STORES.has(origin)) ISOLATE_STORES.set(origin, new Map());
+  return ISOLATE_STORES.get(origin);
+}
+
 function cache(env, key, loader) {
-  const store = (env.__siteIndexCache = env.__siteIndexCache || new Map());
+  const store = storeFor(env);
   if (!store.has(key)) store.set(key, loader().catch(() => null));
   return store.get(key);
 }
 
-// A Worker on the free plan may make 50 subrequests per request, and the same request goes on to call the model.
-// Every bucket not yet cached in this isolate is one of them, so one lookup spends at most this many; a bucket
-// that is already cached costs nothing and is always used.
 const FETCH_BUDGET = 26;
-const isCached = (env, key) => !!(env.__siteIndexCache && env.__siteIndexCache.has(key));
+const isCached = (env, key) => storeFor(env).has(key);
 
 async function getJson(env, path) {
-  const origin = env.SITE_ORIGIN;
+  const origin = env && env.SITE_ORIGIN;
   if (!origin) return null;
+  const base = origin.replace(/\/$/, '');
+  if (path === '/data/manifest.json' && !(env && env.__siteIndexCache)) {
+    const store = storeFor(env);
+    const prevTs = MAN_TS.get(base) || 0;
+    if (store.has(path) && Date.now() - prevTs < 60000) return store.get(path);
+    const p = (async () => {
+      const r = await fetch(base + path, { cf: { cacheTtl: 60, cacheEverything: true } }).catch(() => null);
+      if (!r || !r.ok) return store.has(path) ? store.get(path) : null;
+      const m = await r.json().catch(() => null);
+      if (m) {
+        const fp = String(m.generated || m.build || m.version || '');
+        const oldFp = store.get('__fp');
+        if (oldFp && fp && oldFp !== fp) store.clear();
+        if (fp) store.set('__fp', fp);
+        MAN_TS.set(base, Date.now());
+      }
+      return m;
+    })();
+    store.set(path, p);
+    return p;
+  }
   return cache(env, path, async () => {
-    const r = await fetch(origin.replace(/\/$/, '') + path, { cf: { cacheTtl: 3600, cacheEverything: true } });
+    const r = await fetch(base + path, { cf: { cacheTtl: 3600, cacheEverything: true } });
     if (!r.ok) return null;
     return r.json();
   });
@@ -86,7 +115,7 @@ function formsOf(token) {
 function matches(key, forms) {
   const stem = stemOf(key);
   for (const f of forms) {
-    if (key.startsWith(f) || (stem !== key && stem.startsWith(f))) return true;
+    if (key === f || stem === f || key.startsWith(f) || (stem !== key && stem.startsWith(f))) return true;
   }
   return false;
 }
@@ -96,12 +125,10 @@ const isNumeric = (w) => /^[0-9٠-٩.]+$/.test(w);
 // Returns a ranked list of product ids, or null when the index cannot answer (caller falls back to D1).
 export async function siteIndexIds(env, toks, cap = 300) {
   if (!env.SITE_ORIGIN || !Array.isArray(toks) || !toks.length) return null;
-  // A token is one asked word, or [stem, as-said] when the article was cut and either spelling may be the name.
   const asked = toks.map((t) => (Array.isArray(t) ? t : [t]).map(foldWord).filter((w) => w && w.length >= 2)).filter((a) => a.length);
   const seenAsk = new Set();
   const all = asked.filter((a) => { const k = a.join('|'); if (seenAsk.has(k)) return false; seenAsk.add(k); return true; });
   if (!all.length) return null;
-  // Words that can name a product lead; a bare number is only worth a lookup when nothing else was said.
   const named = all.filter((a) => !isNumeric(a[0])).sort((a, b) => b[0].length - a[0].length);
   const wanted = (named.length ? named : all).slice(0, 4);
   const man = await getJson(env, '/data/manifest.json');
@@ -109,36 +136,53 @@ export async function siteIndexIds(env, toks, cap = 300) {
 
   let budget = FETCH_BUDGET;
   const tokens = wanted.map((a) => ({ t: a[0], forms: [...new Set(a.flatMap(formsOf))], ids: new Set(), exact: new Set() }));
-  for (const m of man.merchants) {
-    if (m.hidden) continue;
-    const have = new Set(Array.isArray(m.idxChars) ? m.idxChars : []);
-    // Which bucket files this merchant's words for each form live in: the word's own first letter, and the
-    // letters an article can put in front of it (ا for «ال», ل for «لل»), because the index keeps the article.
-    const files = new Set();
-    for (const tk of tokens) {
-      for (const f of tk.forms) files.add(f.codePointAt(0).toString(16));
+  const files = new Set();
+  for (const tk of tokens) {
+    for (const f of tk.forms) files.add(f.codePointAt(0).toString(16));
+  }
+  const hidden = tokens.filter((tk) => !isNumeric(tk.t)).slice(0, 2);
+  if (hidden.length) { files.add('627'); files.add('644'); }
+
+  const scanBucket = (bucket) => {
+    if (!bucket) return;
+    for (const word in bucket) {
+      for (const tk of tokens) {
+        if (!matches(word, tk.forms)) continue;
+        const rows = bucket[word];
+        const whole = tk.forms.includes(word);
+        for (let i = 0; i < rows.length; i++) { tk.ids.add(rows[i]); if (whole) tk.exact.add(rows[i]); }
+      }
     }
-    // The article letters are looked at for the two longest words only: they are the ones a stored «ال…» can hide.
-    const hidden = tokens.filter((tk) => !isNumeric(tk.t)).slice(0, 2);
-    if (hidden.length) { files.add('627'); files.add('644'); }
-    for (const hex of files) {
-      if (have.size && !have.has(hex)) continue;
-      const path = `/data/idx/${m.id}/${hex}.json`;
-      if (!isCached(env, path)) { if (budget <= 0) continue; budget--; }
-      const bucket = await getJson(env, path);
-      if (!bucket) continue;
-      for (const word in bucket) {
-        for (const tk of tokens) {
-          if (!matches(word, tk.forms)) continue;
-          const rows = bucket[word];
-          const whole = tk.forms.includes(word);
-          for (let i = 0; i < rows.length; i++) { tk.ids.add(rows[i]); if (whole) tk.exact.add(rows[i]); }
-        }
+  };
+
+  // Prefer merged /data/idx/<hex>.json (1 file across all stores instead of 6); fall back to per-merchant if absent.
+  let usedMerged = false;
+  if (!(env && env.__siteIndexCache)) {
+    const mergedProbe = [...files];
+    let anyMerged = false;
+    for (const hex of mergedProbe) {
+      const mpath = `/data/idx/${hex}.json`;
+      if (!isCached(env, mpath)) { if (budget <= 0) continue; budget--; }
+      const mb = await getJson(env, mpath);
+      if (mb && Object.keys(mb).length) { anyMerged = true; scanBucket(mb); }
+    }
+    usedMerged = anyMerged;
+  }
+
+  if (!usedMerged) {
+    for (const m of man.merchants) {
+      if (m.hidden) continue;
+      const have = new Set(Array.isArray(m.idxChars) ? m.idxChars : []);
+      for (const hex of files) {
+        if (have.size && !have.has(hex)) continue;
+        const path = `/data/idx/${m.id}/${hex}.json`;
+        if (!isCached(env, path)) { if (budget <= 0) continue; budget--; }
+        const bucket = await getJson(env, path);
+        scanBucket(bucket);
       }
     }
   }
-  // Rank. A word that few products carry says more than one that thousands do (IDF), and a stored word that IS
-  // the asked word beats one that merely starts with it.
+
   const pool = new Map();
   const total = Math.max(1, ...tokens.map((tk) => tk.ids.size)) * 4;
   for (const tk of tokens) {
@@ -150,15 +194,16 @@ export async function siteIndexIds(env, toks, cap = 300) {
   return [...pool.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, cap).map(([id]) => id);
 }
 
-// Is this word a whole key in the index, not a prefix of one? The feminine cut has to land on a word the shelf
-// really writes: «بخاخ» is a key, «حلق» is one only if the catalogue writes حلق as a word of its own.
-// true / false when the index answers, null when it cannot be reached - the caller then asks D1 instead.
 export async function wordInIndex(env, word) {
   const w = foldToken(word);
   if (!w || w.length < 3) return false;
   const man = await getJson(env, '/data/manifest.json');
   if (!man || !Array.isArray(man.merchants)) return null;
   const ch = w.codePointAt(0).toString(16);
+  if (!(env && env.__siteIndexCache)) {
+    const mb = await getJson(env, `/data/idx/${ch}.json`);
+    if (mb && Object.keys(mb).length) return Object.prototype.hasOwnProperty.call(mb, w);
+  }
   for (const m of man.merchants) {
     if (m.hidden) continue;
     const bucket = await getJson(env, `/data/idx/${m.id}/${ch}.json`);

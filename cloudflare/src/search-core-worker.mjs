@@ -14,42 +14,61 @@ import { matchSymptom } from './symptom-index.mjs';
 import { buildIndex, matchV2 } from './symptom-match-v2.mjs';
 import { makeClassifier, NEED } from './classify.mjs';
 
-const CACHE = { origin: '', fp: '', files: new Map() };
+const CACHE = { origin: '', fp: '', files: new Map(), inflight: new Map(), lru: new Map() };
 // The manifest names the build, so caching it for the life of the isolate meant a deploy could never reach an
 // isolate that had already served: it kept reading the old fingerprint and kept the old data with it. It is read
 // fresh once a minute instead - the one file whose staleness would freeze the whole cache.
 let MAN = null;
 let MAN_AT = 0;
+let MAN_INFLIGHT = null;
 const MAN_TTL = 60000;
-let CORE = null;      // the promise of the engine, so many requests wait on one creation
+let CORE = null;      // wrapped serialized engine instance
+let CORE_RAW = null;  // raw engine returned by init(loader)
 let CORE_FP = '';
+let CORE_LOCK = Promise.resolve();
+const CORE_LRU_MAX = 320;
 
 async function read(path) {
   const rel = String(path).replace(/^\/data\//, '').split('?')[0];
   if (rel === 'manifest.json') return manifest();
   if (CACHE.files.has(rel)) return CACHE.files.get(rel);
+  if (CACHE.inflight.has(rel)) return CACHE.inflight.get(rel);
   if (!CACHE.origin) return null;
-  const res = await fetch(CACHE.origin + '/data/' + rel);
-  if (!res || !res.ok) return null;
-  let v = null;
-  try {
-    v = await res.json();
-  } catch (e) {
-    v = null;
-  }
-  CACHE.files.set(rel, v);
-  return v;
+  const p = (async () => {
+    try {
+      const res = await fetch(CACHE.origin + '/data/' + rel);
+      if (!res || !res.ok) return null;
+      const v = await res.json().catch(() => null);
+      if (v !== null) CACHE.files.set(rel, v);
+      return v;
+    } catch (e) {
+      return null;
+    } finally {
+      CACHE.inflight.delete(rel);
+    }
+  })();
+  CACHE.inflight.set(rel, p);
+  return p;
 }
 
 async function manifest() {
   if (MAN && Date.now() - MAN_AT < MAN_TTL) return MAN;
+  if (MAN_INFLIGHT) return MAN_INFLIGHT;
   if (!CACHE.origin) return null;
-  const res = await fetch(CACHE.origin + '/data/manifest.json');
-  if (!res || !res.ok) return MAN;
-  let v = null;
-  try { v = await res.json(); } catch (e) { v = null; }
-  if (v) { MAN = v; MAN_AT = Date.now(); }
-  return MAN;
+  MAN_INFLIGHT = (async () => {
+    try {
+      const res = await fetch(CACHE.origin + '/data/manifest.json');
+      if (!res || !res.ok) return MAN;
+      const v = await res.json().catch(() => null);
+      if (v) { MAN = v; MAN_AT = Date.now(); }
+      return MAN;
+    } catch (e) {
+      return MAN;
+    } finally {
+      MAN_INFLIGHT = null;
+    }
+  })();
+  return MAN_INFLIGHT;
 }
 
 export async function getCore(env) {
@@ -57,28 +76,75 @@ export async function getCore(env) {
   if (CACHE.origin !== origin) {
     CACHE.origin = origin;
     CACHE.files.clear();
+    CACHE.inflight.clear();
+    CACHE.lru.clear();
     CORE = null;
+    CORE_RAW = null;
     CORE_FP = '';
     MAN = null;
     MAN_AT = 0;
   }
-  const manifest = await read('/data/manifest.json');
-  const fp = String((manifest && (manifest.generated || manifest.build || manifest.version)) || '');
-  if (!manifest || !fp) return null;
+  const mf = await read('/data/manifest.json');
+  const fp = String((mf && (mf.generated || mf.build || mf.version)) || '');
+  if (!mf || !fp) return null;
   if (CORE && CORE_FP === fp) return CORE;
-  if (CORE_FP && CORE_FP !== fp) CACHE.files.clear();
+  if (CORE_FP && CORE_FP !== fp) {
+    CACHE.files.clear();
+    CACHE.inflight.clear();
+    CACHE.lru.clear();
+  }
   CORE_FP = fp;
   const loader = async (path) => read(path);
   loader.loadProds = (ids) => {
-    const nb = Number((manifest && manifest.buckets) || 24);
+    const nb = Number((mf && mf.buckets) || 24);
     const out = {};
-    for (const b of new Set((ids || []).map((i) => Number(i) % nb))) {
+    for (const id of (ids || [])) {
+      const b = Number(id) % nb;
       const rows = CACHE.files.get('p/' + b + '.json') || null;
-      if (rows) Object.assign(out, rows);
+      const k = String(id);
+      if (rows && rows[k]) out[k] = rows[k];
     }
     return out;
   };
-  CORE = init(loader);
+  if (!CORE_RAW) {
+    CORE_RAW = init(loader);
+  }
+  const raw = await CORE_RAW;
+  if (!raw) return null;
+  if (CORE && CORE_FP === fp) return CORE;
+  // search-core mutates module/closure-scoped variables across await boundaries (NUM_DROPPED, VAR_BRAND,
+  // VAR_IDS, out_purpose). Serializing search() calls per isolate prevents cross-request result bleeding
+  // and duplicate cold-shard parsing, while the bounded LRU answers repeat queries in ~0.01ms CPU.
+  const runExclusive = (fn) => {
+    const next = CORE_LOCK.then(fn, fn);
+    CORE_LOCK = next.catch(() => {});
+    return next;
+  };
+  CORE = {
+    ...raw,
+    search(q, ...rest) {
+      const canCache = rest.length === 0;
+      const key = canCache ? `${fp}\0${String(q || '').trim()}` : '';
+      if (canCache && CACHE.lru.has(key)) {
+        const hit = CACHE.lru.get(key);
+        CACHE.lru.delete(key);
+        CACHE.lru.set(key, hit);
+        return Promise.resolve(hit);
+      }
+      return runExclusive(async () => {
+        if (canCache && CACHE.lru.has(key)) return CACHE.lru.get(key);
+        const res = await raw.search(q, ...rest);
+        if (canCache && res) {
+          if (CACHE.lru.size >= CORE_LRU_MAX) {
+            const oldest = CACHE.lru.keys().next().value;
+            if (oldest !== undefined) CACHE.lru.delete(oldest);
+          }
+          CACHE.lru.set(key, res);
+        }
+        return res;
+      });
+    },
+  };
   return CORE;
 }
 
@@ -94,15 +160,24 @@ let CLS_FP = '';
 // شخص بتروح بحث عادي. الجدول ملف ثابت منشور (/data/escalate.json) متولّد من bank-ar-v1.
 let ESC = null;
 let ESC_AT = 0;
+let ESC_FP = '';
+let ESC_INFLIGHT = null;
 async function escalateTable(env) {
-  if (ESC && Date.now() - ESC_AT < 60000) return ESC;
-  try {
-    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
-    const r = await fetch(origin + '/data/escalate.json');
-    ESC = r && r.ok ? await r.json() : null;
-    ESC_AT = Date.now();
-  } catch (e) { ESC = null; }
-  return ESC;
+  const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+  if (ESC && !ESC_FP && CORE_FP) ESC_FP = CORE_FP;
+  const ttl = CORE_FP ? 600000 : 60000;
+  if (ESC && (!CORE_FP || ESC_FP === CORE_FP) && Date.now() - ESC_AT < ttl) return ESC;
+  if (ESC_INFLIGHT) return ESC_INFLIGHT;
+  ESC_INFLIGHT = (async () => {
+    try {
+      const r = await fetch(origin + '/data/escalate.json');
+      ESC = r && r.ok ? await r.json() : {};
+      ESC_AT = Date.now();
+      ESC_FP = CORE_FP;
+    } catch (e) { ESC = null; } finally { ESC_INFLIGHT = null; }
+    return ESC;
+  })();
+  return ESC_INFLIGHT;
 }
 const escFold = (s) => String(s || '')
   .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
@@ -112,16 +187,23 @@ const escFold = (s) => String(s || '')
 // الحاجز الطبي v2 (جدول ١٠٠ عَرَض): hard = صفر صفوف · rx = روشتة · otc = بحث عادي بسطر refer.
 // الملف منشور دايمًا (out/data/escalate-v2.json) بس مش بيتقرا غير لما MED_GATE=1 — لأن كل صفوفه
 // reviewed:false ولسه مستنية توقيع الصيدلي. القلب = متغير بيئة واحد.
-const MED = { table: null, at: 0 };
+const MED = { table: null, at: 0, fp: '', inflight: null };
 async function medTable(env) {
-  if (MED.table && Date.now() - MED.at < 60000) return MED.table;
-  try {
-    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
-    const r = await fetch(origin + '/data/escalate-v2.json');
-    MED.table = r && r.ok ? await r.json() : null;
-    MED.at = Date.now();
-  } catch (e) { MED.table = null; }
-  return MED.table;
+  if (MED.table && !MED.fp && CORE_FP) MED.fp = CORE_FP;
+  const ttl = CORE_FP ? 600000 : 60000;
+  if (MED.table && (!CORE_FP || MED.fp === CORE_FP) && Date.now() - MED.at < ttl) return MED.table;
+  if (MED.inflight) return MED.inflight;
+  MED.inflight = (async () => {
+    try {
+      const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+      const r = await fetch(origin + '/data/escalate-v2.json');
+      MED.table = r && r.ok ? await r.json() : null;
+      MED.at = Date.now();
+      MED.fp = CORE_FP;
+    } catch (e) { MED.table = null; } finally { MED.inflight = null; }
+    return MED.table;
+  })();
+  return MED.inflight;
 }
 export async function medGateFor(env, q) {
   const t = await medTable(env);
@@ -170,19 +252,33 @@ export async function escalationFor(env, q) {
 }
 
 
-// جدول الأعراض (٤٠٠ عَرَض · ١٧٩٦ صياغة) منشور على نفس أصل الموقع، وبيتكاش ٦٠ ثانية زي جدول الحاجز.
-const SYM = { table: null, at: 0, index: null };
+// جدول الأعراض (٤٠٠ عَرَض · ١٧٩٦ صياغة) منشور على نفس أصل الموقع.
+// إعادة بناء buildIndex كانت بتكلّف ~١٧٠ مللي CPU كل ٦٠ ثانية حتى لو البصمة ماتغيرتش!
+// دلوقتي مرتبط بـ CORE_FP (أو ١٠ دقائق لو مفيش بصمة) مع دمج الطلبات المتزامنة.
+const SYM = { table: null, at: 0, fp: '', index: null, inflight: null };
 async function symptomTable(env) {
-  if (SYM.table && Date.now() - SYM.at < 60000) return SYM.table;
-  try {
-    const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
-    const r = await fetch(origin + '/data/symptoms.json');
-    // فشل التحميل مايتكاشش: أول نداء بعد النشر بياخد 404 والملف لسه بينتشر، ولو كاتشيناه
-    // العَرَض بيغيب دقيقة كاملة («عندي صداع نصفي» رجعت لبن مبخر بعد النشر).
-    if (r && r.ok) { SYM.table = await r.json(); SYM.index = buildIndex(SYM.table); SYM.at = Date.now(); }
-    else { SYM.table = null; SYM.at = 0; }
-  } catch (e) { SYM.table = null; }
-  return SYM.table;
+  if (SYM.table && !SYM.fp && CORE_FP) SYM.fp = CORE_FP;
+  const ttl = CORE_FP ? 3600000 : 600000;
+  if (SYM.table && (!CORE_FP || SYM.fp === CORE_FP) && Date.now() - SYM.at < ttl) return SYM.table;
+  if (SYM.inflight) return SYM.inflight;
+  SYM.inflight = (async () => {
+    try {
+      const origin = String((env && env.SITE_ORIGIN) || 'https://cashloop.pages.dev').replace(/\/$/, '');
+      const r = await fetch(origin + '/data/symptoms.json');
+      if (r && r.ok) {
+        const tbl = await r.json();
+        SYM.table = tbl;
+        SYM.index = buildIndex(tbl);
+        SYM.at = Date.now();
+        SYM.fp = CORE_FP;
+      } else if (!SYM.table) {
+        SYM.table = null;
+        SYM.at = 0;
+      }
+    } catch (e) { if (!SYM.table) SYM.table = null; } finally { SYM.inflight = null; }
+    return SYM.table;
+  })();
+  return SYM.inflight;
 }
 export async function symptomFor(env, text) {
   const t = await symptomTable(env);
