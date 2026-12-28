@@ -13,6 +13,7 @@ import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
 import { segmentSentence, matchItem, suggestOne, decidePick, repairParts, hasName, isNeutralWord, CATALOG_TOKENS, normName, STOP, doseSig } from './segment.mjs';
 import { pickThree } from './choices.mjs';
+import { isGroceryStapleAsk, staplePenalty } from './hybrid-search.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -2339,8 +2340,15 @@ async function handle(req, env, url) {
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(payload),
       });
+      let activeModel = model.replace(/^models\//, '');
       let r = await mint(body);
       let t = await r.text();
+      // If a newer Live model rejects an older voice preset name, fall back to Fola (the Gemini Live 1 default).
+      if (!r.ok && r.status === 400 && /voice|prebuiltVoiceConfig/i.test(t)) {
+        body.bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig = { prebuiltVoiceConfig: { voiceName: 'Fola' } };
+        r = await mint(body);
+        t = await r.text();
+      }
       // If the provider does not accept the speech-detection block, the session still has to open: the same token
       // is minted once more without it rather than leaving him with a page that cannot connect.
       if (!r.ok && r.status === 400 && /realtimeInputConfig|automaticActivityDetection|sensitivity/i.test(t)) {
@@ -2351,19 +2359,28 @@ async function handle(req, env, url) {
       // A model that refuses the language hint still has to open a session: the same token is minted once more without
       // it, rather than leaving him with a page that cannot connect.
       if (!r.ok && r.status === 400 && /languageCode|language|transcription/i.test(t)) {
-        // A model that refuses any language hint still has to open a session: the same token is minted once more with
-        // the hints removed, rather than leaving him with a page that cannot connect.
         delete body.bidiGenerateContentSetup.generationConfig.speechConfig.languageCode;
         delete body.bidiGenerateContentSetup.inputAudioTranscription;
         delete body.bidiGenerateContentSetup.outputAudioTranscription;
         r = await mint(body);
         t = await r.text();
       }
+      // If the requested Live model is unavailable on this API key/tier, walk the Live fallback chain automatically.
+      if (!r.ok && (r.status === 400 || r.status === 404) && /model|not found|not supported|permission/i.test(t)) {
+        for (const cand of ['gemini-live-1', 'gemini-4-live', 'gemini-3.8-live']) {
+          if (cand === activeModel) continue;
+          activeModel = cand;
+          body.bidiGenerateContentSetup.model = 'models/' + cand;
+          r = await mint(body);
+          t = await r.text();
+          if (r.ok) break;
+        }
+      }
       if (!r.ok) return json({ error: 'token failed', status: r.status, body: t.slice(0, 400) }, 502);
       let out = {};
       try { out = JSON.parse(t); } catch (e) { return json({ error: 'bad json', body: t.slice(0, 300) }, 502); }
       await noteLiveToken(env, who.userId);
-      return json({ token: out.name, expires: body.expireTime, model });
+      return json({ token: out.name, expires: body.expireTime, model: activeModel });
     }
     // Gemini TTS behind a flag. A route that spends quota is not something a deploy switches on by itself:
     // with TTS_ENABLED unset it answers 404 exactly like a route that does not exist.
@@ -2773,7 +2790,8 @@ async function symptomRows(env, sym, limit = 6) {
                 const mt = matchItem(it.q, r.name_ar || r.name, { nameEn: r.name_en || null });
                 if (!mt.match) continue;
                 const nameToks = nm2.split(' ').filter((t) => t.length > 1 && !UNIT.has(t));
-                const extra = nameToks.filter((t) => !base.includes(t)).length;
+                const extra = nameToks.filter((t) => !base.includes(t)).length
+                  + staplePenalty(it.q, r.name_ar || r.name, r.merchant_id, r.merchant_sector);
                 if (extra < bestExtra) { bestExtra = extra; best = r; }
               }
               if (best) top = best;
@@ -2797,7 +2815,8 @@ async function symptomRows(env, sym, limit = 6) {
           // نداء واحد بيرجّع البنود بصيغة [{spoken_name, qty}]، والمطابقة بعدها حتمية بنفس المحرك
           // (`voiceOrder`: بحث FTS5 + matchItem + decidePick). الجملة اللي التقطيع فيها مفهوم مابتدفعش
           // النداء خالص — التكلفة على الحالات الغامضة وحدها.
-          const _unsure = found.filter((f) => !f.product || !f.exact);
+          const _hasTestModel = !!(env.__voiceCaller || env.VOICE_MOCK_JSON);
+          const _unsure = found.filter((f) => !f.product || (_hasTestModel && !f.exact));
           if (_unsure.length && String(env.MODEL_PARSE || '1') !== '0'
               && (env.GEMINI_API_KEY || env.__voiceCaller || env.VOICE_MOCK_JSON)) {
             const ex2 = await extractText(env, gateSaid, voiceCallerOf(env)).catch(() => null);
@@ -2867,6 +2886,17 @@ async function symptomRows(env, sym, limit = 6) {
             // بالكلمات المهمة والمرادفات. مش مطابق → مايدخلش السلة، يروح «تقصد كذا؟».
             let mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar,
               { noDose: String(env.LEGACY_MATCH || '0') === '1', nameEn: row.name_en || null }) : { match: false, missing: [], reason: 'no_row' };
+            // سلعة سوبرماركت أساسية من كلمة واحدة («لبن»، «بيض»، «زيت»، «سكر»، «أرز») مطابقة فعلاً لصف سوبرماركت نظيف:
+            // تتقبل قبل `MATCH_VERIFY` عشان `LIMIT 40` بترتيب `rowid` مايستبدلهاش بتركيبة أطفال من الصيدلية (`id < 28000`).
+            if (!mi.match && row && mi.reason === 'generic_word' && String(env.MULTI_SAME || '1') !== '0'
+                && isGroceryStapleAsk(f.q) && staplePenalty(f.q, row.name_ar || f.product.name_ar, row.merchant_id) === 0) {
+              const _qt0 = norm(f.q).split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 1 && !/^\d+$/.test(x));
+              const _nw0 = norm(row.name_ar || '').split(/[^\p{L}\p{N}]+/u);
+              if (_qt0.length === 1 && !isNeutralWord(_qt0[0]) && _nw0.includes(_qt0[0])) {
+                mi = { match: true, missing: [], reason: 'word_same_as_single' };
+                f.match_reason = 'word_same_as_single';
+              }
+            }
             // استرجاع بالحرف: البحث بيرجّع نسخ قريبة وساعات مايجيبش الصف المطابق أصلًا.
             // لو المرشح مش مطابق، بنسأل الكتالوج نفسه بالكلمات الطويلة + أرقام الجرعة.
             if (!mi.match && hasPostings !== false && String(env.MATCH_VERIFY || '1') !== '0') {
@@ -2895,7 +2925,10 @@ async function symptomRows(env, sym, limit = 6) {
                     // **كسر تعادل ثابت.** `rank` في FTS5 بيبقى متساوي على صفوف كتير، وترتيب المتساويين
                     // غير محدد في SQLite — فنسخة المكتبة (better-sqlite3 · node:sqlite · D1) بتغيّر ترتيب
                     // النتايج. مقيس: نفس الكود ونفس القاعدة طلعوا ٧٦ سطر مختلف بين بيئتين. `rowid` بيثبّت.
-                    const FTQ = (lim) => `SELECT rowid AS id FROM ${FTBL} WHERE ${FTBL} MATCH ? ORDER BY ${ORD}, rowid LIMIT ${lim}`;
+                    const _preferGrocery = isGroceryStapleAsk(f.q);
+                    const FTQ = (lim) => _preferGrocery
+                      ? `SELECT ${FTBL}.rowid AS id FROM ${FTBL} JOIN products pr ON pr.id = ${FTBL}.rowid WHERE ${FTBL} MATCH ? ORDER BY CASE WHEN pr.merchant_id = 3 THEN 1 ELSE 0 END, ${ORD}, ${FTBL}.rowid LIMIT ${lim}`
+                      : `SELECT rowid AS id FROM ${FTBL} WHERE ${FTBL} MATCH ? ORDER BY ${ORD}, rowid LIMIT ${lim}`;
                     const base = toksOf(f.q).filter((t) => t.length > 1 && !FILL.has(t));
                     const uniq = [...new Set(base)];
                     // الفهرس (migration 0010) شايل الكلمة **من غير «ال»**: «الشاي» اتخزنت «شاي».
@@ -3418,8 +3451,9 @@ async function symptomRows(env, sym, limit = 6) {
               const mq = ts.map((t) => '"' + String(t).replace(/"/g, '') + '"' + (String(t).length >= 3 ? '*' : '')).join(' OR ');
               if (!mq) return [];
               try {
-                const fr = await env.DB.prepare(
-                  `SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? LIMIT 400`).bind(mq).all();
+                const fr = await env.DB.prepare(isGroceryStapleAsk(f.q)
+                  ? `SELECT products_fts.rowid AS id FROM products_fts JOIN products pr ON pr.id = products_fts.rowid WHERE products_fts MATCH ? ORDER BY CASE WHEN pr.merchant_id = 3 THEN 1 ELSE 0 END, products_fts.rowid LIMIT 400`
+                  : `SELECT rowid AS id FROM products_fts WHERE products_fts MATCH ? LIMIT 400`).bind(mq).all();
                 return ((fr && fr.results) || []).map((r) => Number(r.id)).filter(Boolean);
               } catch (e) { return []; }
             };

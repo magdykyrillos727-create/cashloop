@@ -8,7 +8,10 @@
 (function () {
   const API = 'https://cashloop-api.cashloop.workers.dev';
   const WSBASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
-  const MODEL = 'gemini-3.8-live';
+  const DEFAULT_MODEL = 'gemini-live-1';
+  const FALLBACK_MODELS = ['gemini-4-live', 'gemini-3.8-live'];
+  let MODEL = DEFAULT_MODEL;
+  let modelTryIdx = 0, tapStartedAt = 0, wsOpenedAt = 0;
 
   let ws = null, inCtx = null, outCtx = null, micNode = null, micStream = null, srcNode = null, zeroGain = null;
   // On iOS Safari a page that holds the microphone is in play-and-record, where WebKit de-prioritises the AudioContext's
@@ -1484,17 +1487,30 @@
       }
 
       if (micFailed) return;            // the mic was refused while the token was coming: no session is opened for it
+      const activeModel = String((tok && tok.model) || MODEL).replace(/^models\//, '') || MODEL;
       setState('بفتح الاتصال…');
+      wsOpenedAt = wall();
       ws = new WebSocket(WSBASE + encodeURIComponent(tok.token));
       ws.binaryType = 'arraybuffer';
-      ws.onopen = () => { ws.send(JSON.stringify({ setup: { model: 'models/' + MODEL } })); setState('بستنى الجلسة…'); };
+      ws.onopen = () => {
+        traceEvent('socket.open', activeModel);
+        ws.send(JSON.stringify({ setup: { model: 'models/' + activeModel } }));
+        setState('بستنى الجلسة…');
+      };
       ws.onmessage = (ev) => { onMessage(ev).catch((e) => problem('خطأ في معالجة رد السيرفر: ' + ((e && e.message) || e), e)); };
-      ws.onerror = () => setState('خطأ في الاتصال');
+      ws.onerror = () => { traceEvent('socket.error', activeModel); setState('خطأ في الاتصال'); };
       ws.onclose = (e) => {
         const code = e && e.code, why = e && e.reason ? ' - ' + e.reason : '';
         const wasUp = gotSetup;
-        traceEvent('socket.close', code || null);
-        teardown('socket_close');
+        traceEvent('socket.close', [code || null, String((e && e.reason) || '').slice(0, 80)]);
+        teardown('socket_close', !wasUp);
+        if (!wasUp && ((code === 1006 && !!(e && e.reason)) || code === 1007 || code === 1008 || code === 1011) && modelTryIdx < FALLBACK_MODELS.length) {
+          MODEL = FALLBACK_MODELS[modelTryIdx++];
+          traceEvent('model.fallback', MODEL);
+          setState('بجرّب جلسة بديلة…');
+          setTimeout(() => { if (!running && !starting) void start(primedMic || primeAudio('retry')).catch(() => {}); }, 600);
+          return;
+        }
         releasePrimed();
         if (code === 1011) problem('السيرفر قفل الجلسة (حصة جوجل أو شبكة) - جرّب تاني بعد شوية' + why);
         else if (code === 1008) problem('الجلسة اتقفلت: التوكن انتهى أو مرفوض - اضغط المايك تاني' + why);
@@ -1505,10 +1521,11 @@
         if ((code === 1006 || code === 1011) && reconnectTries < 2) {
           reconnectTries++;
           traceEvent('session.retry', reconnectTries);
-          setTimeout(() => { if (!running) void start(primeAudio()).catch(() => {}); }, 1500);
+          setTimeout(() => { if (!running && !starting) void start(primeAudio('retry')).catch(() => {}); }, 1500);
         }
       };
       running = true;
+      document.body.classList.remove('lv-connecting');
       document.body.classList.add('lv-on');
       clearTimeout(setupTimer);
       setupTimer = setTimeout(() => { if (running && !gotSetup) abort('السيرفر مردش على بدء الجلسة خلال 10 ثواني'); }, 10000);
@@ -1526,7 +1543,7 @@
     else raw = new TextDecoder().decode(new Uint8Array(ev.data));
     let m; try { m = JSON.parse(raw); } catch { return; }
 
-    if (m.setupComplete) { traceEvent('socket.setup'); gotSetup = true; clearTimeout(setupTimer); setState('اتكلم عادي'); await startMic(primedMic); return; }
+    if (m.setupComplete) { traceEvent('socket.setup', MODEL); gotSetup = true; reconnectTries = 0; clearTimeout(setupTimer); setState('اتكلم عادي'); await startMic(primedMic); return; }
     if (m.goAway) { setState('الجلسة هتتقفل بعد شوية، اضغط المايك تاني لو وقفت'); return; }
     if (m.toolCall) {
       const fcs = m.toolCall.functionCalls || [];
@@ -2154,7 +2171,7 @@
     clearTimeout(setupTimer); clearTimeout(frameTimer);
     restoreCaptureSession();
     acc = []; running = false; starting = false; startedByTap = false; pendingReply = ''; heard = ''; saidBlocks.clear(); offered = null; offeredGroup = []; offeredThisTurn = false; spelling = null; basketOpenedThisTurn = false; if (!checkout?.committing) checkout = null;
-    document.body.classList.remove('lv-on');
+    document.body.classList.remove('lv-on', 'lv-connecting');
   }
 
   // iOS Safari (and Chrome on Android) only allow the microphone and an AudioContext to start inside the
@@ -2201,13 +2218,25 @@
   }
 
   window.liveVoiceToggle = function () {
-    if (running && startedByTap) {
-      if (ws) { ws.onclose = null; try { ws.close(1000); } catch (e) {} ws = null; }
+    const nowWall = wall();
+    if (starting) {
+      if (nowWall - tapStartedAt < 400) { traceEvent('tap.debounce', Math.round(nowWall - tapStartedAt)); return; }
       releasePrimed();
       teardown('user_stop'); setState('اتقفل');
       return;
     }
-    if (!starting) { beginTrace(); if (typeof ai2WarmVoice === 'function') ai2WarmVoice(); }
+    if (running && startedByTap) {
+      if (ws) { ws.onclose = null; try { ws.close(1000); } catch (e) {} ws = null; }
+      releasePrimed();
+      modelTryIdx = 0; MODEL = DEFAULT_MODEL;
+      teardown('user_stop'); setState('اتقفل');
+      return;
+    }
+    tapStartedAt = nowWall;
+    modelTryIdx = 0; MODEL = DEFAULT_MODEL;
+    beginTrace();
+    if (typeof ai2WarmVoice === 'function') ai2WarmVoice();
+    document.body.classList.add('lv-connecting');
     // سطر تشخيص بيتكتب في الـtrace بس — العميل ميشوفش كلام تقني في الشاشة.
     traceEvent('audio.route.start', route);
     setState('بجهز المايك…');
@@ -2215,7 +2244,7 @@
     startedByTap = true;
     const mic = primeAudio('tap');
     primedMic = mic;
-    mic.then(() => setState('المايك جاهز، بجهز الجلسة…')).catch((e) => {
+    mic.then(() => { if (starting && !running) setState('المايك جاهز، بجهز الجلسة…'); }).catch((e) => {
       const n = (e && e.name) || '';
       micFailed = true;
       if (n === 'NotAllowedError' || n === 'SecurityError') abort('المتصفح رفض المايك. افتح إذن المايك للتطبيق من إعدادات المتصفح وجرّب تاني', e);
@@ -2228,11 +2257,12 @@
 
 // The button sits beside the recogniser's mic and says what the session is doing.
 (function () {
-  const css = `.v-mic-live{background:#1f6feb;color:#fff;border:none;border-radius:50%;width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;margin-inline-start:8px}
+  const css = `.v-mic-live{background:#1f6feb;color:#fff;border:none;border-radius:50%;width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;margin-inline-start:8px;transition:background .15s}
+.lv-connecting .v-mic-live{background:#d97706;animation:lvpulse 1.2s infinite}
 .lv-on .v-mic-live{background:#e53935;animation:lvpulse 1.6s infinite}
-/* Two microphones side by side on one screen is a question he should not have to ask: while the live session is open,
-   the storefront's own recogniser button steps aside and the assistant owns the microphone. */
-.lv-on .v-mic,.lv-on .v-mic2{display:none!important}
+/* Two microphones side by side on one screen is a question he should not have to ask: while the live session is connecting or open,
+   the storefront's own recogniser button steps aside at millisecond zero so the live button never jumps under his finger. */
+.lv-connecting .v-mic,.lv-connecting .v-mic2,.lv-on .v-mic,.lv-on .v-mic2{display:none!important}
 .lv-photo-emoji{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:34px;background:#f7eef0}
 .lv-sizes{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}
 .lv-sizes-label{font-size:12px;color:#6a5a5f}

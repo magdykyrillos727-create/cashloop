@@ -579,5 +579,78 @@ export async function hybridAugment(env, q, lexicalRows = [], limit = 12, opts =
           : {}),
       };
     });
-  return [...sureLex, ...rankedRest].slice(0, limit);
+  return rerankGroceryStaples(uq, [...sureLex, ...rankedRest]).slice(0, limit);
 }
+
+// ── تفضيل السلع الغذائية الأساسية من السوبرماركت على تركيبات الرضع والمشتقات غير المطلوبة ──
+const STAPLE_WORDS = new Set([
+  'لبن', 'حليب', 'بيض', 'سكر', 'زيت', 'ارز', 'رز', 'شاي', 'قهوه', 'نسكافيه',
+  'جبنه', 'جبن', 'عسل', 'مربي', 'سمنه', 'زبده', 'ملح', 'خل', 'مكرونه', 'صلصه',
+  'دقيق', 'عيش', 'خبز', 'مياه', 'ميه', 'عصير', 'تونه', 'زبادي', 'لانشون',
+  'فول', 'طحينه', 'عدس', 'شوفان', 'فطائر', 'بسكويت', 'شيبسي', 'بيبسي',
+]);
+
+const PHARM_QUALIFIERS = new Set([
+  'اطفال', 'رضع', 'ابتاميل', 'بيبيلاك', 'سيميلاك', 'نان', 'هيرو', 'بروسينيو', 'نيدو', 'سيريلاك',
+  'شعر', 'بشره', 'جلد', 'وجه', 'وش', 'عين', 'مساج', 'طبي', 'دايت', 'ستيفيا', 'سويتال',
+  'جهاز', 'شرائط', 'قياس', 'غريب', 'ميسيلار', 'خروع', 'جوجوبا', 'ارجان', 'شجره',
+  'كبسول', 'اقراص', 'قرص', 'شراب', 'مرهم', 'قطره', 'فيال', 'امبول', 'مجم', 'ملجم', 'صيدليه',
+]);
+
+export function isGroceryStapleAsk(q) {
+  const toks = normName(q).split(' ').filter((t) => t.length >= 2);
+  if (!toks.length) return false;
+  let hasStaple = false;
+  for (const t of toks) {
+    const b = t.startsWith('ال') && t.length > 3 ? t.slice(2) : t;
+    if (PHARM_QUALIFIERS.has(t) || PHARM_QUALIFIERS.has(b)) return false;
+    if (STAPLE_WORDS.has(t) || STAPLE_WORDS.has(b)) hasStaple = true;
+  }
+  return hasStaple;
+}
+
+export function staplePenalty(q, nameAr, merchantId = null, sector = null) {
+  if (!isGroceryStapleAsk(q)) return 0;
+  const qn = normName(q);
+  const qSet = new Set(qn.split(' ').filter(Boolean).flatMap((t) => (t.startsWith('ال') && t.length > 3 ? [t, t.slice(2)] : [t])));
+  const nm = normName(nameAr || '');
+  const nToks = nm.split(' ').filter(Boolean);
+  const hasAny = (words) => words.some((w) => (w.includes(' ') ? nm.includes(w) : nToks.includes(w)));
+  const qHasAny = (words) => words.some((w) => (w.includes(' ') ? qn.includes(w) : qSet.has(w)));
+
+  let pen = 0;
+  const isPharm = Number(merchantId) === 3 || sector === 'pharmacy';
+  if (isPharm) pen += 30;
+  if (hasAny(['ابتاميل', 'بيبيلاك', 'سيميلاك', 'بروسينيو', 'سيريلاك', 'لبن اطفال', 'حليب اطفال', 'رضع'])) pen += 30;
+
+  if ((qSet.has('لبن') || qSet.has('حليب')) && !qHasAny(['مكثف', 'مبخر', 'بودره', 'مجفف', 'لوز', 'شوفان', 'صويا', 'جوز', 'رايب', 'شوكولاته', 'قهوه', 'بلبن', 'بسكويت', 'كيك', 'جبنه', 'جبن', 'زبادي'])) {
+    if (hasAny(['مكثف', 'مبخر', 'بودره', 'مجفف', 'لوز', 'شوفان', 'صويا', 'جوز هند', 'بالقهوه', 'شوكولاته', 'بسكويت', 'كيك', 'ويفر', 'بلبن', 'جبنه', 'جبن', 'زبادي', 'لبنه'])) pen += 8;
+    else if (hasAny(['رايب'])) pen += 4;
+  }
+  if (qSet.has('بيض') && !qHasAny(['نودلز', 'مكرونه', 'شوكولاته', 'كيندر', 'كيك', 'بسكويت', 'بقسماط', 'مايونيز', 'خلطه'])) {
+    if (hasAny(['نودلز', 'مكرونه', 'شوكولاته', 'كيندر', 'كيك', 'بسكويت', 'بقسماط', 'مايونيز', 'خلطه', 'شامبو', 'صبغه', 'شعر'])) pen += 8;
+  }
+  if (qSet.has('سكر') && !qHasAny(['بدون', 'خالي', 'دايت', 'ستيفيا', 'سويتال', 'بودره', 'بني', 'نبات'])) {
+    if (hasAny(['بدون سكر', 'خالي من السكر', 'دايت', 'ستيفيا', 'سويتال', 'بديل', 'نبات', 'بودره', 'بسكويت', 'شاي', 'عصير', 'شوكولاته', 'مربي', 'خلطه'])) pen += 8;
+  }
+  if (qSet.has('زيت') && !qHasAny(['تونه', 'سردين', 'شعر', 'بشره', 'مساج', 'عطري', 'حمام'])) {
+    if (hasAny(['تونه', 'سردين', 'انشوجه', 'شعر', 'بشره', 'مساج', 'عطري', 'حمام زيت', 'بديل زيت', 'سيروم', 'كريم'])) pen += 8;
+  }
+  if ((qSet.has('ارز') || qSet.has('رز')) && !qHasAny(['لبن', 'بلبن', 'خل', 'نودلز', 'مكرونه', 'بسكويت', 'كيك', 'سيريلاك', 'شعر'])) {
+    if (hasAny(['بلبن', 'خل', 'نودلز', 'بسكويت', 'كيك', 'سيريلاك', 'اطفال', 'شعر', 'بشره', 'لبن'])) pen += 8;
+  }
+  return pen;
+}
+
+export function rerankGroceryStaples(q, rows) {
+  if (!Array.isArray(rows) || rows.length < 2 || !isGroceryStapleAsk(q)) return rows;
+  const decorated = rows.map((r, idx) => ({
+    r,
+    idx,
+    pen: staplePenalty(q, (r && (r.name_ar || r.name)) || '', r && r.merchant_id, r && r.merchant_sector),
+  }));
+  if (decorated.every((d) => d.pen === decorated[0].pen)) return rows;
+  decorated.sort((a, b) => (a.pen - b.pen) || (a.idx - b.idx));
+  return decorated.map((d) => d.r);
+}
+

@@ -28,7 +28,7 @@ import { memo } from './cache.js';
 // **خطوة ١٤ (جيمناي ٢١ ديسمبر):** `matchItem` هو الحكم الوحيد على القبول. المسار ده كان بيسجّل
 // تشابه حروف ويقبل من غير فحص جرعة/رقم/هوية — فكان بيقبل «… 1 لبن» لبند «… 2 لبن».
 import { matchItem } from './segment.mjs';
-import { unglueQuery, hybridAugment } from './hybrid-search.mjs';
+import { unglueQuery, hybridAugment, rerankGroceryStaples } from './hybrid-search.mjs';
 
 const CONFIRM_LINE = 'راجع السلة وأكد';
 const CONFIRM_WORDS = ['أكد', 'اكد', 'تأكيد', 'تم', 'اطلب', 'confirm'];
@@ -2171,7 +2171,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
         if (useHybrid && (!rows.length || rows.every((r) => r._approx) || (_hasUnknownWord && rows.length < limit) || env.HYBRID_MODE === 'always')) {
           rows = await hybridAugment(env, unglueQuery(coreQ || q), rows, Math.max(limit, 20), { want: singleAsk ? want : null }).catch(() => rows);
         }
-        if (rows.length) return withAlias(rows.slice(0, limit));
+        if (rows.length) return withAlias(rerankGroceryStaples(coreQ || q, rows).slice(0, limit));
       }
     } catch (e) { /* the engine is a shortcut, never a dependency */ }
   }
@@ -2270,7 +2270,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
     // all come back through here. A sentence that asks for several things is left alone - one name's margin cannot
     // judge another's row.
     if (rows && rows.length && String((env && env.ASK_FLOOR) || '') === '1' && asksOf(q).length <= 1) {
-      return withAlias(applyAskFloor(q, rows));
+      return withAlias(applyAskFloor(q, rerankGroceryStaples(q, rows)));
     }
     // **آخر باب قبل «مش لاقي» (كيرلس، ٢١ ديسمبر).** الجدول الدلالي بيتنادى هنا كمان، مش في
     // `searchSegment` بس: فيه طلبات بترجع صفر قبل ما `searchSegment` يتنادى أصلاً (مفيش ids من
@@ -2282,7 +2282,7 @@ async function searchProducts(env, q, limit = 6, opts = {}) {
       const sem = await semRescue(env, q, limit, sectorFor(q), null).catch(() => null);
       if (sem && sem.length) return withAlias(sem);
     }
-    return withAlias(rows);
+    return withAlias(rerankGroceryStaples(q, rows));
   } catch (err) {
     throw err;
   }
@@ -2794,7 +2794,7 @@ async function geminiJson(env, model, system, user, maxTokens = 700) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: 'user', parts: [{ text: user }] }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
+        generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, responseMimeType: 'application/json', ...thinkingCfgFor(model) },
       }),
       signal: ctl.signal,
     });
@@ -2834,7 +2834,9 @@ const ORDER_SYSTEM = `مساعد طلبات Cash Loop - بني مزار. رد ب
 // The models, in the order they are tried, and this list is the only place the order lives: GEMINI_MODEL is
 // comma separated, first is the primary and the rest are the fallbacks in order. Nothing else in the
 // assistant names a model, so changing the order is changing one value.
-const DEFAULT_CHAIN = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
+const DEFAULT_CHAIN = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
+const withThink = (b, m) => ({ ...b, generationConfig: { ...(b.generationConfig || {}), ...thinkingCfgFor(m) } });
+const thinkingCfgFor = (m) => (/^(?:gemini-4|gemini-helium)/i.test(String(m || '')) ? {} : { thinkingConfig: { thinkingBudget: 0 } });
 function modelChain(env, kind) {
   // A kind may name its own list: GEMINI_STT_MODEL for hearing, GEMINI_VOICE_MODEL for the spoken reply.
   // Unset, every kind walks the same list, which is what a flash model that accepts audio can do.
@@ -2868,8 +2870,8 @@ async function withModelChain(env, kind, attempt) {
 
 // How long one model call may take before it counts as a failure and the next model is tried.
 async function modelTimeout(env) {
-  const ms = await settingNumber(env, 'model_timeout_ms', 8000);
-  return Number.isFinite(ms) && ms >= 1000 ? ms : 8000;
+  const ms = await settingNumber(env, 'model_timeout_ms', 4500);
+  return Number.isFinite(ms) && ms >= 1000 ? ms : 4500;
 }
 
 // A model that answered "unavailable" or "quota spent" today is marked in settings and skipped until
@@ -3000,7 +3002,7 @@ async function geminiToolTurn(env, model, contents, remaining = 0) {
         contents,
         tools: [{ functionDeclarations: TOOL_DECLS }],
         toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-        generationConfig: { temperature: 0.2, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } },
+        generationConfig: { temperature: 0.2, maxOutputTokens: 400, ...thinkingCfgFor(model) },
       }),
       signal: ctl.signal,
     });
@@ -4126,7 +4128,7 @@ async function askModel(env, q, hits) {
   const body = {
     contents: [{ role: 'user', parts: [{ text: `سؤال العميل: ${q}\n\nالمنتجات المتاحة على الرف:\n${facts}` }] }],
     systemInstruction: { parts: [{ text: 'انت مساعد كاش لوب. رد بجملة أو جملتين بالمصري، من غير مقدمات. اتكلم عن المنتجات اللي في القائمة بس، وبالأسعار اللي فيها بالظبط: ممنوع تذكر أي منتج تاني أو أي سعر تاني، ولا تخترع اسم. لو القائمة فيها منتج واحد اتكلم عنه هو. ما تدّيش نصيحة طبية. لو الزبون سايب حاجة محتاجها (زي رجالي ولا نسائي، أو المقاس)، اسأله سؤال قصير بدل ما تفترض. التخمين غلط والسؤال هو الصح.' }] },
-    generationConfig: { temperature: 0.4, maxOutputTokens: 220, thinkingConfig: { thinkingBudget: 0 } },
+    generationConfig: { temperature: 0.4, maxOutputTokens: 220 },
   };
   const timeout = await modelTimeout(env);
   return withModelChain(env, 'answer', async (model) => {
@@ -4136,7 +4138,7 @@ async function askModel(env, q, hits) {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(body),
+        body: JSON.stringify(withThink(body, model)),
         signal: ctl.signal,
       });
       if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500, quota: res.status === 429 };
@@ -4262,7 +4264,7 @@ async function voiceJson(env, prompt, audio, cfg, caller) {
   if (!key) return null;
   const parts = [{ text: prompt }];
   if (audio && audio.data) parts.push({ inlineData: { mimeType: audio.mime || 'audio/mpeg', data: audio.data } });
-  const body = { contents: [{ role: 'user', parts }], generationConfig: { ...cfg, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } };
+  const body = { contents: [{ role: 'user', parts }], generationConfig: { ...cfg, responseMimeType: 'application/json' } };
   // The two voice calls are the most expensive ones in the app, so they walk the list like everything else.
   const timeout = await modelTimeout(env);
   const doCall = caller || ((model) => async () => {
@@ -4271,7 +4273,7 @@ async function voiceJson(env, prompt, audio, cfg, caller) {
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(body), signal: ctl.signal,
+        body: JSON.stringify(withThink(body, model)), signal: ctl.signal,
       });
       if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500, quota: res.status === 429 };
       const data = await res.json();
@@ -4383,7 +4385,7 @@ async function transcribeAudio(env, base64, mime) {
       { text: 'اكتب بالحرف اللي بيتقال في التسجيل ده، بالمصري زي ما هو. ممنوع تترجم أو تلخص أو تصلّح. لو مفيش كلام اكتب: مفيش كلام.' + (hintText ? `\n\nأسماء أدوية موجودة في الكتالوج. لو سمعت اسم قريب من واحد منهم اكتبه زي ما هو بالظبط: ${hintText}.` : '') },
       { inlineData: { mimeType: mime || 'audio/webm', data: base64 } },
     ] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 120, thinkingConfig: { thinkingBudget: 0 } },
+    generationConfig: { temperature: 0, maxOutputTokens: 120 },
   };
   const timeout = await modelTimeout(env);
   const heard = await withModelChain(env, 'stt', async (model) => {
@@ -4393,7 +4395,7 @@ async function transcribeAudio(env, base64, mime) {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(body),
+        body: JSON.stringify(withThink(body, model)),
         signal: ctl.signal,
       });
       if (!res.ok) return { ok: false, down: res.status === 429 || res.status >= 500, quota: res.status === 429 };
