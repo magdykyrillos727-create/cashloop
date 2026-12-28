@@ -615,26 +615,33 @@ export function staplePenalty(q, nameAr, merchantId = null, sector = null) {
   const qSet = new Set(qn.split(' ').filter(Boolean).flatMap((t) => (t.startsWith('ال') && t.length > 3 ? [t, t.slice(2)] : [t])));
   const nm = normName(nameAr || '');
   const nToks = nm.split(' ').filter(Boolean);
-  const hasAny = (words) => words.some((w) => (w.includes(' ') ? nm.includes(w) : nToks.includes(w)));
+  const hasAny = (words) => words.some((w) => {
+    if (w.includes(' ')) return nm.includes(w);
+    if (w.length < 3) return nToks.includes(w);
+    return nToks.some((t) => t === w || t.startsWith(w) || t.startsWith('ب' + w) || t.startsWith('بال' + w) || t.startsWith('ال' + w) || t.startsWith('و' + w) || t.startsWith('ل' + w));
+  });
   const qHasAny = (words) => words.some((w) => (w.includes(' ') ? qn.includes(w) : qSet.has(w)));
 
   let pen = 0;
   const isPharm = Number(merchantId) === 3 || sector === 'pharmacy';
   if (isPharm) pen += 30;
+  // أجهزة/عُدد/باقات بتشارك الكلمة بس مش سلعة غذائية («مضرب بيض 300 واط»، «زيت ... و علبة أرز ... و سكر ...»)
+  if (hasAny(['مضرب', 'واط', 'جهاز', 'ماكينه', 'خلاط', 'مصفاه', 'طقم', 'باقه', 'علبه هدايا', 'هديه', 'فازه', 'مقلاه', 'غلايه', 'قالب', 'ملعقه', 'شوكه', 'حامل'])) pen += 25;
+  if ((nm.match(/ و /g) || []).length >= 2) pen += 25;
   if (hasAny(['ابتاميل', 'بيبيلاك', 'سيميلاك', 'بروسينيو', 'سيريلاك', 'لبن اطفال', 'حليب اطفال', 'رضع'])) pen += 30;
 
   if ((qSet.has('لبن') || qSet.has('حليب')) && !qHasAny(['مكثف', 'مبخر', 'بودره', 'مجفف', 'لوز', 'شوفان', 'صويا', 'جوز', 'رايب', 'شوكولاته', 'قهوه', 'بلبن', 'بسكويت', 'كيك', 'جبنه', 'جبن', 'زبادي'])) {
-    if (hasAny(['مكثف', 'مبخر', 'بودره', 'مجفف', 'لوز', 'شوفان', 'صويا', 'جوز هند', 'بالقهوه', 'شوكولاته', 'بسكويت', 'كيك', 'ويفر', 'بلبن', 'جبنه', 'جبن', 'زبادي', 'لبنه'])) pen += 8;
+    if (hasAny(['مكثف', 'مبخر', 'بودره', 'مجفف', 'لوز', 'شوفان', 'صويا', 'جوز هند', 'جوز', 'بالقهوه', 'شوكولاته', 'بسكويت', 'كيك', 'ويفر', 'بلبن', 'جبنه', 'جبن', 'زبادي', 'لبنه', 'فراوله', 'شيكولاته', 'شوكولا', 'كاكاو', 'مشروب', 'ميلك شيك', 'فاكهه', 'موز', 'فانيليا', 'مانجو', 'نكهه', 'بنكهه', 'كريمه', 'قشطه', 'رايب', 'اطفال', 'ملبن', 'حلاوه', 'مطهر', 'غسول', 'مرطب', 'لوشن', 'صابون', 'شامبو'])) pen += 8;
     else if (hasAny(['رايب'])) pen += 4;
   }
   if (qSet.has('بيض') && !qHasAny(['نودلز', 'مكرونه', 'شوكولاته', 'كيندر', 'كيك', 'بسكويت', 'بقسماط', 'مايونيز', 'خلطه'])) {
-    if (hasAny(['نودلز', 'مكرونه', 'شوكولاته', 'كيندر', 'كيك', 'بسكويت', 'بقسماط', 'مايونيز', 'خلطه', 'شامبو', 'صبغه', 'شعر'])) pen += 8;
+    if (hasAny(['نودلز', 'مكرونه', 'شوكولاته', 'كيندر', 'كيك', 'بسكويت', 'بقسماط', 'مايونيز', 'خلطه', 'شامبو', 'صبغه', 'شعر', 'اومليت', 'مسلوق', 'مخلل', 'سلطه', 'ساندوتش', 'شيبسي'])) pen += 8;
   }
   if (qSet.has('سكر') && !qHasAny(['بدون', 'خالي', 'دايت', 'ستيفيا', 'سويتال', 'بودره', 'بني', 'نبات'])) {
     if (hasAny(['بدون سكر', 'خالي من السكر', 'دايت', 'ستيفيا', 'سويتال', 'بديل', 'نبات', 'بودره', 'بسكويت', 'شاي', 'عصير', 'شوكولاته', 'مربي', 'خلطه'])) pen += 8;
   }
   if (qSet.has('زيت') && !qHasAny(['تونه', 'سردين', 'شعر', 'بشره', 'مساج', 'عطري', 'حمام'])) {
-    if (hasAny(['تونه', 'سردين', 'انشوجه', 'شعر', 'بشره', 'مساج', 'عطري', 'حمام زيت', 'بديل زيت', 'سيروم', 'كريم'])) pen += 8;
+    if (hasAny(['تونه', 'سردين', 'انشوجه', 'شعر', 'بشره', 'مساج', 'عطري', 'حمام زيت', 'بديل زيت', 'سيروم', 'كريم', 'زيتون', 'سمسم', 'جوز', 'لوز', 'خروع', 'لافندر', 'جوجوبا', 'ارجان', 'بذور', 'بركه', 'نعناع', 'ليمون', 'قرنفل', 'سيارات', 'محرك', 'موتور', 'شحم'])) pen += 8;
   }
   if ((qSet.has('ارز') || qSet.has('رز')) && !qHasAny(['لبن', 'بلبن', 'خل', 'نودلز', 'مكرونه', 'بسكويت', 'كيك', 'سيريلاك', 'شعر'])) {
     if (hasAny(['بلبن', 'خل', 'نودلز', 'بسكويت', 'كيك', 'سيريلاك', 'اطفال', 'شعر', 'بشره', 'لبن'])) pen += 8;
@@ -654,3 +661,37 @@ export function rerankGroceryStaples(q, rows) {
   return decorated.map((d) => d.r);
 }
 
+
+// الكلمة الأساسية الوحيدة في البند («لبن»، «بيض»...) أو null لو البند فيه تحديد زيادة (ماركة/حجم/رقم)
+export function stapleToken(q) {
+  const UNITW = new Set(['كيلو', 'نص', 'نصف', 'ربع', 'تلت', 'كجم', 'جرام', 'جم', 'لتر', 'علبه', 'علب', 'كيس', 'اكياس', 'عبوه', 'كرتونه', 'قطعه', 'ونص', 'عايز', 'عاوز', 'هات', 'محتاج', 'كمان', 'واحد', 'اتنين', 'تلاته', 'اربعه', 'خمسه']);
+  const toks = normName(q).split(' ').filter((t) => t.length >= 2 && !/^\d+$/.test(t) && !UNITW.has(t));
+  if (toks.length !== 1) return null;
+  const t = toks[0];
+  const b = t.startsWith('ال') && t.length > 3 ? t.slice(2) : t;
+  if (!STAPLE_WORDS.has(b)) return null;
+  return b;
+}
+
+// أفضل صف سلعة أساسية من مرشحين FTS: الكلمة أول الاسم أحسن، والمشتقات/الأجهزة/الباقات/الصيدلية آخر الترتيب
+export function bestStaple(q, rows) {
+  const tok = stapleToken(q);
+  if (!tok || !Array.isArray(rows) || !rows.length) return null;
+  const alts = tok === 'ارز' ? ['ارز', 'رز'] : tok === 'رز' ? ['رز', 'ارز'] : [tok];
+  let best = null, bestScore = Infinity;
+  rows.forEach((r, idx) => {
+    const nm = normName(r.name_ar || '');
+    const toks = nm.split(' ').filter(Boolean);
+    const pos = toks.findIndex((t) => alts.includes(t) || alts.includes(t.startsWith('ال') ? t.slice(2) : t));
+    if (pos < 0) return;
+    const pen = staplePenalty(q, r.name_ar, r.merchant_id, r.merchant_sector);
+    const extra = Math.max(0, toks.length - 1);
+    // كلمات الصنف الافتراضي المعتاد: بتتفضّل لما العميل ما حددش نوع
+    const PREF = ['كامل الدسم', 'ابيض', 'احمر', 'بلدي', 'ذره', 'عباد', 'دوار الشمس', 'ابيض ناعم', 'مصري', 'فاين', 'مبستر', 'طازج'];
+    const bonus = PREF.some((w) => nm.includes(w)) ? 1.5 : 0;
+    const soft = ['بسمتي', 'بخاري', 'هندي', 'تايلندي', 'اورجانيك', 'عضوي', 'بروتين', 'مستورد', 'ميني', 'ستيفيا'].some((w) => nm.includes(w)) ? 2 : 0;
+    const score = (toks.length === 1 ? 3 : 0) + pen * 10 + pos * 2 + Math.min(extra, 8) * 0.4 + idx * 0.05 - bonus + soft;
+    if (score < bestScore) { bestScore = score; best = r; }
+  });
+  return best && staplePenalty(q, best.name_ar, best.merchant_id, best.merchant_sector) < 8 ? best : null;
+}

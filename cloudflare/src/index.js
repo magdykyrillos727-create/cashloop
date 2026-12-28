@@ -13,7 +13,7 @@ import { flush as cacheFlush } from './cache.js';
 import { bankProbe } from './bank.js';
 import { segmentSentence, matchItem, suggestOne, decidePick, repairParts, hasName, isNeutralWord, CATALOG_TOKENS, normName, STOP, doseSig } from './segment.mjs';
 import { pickThree } from './choices.mjs';
-import { isGroceryStapleAsk, staplePenalty } from './hybrid-search.mjs';
+import { isGroceryStapleAsk, staplePenalty, stapleToken, bestStaple } from './hybrid-search.mjs';
 
 // Cashloop cart API on Cloudflare Workers + D1.
 // Scope of this file: the cart only. Order and wallet live in src/orders.js and
@@ -2774,6 +2774,30 @@ async function symptomRows(env, sym, limit = 6) {
           const toksOf = (x) => norm(x).split(' ').filter((t) => t.length > 1 && !UNIT.has(t));
           const found = await Promise.all(items.map(async (it) => {
             let rows = [];
+            // سلعة أساسية بكلمة واحدة («لبن»، «بيض»...): استعلام FTS واحد سريع على السوبرماركت بدل البحث الكامل،
+            // والاختيار بأسبقية الكلمة وعقوبة المشتقات/الأجهزة/الباقات — مش أول صف يرجع.
+            if (String(env.STAPLE_FAST || '1') !== '0') {
+              try {
+                const stTok = stapleToken(it.q);
+                if (stTok) {
+                  const alts = stTok === 'ارز' || stTok === 'رز' ? ['ارز', 'رز'] : [stTok];
+                  const mqS = alts.map((t) => '"' + t + '"').join(' OR ');
+                  const sr = await env.DB.prepare(
+                    `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock
+                       FROM products_fts JOIN products p ON p.id = products_fts.rowid
+                      WHERE products_fts MATCH ? AND p.in_stock = 1 AND p.price_cents > 0 AND COALESCE(p.hidden,0) = 0 AND p.merchant_id != 3
+                      ORDER BY rank, p.id LIMIT 60`).bind(mqS).all();
+                  const cand = (sr && sr.results) || [];
+                  const pick = bestStaple(it.q, cand);
+                  if (pick) {
+                    const ordered = [pick, ...cand.filter((r) => r.id !== pick.id)].slice(0, 8);
+                    return { q: it.q, qty: it.qty || null, exact: true, _staple: true, rows: ordered,
+                      product: { product_id: pick.id, merchant_id: pick.merchant_id, name_ar: pick.name_ar,
+                        price_cents: pick.price_cents, image_url: pick.image_url || '' } };
+                  }
+                }
+              } catch (e) { /* السريع اختياري: البحث العادي بيجاوب */ }
+            }
             try { rows = await searchProducts(env, it.q, 8); } catch (e) { rows = []; }
             // الصف اللي بيتحسب هو أقرب صف **مطابق** مش أول صف في البحث: «ذا ليف شاي مثلج طعم الخوخ»
             // بيرجع أخوه «بدون سكر» الأول، والفرق كلمة زيادة. المطابق الأقل كلمات زيادة بيكسب.
@@ -2886,6 +2910,11 @@ async function symptomRows(env, sym, limit = 6) {
             // بالكلمات المهمة والمرادفات. مش مطابق → مايدخلش السلة، يروح «تقصد كذا؟».
             let mi = row ? matchItem(f.q, row.name_ar || f.product.name_ar,
               { noDose: String(env.LEGACY_MATCH || '0') === '1', nameEn: row.name_en || null }) : { match: false, missing: [], reason: 'no_row' };
+            if (row && f._staple) {
+              mi = { match: true, missing: [], reason: 'staple_pick' };
+              f.match_reason = 'staple_pick';
+              f._pick = { action: 'add', pick: { id: Number(row.id), merchant_id: Number(row.merchant_id), name_ar: row.name_ar, price_cents: Number(row.price_cents) }, reason: 'staple_pick' };
+            }
             // سلعة سوبرماركت أساسية من كلمة واحدة («لبن»، «بيض»، «زيت»، «سكر»، «أرز») مطابقة فعلاً لصف سوبرماركت نظيف:
             // تتقبل قبل `MATCH_VERIFY` عشان `LIMIT 40` بترتيب `rowid` مايستبدلهاش بتركيبة أطفال من الصيدلية (`id < 28000`).
             if (!mi.match && row && mi.reason === 'generic_word' && String(env.MULTI_SAME || '1') !== '0'
