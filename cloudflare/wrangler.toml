@@ -47,6 +47,6 @@ LIVE_OWNER_IDS = "62723170-c347-47ad-85c0-260e686ced7d"
 # Production answers on Flash-Lite / Helium first for lowest latency, and the rest of the chain in
 # src/assistant.js is the automatic safety net behind it.
 GEMINI_MODEL = "gemini-3.5-flash-lite,gemini-helium,gemini-3.6-flash,gemini-3.1-flash-lite"
-MULTI_SAME = "1"
+MULTI_SAME = "0"   # 1 auto-accepted the first row for bare words (لبن جوز الهند, مضرب بيض) on the real D1: keep asking until staple ranking is verified there
 ORDER_DAILY_CAP = "20"
 PHONE_REQUIRED = "0"   # 1 = an order without a number is refused; flip after the new bundle is everywhere
