@@ -2781,12 +2781,12 @@ async function symptomRows(env, sym, limit = 6) {
                 const stTok = stapleToken(it.q);
                 if (stTok) {
                   const alts = stTok === 'ارز' || stTok === 'رز' ? ['ارز', 'رز'] : [stTok];
-                  const mqS = alts.map((t) => '"' + t + '"').join(' OR ');
+                  const mqS = alts.map((t) => '"' + t + '"*').join(' OR ');
                   const sr = await env.DB.prepare(
                     `SELECT p.id, p.merchant_id, p.name_ar, p.name_en, p.price_cents, p.unit, p.image_url, p.emoji, p.in_stock
                        FROM products_fts JOIN products p ON p.id = products_fts.rowid
                       WHERE products_fts MATCH ? AND p.in_stock = 1 AND p.price_cents > 0 AND COALESCE(p.hidden,0) = 0 AND p.merchant_id != 3
-                      ORDER BY rank, p.id LIMIT 60`).bind(mqS).all();
+                      ORDER BY rank, p.id LIMIT 120`).bind(mqS).all();
                   const cand = (sr && sr.results) || [];
                   const pick = bestStaple(it.q, cand);
                   if (pick) {
